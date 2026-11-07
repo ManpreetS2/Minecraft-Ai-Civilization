@@ -82,21 +82,270 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     });
   }
 
-  // 3. Build known citizen set from manifest (Phase 2: detect phantom citizens)
-  const knownCitizenIds: Set<string> | undefined = input.manifest
-    ? new Set(input.manifest.citizens.map((c: { id: string }) => c.id))
-    : undefined;
-
-  // 3. Process Journal Rows
+  // 3. Process Journal Rows & Resolve Identities
   const journalRows: JournalRow[] = input.journalRows ?? [];
+  const startRows = journalRows.filter((r) => r.kind === "start");
+  const startRow = startRows[0];
+
+  // QA67-M4: caller-supplied journalRows vs rawJournalLines binding
+  if (
+    input.rawJournalLines &&
+    input.rawJournalLines.length > 0 &&
+    journalRows.length > 0
+  ) {
+    const rawParsed: Array<Record<string, unknown>> = [];
+    for (const line of input.rawJournalLines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        rawParsed.push(JSON.parse(trimmed));
+      } catch {
+        // syntax error handled by hash chain
+      }
+    }
+    for (const row of journalRows) {
+      const raw = rawParsed.find((p) => p.seq === row.seq);
+      if (!raw) {
+        violations.push({
+          code: "RAW_JOURNAL_ROW_MISMATCH",
+          description: `journalRow seq ${row.seq} does not exist in rawJournalLines evidence.`,
+          severity: "ERROR",
+        });
+      } else {
+        if (raw.kind !== row.kind || raw.at !== row.at) {
+          violations.push({
+            code: "RAW_JOURNAL_ROW_MISMATCH",
+            description: `journalRow seq ${row.seq} (${row.kind}) diverges from rawJournalLines evidence.`,
+            severity: "ERROR",
+          });
+        } else if (row.kind === "action_observation") {
+          const beforeMatch =
+            JSON.stringify(raw.beforeInventory ?? {}) ===
+            JSON.stringify(row.beforeInventory ?? {});
+          const afterMatch =
+            JSON.stringify(raw.afterInventory ?? {}) ===
+            JSON.stringify(row.afterInventory ?? {});
+          if (!beforeMatch || !afterMatch) {
+            violations.push({
+              code: "RAW_JOURNAL_ROW_MISMATCH",
+              citizenId: row.citizenId,
+              description: `journalRow seq ${row.seq} inventory observation diverges from rawJournalLines evidence.`,
+              severity: "ERROR",
+            });
+          }
+        } else if (row.kind === "action_attempt") {
+          if (
+            raw.action !== row.action ||
+            raw.decisionSource !== row.decisionSource ||
+            raw.attemptId !== row.attemptId
+          ) {
+            violations.push({
+              code: "RAW_JOURNAL_ROW_MISMATCH",
+              citizenId: row.citizenId,
+              description: `journalRow seq ${row.seq} attempt details diverge from rawJournalLines evidence.`,
+              severity: "ERROR",
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // QA67-M1: Identity Resolution & Conflict Detection
+  // 1. Multiple conflicting start rows in journal
+  if (startRows.length > 1) {
+    const startShas = new Set(startRows.map((r) => r.sourceSha).filter(Boolean));
+    const startRuns = new Set(startRows.map((r) => r.runId).filter(Boolean));
+    if (startShas.size > 1) {
+      violations.push({
+        code: "SOURCE_IDENTITY_CONFLICT",
+        description: `Multiple journal start rows contain conflicting sourceSha values: ${Array.from(startShas).join(", ")}`,
+        severity: "ERROR",
+      });
+    }
+    if (startRuns.size > 1) {
+      violations.push({
+        code: "RUN_ID_CONFLICT",
+        description: `Multiple journal start rows contain conflicting runId values: ${Array.from(startRuns).join(", ")}`,
+        severity: "ERROR",
+      });
+    }
+  }
+
+  // 2. Conflicting experimentIds across rows in the journal
+  const journalExpIds = new Set(journalRows.map((r) => r.experimentId).filter(Boolean));
+  if (journalExpIds.size > 1) {
+    violations.push({
+      code: "EXPERIMENT_ID_CONFLICT",
+      description: `Journal rows contain conflicting experimentIds mid-stream: ${Array.from(journalExpIds).join(", ")}`,
+      severity: "ERROR",
+    });
+  }
+
+  // 3. Caller sourceSha validation (must be valid 40-hex lowercase)
+  if (input.sourceSha !== undefined) {
+    if (
+      !/^[a-f0-9]{40}$/.test(input.sourceSha) ||
+      input.sourceSha === "0000000000000000000000000000000000000000"
+    ) {
+      violations.push({
+        code: "INVALID_SOURCE_SHA",
+        description: `Caller sourceSha is invalid (must be 40 lowercase hex characters): '${input.sourceSha}'`,
+        severity: "ERROR",
+      });
+    }
+  }
+
+  // 4. Source SHA conflict detection across inputs
+  const definedShas = new Map<string, string>();
+  if (startRow?.sourceSha && /^[a-f0-9]{40}$/.test(startRow.sourceSha)) {
+    definedShas.set("journal start", startRow.sourceSha);
+  }
+  if (input.manifest?.sourceSha && /^[a-f0-9]{40}$/.test(input.manifest.sourceSha)) {
+    definedShas.set("manifest", input.manifest.sourceSha);
+  }
+  if (
+    input.sourceSha &&
+    /^[a-f0-9]{40}$/.test(input.sourceSha) &&
+    input.sourceSha !== "0000000000000000000000000000000000000000"
+  ) {
+    definedShas.set("caller", input.sourceSha);
+  }
+  const uniqueShas = new Set(definedShas.values());
+  if (uniqueShas.size > 1) {
+    const details = Array.from(definedShas.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    violations.push({
+      code: "SOURCE_IDENTITY_CONFLICT",
+      description: `Conflicting sourceSha across inputs: ${details}`,
+      severity: "ERROR",
+    });
+  }
+
+  // 5. Experiment ID conflict detection across inputs
+  const journalExp = startRow?.experimentId ?? journalRows[0]?.experimentId;
+  const definedExps = new Map<string, string>();
+  if (journalExp) definedExps.set("journal", journalExp);
+  if (input.manifest?.experimentId) definedExps.set("manifest", input.manifest.experimentId);
+  if (input.experimentId) definedExps.set("caller", input.experimentId);
+  const uniqueExps = new Set(definedExps.values());
+  if (uniqueExps.size > 1) {
+    const details = Array.from(definedExps.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    violations.push({
+      code: "EXPERIMENT_ID_CONFLICT",
+      description: `Conflicting experimentId across inputs: ${details}`,
+      severity: "ERROR",
+    });
+  }
+
+  // 6. Run ID conflict detection across inputs
+  const definedRuns = new Map<string, string>();
+  if (startRow?.runId) definedRuns.set("journal start", startRow.runId);
+  if (input.runId) definedRuns.set("caller", input.runId);
+  const uniqueRuns = new Set(definedRuns.values());
+  if (uniqueRuns.size > 1) {
+    const details = Array.from(definedRuns.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    violations.push({
+      code: "RUN_ID_CONFLICT",
+      description: `Conflicting runId across inputs: ${details}`,
+      severity: "ERROR",
+    });
+  }
+
+  // 7. Citizens / Roster conflict detection
+  const manifestRoster = input.manifest
+    ? input.manifest.citizens.map((c: { id: string }) => c.id)
+    : undefined;
+  const startRoster =
+    startRow?.citizens && startRow.citizens.length > 0 ? startRow.citizens : undefined;
+  const callerRoster = input.citizens && input.citizens.length > 0 ? input.citizens : undefined;
+
+  if (startRoster && callerRoster) {
+    const s1 = new Set(startRoster);
+    const s2 = new Set(callerRoster);
+    if (s1.size !== s2.size || [...s1].some((c) => !s2.has(c))) {
+      violations.push({
+        code: "ROSTER_CONFLICT",
+        description: `Journal start roster ([${startRoster.join(", ")}]) conflicts with caller roster ([${callerRoster.join(", ")}]).`,
+        severity: "ERROR",
+      });
+    }
+  }
+  if (startRoster && manifestRoster) {
+    const s1 = new Set(startRoster);
+    const s2 = new Set(manifestRoster);
+    if (s1.size !== s2.size || [...s1].some((c) => !s2.has(c))) {
+      violations.push({
+        code: "ROSTER_CONFLICT",
+        description: `Journal start roster ([${startRoster.join(", ")}]) conflicts with manifest roster ([${manifestRoster.join(", ")}]).`,
+        severity: "ERROR",
+      });
+    }
+  }
+  if (manifestRoster && callerRoster) {
+    const s1 = new Set(manifestRoster);
+    const s2 = new Set(callerRoster);
+    if (s1.size !== s2.size || [...s1].some((c) => !s2.has(c))) {
+      violations.push({
+        code: "ROSTER_CONFLICT",
+        description: `Manifest roster ([${manifestRoster.join(", ")}]) conflicts with caller roster ([${callerRoster.join(", ")}]).`,
+        severity: "ERROR",
+      });
+    }
+  }
+
+  // Known citizen IDs set
+  const knownCitizenIds: Set<string> | undefined = manifestRoster
+    ? new Set(manifestRoster)
+    : startRoster
+      ? new Set(startRoster)
+      : callerRoster
+        ? new Set(callerRoster)
+        : undefined;
+
+  // Resolve effective identities
+  const effectiveSourceSha =
+    startRow?.sourceSha ??
+    input.manifest?.sourceSha ??
+    (input.sourceSha && /^[a-f0-9]{40}$/.test(input.sourceSha) ? input.sourceSha : undefined) ??
+    "0000000000000000000000000000000000000000";
+
+  const effectiveExperimentId =
+    journalExp ??
+    input.manifest?.experimentId ??
+    input.experimentId ??
+    "unspecified_experiment";
+
+  const effectiveRunId =
+    startRow?.runId ??
+    input.runId ??
+    input.manifest?.experimentId ??
+    effectiveExperimentId;
+
+  // QA67-R1: Expected values for attestation verification MUST bind to manifest/journal, NEVER caller alone!
+  const expectedSourceShaForAttestation =
+    startRow?.sourceSha ??
+    input.manifest?.sourceSha ??
+    (uniqueShas.size > 1 ? undefined : (input.sourceSha && /^[a-f0-9]{40}$/.test(input.sourceSha) ? input.sourceSha : undefined));
+
+  const expectedExperimentIdForAttestation =
+    journalExp ??
+    input.manifest?.experimentId ??
+    (uniqueExps.size > 1 ? undefined : input.experimentId);
+
+  // 3b. Process Action Records from Journal Rows
   const pendingAttempts = new Map<string, ActionAttemptEvidence>();
-  // Phase 2: track seen attempt IDs to detect duplicates
   const seenAttemptIds = new Set<string>();
   const actionVerifications: ActionVerificationResult[] = [];
+  const citizenLastInventory = new Map<string, Record<string, number>>();
 
   for (const row of journalRows) {
     if (row.kind === "action_attempt") {
-      // Phase 2: detect duplicate attemptId
       if (seenAttemptIds.has(row.attemptId)) {
         violations.push({
           code: "DUPLICATE_ATTEMPT_ID",
@@ -106,15 +355,26 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
         });
       }
       seenAttemptIds.add(row.attemptId);
-      // Phase 2: detect citizen not in manifest
+
       if (knownCitizenIds && !knownCitizenIds.has(row.citizenId)) {
         violations.push({
           code: "PHANTOM_CITIZEN_ACTION",
           citizenId: row.citizenId,
-          description: `action_attempt from citizen '${row.citizenId}' who is not registered in the experiment manifest.`,
+          description: `action_attempt from citizen '${row.citizenId}' who is not registered in the authorized roster.`,
           severity: "ERROR",
         });
       }
+
+      // QA67-M6: refuse model-provenance claims when transport is scripted
+      if (startRow?.decisionTransport === "scripted-in-process" && row.decisionSource === "model") {
+        violations.push({
+          code: "TRANSPORT_SOURCE_CONTRADICTION",
+          citizenId: row.citizenId,
+          description: `Action attempt '${row.attemptId}' claims decisionSource 'model', but journal start row specifies decisionTransport 'scripted-in-process'.`,
+          severity: "ERROR",
+        });
+      }
+
       pendingAttempts.set(row.attemptId, {
         citizenId: row.citizenId,
         attemptId: row.attemptId,
@@ -128,6 +388,38 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
         timestamp: row.at,
       });
     } else if (row.kind === "action_observation") {
+      if (knownCitizenIds && !knownCitizenIds.has(row.citizenId)) {
+        violations.push({
+          code: "PHANTOM_CITIZEN_ACTION",
+          citizenId: row.citizenId,
+          description: `action_observation from citizen '${row.citizenId}' who is not registered in the authorized roster.`,
+          severity: "ERROR",
+        });
+      }
+
+      // QA67-M7: Per-citizen inventory continuity
+      const lastInv = citizenLastInventory.get(row.citizenId);
+      if (lastInv !== undefined) {
+        const beforeInv = row.beforeInventory ?? {};
+        const allKeys = new Set([...Object.keys(lastInv), ...Object.keys(beforeInv)]);
+        let match = true;
+        for (const k of allKeys) {
+          if ((lastInv[k] ?? 0) !== (beforeInv[k] ?? 0)) {
+            match = false;
+            break;
+          }
+        }
+        if (!match) {
+          violations.push({
+            code: "INVENTORY_CONTINUITY_DISRUPTION",
+            citizenId: row.citizenId,
+            description: `Citizen '${row.citizenId}' observation '${row.attemptId}' beforeInventory does not match previous observation afterInventory.`,
+            severity: "ERROR",
+          });
+        }
+      }
+      citizenLastInventory.set(row.citizenId, { ...(row.afterInventory ?? {}) });
+
       const attempt = pendingAttempts.get(row.attemptId);
       if (!attempt) {
         violations.push({
@@ -216,48 +508,19 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     });
   }
 
-  // 4. Resolve identity & source SHA from manifest, caller inputs, or journal start row
-  const startRow = journalRows.find((r) => r.kind === "start");
-  const effectiveSourceSha =
-    (input.sourceSha && /^[a-f0-9]{40}$/.test(input.sourceSha) ? input.sourceSha : undefined) ??
-    (input.manifest?.sourceSha && /^[a-f0-9]{40}$/.test(input.manifest.sourceSha)
-      ? input.manifest.sourceSha
-      : undefined) ??
-    (startRow?.sourceSha && /^[a-f0-9]{40}$/.test(startRow.sourceSha)
-      ? startRow.sourceSha
-      : undefined) ??
-    "0000000000000000000000000000000000000000";
-
-  const effectiveExperimentId =
-    (input.experimentId && input.experimentId.trim() ? input.experimentId.trim() : undefined) ??
-    (input.manifest?.experimentId && input.manifest.experimentId.trim()
-      ? input.manifest.experimentId.trim()
-      : undefined) ??
-    (startRow?.experimentId && startRow.experimentId.trim()
-      ? startRow.experimentId.trim()
-      : undefined) ??
-    "unspecified_experiment";
-
-  const effectiveRunId =
-    (input.runId && input.runId.trim() ? input.runId.trim() : undefined) ??
-    (startRow?.runId && startRow.runId.trim() ? startRow.runId.trim() : undefined) ??
-    (input.manifest?.experimentId && input.manifest.experimentId.trim()
-      ? input.manifest.experimentId.trim()
-      : undefined) ??
-    effectiveExperimentId;
-
   // Duration & Tick Audit
   const claimedMinutes = input.manifest?.durationMinutes ?? 0;
   const durationAudit = auditDurationAndTicks({
     claimedDurationMinutes: claimedMinutes,
     journalRows,
     sourceAttestation: input.sourceAttestation,
-    experimentId: effectiveExperimentId,
+    experimentId: expectedExperimentIdForAttestation,
     trustedAuthorities: input.trustedAuthorities,
     trustedKeys: input.trustedKeys,
     expectedSourceSha:
-      effectiveSourceSha !== "0000000000000000000000000000000000000000"
-        ? effectiveSourceSha
+      expectedSourceShaForAttestation &&
+      expectedSourceShaForAttestation !== "0000000000000000000000000000000000000000"
+        ? expectedSourceShaForAttestation
         : undefined,
     rawJournalLines: input.rawJournalLines,
   });
@@ -358,6 +621,22 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
   const failedActions = actionVerifications.filter((v) => v.status === "FAILED").length;
   const interruptedActions = actionVerifications.filter((v) => v.status === "INTERRUPTED").length;
 
+  // If live execution is claimed or live path configured, fail closed if unproven
+  const claimsLive =
+    Boolean(input.manifest?.paths.runRoot.includes("live")) ||
+    startRow?.mode === "live" ||
+    (input.sourceAttestation !== undefined && input.sourceAttestation.sourceType === "paper_server_attested");
+  if (claimsLive && (!durationAudit.sourceAttestationAudit?.proven || mode !== "real_minecraft")) {
+    if (!notProven.some((item) => item.code === "UNPROVEN_PAPER_AUTHENTICITY")) {
+      notProven.push({
+        code: "UNPROVEN_PAPER_AUTHENTICITY",
+        description:
+          "Experiment claims live Minecraft execution, but Paper server authenticity and continuous tick progression are not proven.",
+        missingFields: ["sourceAttestation"],
+      });
+    }
+  }
+
   let overallStatus: OverallValidationStatus;
   if (violations.length > 0) {
     overallStatus = "VIOLATIONS_DETECTED";
@@ -367,9 +646,10 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     overallStatus = "VERIFIED";
   }
 
-  const citizenList = input.manifest?.citizens.map((c: { id: string }) => c.id) ??
-    (input.citizens && input.citizens.length > 0 ? input.citizens : undefined) ??
-    (startRow?.citizens && startRow.citizens.length > 0 ? startRow.citizens : undefined) ?? [
+  const citizenList =
+    (startRoster && startRoster.length > 0 ? startRoster : undefined) ??
+    (manifestRoster && manifestRoster.length > 0 ? manifestRoster : undefined) ??
+    callerRoster ?? [
       ...new Set(actionVerifications.map((v) => v.citizenId)),
     ];
 

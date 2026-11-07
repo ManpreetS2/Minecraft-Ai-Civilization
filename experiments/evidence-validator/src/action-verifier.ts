@@ -76,6 +76,28 @@ export function verifySingleAction(
       reasons.push(
         `Timestamp anachronism: observation timestamp (${observation.timestamp}) precedes attempt timestamp (${attempt.timestamp})`,
       );
+      return {
+        attemptId: attempt.attemptId,
+        citizenId: attempt.citizenId,
+        action: attempt.action,
+        decisionEventId: attempt.decisionEventId,
+        decisionSource: attempt.decisionSource,
+        status: "CORRUPTED",
+        classification: "unverified_assertion",
+        chain: {
+          worldEventProven: false,
+          legitimatelyObserved: false,
+          legitimateBelief: false,
+          decisionDocumented: true,
+          actionAttempted: true,
+          physicalOutcomeVerified: false,
+        },
+        physicalDeltas: {
+          inventoryDelta: invDelta,
+          worldChangesCount: observation.worldChanges.length,
+        },
+        reasons,
+      };
     }
   }
 

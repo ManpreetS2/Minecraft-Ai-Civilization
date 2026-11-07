@@ -19,12 +19,18 @@ export function writeOfflineValidatorReport(input: {
     .split(/\r?\n/)
     .filter((line) => line.trim().length > 0);
   const adapted = adaptRecorderJournal(rawLines);
-  const bridged = bridgeV1RunBundle(input.bundle as unknown as V1RunBundle);
+  const bundleRecord = input.bundle as Record<string, unknown>;
+  const journalExperimentId = adapted.journalRows[0]?.experimentId;
+  const bundleWithExp =
+    journalExperimentId && !bundleRecord.experimentId
+      ? { ...input.bundle, experimentId: journalExperimentId }
+      : input.bundle;
+  const bridged = bridgeV1RunBundle(bundleWithExp as unknown as V1RunBundle);
   // Hash-chain over the full operator journal; adapter rows remain for typed action audits.
   // Filtered adapter lines alone would break contiguous seq/hash linkage (Mission 006 wiring).
   const report = validateExperimentEvidence({
     manifest: bridged.manifest,
-    experimentId: input.bundle.runId,
+    experimentId: journalExperimentId ?? (typeof bundleRecord.experimentId === "string" ? bundleRecord.experimentId : undefined),
     sourceSha: input.bundle.sourceSha,
     runId: input.bundle.runId,
     citizens: input.bundle.citizens.map((c) => c.id),

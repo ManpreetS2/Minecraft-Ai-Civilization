@@ -138,6 +138,15 @@ export function auditDurationAndTicks(args: {
   if (serverTickCount > 0) {
     const elapsedServerTicks = (lastServerGameTick ?? 0) - (firstServerGameTick ?? 0);
 
+    const minTicks =
+      args.claimedDurationMinutes > 0
+        ? args.claimedDurationMinutes * TICKS_PER_MINUTE_AT_20TPS * 0.95
+        : MINIMUM_PAPER_TICKS_FOR_60MIN;
+    const minSamples =
+      args.claimedDurationMinutes >= 60
+        ? 10
+        : Math.min(10, Math.max(2, Math.floor(args.claimedDurationMinutes / 6)));
+
     if (serverTickRegressed) {
       reasons.push(
         "Server game tick regression detected: serverGameTick values did not monotonically increase, indicating server restart, rollback, or fabricated evidence",
@@ -146,16 +155,13 @@ export function auditDurationAndTicks(args: {
       reasons.push(
         "Server game tick gap detected: a jump > 5 minutes in serverGameTick values indicates the Paper server was paused or the evidence was spliced",
       );
-    } else if (args.claimedDurationMinutes >= 60 && serverTickCount < 10) {
+    } else if (args.claimedDurationMinutes > 0 && serverTickCount < minSamples) {
       reasons.push(
         `Insufficient server tick samples: only ${serverTickCount} serverGameTick observation(s) provided. Continuous server progression cannot be proven from isolated samples.`,
       );
-    } else if (
-      args.claimedDurationMinutes >= 60 &&
-      elapsedServerTicks < MINIMUM_PAPER_TICKS_FOR_60MIN
-    ) {
+    } else if (args.claimedDurationMinutes > 0 && elapsedServerTicks < minTicks) {
       reasons.push(
-        `Insufficient Paper tick progression: elapsed server game ticks (${elapsedServerTicks}) deficit for 60-minute requirement (expected ~72,000, minimum allowed: ${MINIMUM_PAPER_TICKS_FOR_60MIN})`,
+        `Insufficient Paper tick progression: elapsed server game ticks (${elapsedServerTicks}) deficit for ${args.claimedDurationMinutes}-minute requirement (expected ~${args.claimedDurationMinutes * TICKS_PER_MINUTE_AT_20TPS}, minimum allowed: ${minTicks})`,
       );
     } else if (!attestationAudit.proven) {
       // P0 FIX: Missing or unverified attestation MUST NOT allow serverTickProven = true!
@@ -169,18 +175,22 @@ export function auditDurationAndTicks(args: {
     reasons.push("Missing server game tick evidence for live Paper demonstration claim");
   }
 
-  // Strict 60-Minute Duration Check
+  // Strict Duration Check
   const targetMs = args.claimedDurationMinutes * 60_000;
   let durationComplete = false;
 
-  if (args.claimedDurationMinutes >= 60) {
+  if (args.claimedDurationMinutes > 0) {
     if (isLiveClaim && wallDurationMs < targetMs) {
       reasons.push(
         `Live wall duration deficit: claimed ${args.claimedDurationMinutes} minutes, but elapsed wall time is only ${(wallDurationMs / 60_000).toFixed(2)} minutes (${wallDurationMs} ms vs required ${targetMs} ms). A live Paper demonstration cannot substitute simulated tick duration for elapsed wall time.`,
       );
     } else if (provenDurationMs < targetMs) {
+      const extra =
+        args.claimedDurationMinutes >= 60
+          ? " A 58.8-minute run cannot be accepted as a completed 60-minute demonstration."
+          : "";
       reasons.push(
-        `Simulation duration deficit: claimed ${args.claimedDurationMinutes} minutes, but evidence only proves ${provenDurationMinutes} minutes (${provenDurationMs} ms vs required ${targetMs} ms). A 58.8-minute run cannot be accepted as a completed 60-minute demonstration.`,
+        `Simulation duration deficit: claimed ${args.claimedDurationMinutes} minutes, but evidence only proves ${provenDurationMinutes} minutes (${provenDurationMs} ms vs required ${targetMs} ms).${extra}`,
       );
     } else {
       durationComplete = true;
@@ -212,14 +222,6 @@ export function auditDurationAndTicks(args: {
           "Absent TPS metrics: live Paper demonstration requires explicit server performance / TPS observations.",
         );
       }
-    }
-  } else if (args.claimedDurationMinutes > 0) {
-    if (provenDurationMs < targetMs) {
-      reasons.push(
-        `Simulation duration deficit: claimed ${args.claimedDurationMinutes} minutes, but evidence only proves ${provenDurationMinutes} minutes (${provenDurationMs} ms vs expected ${targetMs} ms)`,
-      );
-    } else {
-      durationComplete = true;
     }
   }
 
