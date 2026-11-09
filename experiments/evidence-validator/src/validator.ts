@@ -506,7 +506,7 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
         healthBefore: row.healthBefore,
         healthAfter: row.healthAfter,
         worldChanges:
-          ((matchingRawObs?.worldChanges ?? row.worldChanges ?? []) as any),
+          ((matchingRawObs?.worldChanges ?? row.worldChanges ?? []) as unknown as WorldBlockChange[]),
         authorizedRecipients: row.authorizedRecipients,
         failureCode: row.failureCode,
         timestamp: row.at,

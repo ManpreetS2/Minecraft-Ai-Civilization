@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestManifest } from "../../../experiments/evidence-validator/fixtures/helpers.js";
-import { adaptRecorderJournal, validateExperimentEvidence } from "../../../experiments/evidence-validator/src/index.js";
+import { validateExperimentEvidence } from "../../../experiments/evidence-validator/src/index.js";
 import { EXP, SHA, T0, AUTH, attemptObs, attest, key, liveJournal, paramsFor, validateLive, digestOf } from "../lib/live.js";
 import { clone, newKey, payloadOf, reseal, signWith, sixtyMinuteTicks, type Row, type TickSpec } from "../lib/journal.js";
 
