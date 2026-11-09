@@ -170,21 +170,14 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     }
   }
 
-  // Start rows for identity resolution: inspect BOTH journalRows and rawParsed
-  const startRowsMap = new Map<number, Record<string, unknown>>();
-  for (const r of journalRows) {
-    if (r.kind === "start") startRowsMap.set(r.seq, r as Record<string, unknown>);
-  }
-  for (const r of rawParsed) {
-    if (r.kind === "start" && !startRowsMap.has(r.seq as number)) {
-      startRowsMap.set(r.seq as number, r);
-    }
-  }
-  const allStartRows = Array.from(startRowsMap.values());
-  const startRow = (allStartRows[0] as unknown as Extract<JournalRow, { kind: "start" }>) ?? undefined;
+  // Start rows for identity resolution
+  const startRows = journalRows.filter((r): r is Extract<JournalRow, { kind: "start" }> => r.kind === "start");
+  const startRow = startRows[0];
+  const rawStartRows = rawParsed.filter((r) => r.kind === "start");
+  const allStartRows: Array<Record<string, unknown>> = [...startRows, ...rawStartRows];
 
   // QA67-M1 / QA75-M2: Identity Resolution & Conflict Detection
-  // 1. Multiple conflicting start rows in journal
+  // 1. Multiple conflicting start rows in journal rows or raw lines
   if (allStartRows.length > 1) {
     const startShas = new Set(allStartRows.map((r) => r.sourceSha).filter(Boolean));
     const startRuns = new Set(allStartRows.map((r) => r.runId).filter(Boolean));
@@ -232,10 +225,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
   // 4. Source SHA conflict detection across inputs
   const definedShas = new Map<string, string>();
-  for (const s of allStartRows) {
-    if (s.sourceSha && typeof s.sourceSha === "string" && /^[a-f0-9]{40}$/.test(s.sourceSha)) {
-      definedShas.set(`journal start seq ${s.seq ?? 1}`, s.sourceSha);
-    }
+  if (startRow?.sourceSha && /^[a-f0-9]{40}$/.test(startRow.sourceSha)) {
+    definedShas.set("journal start", startRow.sourceSha);
   }
   if (input.manifest?.sourceSha && /^[a-f0-9]{40}$/.test(input.manifest.sourceSha)) {
     definedShas.set("manifest", input.manifest.sourceSha);
