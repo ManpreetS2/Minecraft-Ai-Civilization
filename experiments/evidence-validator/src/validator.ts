@@ -14,6 +14,7 @@ import type {
   OverallValidationStatus,
   SimulationMode,
   ValidationReport,
+  WorldBlockChange,
 } from "./types.js";
 import type {
   EventStreamItem,
@@ -21,6 +22,46 @@ import type {
   PersistentFactItem,
   ValidatedManifest,
 } from "./schemas.js";
+
+/** Compare JSON row content, ignoring only root-level hash fields verified from raw lines. */
+function sameJournalRow(raw: Record<string, unknown>, parsed: Record<string, unknown>): boolean {
+  try {
+    return canonicalJournalRow(raw) === canonicalJournalRow(parsed);
+  } catch {
+    // Non-JSON caller values must fail binding rather than normalize into signed JSON.
+    return false;
+  }
+}
+
+function canonicalJournalRow(row: Record<string, unknown>): string {
+  const content = { ...row };
+  delete content.hash;
+  delete content.previousHash;
+  if (content.kind === "action_observation") {
+    // These consumers treat absent collections as empty. Keep that existing API default.
+    for (const key of ["beforeInventory", "afterInventory"]) {
+      if (content[key] === undefined) content[key] = {};
+    }
+    for (const key of ["worldChanges", "authorizedRecipients"]) {
+      if (content[key] === undefined) content[key] = [];
+    }
+  }
+  return JSON.stringify(canonicalJson(content));
+}
+
+function canonicalJson(value: unknown): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (typeof value === "object" && value !== null &&
+      (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([key, entry]) => [key, canonicalJson(entry)]));
+  }
+  throw new Error("Journal row contains a non-JSON value");
+}
 
 export type ValidatorInput = {
   manifest?: ValidatedManifest;
@@ -83,7 +124,7 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
   }
 
   // 3. Process Journal Rows & Resolve Identities
-  const journalRows: JournalRow[] = input.journalRows ?? [];
+  let journalRows: JournalRow[] = input.journalRows ?? [];
   const rawParsed: Array<Record<string, unknown>> = [];
   if (input.rawJournalLines && input.rawJournalLines.length > 0) {
     for (const line of input.rawJournalLines) {
@@ -98,7 +139,7 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
   }
 
   // QA67-M4 / QA75-M2 / QA75-M3: caller-supplied journalRows vs rawJournalLines bidirectional binding
-  if (rawParsed.length > 0 && journalRows.length > 0) {
+  if (rawParsed.length > 0) {
     if (journalRows.length !== rawParsed.length) {
       violations.push({
         code: "RAW_JOURNAL_ROW_MISMATCH",
@@ -109,7 +150,7 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
     for (let i = 0; i < rawParsed.length; i++) {
       const raw = rawParsed[i]!;
-      const row = journalRows.find((p) => p.seq === raw.seq) ?? journalRows[i];
+      const row = journalRows[i];
       if (!row) {
         violations.push({
           code: "RAW_JOURNAL_ROW_MISMATCH",
@@ -122,31 +163,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
       const rowAny = row as unknown as Record<string, unknown>;
 
-      // Check all security-relevant fields for divergence
-      let diverges = false;
-      if (raw.kind !== row.kind || raw.at !== row.at) diverges = true;
-      else if (raw.attemptId !== rowAny.attemptId) diverges = true;
-      else if (raw.action !== rowAny.action) diverges = true;
-      else if (raw.decisionSource !== rowAny.decisionSource) diverges = true;
-      else if (raw.decisionEventId !== rowAny.decisionEventId) diverges = true;
-      else if (raw.expectedItem !== rowAny.expectedItem) diverges = true;
-      else if (raw.range !== rowAny.range) diverges = true;
-      else if (raw.serverGameTick !== rowAny.serverGameTick) diverges = true;
-      else if (raw.measuredTps !== rowAny.measuredTps) diverges = true;
-      else if (raw.durationMs !== rowAny.durationMs) diverges = true;
-      else if (raw.verified !== rowAny.verified) diverges = true;
-      else if (raw.successReported !== rowAny.successReported) diverges = true;
-      else if (raw.sourceSha !== rowAny.sourceSha) diverges = true;
-      else if (raw.runId !== rowAny.runId) diverges = true;
-      else if (raw.experimentId !== rowAny.experimentId) diverges = true;
-      else if (raw.cause !== rowAny.cause) diverges = true;
-      else if (raw.failureCode !== rowAny.failureCode) diverges = true;
-      else if (JSON.stringify(raw.target ?? null) !== JSON.stringify(rowAny.target ?? null)) diverges = true;
-      else if (JSON.stringify(raw.position ?? null) !== JSON.stringify(rowAny.position ?? null)) diverges = true;
-      else if (JSON.stringify(raw.originPosition ?? null) !== JSON.stringify(rowAny.originPosition ?? null)) diverges = true;
-      else if (JSON.stringify(raw.beforeInventory ?? {}) !== JSON.stringify(rowAny.beforeInventory ?? {})) diverges = true;
-      else if (JSON.stringify(raw.afterInventory ?? {}) !== JSON.stringify(rowAny.afterInventory ?? {})) diverges = true;
-      else if (JSON.stringify(raw.worldChanges ?? []) !== JSON.stringify(rowAny.worldChanges ?? [])) diverges = true;
+      // Bind the complete row, including identity, roster, optional and future fields.
+      const diverges = !sameJournalRow(raw, rowAny);
 
       if (diverges) {
         violations.push({
@@ -158,16 +176,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
       }
     }
 
-    for (const row of journalRows) {
-      if (!rawParsed.some((p) => p.seq === row.seq)) {
-        violations.push({
-          code: "RAW_JOURNAL_ROW_MISMATCH",
-          citizenId: "citizenId" in row ? (row.citizenId as string) : undefined,
-          description: `journalRow seq ${row.seq} does not exist in rawJournalLines evidence.`,
-          severity: "ERROR",
-        });
-      }
-    }
+    // Downstream decisions use authenticated raw values, never a divergent caller copy.
+    journalRows = rawParsed as unknown as JournalRow[];
   }
 
   // Start rows for identity resolution
