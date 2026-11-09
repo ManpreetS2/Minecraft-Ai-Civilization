@@ -1,3 +1,4 @@
+import { journalAttemptSchema } from "./schemas.js";
 import { verifyHashChain } from "./hash-chain-verifier.js";
 import { verifySingleAction } from "./action-verifier.js";
 import { auditInformationBoundaries, buildDirectory } from "./information-verifier.js";
@@ -406,6 +407,16 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
   for (const row of journalRows) {
     if (row.kind === "action_attempt") {
+      // Raw rows remain authoritative, but do not bypass the parser's decision-source enum.
+      if (!journalAttemptSchema.shape.decisionSource.safeParse(row.decisionSource).success) {
+        violations.push({
+          code: "INVALID_ACTION_DECISION_SOURCE",
+          citizenId: row.citizenId,
+          description: "Signed action_attempt has an unsupported decisionSource.",
+          severity: "ERROR",
+        });
+        continue;
+      }
       if (seenAttemptIds.has(row.attemptId)) {
         violations.push({
           code: "DUPLICATE_ATTEMPT_ID",

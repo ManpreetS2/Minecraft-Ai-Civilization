@@ -120,10 +120,11 @@ describe("library API (validateExperimentEvidence): precedence of conflicting in
     console.log("LIB no source identity -> report.sourceSha =", r.sourceSha);
     expect(r.sourceSha).toMatch(/^[a-f0-9]{40}$/);
   });
-  it("a missing journal 'start' row with caller identity: report adopts caller identity without cross-check (informational)", () => {
+  it("an omitted parsed start row cannot replace signed source identity with caller identity", () => {
     const rows = (j.rows as Row[]).filter((r) => r.kind !== "start");
     const r = validateExperimentEvidence({ rawJournalLines: j.lines, journalRows: rows as never, sourceSha: B, runId: "r" } as never);
-    expect(r.sourceSha).toBe(B);
+    expect(r.sourceSha).toBe(A);
+    expect(codes(r)).toContain("RAW_JOURNAL_ROW_MISMATCH");
   });
 });
 

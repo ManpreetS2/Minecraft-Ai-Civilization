@@ -132,13 +132,13 @@ describe("C. residual bypass probes (signed, genuine raw lines; caller-controlle
     expect(real(honest)).toBe(false);
     expect(real(forged)).toBe(false);
   });
-  it("rewriting an attempt's citizenId in the parsed rows (raw says ghost) is detected — incidentally, by inventory continuity, not by the raw-row binding", () => {
+  it("rewriting an attempt's citizenId is explicitly rejected by the raw-row binding", () => {
     const j = liveJournal({ extra: ghost });
     const rows = clone(j.rows).map((x) => ((x as { citizenId?: string }).citizenId === "ghost" ? ({ ...x, citizenId: "gpt_atlas" } as Row) : x));
     const r = validateLive({ ...j, rows }, attest(paramsFor(j)));
     console.log("REWRITE_CITIZEN status=", r.overallStatus, "codes=", codes(r).join(","));
     expect(codes(r).length).toBeGreaterThan(0);
-    expect(codes(r)).not.toContain("RAW_JOURNAL_ROW_MISMATCH"); // the binding itself does not compare citizenId
+    expect(codes(r)).toContain("RAW_JOURNAL_ROW_MISMATCH");
   });
   it("[QA75-M3] a failed 'move' (raw ending position 40 blocks from the target) cannot be turned into a VERIFIED move by editing the parsed position", () => {
     const move = [{ kind: "action_attempt", citizenId: "gpt_atlas", attemptId: "m1", action: "move", decisionSource: "planner", decisionEventId: "dm", target: { x: 10, y: 64, z: 10 }, range: 1 },
