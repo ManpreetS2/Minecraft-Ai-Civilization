@@ -31,6 +31,7 @@ export class PaidRequestGate {
   private taken = 0;
   private denied = 0;
   private revokedFor: string | undefined;
+  private readonly abortController = new AbortController();
 
   private constructor(
     private readonly approval: PaidRequestApproval | undefined,
@@ -84,9 +85,17 @@ export class PaidRequestGate {
     return undefined;
   }
 
+  /** Abort signal that fires immediately when revoke() is called. */
+  get signal(): AbortSignal {
+    return this.abortController.signal;
+  }
+
   /** Permanent for this gate. Use it when a run is stopped or something looks wrong. */
   revoke(reason: string): void {
     this.revokedFor ??= reason;
+    if (!this.abortController.signal.aborted) {
+      this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
+    }
   }
 
   get snapshot(): PaidRequestGateSnapshot {
@@ -100,6 +109,21 @@ export class PaidRequestGate {
       revokedFor: this.revokedFor,
     };
   }
+}
+
+/**
+ * Only an OpenAI Platform API key may authenticate these requests.
+ * Browser session tokens or JWTs (such as ChatGPT subscription session tokens starting with 'eyJ'),
+ * session IDs ('sess-'), Claude keys ('sk-ant-'), or non-API tokens are rejected before any network use.
+ */
+export function isOpenAiApiKeyFormat(value: string | undefined): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed !== value) return false;
+  if (trimmed.startsWith("eyJ")) return false;
+  if (trimmed.startsWith("sess-")) return false;
+  if (trimmed.startsWith("sk-ant-")) return false;
+  return /^sk-[a-zA-Z0-9_-]{3,}$/.test(trimmed);
 }
 
 /**

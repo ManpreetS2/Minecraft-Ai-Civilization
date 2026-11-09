@@ -7,6 +7,7 @@ import {
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
 import { formatPrompt } from "./ollama.js";
+import { type PaidRequestGate } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecisionForLogging } from "./schema.js";
 
@@ -23,6 +24,8 @@ export type OpenAiResponsesConfig = {
   maxInputTokens?: number;
   maxOutputTokens: number;
   maxRetries: number;
+  /** Optional reasoning effort for reasoning-capable models (e.g. gpt-6-luna). */
+  effort?: "low" | "medium" | "high";
   /** First wait between attempts when the API gives no Retry-After. It doubles each attempt. Default 500. */
   retryBaseDelayMs?: number;
   /** Longest backoff wait when the API gives no Retry-After. Default 8000. */
@@ -32,6 +35,8 @@ export type OpenAiResponsesConfig = {
   budget: CloudBudget;
   ledger?: CloudDecisionLedger;
   fetchImpl?: FetchLike;
+  /** Optional owner approval gate for unified emergency stop and spending control. */
+  gate?: PaidRequestGate;
   /** Optional run/trigger label for records. */
   defaultTrigger?: string;
 };
@@ -204,6 +209,15 @@ export class OpenAiResponsesProvider implements CognitionProvider {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const deadlineMs = startedMs + timeoutMs;
 
+    const abortOnRevoke = () => controller.abort();
+    if (this.config.gate) {
+      if (this.config.gate.signal.aborted) {
+        controller.abort();
+      } else {
+        this.config.gate.signal.addEventListener("abort", abortOnRevoke, { once: true });
+      }
+    }
+
     let lastStatus: number | undefined;
     let attempt = 0;
     const settlement: RequestSettlement = { unverifiedHoldUsd: 0 };
@@ -213,6 +227,12 @@ export class OpenAiResponsesProvider implements CognitionProvider {
         attempt += 1;
         let attemptSent = false;
         try {
+          if (this.config.gate) {
+            const refusal = this.config.gate.take();
+            if (refusal) {
+              throw new Error(`OpenAI request not sent: ${refusal}`);
+            }
+          }
           if (controller.signal.aborted || this.closed) {
             throw new Error("OpenAI request cancelled");
           }
@@ -297,6 +317,9 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       }
       throw new Error("OpenAI retry exhaustion");
     } finally {
+      if (this.config.gate) {
+        this.config.gate.signal.removeEventListener("abort", abortOnRevoke);
+      }
       clearTimeout(timer);
       this.inflight.delete(controller);
     }
@@ -320,7 +343,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
   }
 
   private buildRequestBody(prompt: CognitionPrompt): string {
-    return JSON.stringify({
+    const body: Record<string, unknown> = {
       model: this.config.model,
       store: false,
       // Without this, a project default of flex or priority could change the price of a request the bound assumed.
@@ -344,7 +367,11 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           schema: DECISION_JSON_SCHEMA,
         },
       },
-    });
+    };
+    if (this.config.effort) {
+      body.reasoning = { effort: this.config.effort };
+    }
+    return JSON.stringify(body);
   }
 
   private async requestOnce(requestBody: string, signal: AbortSignal): Promise<Response> {
@@ -398,6 +425,17 @@ export class OpenAiResponsesProvider implements CognitionProvider {
     if (tier !== undefined && tier !== null && tier !== STANDARD_SERVICE_TIER) {
       // Flex bills below and priority above the modeled rate, so the cost of this call cannot be bounded.
       throw closeForUnknownUsage(`response used non-standard service tier '${safeToken(tier) ?? "unrecognized"}'`);
+    }
+    const reportedModel = typeof (payload as { model?: unknown } | null)?.model === "string"
+      ? (payload as { model: string }).model
+      : undefined;
+    if (reportedModel !== undefined) {
+      const isSameOrSnapshot =
+        reportedModel === this.config.model ||
+        reportedModel.startsWith(`${this.config.model}-`);
+      if (!isSameOrSnapshot) {
+        throw closeForUnknownUsage(`was served by a different model than requested: '${reportedModel}'`);
+      }
     }
     const usage = readUsage(payload, this.config.model);
     if (usage === "missing") {

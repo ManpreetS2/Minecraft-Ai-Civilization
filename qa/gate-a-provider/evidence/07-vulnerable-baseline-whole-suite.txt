@@ -1,0 +1,529 @@
+
+ RUN  v3.2.7 <scratch>/wt/gate
+
+(node:20956) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:20959) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:20957) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:20958) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > the network block is real (control) > a raw TCP connect attempt is refused by the repo's guard and recorded, so 'zero real traffic' in this suite is not vacuous 8ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > routing and credential isolation > both families only ever talk to their official origin, even with hostile provider env vars set; no env value leaks into any request 3517ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > death: a late reply is discarded BUT STILL BILLED; no decision is applied or recorded 3411ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > when the approval names a different run, NEITHER citizen sends a paid request 3492ms
+   → expected [ { timestamp: 1794265142350, …(5) } ] to have a length of +0 but got 1
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > 20 interleaved concurrent decisions: every citizen total equals the independently recomputed sum, and experiment == sum of citizens 3942ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > routing and credential isolation > each citizen's credential goes ONLY to its own family; neither key appears in the other's headers or either body 3051ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > when the approval variable is absent, neither citizen sends (default deny) 3054ms
+   → expected 1 to be +0 // Object.is equality
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > disconnect: in-flight reply discarded + billed; suspended citizen makes NO provider request; CitizenSpawned resumes it 3162ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > both citizens are genuinely IN FLIGHT at the same time (gate.inFlight === 2) and finish independently 3047ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > routing and credential isolation > ANTHROPIC_CUSTOM_HEADERS set in the environment makes the Claude transport refuse to send (documented SDK header injection) 3045ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > the owner-approval gate counts EVERY paid attempt from EITHER family (1 GPT + 1 Claude request => 2 taken) 3066ms
+   → expected 1 to be 2 // Object.is equality
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > kick is handled like a disconnect (suspend, then resume on spawn) 3076ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > a slow GPT reply does not delay Claude's completed decision (measured) 3045ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > routing and credential isolation > a prompt addressed to the wrong citizen is refused by the session and never reaches a provider 3019ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > each refused attempt is recorded by the gate, not silently skipped (denied counter advances for GPT too) 3051ms
+   → expected 1 to be greater than or equal to 2
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > disconnecting one citizen never suspends or cancels the other 3053ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > per-citizen limits are independent: GPT exhausting ITS OWN request/spend cap does not stop Claude 3102ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > routing and credential isolation > a second decision on the same citizen while one is in flight is rejected BUSY and costs nothing 3022ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > Claude: subscription OAuth (sk-ant-oat), admin (sk-ant-admin) and arbitrary tokens are refused before any network use 2ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > Claude: the transport sends nothing unless the owner-approval gate allows it (denyAll, wrong run id, expired, revoked) 3ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > [CHARACTERISATION] the OpenAI path has NO key-format check: a ChatGPT-style JWT / session token is accepted and sent as the Bearer credential 4ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > [GAP-LOW] the OpenAI path should refuse non-API-key credentials the way the Claude path refuses OAuth/admin tokens 25ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > [CHARACTERISATION] the OpenAI path is not consulted by the owner-approval gate: a GPT citizen sends with CIV_APPROVE_PAID_RUN unset and no approval record 4ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > control: with a valid approval both citizens send 3052ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > ZOMBIE request: a reply that ignores cancellation cannot overlap a new decision and cannot steer the citizen; the NEXT decision still applies 3137ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > a refused admission (concurrency) consumes no request and reserves nothing 3037ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > [CHARACTERISATION] gate.revoke() (the checklist's 'emergency stop') stops Claude but NOT the GPT citizen, which keeps spending 3039ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > revoked before the first request: no paid request leaves the process 3048ms
+   → expected [ { timestamp: 1794265157718, …(5) } ] to have a length of +0 but got 1
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > gpt: cancellation that IS honoured by the transport leaves a billable-unknown HOLD (not a refund, not spend) 3031ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > Claude cache-token usage is charged at least at its real rate (cache write 1.25x input, cache read >= 1x here) 3037ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > [GAP-MED] after gate.revoke(), NO paid request may leave the process, for any citizen 3046ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > revoked after a successful round: the NEXT round sends nothing from either citizen 3086ms
+   → expected [ …(2) ] to have a length of 1 but got 2
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > claude: cancellation that IS honoured by the transport leaves a billable-unknown HOLD (not a refund, not spend) 3040ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > [LATENT, config-dependent] Haiku's price rises 5x above a 100K-token prompt, but a citizen may be configured with maxInputTokens above 100K 3041ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > the REAL stop path (manager.stop -> registry.closeAll) does stop both citizens 3044ms
+ ✓ qa/gate-a-provider/test/routing-auth-network.test.ts > credential policy actually enforced in code (vs what the docs claim) > the Claude gate's own request ceiling (PaidRequestGate.maxRequests) is enforced independently of the budget gate 16ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > gpt: a retry already in progress is NOT sent once the gate is revoked 3040ms
+   → expected [ …(4) ] to have a length of 1 but got 4
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: usage object missing -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3067ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > claude: a retry already in progress is NOT sent once the gate is revoked 3036ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > restart with the SAME run id restores identity, spend, request count and holds for BOTH citizens 6065ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: negative token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3062ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > after revoke the stop is visible to the operator: denials are counted for GPT as well as Claude 3042ms
+   → expected 1 to be greater than or equal to 2
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: fractional token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3065ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > control: manager.stop() halts both citizens (the real stop path) 3038ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > CRASH mid-request: the persisted in-flight reservation becomes an unverified hold after restart, and the request count survives 6041ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: string token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3064ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: 200 with an unreadable (non-JSON) body -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3062ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > restart under a NEW run id either is refused or carries the prior spend, requests and holds forward 6067ms
+   → expected 0 to be greater than or equal to 2
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > a budget CLOSURE (unknown usage) survives restart: no request is sent after the process comes back 6085ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: usage object missing -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3066ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > changing a citizen's model between restarts is refused (a silent change would corrupt the experiment) 3026ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: negative token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3062ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > a CORRUPT session file fails closed (construction throws) instead of silently resetting spend to zero 3026ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > the run's request ceiling still binds after a restart under a new run id: total paid requests across both runs never exceed it 6088ms
+   → expected 4 to be less than or equal to 2
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: fractional token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3061ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: string token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3063ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > [CHARACTERISATION - operational risk] restarting under a DIFFERENT run id silently resets spend, request count and holds to zero 6058ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: 200 with an unreadable (non-JSON) body -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free 3063ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > a spend allowance consumed under run A is not available again under run B 9226ms
+   → expected 2 to be less than or equal to 1
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: wrong response model (silent provider/model swap) -> fail-closed with a hold 3043ms
+ ✓ qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > memory stays per citizen across a restart in BOTH directions (GPT's never reaches Claude, Claude's never reaches GPT) 6066ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: non-standard service tier / speed in usage -> fail-closed (price table would not apply) 3040ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > control: restart under the SAME run id carries spend, requests and holds 6354ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage 3036ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > zero requests were sent, yet the heuristic did decide (precondition, passes) 3081ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage 3038ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > the stored LLMDecisionMade provider is not a paid provider 3065ms
+   → expected [ 'openai-responses', …(1) ] to not include 'anthropic-messages'
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > the stored provider AGREES with the registry's own evidence for the same citizen 3066ms
+   → expected 'anthropic-messages' to be 'heuristic' // Object.is equality
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: stop_reason 'refusal' and 'max_tokens' replies are billed (usage known) and applied as failures, not decisions 6084ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > a wire-accurate Responses body WITHOUT the SDK-only `output_text` field decodes (reads output[].content[]) 8233ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > control: a genuinely paid decision is stored under its paid provider 8467ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > a wire-accurate Messages body with an adaptive-thinking block BEFORE the text block decodes 3039ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > control: a LLMSkipped event for a paid attempt that really failed (5xx) still names the paid provider, because that provider was tried 3041ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the registry accepts a gpt-6-luna citizen (with a reasoning effort) and has a price for it 9ms
+   → expected [Function] to not throw an error but 'Error: citizen gpt-a: \'gpt-6-luna\' …' was thrown
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-6-luna has its OWN documented price ($0.10 in / $0.50 out per 1M), not gpt-4o-mini's ($0.15 / $0.60) 5ms
+   → No configured price for model 'gpt-6-luna'
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > control: a model with no configured price is refused at assignment (cost cannot be bounded) 8ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the request body is valid for a reasoning model: model, explicit reasoning.effort, strict json_schema, store:false, bounded output, no temperature 8ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a wire-accurate reply (reasoning item BEFORE the message, reasoning tokens inside output_tokens) decodes and is priced at luna's rate 7ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply cut off DURING reasoning (status incomplete, no message item) is billed, makes no decision, keeps the run open, and is not retried 6ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: 5xx is retried exactly maxRetries times; every attempt is counted and each failed 5xx is a HOLD 9948ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the same incomplete reply on the currently allowlisted gpt-4o-mini is also billed, not retried, and makes no decision (control) 9894ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'flex' (price not modelled) fails closed with a hold 16ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'priority' (price not modelled) fails closed with a hold 14ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'scale' (price not modelled) fails closed with a hold 7ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a prompt over luna's 272K-token tier is refused at assignment OR priced at the tier (2x input, 1.5x output); never at the base rate 11ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > cached input is never priced BELOW its documented rate (spend is an upper bound of the true cost) 7ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-6-luna assigned but a different model (gpt-4o-mini) reports having served the call: fail closed, do NOT price it at luna's rate 26ms
+   → citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: maxRequestsPerRun is enforced MID-decision: the retry that would exceed it is never sent 3056ms
+ × qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-4o-mini assigned but a successor reports having served the call (alias retargeted after shutdown): fail closed, do NOT reuse the deprecated model's price 3143ms
+   → expected false to be true // Object.is equality
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: a retry-after longer than the remaining deadline is NOT waited for or retried 3046ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > control: a dated snapshot of the SAME assigned alias (gpt-4o-mini-2024-07-18) is accepted and priced normally 3043ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > control: Claude already refuses a reply from a different model (the behaviour the OpenAI path should match) 3057ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: a hang is cut off at ~timeoutMs, ONE attempt, hold kept, and retries share the same deadline 3276ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: 503 then a hang: the whole decision (both attempts) still ends at the single deadline 3442ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: 400 (request rejected) is not retried and is not held as billable 3062ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > gpt: an error body that echoes the API key / private memory never reaches events or evidence 3047ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: 5xx is retried exactly maxRetries times; every attempt is counted and each failed 5xx is a HOLD 3043ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: maxRequestsPerRun is enforced MID-decision: the retry that would exceed it is never sent 3042ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: a retry-after longer than the remaining deadline is NOT waited for or retried 3045ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: a hang is cut off at ~timeoutMs, ONE attempt, hold kept, and retries share the same deadline 3275ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: 503 then a hang: the whole decision (both attempts) still ends at the single deadline 3427ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: 400 (request rejected) is not retried and is not held as billable 3046ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > claude: an error body that echoes the API key / private memory never reaches events or evidence 3044ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > retry and timeout boundaries > 429 with retry-after retries once and the first attempt is NOT held (the request was not processed) 4037ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > attribution of heuristic fallbacks > the REGISTRY evidence labels a heuristic fallback as heuristic, family kept, with no tokens or cost attached to it 3037ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > attribution of heuristic fallbacks > [DEFECT FALLBACK-ATTRIBUTION-1] the PERSISTED LLMDecisionMade event must not name a paid provider for a heuristic decision 3101ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > attribution of heuristic fallbacks > [CHARACTERISATION of FALLBACK-ATTRIBUTION-1] with ZERO provider requests sent, the stored decisions are labelled with the paid providers 3072ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > attribution of heuristic fallbacks > a fallback decision does not increment the paid session's decision count or consume any request 3042ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > attribution of heuristic fallbacks > no cross-family fallback ever: GPT refused for budget never reaches Claude's transport (and vice versa) 3047ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts > attribution of heuristic fallbacks > a transport failure (5xx) with a heuristic fallback configured is NOT silently replaced by the heuristic 3041ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 25 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > when the approval names a different run, NEITHER citizen sends a paid request
+AssertionError: expected [ { timestamp: 1794265142350, …(5) } ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:45:37
+     43|     await h.tickBoth();
+     44|     expect(h.claudeTransport.calls).toHaveLength(0); // control: alrea…
+     45|     expect(h.openaiTransport.calls).toHaveLength(0);
+       |                                     ^
+     46|     expect(h.decisions()).toHaveLength(0);
+     47|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > when the approval variable is absent, neither citizen sends (default deny)
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:54:26
+     52|     h.claudeTransport.setResponder(() => ({ rawBody: claudeWire() }));
+     53|     await h.tickBoth();
+     54|     expect(paidCalls(h)).toBe(0);
+       |                          ^
+     55|   });
+     56| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > the owner-approval gate counts EVERY paid attempt from EITHER family (1 GPT + 1 Claude request => 2 taken)
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:63:43
+     61|     await h.tickBoth();
+     62|     expect(paidCalls(h)).toBe(2);
+     63|     expect(h.gate.snapshot.requestsTaken).toBe(2);
+       |                                           ^
+     64|   });
+     65| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > each refused attempt is recorded by the gate, not silently skipped (denied counter advances for GPT too)
+AssertionError: expected 1 to be greater than or equal to 2
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:69:36
+     67|     const h = await ready({ envOverrides: { [PAID_RUN_APPROVAL_ENV]: "…
+     68|     await h.tickBoth();
+     69|     expect(h.gate.snapshot.denied).toBeGreaterThanOrEqual(2);
+       |                                    ^
+     70|   });
+     71| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > revoked before the first request: no paid request leaves the process
+AssertionError: expected [ { timestamp: 1794265157718, …(5) } ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:90:37
+     88|     await h.tickBoth();
+     89|     expect(h.claudeTransport.calls).toHaveLength(0);
+     90|     expect(h.openaiTransport.calls).toHaveLength(0);
+       |                                     ^
+     91|   });
+     92| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > revoked after a successful round: the NEXT round sends nothing from either citizen
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:101:37
+     99|     h.gate.revoke("operator emergency stop");
+    100|     await h.tickBoth();
+    101|     expect(h.openaiTransport.calls).toHaveLength(1);
+       |                                     ^
+    102|     expect(h.claudeTransport.calls).toHaveLength(1);
+    103|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > gpt: a retry already in progress is NOT sent once the gate is revoked
+AssertionError: expected [ …(4) ] to have a length of 1 but got 4
+
+- Expected
++ Received
+
+- 1
++ 4
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:110:30
+    108|       tr(h, f).setResponder(() => { h.gate.revoke("operator emergency …
+    109|       await h.tickCitizen(ID[f]);
+    110|       expect(tr(h, f).calls).toHaveLength(1); // the first attempt was…
+       |                              ^
+    111|     });
+    112|   }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > after revoke the stop is visible to the operator: denials are counted for GPT as well as Claude
+AssertionError: expected 1 to be greater than or equal to 2
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:118:36
+    116|     h.gate.revoke("operator emergency stop");
+    117|     await h.tickBoth();
+    118|     expect(h.gate.snapshot.denied).toBeGreaterThanOrEqual(2);
+       |                                    ^
+    119|     expect(h.gate.snapshot.revokedFor).toBe("operator emergency stop");
+    120|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > restart under a NEW run id either is refused or carries the prior spend, requests and holds forward
+AssertionError: expected 0 to be greater than or equal to 2
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:154:46
+    152|     } catch (error) { refused = true; expect(String(error)).toMatch(/r…
+    153|     if (!refused) {
+    154|       expect(after!.experiment.requestsUsed).toBeGreaterThanOrEqual(be…
+       |                                              ^
+    155|       expect(after!.experiment.spendUsd).toBeGreaterThanOrEqual(before…
+    156|       expect(after!.citizens["gpt-a"]!.estimatedSpendUsd).toBeGreaterT…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > the run's request ceiling still binds after a restart under a new run id: total paid requests across both runs never exceed it
+AssertionError: expected 4 to be less than or equal to 2
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:172:19
+    170|       total += h2.openaiTransport.calls.length + h2.claudeTransport.ca…
+    171|     } catch (error) { expect(String(error)).toMatch(/run|session|resum…
+    172|     expect(total).toBeLessThanOrEqual(2);
+       |                   ^
+    173|   });
+    174| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > a spend allowance consumed under run A is not available again under run B
+AssertionError: expected 2 to be less than or equal to 1
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:205:18
+    203|       sent = h2.openaiTransport.calls.length;
+    204|     } catch (error) { expect(String(error)).toMatch(/run|session|resum…
+    205|     expect(sent).toBeLessThanOrEqual(1); // carried: one more fits. Re…
+       |                  ^
+    206|   });
+    207| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > the stored LLMDecisionMade provider is not a paid provider
+AssertionError: expected [ 'openai-responses', …(1) ] to not include 'anthropic-messages'
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:236:53
+    234|   it("the stored LLMDecisionMade provider is not a paid provider", asy…
+    235|     const h = await heuristicRun();
+    236|     for (const d of h.decisions()) expect(PAID).not.toContain(d.provid…
+       |                                                     ^
+    237|   });
+    238| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > the stored provider AGREES with the registry's own evidence for the same citizen
+AssertionError: expected 'anthropic-messages' to be 'heuristic' // Object.is equality
+
+Expected: "heuristic"
+Received: "anthropic-messages"
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:244:26
+    242|     for (const d of h.decisions()) {
+    243|       const decidedBy = evidence.filter((e) => e.citizenId === d.citiz…
+    244|       expect(d.provider).toBe(decidedBy);
+       |                          ^
+    245|     }
+    246|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the registry accepts a gpt-6-luna citizen (with a reasoning effort) and has a price for it
+AssertionError: expected [Function] to not throw an error but 'Error: citizen gpt-a: \'gpt-6-luna\' …' was thrown
+
+- Expected: 
+undefined
+
++ Received: 
+"Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model"
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:287:71
+    285| describe("RR-5 gpt-6-luna wire compatibility and pricing", () => {
+    286|   it("the registry accepts a gpt-6-luna citizen (with a reasoning effo…
+    287|     expect(() => makeHarness({ assignments: lunaAssignments() })).not.…
+       |                                                                       ^
+    288|   });
+    289| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-6-luna has its OWN documented price ($0.10 in / $0.50 out per 1M), not gpt-4o-mini's ($0.15 / $0.60)
+Error: No configured price for model 'gpt-6-luna'
+ ❯ estimateCloudCostUsd packages/cognition/src/cloud-prices.ts:78:11
+     76|   const price = priceForModel(params.model);
+     77|   if (!price) {
+     78|     throw new Error(`No configured price for model '${params.model}'`);
+       |           ^
+     79|   }
+     80|   return Number(rawCostUsd(price, params.inputTokens, params.outputTok…
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:291:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the request body is valid for a reasoning model: model, explicit reasoning.effort, strict json_schema, store:false, bounded output, no temperature
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:300:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a wire-accurate reply (reasoning item BEFORE the message, reasoning tokens inside output_tokens) decodes and is priced at luna's rate
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:313:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply cut off DURING reasoning (status incomplete, no message item) is billed, makes no decision, keeps the run open, and is not retried
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:325:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'flex' (price not modelled) fails closed with a hold
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'priority' (price not modelled) fails closed with a hold
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'scale' (price not modelled) fails closed with a hold
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:347:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a prompt over luna's 272K-token tier is refused at assignment OR priced at the tier (2x input, 1.5x output); never at the base rate
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:356:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > cached input is never priced BELOW its documented rate (spend is an upper bound of the true cost)
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:370:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-6-luna assigned but a different model (gpt-4o-mini) reports having served the call: fail closed, do NOT price it at luna's rate
+Error: citizen gpt-a: 'gpt-6-luna' is not an allowed gpt model
+ ❯ assertAssignment packages/cognition/src/routing/citizen-registry.ts:433:23
+    431|   const { citizenId, family, model } = assignment;
+    432|   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : fam…
+    433|   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is n…
+       |                       ^
+    434|   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId…
+    435|   if (family === "gpt" && assignment.effort) {
+ ❯ new CitizenProviderRegistry packages/cognition/src/routing/citizen-registry.ts:304:7
+ ❯ new GateAOfflineHarness experiments/gate-a-provider-readiness/src/provider-harness.ts:149:21
+ ❯ makeHarness qa/gate-a-provider/test/support.ts:68:13
+ ❯ ready qa/gate-a-provider/test/support.ts:73:13
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:379:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/25]⎯
+
+ FAIL  qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-4o-mini assigned but a successor reports having served the call (alias retargeted after shutdown): fail closed, do NOT reuse the deprecated model's price
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider/test/live-readiness-regressions.test.ts:391:55
+    389|     h.openaiTransport.setResponder(() => ({ rawBody: openaiWire({ mode…
+    390|     await h.tickCitizen("gpt-a");
+    391|     expect(h.registry.accounting().experiment.closed).toBe(true);
+       |                                                       ^
+    392|     expect(h.registry.accounting().citizens["gpt-a"]!.estimatedSpendUs…
+    393|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/25]⎯
+
+
+ Test Files  1 failed | 3 passed (4)
+      Tests  25 failed | 85 passed (110)
+   Start at  14:58:51
+   Duration  163.13s (transform 4.66s, setup 728ms, collect 22.40s, tests 340.43s, environment 1ms, prepare 1.55s)
+

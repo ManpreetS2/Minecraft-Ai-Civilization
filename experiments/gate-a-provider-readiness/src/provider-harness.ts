@@ -149,6 +149,7 @@ export class GateAOfflineHarness {
     this.registry = new CitizenProviderRegistry({
       runId: this.runId,
       assignments: this.assignments,
+      gate: this.gate,
       experiment: {
         maxConcurrency: options.maxConcurrency ?? 4,
         maxRequestsPerRun: options.maxRequestsPerRun ?? 100,

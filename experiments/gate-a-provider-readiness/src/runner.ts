@@ -983,7 +983,7 @@ export async function runAllVerificationScenarios(): Promise<{
     section: "unverified_live",
     title: "Live Paper server physical survival mechanics",
     status: "NOT PROVEN",
-    details: "Offline harness uses verified mock bodies. Real Mineflayer bot connection to Paper 1.21.6 build #48 required for live survival trial.",
+    details: "Offline harness uses verified mock bodies. Real Mineflayer bot connection to Paper 1.21.11 required for live survival trial.",
   });
 
   const passed = results.filter((r) => r.status === "PASS").length;

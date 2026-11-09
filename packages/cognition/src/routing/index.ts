@@ -48,6 +48,7 @@ export {
 } from "./preflight.js";
 export {
   isClaudeApiKeyFormat,
+  isOpenAiApiKeyFormat,
   PAID_RUN_APPROVAL_ENV,
   PaidRequestGate,
   type PaidRequestApproval,

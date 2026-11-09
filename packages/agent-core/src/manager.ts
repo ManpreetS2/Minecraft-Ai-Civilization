@@ -607,8 +607,18 @@ export class AgentManager {
         .then((decision) => {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
+          const providerName =
+            (decision as { decidedBy?: string }).decidedBy ??
+            (cognition as { lastDecidedBy?: string }).lastDecidedBy ??
+            cognition.name;
           if ((citizen.llmEpoch ?? 0) !== epoch) {
-            this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it stopped applying", provider: cognition.name }, citizen.record.id));
+            this.emitIfLive(
+              createEvent(
+                "LLMSkipped",
+                { error: "decision arrived after it stopped applying", provider: providerName },
+                citizen.record.id,
+              ),
+            );
             return;
           }
           citizen.pendingLlm = decision;
@@ -626,7 +636,7 @@ export class AgentManager {
           this.emitIfLive(
             createEvent(
               "LLMDecisionMade",
-              { goal: decision.goal, reason: decision.reason, provider: cognition.name },
+              { goal: decision.goal, reason: decision.reason, provider: providerName },
               citizen.record.id,
             ),
           );

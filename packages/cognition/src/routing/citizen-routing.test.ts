@@ -507,13 +507,13 @@ describe("identity across membership changes, death and restart", () => {
       await expect(restarted.registry.providerFor("gpt-a").decide(promptFor("gpt-a"))).resolves.toBeDefined();
     });
 
-    it("a new run is not closed by a fault in an earlier run", async () => {
+    it("a new run carries forward a cost-safety closure from an earlier run in the same store", async () => {
       const store = createInMemoryCitizenSessionStore();
       const first = offlineRegistry({ store, script: () => ({ usage: null }) });
       await first.registry.providerFor("gpt-a").decide(promptFor("gpt-a")).catch(() => undefined);
       const next = offlineRegistry({ store, runId: "second-run" });
-      expect(next.registry.accounting().experiment.closed).toBe(false);
-      expect(store.load("gpt-a")!.experimentClosedReason).toBeUndefined();
+      expect(next.registry.accounting().experiment.closed).toBe(true);
+      expect(store.load("gpt-a")!.experimentClosedReason).toBeDefined();
     });
 
     it("a malformed stored closure stops startup rather than reopening the run", async () => {
@@ -524,13 +524,13 @@ describe("identity across membership changes, death and restart", () => {
     });
   });
 
-  it("a new run gets new sessions and starts its accounting fresh", async () => {
+  it("a new run gets new sessions and carries its accounting forward", async () => {
     const store = createInMemoryCitizenSessionStore();
     const first = offlineRegistry({ store });
     await first.registry.providerFor("gpt-a").decide(promptFor("gpt-a", ["PRIOR-RUN-SECRET"]));
     const next = offlineRegistry({ store, runId: "second-run" });
     expect(next.registry.providerFor("gpt-a").sessionId).not.toBe(first.registry.providerFor("gpt-a").sessionId);
-    expect(next.registry.accounting().citizens["gpt-a"]!.requests).toBe(0);
+    expect(next.registry.accounting().citizens["gpt-a"]!.requests).toBe(1);
     await next.registry.providerFor("gpt-a").decide(promptFor("gpt-a"));
     expect(next.openai.calls.map((c) => c.body).join()).not.toContain("PRIOR-RUN-SECRET");
   });

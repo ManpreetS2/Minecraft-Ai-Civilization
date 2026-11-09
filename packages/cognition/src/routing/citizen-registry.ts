@@ -13,6 +13,7 @@ import {
   type CitizenBudgetLimits,
 } from "./citizen-budget.js";
 import { ClaudeMessagesProvider, type ClaudeEffort, type ClaudeMessagesTransport } from "./claude-messages.js";
+import { PaidRequestGate, type PaidRequestApproval } from "./paid-request-gate.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -96,13 +97,28 @@ export type CitizenSessionRecord = {
   experimentClosedReason?: string;
 };
 
+export type BudgetEnvelopeRecord = {
+  schemaVersion: 1;
+  spendAllowanceUsd: number;
+  maxRequests: number;
+  spendUsd: number;
+  heldUsd: number;
+  requestsUsed: number;
+  closedReason?: string;
+  lastRunId: string;
+  updatedAt: string;
+};
+
 export type CitizenSessionStore = {
   load(citizenId: string): CitizenSessionRecord | undefined;
   save(record: CitizenSessionRecord): void;
+  loadEnvelope?(): BudgetEnvelopeRecord | undefined;
+  saveEnvelope?(envelope: BudgetEnvelopeRecord): void;
 };
 
 export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
   const records = new Map<string, string>();
+  let envelope: BudgetEnvelopeRecord | undefined;
   return {
     load: (citizenId) => {
       const raw = records.get(citizenId);
@@ -111,19 +127,40 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
     save: (record) => {
       records.set(record.citizenId, JSON.stringify(record));
     },
+    loadEnvelope: () => (envelope ? { ...envelope } : undefined),
+    saveEnvelope: (env) => {
+      envelope = { ...env };
+    },
   };
 }
 
 /** One JSON file, replaced atomically, so a crash leaves the previous complete state. */
 export function createJsonFileCitizenSessionStore(filePath: string): CitizenSessionStore {
-  const read = (): Record<string, CitizenSessionRecord> =>
-    existsSync(filePath) ? (JSON.parse(readFileSync(filePath, "utf8")) as Record<string, CitizenSessionRecord>) : {};
+  const read = (): { records: Record<string, CitizenSessionRecord>; envelope?: BudgetEnvelopeRecord } => {
+    if (!existsSync(filePath)) return { records: {} };
+    const raw = readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const envelope = parsed.__envelope__ as BudgetEnvelopeRecord | undefined;
+    const records = { ...parsed } as Record<string, CitizenSessionRecord>;
+    delete (records as Record<string, unknown>).__envelope__;
+    return { records, envelope };
+  };
   return {
-    load: (citizenId) => read()[citizenId],
+    load: (citizenId) => read().records[citizenId],
     save: (record) => {
       mkdirSync(dirname(filePath), { recursive: true });
-      const all = read();
-      all[record.citizenId] = record;
+      const current = read();
+      const all: Record<string, unknown> = { ...current.records, [record.citizenId]: record };
+      if (current.envelope) all.__envelope__ = current.envelope;
+      const temp = `${filePath}.tmp`;
+      writeFileSync(temp, JSON.stringify(all, null, 2));
+      renameSync(temp, filePath);
+    },
+    loadEnvelope: () => read().envelope,
+    saveEnvelope: (envelope) => {
+      mkdirSync(dirname(filePath), { recursive: true });
+      const current = read();
+      const all: Record<string, unknown> = { ...current.records, __envelope__: envelope };
       const temp = `${filePath}.tmp`;
       writeFileSync(temp, JSON.stringify(all, null, 2));
       renameSync(temp, filePath);
@@ -148,6 +185,9 @@ export type CitizenRegistryOptions = {
   onEvidence?: (entry: DecisionEvidence) => void;
   ids?: () => string;
   now?: () => Date;
+  /** Unified owner approval gate for emergency stop, run-id authorization, and spend control. */
+  gate?: PaidRequestGate;
+  approval?: PaidRequestApproval;
 };
 
 type ProviderWithControls = CognitionProvider & {
@@ -173,6 +213,7 @@ export class CitizenCognitionSession implements CognitionProvider {
   private epoch = 0;
   private suspendedFor: string | undefined;
   private closed = false;
+  private lastDecidedByValue: string | undefined;
 
   constructor(
     readonly assignment: CitizenAssignment,
@@ -195,6 +236,10 @@ export class CitizenCognitionSession implements CognitionProvider {
 
   get family(): ProviderFamily {
     return this.assignment.family;
+  }
+
+  get lastDecidedBy(): string | undefined {
+    return this.lastDecidedByValue;
   }
 
   async decide(prompt: CognitionPrompt, timeoutMs?: number): Promise<HighLevelDecision> {
@@ -255,6 +300,7 @@ export class CitizenCognitionSession implements CognitionProvider {
         throw new CitizenRoutingError("STALE_RESPONSE", `reply for ${this.citizenId} arrived after it was cancelled`);
       }
       const usedPrimary = decidedBy === this.provider.name;
+      this.lastDecidedByValue = decidedBy;
       record({ outcome: usedPrimary ? "decided" : "fallback", decidedBy, goal: decision.goal }, usedPrimary);
       this.hooks.decided(this);
       return decision;
@@ -291,10 +337,16 @@ export class CitizenProviderRegistry {
   private readonly sessions = new Map<string, CitizenCognitionSession>();
   private readonly accounts = new Map<string, CitizenAccount>();
   private readonly gate: CloudBudgetGate;
+  private readonly paidGate?: PaidRequestGate;
   private readonly evidence: DecisionEvidence[] = [];
   private seq = 0;
 
   constructor(private readonly options: CitizenRegistryOptions) {
+    this.paidGate =
+      options.gate ??
+      (options.approval ? PaidRequestGate.fromApproval(options.approval) : undefined) ??
+      (options.allowPaidRequests ? PaidRequestGate.denyAll() : undefined);
+
     const seen = new Set<string>();
     for (const assignment of options.assignments) {
       if (seen.has(assignment.citizenId)) {
@@ -307,6 +359,11 @@ export class CitizenProviderRegistry {
     const ids = options.ids ?? (() => crypto.randomUUID());
     const now = options.now ?? (() => new Date());
 
+    const storedEnvelope = options.store?.loadEnvelope?.();
+    if (storedEnvelope?.closedReason) {
+      this.gate.close(storedEnvelope.closedReason);
+    }
+
     const restored = options.assignments.map((assignment) => {
       const prior = options.store?.load(assignment.citizenId);
       if (prior && (prior.family !== assignment.family || prior.model !== assignment.model)) {
@@ -315,11 +372,11 @@ export class CitizenProviderRegistry {
           `citizen ${assignment.citizenId} was ${prior.family}/${prior.model}; refusing to continue as ${assignment.family}/${assignment.model}`,
         );
       }
-      return { assignment, prior: prior?.runId === options.runId ? prior : undefined };
+      return { assignment, prior };
     });
 
-    // A restart must not reset spending or reopen a closure. Work that was in flight may have been billed, so it stays
-    // as a hold.
+    // A restart must not reset spending or reopen a closure, even if restarting under a different runId.
+    // Work that was in flight may have been billed, so it stays as a hold.
     for (const { prior } of restored) {
       if (prior) {
         const closure: unknown = prior.experimentClosedReason;
@@ -340,8 +397,9 @@ export class CitizenProviderRegistry {
     const records: Array<() => CitizenSessionRecord> = [];
     let closurePersisted = false;
     for (const { assignment, prior } of restored) {
-      const account = prior?.account ?? emptyCitizenAccount();
-      const sessionId = prior?.sessionId ?? `${options.runId}:${assignment.citizenId}:${ids()}`;
+      const account = prior ? { ...prior.account } : emptyCitizenAccount();
+      const sessionId =
+        prior && prior.runId === options.runId ? prior.sessionId : `${options.runId}:${assignment.citizenId}:${ids()}`;
       let decisions = prior?.decisions ?? 0;
       const record = (): CitizenSessionRecord => ({
         schemaVersion: 1,
@@ -359,7 +417,19 @@ export class CitizenProviderRegistry {
       const persist = (): boolean => {
         if (!options.store) return true;
         try {
-          options.store?.save(record());
+          options.store.save(record());
+          const snap = this.gate.snapshot;
+          options.store.saveEnvelope?.({
+            schemaVersion: 1,
+            spendAllowanceUsd: snap.spendAllowanceUsd,
+            maxRequests: snap.maxRequestsPerRun,
+            spendUsd: snap.spendUsd,
+            heldUsd: snap.heldUsd,
+            requestsUsed: snap.requestsUsed,
+            closedReason: snap.closedReason,
+            lastRunId: options.runId,
+            updatedAt: now().toISOString(),
+          });
           // The first save that sees a closure writes it to every citizen, so no single record is the only copy.
           if (this.gate.snapshot.closedReason && !closurePersisted) {
             for (const write of records) options.store?.save(write());
@@ -377,7 +447,7 @@ export class CitizenProviderRegistry {
       const session = new CitizenCognitionSession(
         assignment,
         sessionId,
-        buildProvider(assignment, apiKey, budget, options),
+        buildProvider(assignment, apiKey, budget, options, this.paidGate),
         buildFallback(assignment),
         {
           correlationId: ids,
@@ -433,9 +503,18 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is not an allowed ${family} model`);
   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId}: no configured price for '${model}'`);
   if (family === "gpt" && assignment.effort) {
-    throw new Error(`citizen ${citizenId}: effort is not a setting for the allowed GPT models`);
+    if (assignment.model !== "gpt-6-luna") {
+      throw new Error(`citizen ${citizenId}: effort is not a setting for the allowed GPT models`);
+    }
+    if (assignment.effort !== "low" && assignment.effort !== "medium" && assignment.effort !== "high") {
+      throw new Error(`citizen ${citizenId}: effort '${assignment.effort}' is not valid for gpt-6-luna`);
+    }
   }
-  if (!options.resolveSecret(assignment.credential)?.trim()) {
+  if (assignment.model === "gpt-6-luna" && assignment.maxInputTokens !== undefined && assignment.maxInputTokens > 272_000) {
+    throw new Error(`citizen ${citizenId}: prompt limit ${assignment.maxInputTokens} exceeds gpt-6-luna standard 272K token tier`);
+  }
+  const secret = options.resolveSecret(assignment.credential);
+  if (!secret?.trim()) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
   }
   if (family === "gpt" && !options.fetchImpl && !options.allowPaidRequests) {
@@ -460,6 +539,7 @@ function buildProvider(
   apiKey: string,
   budget: CitizenBudgetView,
   options: CitizenRegistryOptions,
+  paidGate?: PaidRequestGate,
 ): ProviderWithControls {
   const shared = {
     model: assignment.model,
@@ -473,9 +553,11 @@ function buildProvider(
   if (assignment.family === "gpt") {
     return new OpenAiResponsesProvider({
       ...shared,
+      effort: assignment.effort as "low" | "medium" | "high" | undefined,
       baseUrl: "https://api.openai.com/v1",
       fetchImpl: options.fetchImpl,
       retryBaseDelayMs: options.retryBaseDelayMs,
+      gate: paidGate ?? options.gate,
     });
   }
   const transport = options.claudeTransportFor!(assignment, apiKey);

@@ -1,0 +1,16 @@
+import Anthropic from "@anthropic-ai/sdk";
+const KEY = "sk-ant-api03-OFFLINE-SYNTHETIC-NOT-A-REAL-KEY";
+async function probe(label: string, opts: Record<string, unknown>) {
+  let seen: { url: string; headers: Record<string, string> } | undefined;
+  const fetchImpl = (async (input: any, init: any) => {
+    const h = new Headers(init?.headers); const o: Record<string, string> = {};
+    h.forEach((v, k) => { o[k] = /^(authorization|x-api-key)$/i.test(k) ? v.replace(KEY, "<KEY>") : v; });
+    seen = { url: String(input instanceof Request ? input.url : input), headers: o };
+    return new Response(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const client = new Anthropic({ baseURL: "https://api.anthropic.com", maxRetries: 0, fetch: fetchImpl, ...opts } as any);
+  await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 8, messages: [{ role: "user", content: "x" }] } as any);
+  console.log(label, JSON.stringify(seen, null, 1));
+}
+await probe("[production config: apiKey + authToken:null]", { apiKey: KEY, authToken: null });
+await probe("[plain apiKey only]", { apiKey: KEY });

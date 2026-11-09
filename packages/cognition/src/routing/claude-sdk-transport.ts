@@ -48,15 +48,25 @@ export function createClaudeSdkTransport(options: ClaudeSdkTransportOptions): Cl
 
       const attempt: AttemptState = { sent: false };
       const client = buildClient(options, attempt);
+      const abortCombined = new AbortController();
+      const onSignalAbort = () => abortCombined.abort();
+      signal.addEventListener("abort", onSignalAbort, { once: true });
+      options.gate.signal.addEventListener("abort", onSignalAbort, { once: true });
+      if (signal.aborted || options.gate.signal.aborted) {
+        abortCombined.abort();
+      }
       let message: unknown;
       try {
         message = await client.messages.create(request as unknown as Anthropic.MessageCreateParamsNonStreaming, {
-          signal,
+          signal: abortCombined.signal,
           maxRetries: 0,
           timeout: options.timeoutMs,
         });
       } catch (error) {
         throw mapError(error, attempt);
+      } finally {
+        signal.removeEventListener("abort", onSignalAbort);
+        options.gate.signal.removeEventListener("abort", onSignalAbort);
       }
       // With a non-JSON content type the SDK returns the body as text instead of throwing.
       if (typeof message !== "object" || message === null) throw unreadableSuccess(attempt.status);

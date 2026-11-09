@@ -1,0 +1,4 @@
+
+> @civ/gate-a-provider-readiness@0.1.0 typecheck <scratch>/wt/gate/experiments/gate-a-provider-readiness
+> tsc -p tsconfig.json --noEmit
+
