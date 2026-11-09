@@ -455,14 +455,21 @@ export function verifySourceAttestation(
           }
         }
         if (firstJournalAt !== undefined && lastJournalAt !== undefined) {
-          if (startTime > lastJournalAt || endTime < firstJournalAt) {
+          const WINDOW_SKEW_TOLERANCE_MS = 5000;
+          if (startTime > firstJournalAt + WINDOW_SKEW_TOLERANCE_MS) {
             sessionBound = false;
             reasons.push(
-              `Attestation signed window [${attestation.startedAt}, ${attestation.endedAt}] does not overlap journal timestamps.`,
+              `Attestation signed window start (${attestation.startedAt}) begins after journal timeline (${new Date(firstJournalAt).toISOString()}) by more than ${WINDOW_SKEW_TOLERANCE_MS / 1000}s allowed skew.`,
+            );
+          }
+          if (endTime < lastJournalAt - WINDOW_SKEW_TOLERANCE_MS) {
+            sessionBound = false;
+            reasons.push(
+              `Attestation signed window end (${attestation.endedAt}) ends before journal timeline (${new Date(lastJournalAt).toISOString()}) by more than ${WINDOW_SKEW_TOLERANCE_MS / 1000}s allowed skew.`,
             );
           }
           const journalSpanMs = lastJournalAt - firstJournalAt;
-          if (endTime - startTime < journalSpanMs - 5000) {
+          if (endTime - startTime < journalSpanMs - WINDOW_SKEW_TOLERANCE_MS) {
             sessionBound = false;
             reasons.push(
               `Attestation signed window duration (${durationSec.toFixed(1)}s) cannot contain journal duration (${(journalSpanMs / 1000).toFixed(1)}s).`,
@@ -501,7 +508,7 @@ export function verifySourceAttestation(
     authorityTrusted = false;
     reasons.push("Attestation missing signing authority declaration.");
   } else {
-    if (args.trustedAuthorities && args.trustedAuthorities.length > 0) {
+    if (args.trustedAuthorities !== undefined) {
       if (!args.trustedAuthorities.includes(attestation.signingAuthority)) {
         authorityTrusted = false;
         reasons.push(

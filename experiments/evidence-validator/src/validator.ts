@@ -84,16 +84,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
   // 3. Process Journal Rows & Resolve Identities
   const journalRows: JournalRow[] = input.journalRows ?? [];
-  const startRows = journalRows.filter((r) => r.kind === "start");
-  const startRow = startRows[0];
-
-  // QA67-M4: caller-supplied journalRows vs rawJournalLines binding
-  if (
-    input.rawJournalLines &&
-    input.rawJournalLines.length > 0 &&
-    journalRows.length > 0
-  ) {
-    const rawParsed: Array<Record<string, unknown>> = [];
+  const rawParsed: Array<Record<string, unknown>> = [];
+  if (input.rawJournalLines && input.rawJournalLines.length > 0) {
     for (const line of input.rawJournalLines) {
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -103,59 +95,99 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
         // syntax error handled by hash chain
       }
     }
-    for (const row of journalRows) {
-      const raw = rawParsed.find((p) => p.seq === row.seq);
-      if (!raw) {
+  }
+
+  // QA67-M4 / QA75-M2 / QA75-M3: caller-supplied journalRows vs rawJournalLines bidirectional binding
+  if (rawParsed.length > 0 && journalRows.length > 0) {
+    if (journalRows.length !== rawParsed.length) {
+      violations.push({
+        code: "RAW_JOURNAL_ROW_MISMATCH",
+        description: `journalRows count (${journalRows.length}) does not match rawJournalLines count (${rawParsed.length}). Signed rows must not be omitted or injected.`,
+        severity: "ERROR",
+      });
+    }
+
+    for (let i = 0; i < rawParsed.length; i++) {
+      const raw = rawParsed[i]!;
+      const row = journalRows.find((p) => p.seq === raw.seq) ?? journalRows[i];
+      if (!row) {
         violations.push({
           code: "RAW_JOURNAL_ROW_MISMATCH",
+          citizenId: raw.citizenId as string | undefined,
+          description: `Raw journal line seq ${raw.seq} (${raw.kind}) is omitted from journalRows.`,
+          severity: "ERROR",
+        });
+        continue;
+      }
+
+      const rowAny = row as unknown as Record<string, unknown>;
+
+      // Check all security-relevant fields for divergence
+      let diverges = false;
+      if (raw.kind !== row.kind || raw.at !== row.at) diverges = true;
+      else if (raw.attemptId !== rowAny.attemptId) diverges = true;
+      else if (raw.action !== rowAny.action) diverges = true;
+      else if (raw.decisionSource !== rowAny.decisionSource) diverges = true;
+      else if (raw.decisionEventId !== rowAny.decisionEventId) diverges = true;
+      else if (raw.expectedItem !== rowAny.expectedItem) diverges = true;
+      else if (raw.range !== rowAny.range) diverges = true;
+      else if (raw.serverGameTick !== rowAny.serverGameTick) diverges = true;
+      else if (raw.measuredTps !== rowAny.measuredTps) diverges = true;
+      else if (raw.durationMs !== rowAny.durationMs) diverges = true;
+      else if (raw.verified !== rowAny.verified) diverges = true;
+      else if (raw.successReported !== rowAny.successReported) diverges = true;
+      else if (raw.sourceSha !== rowAny.sourceSha) diverges = true;
+      else if (raw.runId !== rowAny.runId) diverges = true;
+      else if (raw.experimentId !== rowAny.experimentId) diverges = true;
+      else if (raw.cause !== rowAny.cause) diverges = true;
+      else if (raw.failureCode !== rowAny.failureCode) diverges = true;
+      else if (JSON.stringify(raw.target ?? null) !== JSON.stringify(rowAny.target ?? null)) diverges = true;
+      else if (JSON.stringify(raw.position ?? null) !== JSON.stringify(rowAny.position ?? null)) diverges = true;
+      else if (JSON.stringify(raw.originPosition ?? null) !== JSON.stringify(rowAny.originPosition ?? null)) diverges = true;
+      else if (JSON.stringify(raw.beforeInventory ?? {}) !== JSON.stringify(rowAny.beforeInventory ?? {})) diverges = true;
+      else if (JSON.stringify(raw.afterInventory ?? {}) !== JSON.stringify(rowAny.afterInventory ?? {})) diverges = true;
+      else if (JSON.stringify(raw.worldChanges ?? []) !== JSON.stringify(rowAny.worldChanges ?? [])) diverges = true;
+
+      if (diverges) {
+        violations.push({
+          code: "RAW_JOURNAL_ROW_MISMATCH",
+          citizenId: (raw.citizenId as string) ?? (rowAny.citizenId as string),
+          description: `journalRow seq ${row.seq} (${row.kind}) diverges from signed rawJournalLines evidence.`,
+          severity: "ERROR",
+        });
+      }
+    }
+
+    for (const row of journalRows) {
+      if (!rawParsed.some((p) => p.seq === row.seq)) {
+        violations.push({
+          code: "RAW_JOURNAL_ROW_MISMATCH",
+          citizenId: "citizenId" in row ? (row.citizenId as string) : undefined,
           description: `journalRow seq ${row.seq} does not exist in rawJournalLines evidence.`,
           severity: "ERROR",
         });
-      } else {
-        if (raw.kind !== row.kind || raw.at !== row.at) {
-          violations.push({
-            code: "RAW_JOURNAL_ROW_MISMATCH",
-            description: `journalRow seq ${row.seq} (${row.kind}) diverges from rawJournalLines evidence.`,
-            severity: "ERROR",
-          });
-        } else if (row.kind === "action_observation") {
-          const beforeMatch =
-            JSON.stringify(raw.beforeInventory ?? {}) ===
-            JSON.stringify(row.beforeInventory ?? {});
-          const afterMatch =
-            JSON.stringify(raw.afterInventory ?? {}) ===
-            JSON.stringify(row.afterInventory ?? {});
-          if (!beforeMatch || !afterMatch) {
-            violations.push({
-              code: "RAW_JOURNAL_ROW_MISMATCH",
-              citizenId: row.citizenId,
-              description: `journalRow seq ${row.seq} inventory observation diverges from rawJournalLines evidence.`,
-              severity: "ERROR",
-            });
-          }
-        } else if (row.kind === "action_attempt") {
-          if (
-            raw.action !== row.action ||
-            raw.decisionSource !== row.decisionSource ||
-            raw.attemptId !== row.attemptId
-          ) {
-            violations.push({
-              code: "RAW_JOURNAL_ROW_MISMATCH",
-              citizenId: row.citizenId,
-              description: `journalRow seq ${row.seq} attempt details diverge from rawJournalLines evidence.`,
-              severity: "ERROR",
-            });
-          }
-        }
       }
     }
   }
 
-  // QA67-M1: Identity Resolution & Conflict Detection
+  // Start rows for identity resolution: inspect BOTH journalRows and rawParsed
+  const startRowsMap = new Map<number, Record<string, unknown>>();
+  for (const r of journalRows) {
+    if (r.kind === "start") startRowsMap.set(r.seq, r as Record<string, unknown>);
+  }
+  for (const r of rawParsed) {
+    if (r.kind === "start" && !startRowsMap.has(r.seq as number)) {
+      startRowsMap.set(r.seq as number, r);
+    }
+  }
+  const allStartRows = Array.from(startRowsMap.values());
+  const startRow = (allStartRows[0] as unknown as Extract<JournalRow, { kind: "start" }>) ?? undefined;
+
+  // QA67-M1 / QA75-M2: Identity Resolution & Conflict Detection
   // 1. Multiple conflicting start rows in journal
-  if (startRows.length > 1) {
-    const startShas = new Set(startRows.map((r) => r.sourceSha).filter(Boolean));
-    const startRuns = new Set(startRows.map((r) => r.runId).filter(Boolean));
+  if (allStartRows.length > 1) {
+    const startShas = new Set(allStartRows.map((r) => r.sourceSha).filter(Boolean));
+    const startRuns = new Set(allStartRows.map((r) => r.runId).filter(Boolean));
     if (startShas.size > 1) {
       violations.push({
         code: "SOURCE_IDENTITY_CONFLICT",
@@ -172,8 +204,10 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     }
   }
 
-  // 2. Conflicting experimentIds across rows in the journal
-  const journalExpIds = new Set(journalRows.map((r) => r.experimentId).filter(Boolean));
+  // 2. Conflicting experimentIds across rows in the journal (journalRows + rawParsed)
+  const journalExpIds = new Set<string>();
+  for (const r of journalRows) if (r.experimentId) journalExpIds.add(r.experimentId);
+  for (const r of rawParsed) if (typeof r.experimentId === "string") journalExpIds.add(r.experimentId);
   if (journalExpIds.size > 1) {
     violations.push({
       code: "EXPERIMENT_ID_CONFLICT",
@@ -198,8 +232,10 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
   // 4. Source SHA conflict detection across inputs
   const definedShas = new Map<string, string>();
-  if (startRow?.sourceSha && /^[a-f0-9]{40}$/.test(startRow.sourceSha)) {
-    definedShas.set("journal start", startRow.sourceSha);
+  for (const s of allStartRows) {
+    if (s.sourceSha && typeof s.sourceSha === "string" && /^[a-f0-9]{40}$/.test(s.sourceSha)) {
+      definedShas.set(`journal start seq ${s.seq ?? 1}`, s.sourceSha);
+    }
   }
   if (input.manifest?.sourceSha && /^[a-f0-9]{40}$/.test(input.manifest.sourceSha)) {
     definedShas.set("manifest", input.manifest.sourceSha);
@@ -243,7 +279,11 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
   // 6. Run ID conflict detection across inputs
   const definedRuns = new Map<string, string>();
-  if (startRow?.runId) definedRuns.set("journal start", startRow.runId);
+  for (const s of allStartRows) {
+    if (s.runId && typeof s.runId === "string") {
+      definedRuns.set(`journal start seq ${s.seq ?? 1}`, s.runId);
+    }
+  }
   if (input.runId) definedRuns.set("caller", input.runId);
   const uniqueRuns = new Set(definedRuns.values());
   if (uniqueRuns.size > 1) {
@@ -266,8 +306,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
   const callerRoster = input.citizens && input.citizens.length > 0 ? input.citizens : undefined;
 
   if (startRoster && callerRoster) {
-    const s1 = new Set(startRoster);
-    const s2 = new Set(callerRoster);
+    const s1 = new Set<string>(startRoster);
+    const s2 = new Set<string>(callerRoster);
     if (s1.size !== s2.size || [...s1].some((c) => !s2.has(c))) {
       violations.push({
         code: "ROSTER_CONFLICT",
@@ -277,8 +317,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     }
   }
   if (startRoster && manifestRoster) {
-    const s1 = new Set(startRoster);
-    const s2 = new Set(manifestRoster);
+    const s1 = new Set<string>(startRoster);
+    const s2 = new Set<string>(manifestRoster);
     if (s1.size !== s2.size || [...s1].some((c) => !s2.has(c))) {
       violations.push({
         code: "ROSTER_CONFLICT",
@@ -288,8 +328,8 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     }
   }
   if (manifestRoster && callerRoster) {
-    const s1 = new Set(manifestRoster);
-    const s2 = new Set(callerRoster);
+    const s1 = new Set<string>(manifestRoster);
+    const s2 = new Set<string>(callerRoster);
     if (s1.size !== s2.size || [...s1].some((c) => !s2.has(c))) {
       violations.push({
         code: "ROSTER_CONFLICT",
@@ -307,6 +347,25 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
       : callerRoster
         ? new Set(callerRoster)
         : undefined;
+
+  // QA75-M2: Check phantom citizen actions in raw parsed evidence
+  if (knownCitizenIds) {
+    for (const r of rawParsed) {
+      if ((r.kind === "action_attempt" || r.kind === "action_observation") && r.citizenId) {
+        const cId = r.citizenId as string;
+        if (!knownCitizenIds.has(cId)) {
+          if (!violations.some((v) => v.code === "PHANTOM_CITIZEN_ACTION" && v.citizenId === cId)) {
+            violations.push({
+              code: "PHANTOM_CITIZEN_ACTION",
+              citizenId: cId,
+              description: `action from citizen '${cId}' in raw evidence who is not registered in the authorized roster.`,
+              severity: "ERROR",
+            });
+          }
+        }
+      }
+    }
+  }
 
   // Resolve effective identities
   const effectiveSourceSha =
@@ -433,19 +492,30 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
 
       pendingAttempts.delete(row.attemptId);
 
+      const matchingRawObs = rawParsed.find((p) => p.seq === row.seq);
       const observation: ActionObservationEvidence = {
         citizenId: row.citizenId,
         attemptId: row.attemptId,
-        successReported: row.successReported,
-        verified: row.verified,
-        beforeInventory: row.beforeInventory,
-        afterInventory: row.afterInventory,
-        position: row.position,
+        successReported:
+          matchingRawObs?.successReported !== undefined
+            ? Boolean(matchingRawObs.successReported)
+            : Boolean(row.successReported),
+        verified:
+          matchingRawObs?.verified !== undefined
+            ? Boolean(matchingRawObs.verified)
+            : Boolean(row.verified),
+        beforeInventory:
+          ((matchingRawObs?.beforeInventory ?? row.beforeInventory ?? {}) as Record<string, number>),
+        afterInventory:
+          ((matchingRawObs?.afterInventory ?? row.afterInventory ?? {}) as Record<string, number>),
+        position:
+          ((matchingRawObs?.position ?? row.position) as { x: number; y: number; z: number } | undefined),
         hungerBefore: row.hungerBefore,
         hungerAfter: row.hungerAfter,
         healthBefore: row.healthBefore,
         healthAfter: row.healthAfter,
-        worldChanges: row.worldChanges,
+        worldChanges:
+          ((matchingRawObs?.worldChanges ?? row.worldChanges ?? []) as any),
         authorizedRecipients: row.authorizedRecipients,
         failureCode: row.failureCode,
         timestamp: row.at,
@@ -508,6 +578,31 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     });
   }
 
+  // QA75-L1: Compare final journal observations against physical final inventories
+  if (input.finalInventories) {
+    for (const [citizenId, finalPhysical] of Object.entries(input.finalInventories)) {
+      const lastObsInv = citizenLastInventory.get(citizenId);
+      if (lastObsInv !== undefined) {
+        const allKeys = new Set([...Object.keys(lastObsInv), ...Object.keys(finalPhysical)]);
+        let match = true;
+        for (const k of allKeys) {
+          if ((lastObsInv[k] ?? 0) !== (finalPhysical[k] ?? 0)) {
+            match = false;
+            break;
+          }
+        }
+        if (!match) {
+          violations.push({
+            code: "INVENTORY_CONTINUITY_DISRUPTION",
+            citizenId,
+            description: `Citizen '${citizenId}' final journal observation inventory does not match physical final inventory.`,
+            severity: "ERROR",
+          });
+        }
+      }
+    }
+  }
+
   // Duration & Tick Audit
   const claimedMinutes = input.manifest?.durationMinutes ?? 0;
   const durationAudit = auditDurationAndTicks({
@@ -525,11 +620,13 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     rawJournalLines: input.rawJournalLines,
   });
 
-  // Mission 006: Run mode upgraded to real_minecraft ONLY with proven server attestation
+  // Mission 006 / QA75-L2: Run mode upgraded to real_minecraft ONLY with proven server attestation and zero ERROR violations
+  const hasErrorViolations = violations.some((v) => v.severity === "ERROR");
   if (
     durationAudit.serverTickProven &&
     durationAudit.sourceAttestationAudit?.proven &&
-    durationAudit.durationComplete
+    durationAudit.durationComplete &&
+    !hasErrorViolations
   ) {
     mode = "real_minecraft";
   } else if (input.manifest?.paths.runRoot.includes("live")) {
@@ -652,6 +749,10 @@ export function validateExperimentEvidence(input: ValidatorInput): ValidationRep
     callerRoster ?? [
       ...new Set(actionVerifications.map((v) => v.citizenId)),
     ];
+
+  if (mode === "real_minecraft" && violations.some((v) => v.severity === "ERROR")) {
+    mode = "offline_simulated";
+  }
 
   const report: ValidationReport = {
     version: "1.0.0",

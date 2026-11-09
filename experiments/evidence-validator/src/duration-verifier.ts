@@ -38,7 +38,32 @@ export function auditDurationAndTicks(args: {
   let serverTickRegressed = false;
   let serverTickGapDetected = false;
 
-  for (const row of args.journalRows) {
+  interface AuditedRow {
+    seq: number;
+    at: string;
+    kind: string;
+    durationMs?: number;
+    measuredTps?: number | null;
+    serverGameTick?: number | null;
+    completedDuration?: boolean;
+  }
+
+  const rowsToAudit: AuditedRow[] = [];
+  if (args.rawJournalLines && args.rawJournalLines.length > 0) {
+    for (const line of args.rawJournalLines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        rowsToAudit.push(JSON.parse(trimmed) as AuditedRow);
+      } catch {
+        // syntax error handled elsewhere
+      }
+    }
+  } else {
+    rowsToAudit.push(...(args.journalRows as AuditedRow[]));
+  }
+
+  for (const row of rowsToAudit) {
     const rowTime = new Date(row.at).getTime();
     if (isNaN(rowTime)) {
       reasons.push(`Invalid timestamp found in journal row seq ${row.seq}: '${row.at}'`);
@@ -55,19 +80,17 @@ export function auditDurationAndTicks(args: {
     lastSeq = row.seq;
 
     if (row.kind === "tick") {
-      totalDurationMs += row.durationMs;
+      if (typeof row.durationMs === "number") {
+        totalDurationMs += row.durationMs;
+      }
       tickCount++;
 
-      if (row.measuredTps !== undefined && row.measuredTps !== null) {
+      if (typeof row.measuredTps === "number") {
         tpsSum += row.measuredTps;
         tpsCount++;
       }
 
-      if (
-        "serverGameTick" in row &&
-        row.serverGameTick !== undefined &&
-        row.serverGameTick !== null
-      ) {
+      if (typeof row.serverGameTick === "number") {
         const tick = row.serverGameTick;
         if (firstServerGameTick === undefined) {
           firstServerGameTick = tick;
@@ -91,9 +114,9 @@ export function auditDurationAndTicks(args: {
 
   // Calculate wall duration from timestamps
   let wallDurationMs = 0;
-  if (args.journalRows.length >= 2) {
-    const firstTime = new Date(args.journalRows[0]!.at).getTime();
-    const lastTime = new Date(args.journalRows[args.journalRows.length - 1]!.at).getTime();
+  if (rowsToAudit.length >= 2) {
+    const firstTime = new Date(rowsToAudit[0]!.at).getTime();
+    const lastTime = new Date(rowsToAudit[rowsToAudit.length - 1]!.at).getTime();
     if (!isNaN(firstTime) && !isNaN(lastTime)) {
       wallDurationMs = Math.max(0, lastTime - firstTime);
     }
@@ -131,7 +154,7 @@ export function auditDurationAndTicks(args: {
   const tpsEvidencePresent = tpsCount > 0;
 
   // Shutdown evidence check (Phase C, Mission 007)
-  const shutdownRow = args.journalRows.find((r) => r.kind === "shutdown");
+  const shutdownRow = rowsToAudit.find((r) => r.kind === "shutdown");
   const hasShutdownEvidence = Boolean(shutdownRow) || Boolean(args.sourceAttestation?.endedAt);
 
   // Evaluate Server Ticks Progression & Authenticity

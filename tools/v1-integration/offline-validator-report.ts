@@ -19,7 +19,7 @@ export function writeOfflineValidatorReport(input: {
     .split(/\r?\n/)
     .filter((line) => line.trim().length > 0);
   const adapted = adaptRecorderJournal(rawLines);
-  const bundleRecord = input.bundle as Record<string, unknown>;
+  const bundleRecord = input.bundle as unknown as Record<string, unknown>;
   const journalExperimentId = adapted.journalRows[0]?.experimentId;
   const bundleWithExp =
     journalExperimentId && !bundleRecord.experimentId
