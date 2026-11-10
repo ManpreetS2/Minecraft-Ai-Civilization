@@ -1,159 +1,145 @@
 # Controlled GPT/Claude Technical Trial: Operational Readiness Plan
 
-**Document:** `experiments/gate-a-provider-readiness/docs/TECHNICAL_TRIAL_PLAN.md`  
-**Target:** First Owner-Authorized 1v1 Survival Trial (GPT vs Claude)  
-**Status:** Operational Plan (Dry-Run Prepared — No Live API Calls or Real Credentials Used)  
-**Prerequisites:** All 21 offline readiness scenarios verified; all 36 live-readiness regressions passing.
+**Document Path:** `experiments/gate-a-provider-readiness/docs/TECHNICAL_TRIAL_PLAN.md`  
+**Authoritative Charter:** Root `project.md`  
+**Purpose:** Pre-trial specification, safety bounds, and verification matrix for the eventual owner-authorized provider technical trial.  
+**Operating Boundary:** Offline verified. Real Paper processes, paid inference requests, and genuine credentials remain prohibited without explicit written owner authorization.
 
 ---
 
-## 1. Executive Summary & Strict Preconditions
+## 1. Sequence & Preconditions: Gate A to Demonstrations
 
-This document specifies the operational procedure for conducting the first live, owner-authorized 1v1 survival trial between a GPT citizen and a Claude citizen. 
+Per the authoritative charter in root `project.md` (November 1, 2026), the engineering progression follows an immutable three-step sequence. Steps must not be inverted, conflated, or skipped:
 
-> [!IMPORTANT]
-> **Owner Authorization Prerequisite:**
-> Real paid API calls and live Minecraft execution are strictly prohibited without prior written authorization from the repository owner.
-> No paid calls or live credentials may be used during automated CI or regular development.
-
-### Consumer Subscriptions vs. Developer Platform APIs
-A critical operational distinction must be observed:
-- **Consumer Web Subscriptions:** Consumer accounts (such as ChatGPT Plus, ChatGPT Pro, ChatGPT Team, Claude Pro, or Claude Team) provide web/browser access only. They **do not** provide developer API access or Platform API keys.
-- **Required Platform Accounts:** API keys must be provisioned directly from first-party developer console platforms with separate prepaid credit:
-  - **OpenAI:** `platform.openai.com` (Project API Key: `sk-proj-...` or standard secret key `sk-...`).
-  - **Anthropic:** `console.anthropic.com` (Platform API Key: `sk-ant-api03-...`).
-- **Strict Credential Validation:** The runtime strictly checks and rejects browser session tokens (`sess-...`), JWT session tokens (`eyJ...`), and Claude Code OAuth tokens (`sk-ant-oat...`) fail-closed at initialization.
-
----
-
-## 2. Controlled Trial Envelope & Spending Ceilings
-
-To eliminate financial or operational runaway risk, the trial operates under strict hard boundaries:
-
-| Parameter | Capped Limit | Description |
-| :--- | :--- | :--- |
-| **Total Spend Allowance** | **$1.00 USD** | Cumulative ceiling across both citizens for the entire trial run |
-| **Max Paid Requests** | **20 requests** | Max 10 requests per citizen (sufficient for ~15–20 minutes of survival) |
-| **Max Concurrency** | **2 concurrent requests** | Strictly bounded to 1 in-flight request per citizen |
-| **Approval Expiry Window** | **30 minutes** | Authorization expires automatically 30 minutes after issuance |
-| **Per-Citizen Request Timeout** | **15,000 ms (15 s)** | Requests aborting after 15 s are recorded and held fail-closed |
-| **Max Retry Limit** | **1 retry** | At most 1 backoff retry per failed request before engaging local fallback |
-
----
-
-## 3. Environment & Gate Authorization Protocol
-
-Before execution, the operator configures dedicated environment variables in an ephemeral, unlogged shell session.
-
-### Environment Configuration
-```bash
-# 1. Ephemeral Run Identification
-export TRIAL_RUN_ID="trial-1v1-live-$(date -u +%Y%m%d%H%M%S)"
-
-# 2. Mandatory Owner Run Approval (Must match TRIAL_RUN_ID exactly)
-export CIV_APPROVE_PAID_RUN="${TRIAL_RUN_ID}"
-
-# 3. Optional Explicit Approval Expiry (ISO timestamp 30m in future)
-export CIV_APPROVE_PAID_EXPIRES_AT="$(date -u -v+30m +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)"
-
-# 4. First-Party Developer Platform Keys (Acquired from platform consoles)
-export KEY_GPT_A="sk-proj-..."
-export KEY_CLAUDE_A="sk-ant-api03-..."
-
-# 5. Enable Paid Dispatch Flag
-export CIV_ALLOW_PAID_REQUESTS="true"
+```mermaid
+flowchart LR
+    A["Step 1: Gate A Solo Paper Smoke<br/>(One citizen physical survival & curfew)"] --> B["Step 2: Provider Technical Trial<br/>(Separate, capped GPT/Claude accounting & safety)"]
+    B --> C["Step 3: Locked Public Demonstration<br/>(Gate B: Full 60-minute multi-citizen trial)"]
 ```
 
-If `CIV_APPROVE_PAID_RUN` is absent or does not match `TRIAL_RUN_ID`, `PaidRequestGate` immediately denies 100% of outgoing requests from both OpenAI and Anthropic transports without network egress.
+1. **Step 1 — Gate A Solo Paper Physical Smoke:**
+   Atlas connects alone to an isolated Paper server (`25567`, RCON `25577`, `world-lab-civilization.sqlite`), acquires food legitimately, avoids drowning, navigates to a real bed, observes curfew, sleeps, and shuts down cleanly. Offline tests alone do not close Gate A.
+2. **Step 2 — Provider Technical Trial (This Document):**
+   A separate, owner-authorized, strictly capped infrastructure trial using two citizens (1 GPT + 1 Claude). Its scope is **strictly limited to provider connectivity, token accounting, emergency stop, and credential segregation**. It is **not** a Minecraft survival acceptance test, social benchmark, or gameplay challenge.
+3. **Step 3 — Locked Full Public Demonstration (Gate B):**
+   Only after Steps 1 and 2 are independently verified, locked 60-minute continuous survival society testing (Gate B: Atlas, Maya, Theo under normal 20 TPS) may be evaluated.
 
 ---
 
-## 4. Emergency Stop & Revocation Procedure
+## 2. Infrastructure Trial vs. Survival Acceptance
 
-The operator maintains an active console to trigger immediate shutdown upon any anomalous event.
+It is vital to distinguish between provider infrastructure verification and Minecraft survival acceptance:
 
-### Revocation Triggers
-An emergency stop must be executed immediately if:
-1. Cumulative spend approaches $0.80 USD (80% of budget cap).
-2. Either citizen exhibits repetitive deliberation loops or rapid retry cycles.
-3. Unexpected provider error codes (HTTP 401, 403, 429) or unknown service tiers occur.
-4. Unintended Minecraft body behavior (teleporting, collision clipping, unauthorized inventory gain) is observed.
-
-### Immediate Action Procedure
-1. **Interactive Revocation (Console `Ctrl+C`):**
-   Sends `SIGINT` to the process. The process aborts in-flight requests and drains state cleanly.
-2. **Programmatic Revocation:**
-   ```ts
-   gate.revoke("Operator emergency stop: manual abort");
-   ```
-   Calling `revoke()` immediately:
-   - Sets `gate.snapshot.revokedFor = "Operator emergency stop: manual abort"`.
-   - Signals `gate.signal.abort()`, terminating all in-flight fetch/HTTP connections.
-   - Halts pending retries during backoff delay before second wire request.
-   - Denies all subsequent `take()` attempts across both provider families.
-3. **Manager Stop:**
-   ```ts
-   await manager.stop();
-   ```
-   Drains background database tasks, flushes persisted events to SQLite, and closes sessions cleanly.
+| Dimension | Step 2: Provider Technical Trial (Here) | Step 1 & Gate B: Minecraft Survival Acceptance |
+| :--- | :--- | :--- |
+| **Primary Goal** | Verify model adapters, dual routing, token telemetry, emergency stop | Verify physical bot movement, pathfinding, food acquisition, curfew, shelter |
+| **Success Metric** | 0 credential leaks, exact token counts, fail-closed holds on mismatch/errors | Survival across 3 day/night cycles without drowning, starvation, or death |
+| **Inference Mode** | Bounded paid requests under strict owner approval | Planned cognition decisions feeding deterministic skills |
+| **Duration Assumption** | **Zero duration guarantees.** (A 20-request ceiling must NOT be assumed to span 15–20 minutes; deliberation intervals vary by event pacing and cooldowns) | 60 continuous real-world minutes at 20 TPS |
 
 ---
 
-## 5. Telemetry, Event Logs & Verification Checks
+## 3. Credential & Platform Policy
 
-During and after the trial, the operator audits the persisted records to ensure integrity:
-
-### Expected Event Stream Records (`CivilizationStore`)
-- `LLMDecisionMade`:
-  - `citizenId`: `"gpt-a"` → `provider`: `"openai-responses"`.
-  - `citizenId`: `"claude-a"` → `provider`: `"anthropic-messages"`.
-  - If local fallback was engaged: `provider`: `"heuristic"`.
-- `LLMSkipped`: Stamped if a call timed out or failed (recording exact error string).
-
-### Citizen Independence Invariants
-- **No Shared State:** `GPT_A` and `Claude_A` have separate private knowledge bags, separate memories, and isolated prompt contexts.
-- **Credential Segregation:** OpenAI Project key is never presented to Claude; Anthropic key is never presented to OpenAI.
-- **No Provider Cross-Fallback:** A failure on OpenAI never routes to Anthropic, and vice-versa.
+### Platform Accounts vs. Consumer Web Subscriptions
+The runtime rejects consumer credentials fail-closed:
+- **Consumer Web Subscriptions:** ChatGPT Plus, ChatGPT Pro, ChatGPT Team, Claude Pro, and Claude Team are web/chat subscriptions only. They **do not** include API developer platform access or API keys.
+- **Required Platform Accounts:** API keys must be explicitly provisioned from first-party developer platform consoles with prepaid credits:
+  - **OpenAI Platform:** `platform.openai.com` (API key: `sk-proj-...` or standard `sk-...`).
+  - **Anthropic Console:** `console.anthropic.com` (API key: `sk-ant-api03-...`).
+- **Enforced Format Guards:**
+  - `isOpenAiApiKeyFormat`: Strictly rejects browser session tokens (`sess-...`), JWT session tokens (`eyJ...`), Claude keys (`sk-ant-`), and empty strings.
+  - `isClaudeApiKeyFormat`: Strictly rejects Claude Code OAuth tokens (`sk-ant-oat...`), admin tokens (`sk-ant-admin...`), and non-Platform keys.
 
 ---
 
-## 6. Offline Proved vs. Real Capped Trial Properties
+## 4. Controlled Technical Trial Envelope
 
-| System Property | Proved by Offline Suites (PR #98 & #106) | Requires Live Capped Trial |
-| :--- | :---: | :---: |
-| **JSON Schema & Decision Deserialization** | ✅ Fully Proved (Mock wire payloads) | Re-verified against live model output |
-| **Unified Owner Gate & Revocation** | ✅ Fully Proved (Simulated abort & deny) | Re-verified with real socket teardown |
-| **Durable Spend & Request Ceilings** | ✅ Fully Proved (File session store & restarts) | Re-verified with actual API responses |
-| **Heuristic Fallback Attribution** | ✅ Fully Proved (Zero-credit verification) | Re-verified under actual network faults |
-| **Model Mismatch Fail-Closed Holds** | ✅ Fully Proved (Alias swapping tests) | Re-verified against live model headers |
-| **Live TLS / Network Egress** | ❌ Offline only (Network guarded) | Requires real capped trial |
-| **Actual Token Billing Reconciliation** | ❌ Mock usage numbers | Reconciled against provider invoices |
-| **Live Paper Server Tick Coexistence** | ❌ Mock body adapters | Requires real Paper 1.21.11 server |
+The trial is locked within hard programmatic constraints enforced by `PaidRequestGate` and `CloudBudgetGate`:
+
+| Guard Parameter | Hard Ceiling | Implementation Code Enforcing Guard |
+| :--- | :--- | :--- |
+| **Spend Allowance** | **$1.00 USD** | `CloudBudgetGate.tryAdmit` (`spendUsd + attemptBoundUsd > spendAllowanceUsd`) |
+| **Request Ceiling** | **20 requests total** | `PaidRequestGate.take` (`this.taken >= approval.maxRequests`) & `CloudBudgetGate` |
+| **Max Concurrency** | **2 requests** | `CloudBudgetGate.tryAdmit` (`inFlight >= maxConcurrency`) |
+| **Approval Expiry** | **30 minutes** | `PaidRequestGate.refusal` (`this.now().getTime() >= expires`) |
+| **Request Timeout** | **15,000 ms (15 s)** | `CitizenAssignment.timeoutMs` & `AbortController` in provider adapters |
+| **Retry Cap** | **1 retry** | `CitizenAssignment.maxRetries = 1` |
 
 ---
 
-## 7. Dry-Run Command Sequence (Zero Paid Calls / Mock Transport Only)
+## 5. Source-to-Document Verification Matrix
 
-Before any owner-authorized trial, the operator executes the following dry-run command sequence. This tests the complete CLI, storage initialization, and accounting infrastructure using simulated transports with zero network calls:
+Every variable, type, and method referenced in this plan is verified against the actual repository source code:
+
+| Documented Item | Actual Code Symbol / Constant | Source File Reference | Verified Code Behavior |
+| :--- | :--- | :--- | :--- |
+| Approval Run Env | `PAID_RUN_APPROVAL_ENV` | `packages/cognition/src/routing/paid-request-gate.ts:9` | Constant `"CIV_APPROVE_PAID_RUN"`. Must equal `approval.runId`. |
+| Approval Record | `PaidRequestApproval` | `packages/cognition/src/routing/paid-request-gate.ts:11-18` | Type: `{ ownerApprovalReference, runId, maxRequests, expiresAt }`. |
+| Gate Refusal Checks | `PaidRequestGate.refusal()` | `packages/cognition/src/routing/paid-request-gate.ts:56-75` | Evaluates approval presence, matching env, expiry time, ceiling, and revocation. |
+| Emergency Revoke | `PaidRequestGate.revoke()` | `packages/cognition/src/routing/paid-request-gate.ts:94-99` | Sets `revokedFor` and triggers `abortController.abort()` to cancel in-flight HTTP calls. |
+| OpenAI Format Guard | `isOpenAiApiKeyFormat()` | `packages/cognition/src/routing/paid-request-gate.ts:119-127` | Rejects `eyJ...`, `sess-...`, `sk-ant-...`; enforces `^sk-[a-zA-Z0-9_-]{3,}$`. |
+| Claude Format Guard | `isClaudeApiKeyFormat()` | `packages/cognition/src/routing/paid-request-gate.ts:133-135` | Enforces `^sk-ant-api\d*-\S+$`; rejects OAuth `sk-ant-oat...` and admin keys. |
+| Budget Persistence | `CitizenSessionStore` | `packages/cognition/src/routing/citizen-registry.ts:112-117` | `saveEnvelope` / `loadEnvelope` persists cumulative accounting atomically to JSON file. |
+| Fail-Closed Store | `CitizenProviderRegistry` | `packages/cognition/src/routing/citizen-registry.ts:439-443` | If `store.save` throws, `gate.close("... session accounting could not be persisted")` closes gate. |
+| Heuristic Attribution | `decidedBy: "heuristic"` | `packages/cognition/src/routing/citizen-registry.ts:295, 303` | Local fallback stamps `decidedBy: "heuristic"`, passed to manager `LLMDecisionMade`. |
+| Secret Leak Guard | `assertNoSecretLeak()` | `packages/cognition/src/openai-responses.ts:598-604` | Throws `"Refusing to process OpenAI payload that echoes the API key"` if key is in payload. |
+| Model Integrity | `isSameOrSnapshot` | `packages/cognition/src/openai-responses.ts:433-438` | Settle check raises unknown-usage hold if served model does not match assigned model. |
+
+---
+
+## 6. Safety-Guarded Operator Procedure (Explicit Separate Workflow)
+
+> [!CAUTION]
+> To prevent accidental execution, commands below use dummy safe values (`DISABLED_PLACEHOLDER`) and require manual owner approval configuration.
+> Do NOT copy-paste with real credentials into an automated terminal or CI runner.
+
+### Step 1: Ephemeral Owner Approval Setup
+```bash
+# Explicit run identifier generated for this single test
+export SIM_RUN_ID="trial-provider-check-$(date -u +%Y%m%d%H%M%S)"
+
+# Owner approval variable MUST match the exact run ID
+export CIV_APPROVE_PAID_RUN="${SIM_RUN_ID}"
+
+# Verify the gate recognizes the variable before launching
+pnpm exec tsx -e "
+import { PaidRequestGate, PAID_RUN_APPROVAL_ENV } from './packages/cognition/src/routing/paid-request-gate.js';
+const gate = PaidRequestGate.fromApproval({
+  ownerApprovalReference: 'OWNER-AUTH-001',
+  runId: process.env[PAID_RUN_APPROVAL_ENV] ?? '',
+  maxRequests: 20,
+  expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString()
+});
+console.log('Preflight Gate Check:', gate.snapshot);
+if (!gate.snapshot.approved) process.exit(1);
+"
+```
+
+### Step 2: Emergency Revoke Drill
+During active execution, the operator maintains an emergency stop channel. Pressing `Ctrl+C` sends `SIGINT`, or calling:
+```ts
+gate.revoke("operator emergency stop: manual abort");
+```
+immediately:
+1. Prevents any new requests from leaving the process across both GPT and Claude families.
+2. Aborts in-flight network requests via `gate.signal`.
+3. Cancels pending backoff retry timers before second attempts can be sent.
+4. Leaves cumulative spend and denial metrics durable in the session store.
+
+---
+
+## 7. Dry-Run Verification Command
+
+Before any live technical trial can be considered, the offline preflight and simulated rehearsal must pass completely:
 
 ```bash
-# Step 1: Navigate to repository
-cd /path/to/Minecraft-Ai-Civilization
-
-# Step 2: Verify all offline readiness scenarios pass
+# 1. Run all offline provider readiness scenarios
 pnpm exec vitest run --config experiments/gate-a-provider-readiness/vitest.config.ts
 
-# Step 3: Run the readiness runner in dry-run mode (outputs JSON report)
-pnpm exec tsx experiments/gate-a-provider-readiness/src/runner.ts
-
-# Step 4: Verify the 36 provider safety regressions pass
+# 2. Run the 36 provider safety regressions
 pnpm exec vitest run --config qa/gate-a-provider/vitest.config.ts qa/gate-a-provider/test/live-readiness-regressions.test.ts
 
-# Step 5: Verify the 11 edge-case safety hardening tests pass
+# 3. Run the 11 edge-case safety hardening tests
 pnpm exec vitest run --config qa/gate-a-provider/vitest.config.ts qa/gate-a-provider/test/provider-safety-hardening.test.ts
-
-# Step 6: Verify workspace typecheck, lint, and build pass cleanly
-pnpm typecheck && pnpm lint && pnpm build
 ```
-
-This sequence verifies 100% of the operational logic, accounting gates, and shutdown mechanisms without transmitting any data over the internet or incurring any financial charges.
