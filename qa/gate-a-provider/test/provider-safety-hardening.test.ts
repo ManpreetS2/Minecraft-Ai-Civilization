@@ -10,9 +10,7 @@ import {
 import {
   claudeWire,
   DEFAULT_1V1_ASSIGNMENTS,
-  emit,
   install,
-  makeHarness,
   openaiWire,
   ready,
   sleep,

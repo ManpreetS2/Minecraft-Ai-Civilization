@@ -42,9 +42,13 @@ export {
   parseCitizenAssignments,
   preflightCitizenAssignments,
   runLiveSmoke,
+  formatProviderPreflightReport,
+  validateProviderReadinessPreflight,
   type LiveSmokeAuthorization,
   type LiveSmokeResult,
   type PreflightReport,
+  type ProviderPreflightOptions,
+  type ProviderPreflightReport,
 } from "./preflight.js";
 export {
   isClaudeApiKeyFormat,

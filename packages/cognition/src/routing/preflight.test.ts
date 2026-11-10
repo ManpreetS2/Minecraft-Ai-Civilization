@@ -6,11 +6,14 @@ import type { CognitionPrompt } from "../schema.js";
 import { createInMemoryCitizenSessionStore, createJsonFileCitizenSessionStore } from "./citizen-registry.js";
 import { OFFLINE_2V2_ASSIGNMENTS, offlineRegistry } from "./offline-fixture.js";
 import {
+  formatProviderPreflightReport,
   LIVE_SMOKE_MAX_SPEND_USD,
   parseCitizenAssignments,
   preflightCitizenAssignments,
   runLiveSmoke,
+  validateProviderReadinessPreflight,
 } from "./preflight.js";
+import { PAID_RUN_APPROVAL_ENV, type PaidRequestApproval } from "./paid-request-gate.js";
 
 /** Offline only: scripted replies and synthetic credentials. No real provider is contacted. */
 const prompt = (name: string): CognitionPrompt => ({ citizenName: name, inventory: [], settlementNeeds: [], memories: [], nearbyCitizens: [] });
@@ -155,5 +158,232 @@ describe("failure injection in session persistence", () => {
     const record = store.load("gpt-a")!;
     store.save({ ...record, account: { ...record.account, estimatedSpendUsd: Number.NaN } });
     expect(() => offlineRegistry({ store })).toThrow();
+  });
+});
+
+describe("validateProviderReadinessPreflight", () => {
+  const runId = "test-readiness-run-01";
+  const validApproval: PaidRequestApproval = {
+    ownerApprovalReference: "AUTH-REF-12345",
+    runId,
+    maxRequests: 20,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  };
+
+  const validAssignments = [
+    {
+      citizenId: "gpt-a",
+      citizenName: "GPT_A",
+      family: "gpt" as const,
+      model: "gpt-4o-mini",
+      credential: { env: "KEY_GPT_A" },
+      timeoutMs: 10_000,
+      maxInputTokens: 16_000,
+      maxOutputTokens: 256,
+      maxRetries: 1,
+    },
+    {
+      citizenId: "claude-a",
+      citizenName: "Claude_A",
+      family: "claude" as const,
+      model: "claude-haiku-5-5",
+      credential: { env: "KEY_CLAUDE_A" },
+      timeoutMs: 10_000,
+      maxInputTokens: 16_000,
+      maxOutputTokens: 256,
+      maxRetries: 1,
+    },
+  ];
+
+  const validEnv: Record<string, string> = {
+    [PAID_RUN_APPROVAL_ENV]: runId,
+    KEY_GPT_A: "sk-proj-valid-fake-openai-platform-key",
+    KEY_CLAUDE_A: "sk-ant-api03-valid-fake-claude-console-key",
+  };
+
+  it("by default fails closed as NOT_APPROVED with paid requests unapproved", () => {
+    const report = validateProviderReadinessPreflight({
+      assignments: validAssignments,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.verdict).toBe("NOT_APPROVED");
+    expect(report.gate.approved).toBe(false);
+    expect(report.gate.approvalPresent).toBe(false);
+    expect(report.problems).toContain(
+      "Run approval is absent by default (paid requests require explicit owner authorization via PaidRequestApproval)",
+    );
+  });
+
+  it("succeeds with READY when valid approval, distinct citizens, and persistent store are provided", () => {
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: validAssignments,
+      approval: validApproval,
+      env: validEnv,
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+      maxConcurrency: 2,
+    });
+
+    expect(report.ready).toBe(true);
+    expect(report.verdict).toBe("READY");
+    expect(report.problems).toEqual([]);
+    expect(report.gate.approved).toBe(true);
+    expect(report.gate.runIdMatches).toBe(true);
+    expect(report.gate.expired).toBe(false);
+    expect(report.revocation.revocationFunctional).toBe(true);
+    expect(report.environment).toBe("offline_simulated");
+    expect(report.disclaimer).toMatch(/does NOT demonstrate or claim a completed live Paper Minecraft trial/);
+  });
+
+  it("fails closed with BLOCKED if a citizen ID or name is duplicated", () => {
+    const dup = [
+      validAssignments[0]!,
+      { ...validAssignments[1]!, citizenId: "gpt-a" },
+    ];
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: dup,
+      approval: validApproval,
+      env: validEnv,
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.verdict).toBe("BLOCKED");
+    expect(report.problems).toContain("gpt-a: duplicate citizen ID");
+  });
+
+  it("fails closed if two citizens share the same credential environment variable", () => {
+    const sharedCred = [
+      validAssignments[0]!,
+      { ...validAssignments[1]!, credential: { env: "KEY_GPT_A" } },
+    ];
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: sharedCred,
+      approval: validApproval,
+      env: validEnv,
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.problems).toContain("claude-a: shares credential environment variable KEY_GPT_A with another citizen");
+  });
+
+  it("fails closed if all citizens belong to only one family", () => {
+    const gptOnly = [
+      validAssignments[0]!,
+      { ...validAssignments[0]!, citizenId: "gpt-b", citizenName: "GPT_B", credential: { env: "KEY_GPT_B" } },
+    ];
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: gptOnly,
+      approval: validApproval,
+      env: { ...validEnv, KEY_GPT_B: "sk-proj-second-key" },
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.problems).toContain("Preflight requires at least one GPT and one Claude citizen for separate dual-family validation");
+  });
+
+  it("enforces explicit reasoning effort for gpt-6-luna", () => {
+    const lunaNoEffort = [
+      { ...validAssignments[0]!, model: "gpt-6-luna", effort: undefined },
+      validAssignments[1]!,
+    ];
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: lunaNoEffort,
+      approval: validApproval,
+      env: validEnv,
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.problems).toContain("gpt-a: gpt-6-luna requires an explicit reasoning effort");
+  });
+
+  it("rejects non-platform credentials without printing secret values", () => {
+    const badSecret = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.browser-jwt-token";
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: validAssignments,
+      approval: validApproval,
+      env: { ...validEnv, KEY_GPT_A: badSecret },
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.problems).toContain("gpt-a: credential KEY_GPT_A does not match required OpenAI Platform API key format");
+    expect(JSON.stringify(report)).not.toContain(badSecret);
+  });
+
+  it("fails closed if approval has expired", () => {
+    const expiredApproval: PaidRequestApproval = {
+      ...validApproval,
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    };
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: validAssignments,
+      approval: expiredApproval,
+      env: validEnv,
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.gate.expired).toBe(true);
+    expect(report.problems.some((p) => p.includes("the approval has expired"))).toBe(true);
+  });
+
+  it("fails closed if CIV_APPROVE_PAID_RUN does not match approval.runId", () => {
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: validAssignments,
+      approval: validApproval,
+      env: { ...validEnv, [PAID_RUN_APPROVAL_ENV]: "some-other-run" },
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.gate.runIdMatches).toBe(false);
+    expect(report.problems.some((p) => p.includes("CIV_APPROVE_PAID_RUN does not name this run"))).toBe(true);
+  });
+
+  it("formats human-readable report without leaking secrets", () => {
+    const report = validateProviderReadinessPreflight({
+      runId,
+      assignments: validAssignments,
+      approval: validApproval,
+      env: validEnv,
+      sessionStore: createInMemoryCitizenSessionStore(),
+      spendAllowanceUsd: 1.0,
+      maxRequestsPerRun: 20,
+    });
+
+    const formatted = formatProviderPreflightReport(report);
+    expect(formatted).toContain("Provider Readiness Offline Preflight Assessment");
+    expect(formatted).toContain("Verdict:     READY");
+    expect(formatted).toContain("offline_simulated (Offline verification)");
+    expect(formatted).not.toContain(validEnv.KEY_GPT_A);
+    expect(formatted).not.toContain(validEnv.KEY_CLAUDE_A);
   });
 });
