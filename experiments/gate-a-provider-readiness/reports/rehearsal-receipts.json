@@ -1,0 +1,155 @@
+{
+  "rehearsalId": "rehearsal-2026-11-10T02-01-19-694Z",
+  "disclaimer": "OFFLINE SIMULATED REHEARSAL: All activity uses mocked HTTP wire transports and synthetic observations. This rehearsal exercises cognition routing, agent manager, session persistence, and accounting boundaries offline. It does NOT represent real Paper Minecraft execution or live LLM provider inference.",
+  "timestamp": "2026-11-10T02:01:19.698Z",
+  "status": "PASS",
+  "phases": [
+    {
+      "phase": 1,
+      "id": "REHEARSAL-01",
+      "name": "concurrent_decisions",
+      "status": "PASS",
+      "details": "Exercised parallel tick dispatch and concurrent adapter requests with zero deadlocks.",
+      "receipts": {
+        "gptGoal": "craft_tools",
+        "claudeGoal": "explore",
+        "openaiCalls": 1,
+        "claudeCalls": 1
+      }
+    },
+    {
+      "phase": 2,
+      "id": "REHEARSAL-02",
+      "name": "prompt_and_memory_isolation",
+      "status": "PASS",
+      "details": "Verified strict bidirectional boundary on prompts, inventories, and episodic memories.",
+      "receipts": {
+        "gptPromptContainsGptSecret": true,
+        "gptPromptContainsClaudeSecret": false,
+        "claudePromptContainsClaudeSecret": true,
+        "claudePromptContainsGptSecret": false
+      }
+    },
+    {
+      "phase": 3,
+      "id": "REHEARSAL-03",
+      "name": "provider_routing_and_credentials",
+      "status": "PASS",
+      "details": "Verified OpenAI and Anthropic dispatches use distinct endpoints, protocols, and credentials.",
+      "receipts": {
+        "openAiEndpoint": "https://api.openai.com/v1/responses",
+        "openAiKeyPrefix": "sk-proj",
+        "claudeEndpoint": "https://api.anthropic.com/v1/messages",
+        "claudeKeyPrefix": "sk-ant-api0"
+      }
+    },
+    {
+      "phase": 4,
+      "id": "REHEARSAL-04",
+      "name": "persistence_attribution_provenance",
+      "status": "PASS",
+      "details": "Verified store events and registry audit logs attribute decisions to correct citizen and provider.",
+      "receipts": {
+        "gptDecision": {
+          "citizenId": "gpt-a",
+          "goal": "gather_wood",
+          "provider": "openai-responses",
+          "reason": "need wood for construction"
+        },
+        "claudeDecision": {
+          "citizenId": "claude-a",
+          "goal": "mine_stone",
+          "provider": "anthropic-messages",
+          "reason": "stone supply needed"
+        },
+        "gptEvidenceDecidedBy": "openai-responses",
+        "claudeEvidenceDecidedBy": "anthropic-messages"
+      }
+    },
+    {
+      "phase": 5,
+      "id": "REHEARSAL-05",
+      "name": "heuristic_fallback_distinction",
+      "status": "PASS",
+      "details": "Verified heuristic fallback decisions are attributed to 'heuristic' and never to a paid provider.",
+      "receipts": {
+        "paidCallsSent": 0,
+        "decisionProviders": [
+          {
+            "citizen": "claude-a",
+            "provider": "heuristic"
+          },
+          {
+            "citizen": "gpt-a",
+            "provider": "heuristic"
+          }
+        ],
+        "evidenceDecidedBy": [
+          {
+            "citizen": "gpt-a",
+            "decidedBy": "heuristic"
+          },
+          {
+            "citizen": "claude-a",
+            "decidedBy": "heuristic"
+          }
+        ]
+      }
+    },
+    {
+      "phase": 6,
+      "id": "REHEARSAL-06",
+      "name": "restart_budget_persistence",
+      "status": "PASS",
+      "details": "Verified restarting under a new run ID does NOT reset cumulative spend or request counts.",
+      "receipts": {
+        "run1SpendUsd": 0.00112,
+        "run1Requests": 2,
+        "run2SpendUsd": 0.00112,
+        "run2Requests": 2
+      }
+    },
+    {
+      "phase": 7,
+      "id": "REHEARSAL-07",
+      "name": "emergency_revocation_drill",
+      "status": "PASS",
+      "details": "Verified gate.revoke() aborts in-flight requests and halts all subsequent paid dispatch.",
+      "receipts": {
+        "revocationReason": "operator emergency shutdown drill",
+        "postRevocationOpenAiCalls": 1,
+        "postRevocationClaudeCalls": 1
+      }
+    },
+    {
+      "phase": 8,
+      "id": "REHEARSAL-08",
+      "name": "fail_closed_unknown_usage",
+      "status": "PASS",
+      "details": "Verified missing/null token usage closes admissions and prevents unmeasured inference.",
+      "receipts": {
+        "closedReason": "cloud admissions closed for this run: OpenAI HTTP 200 response had missing token usage",
+        "claudeCallsAfterClosure": 0
+      }
+    },
+    {
+      "phase": 9,
+      "id": "REHEARSAL-09",
+      "name": "graceful_shutdown_integrity",
+      "status": "PASS",
+      "details": "Verified graceful stop drains pending ops and preserves complete persisted event records on disk.",
+      "receipts": {
+        "finalPendingOps": 0,
+        "persistedDecisionsCount": 2,
+        "persistedEventsTotal": 5
+      }
+    }
+  ],
+  "summary": {
+    "totalPhases": 9,
+    "passed": 9,
+    "failed": 0,
+    "totalPaidRequestsSent": 14,
+    "totalSpendUsd": 0.00112
+  }
+}

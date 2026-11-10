@@ -44,7 +44,8 @@
     "v1:offline": "tsx tools/v1-integration/cli.ts",
     "v1:validate-offline": "tsx experiments/evidence-validator/src/cli.ts",
     "experiment:preflight": "tsx scripts/experiment-preflight.ts",
-    "provider:preflight": "tsx scripts/provider-preflight.ts"
+    "provider:preflight": "tsx scripts/provider-preflight.ts",
+    "provider:rehearsal": "tsx scripts/provider-rehearsal.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.36.0",
