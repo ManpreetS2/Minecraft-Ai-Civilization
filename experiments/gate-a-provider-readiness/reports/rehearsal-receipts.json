@@ -1,7 +1,11 @@
 {
-  "rehearsalId": "rehearsal-2026-11-10T02-01-19-694Z",
+  "rehearsalId": "rehearsal-2026-11-12T20-18-11-558Z",
+  "sourceSha": "cb0c296c084014ea87b51da911f761c0ab30407f",
+  "environment": "offline-simulated",
+  "mode": "offline-simulated",
+  "syntheticFixtures": true,
   "disclaimer": "OFFLINE SIMULATED REHEARSAL: All activity uses mocked HTTP wire transports and synthetic observations. This rehearsal exercises cognition routing, agent manager, session persistence, and accounting boundaries offline. It does NOT represent real Paper Minecraft execution or live LLM provider inference.",
-  "timestamp": "2026-11-10T02:01:19.698Z",
+  "timestamp": "2026-11-12T20:18:11.559Z",
   "status": "PASS",
   "phases": [
     {
@@ -35,8 +39,9 @@
       "id": "REHEARSAL-03",
       "name": "provider_routing_and_credentials",
       "status": "PASS",
-      "details": "Verified OpenAI and Anthropic dispatches use distinct endpoints, protocols, and credentials.",
+      "details": "Verified OpenAI and Anthropic dispatches use distinct endpoints, protocols, and credentials over simulated mock transport.",
       "receipts": {
+        "transport": "simulated_mock",
         "openAiEndpoint": "https://api.openai.com/v1/responses",
         "openAiKeyPrefix": "sk-proj",
         "claudeEndpoint": "https://api.anthropic.com/v1/messages",
