@@ -175,18 +175,19 @@ function validateEvidence(input: ValidatorInput): ValidationReport {
       }
       const unknownKeys = Object.keys(raw).filter((key) => !Object.hasOwn(projected, key));
       let bounded = unknownKeys.length <= 32;
-      let bytes = 0;
-      for (const key of unknownKeys) {
+      let bytes = 2; // Serialized metadata object delimiters.
+      for (const [index, key] of unknownKeys.entries()) {
         extras.set(key, (extras.get(key) ?? 0) + 1);
-        bytes += Buffer.byteLength(JSON.stringify(key));
+        bytes += Buffer.byteLength(JSON.stringify(key)) + 1 + (index > 0 ? 1 : 0);
         const stack: Array<{ value: unknown; depth: number }> = [{ value: raw[key], depth: 1 }];
         while (bounded && stack.length) {
           const { value, depth } = stack.pop()!;
           if (depth > 8) { bounded = false; break; }
           if (value !== null && typeof value === "object") {
-            bytes += 2;
-            for (const [nestedKey, entry] of Object.entries(value)) {
-              bytes += Buffer.byteLength(JSON.stringify(nestedKey)) + 2;
+            const entries = Object.entries(value);
+            bytes += 2 + Math.max(0, entries.length - 1);
+            for (const [nestedKey, entry] of entries) {
+              if (!Array.isArray(value)) bytes += Buffer.byteLength(JSON.stringify(nestedKey)) + 1;
               if (bytes > 4096) { bounded = false; break; }
               stack.push({ value: entry, depth: depth + 1 });
             }

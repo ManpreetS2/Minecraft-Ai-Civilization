@@ -26,6 +26,10 @@ describe("authenticated forward compatibility", () => {
       expect(check([{ ...tick, ...metadata }]).violations.map(v => v.code)).toContain("RAW_JOURNAL_RESOURCE_LIMIT");
     }
   });
+  it("applies the exact serialized 4096-byte metadata boundary", () => {
+    expect(check([{ ...tick, a: "x".repeat(4088) }]).violations).toEqual([]);
+    expect(check([{ ...tick, a: "x".repeat(4089) }]).violations.map(v => v.code)).toContain("RAW_JOURNAL_RESOURCE_LIMIT");
+  });
   it("quarantines invalid known structures and preserves unknown kinds in the chain", () => {
     expect(check([{ ...tick, durationMs: [] }]).violations.map(v => v.code)).toContain("RAW_JOURNAL_SCHEMA_VIOLATION");
     const unknown = check([{ kind: "future_heartbeat" }, tick]);
