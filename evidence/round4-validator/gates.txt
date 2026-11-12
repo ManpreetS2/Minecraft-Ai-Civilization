@@ -1,0 +1,7 @@
+test:v1 exit=0 (100/100 after SQLite prebuild)
+test exit=0 (2262 passed, 2 skipped after SQLite prebuild)
+typecheck exit=0
+typecheck:tools exit=0
+typecheck:evidence-validator exit=0
+lint exit=0
+build exit=0

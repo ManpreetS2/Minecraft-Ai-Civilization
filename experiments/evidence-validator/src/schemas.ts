@@ -178,6 +178,17 @@ export const journalRowSchema = z.discriminatedUnion("kind", [
   journalShutdownSchema,
 ]);
 
+/** Schema-derived allow-list shared by the adapter and authenticated-row validator. */
+export function projectKnownFields(kind: unknown, raw: Record<string, unknown>): Record<string, unknown> | undefined {
+  const schema = journalRowSchema.options.find((option) => option.shape.kind.safeParse(kind).success);
+  if (!schema) return undefined;
+  const projected: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(schema.shape)) {
+    if (Object.hasOwn(raw, key)) projected[key] = raw[key];
+  }
+  return projected;
+}
+
 export type JournalRow = z.infer<typeof journalRowSchema>;
 
 export const manifestCitizenSchema = z
