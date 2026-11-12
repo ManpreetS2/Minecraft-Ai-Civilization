@@ -13,16 +13,16 @@ Per the authoritative charter in root `project.md` (November 1, 2026), the engin
 
 ```mermaid
 flowchart LR
-    A["Step 1: Gate A Solo Paper Smoke<br/>(One citizen physical survival & curfew)"] --> B["Step 2: Provider Technical Trial<br/>(Separate, capped GPT/Claude accounting & safety)"]
-    B --> C["Step 3: Locked Public Demonstration<br/>(Gate B: Full 60-minute multi-citizen trial)"]
+    A["Step 1: Solo Scripted Disposable Paper Smoke<br/>(One citizen physical survival & curfew)"] --> B["Step 2: Controlled Owner-Authorized GPT/Claude Technical Trial<br/>(Separate, capped GPT/Claude accounting & safety)"]
+    B --> C["Step 3: Full 2v2 Public Demonstration<br/>(Locked 60-minute 2 GPT vs 2 Claude demo)"]
 ```
 
-1. **Step 1 — Gate A Solo Paper Physical Smoke:**
-   Atlas connects alone to an isolated Paper server (`25567`, RCON `25577`, `world-lab-civilization.sqlite`), acquires food legitimately, avoids drowning, navigates to a real bed, observes curfew, sleeps, and shuts down cleanly. Offline tests alone do not close Gate A.
-2. **Step 2 — Provider Technical Trial (This Document):**
+1. **Step 1 — Solo Scripted Disposable Paper Smoke:**
+   A single citizen (Atlas) connects alone to an isolated Paper server (`25567`, RCON `25577`, `world-lab-civilization.sqlite`), acquires food legitimately, avoids drowning, navigates to a real bed, observes curfew, sleeps, and shuts down cleanly. Offline tests alone do not close Gate A.
+2. **Step 2 — Controlled Owner-Authorized GPT/Claude Technical Trial (This Document):**
    A separate, owner-authorized, strictly capped infrastructure trial using two citizens (1 GPT + 1 Claude). Its scope is **strictly limited to provider connectivity, token accounting, emergency stop, and credential segregation**. It is **not** a Minecraft survival acceptance test, social benchmark, or gameplay challenge.
-3. **Step 3 — Locked Full Public Demonstration (Gate B):**
-   Only after Steps 1 and 2 are independently verified, locked 60-minute continuous survival society testing (Gate B: Atlas, Maya, Theo under normal 20 TPS) may be evaluated.
+3. **Step 3 — Full 2v2 Public Demonstration:**
+   Only after Steps 1 and 2 are independently verified, the locked first public demonstration is evaluated. Per the authoritative root `project.md` charter, the locked first public demo is **exactly 2 independent GPT-family citizens vs 2 independent Claude-family citizens for 60 continuous real-world minutes** of autonomous survival in a shared Minecraft world (targeting three complete day/night cycles at normal 20 TPS). Atlas/Maya/Theo represents a historical snapshot and is NOT a fixed three-citizen public-demo roster.
 
 ---
 

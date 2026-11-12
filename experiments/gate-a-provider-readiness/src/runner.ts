@@ -34,6 +34,8 @@ export type TestResult = {
 };
 
 export async function runAllVerificationScenarios(): Promise<{
+  environment?: string;
+  mode?: string;
   sourceSha: string;
   timestamp: string;
   totalTests: number;

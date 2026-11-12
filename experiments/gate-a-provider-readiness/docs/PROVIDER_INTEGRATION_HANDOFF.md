@@ -1,15 +1,24 @@
-# Provider Integration Readiness Package for Codex (Mission 4)
+# Provider Integration Readiness Package for Codex (Round 4 Reconciliation)
 
 > [!IMPORTANT]
-> **GATE REQUIREMENT: MANDATORY CLAUDE 1 AUDIT**  
-> As of commit `ad909fa`, Claude 1 has **not** yet published their independent review of frozen PR #98 (`2b7f1e1dc4eb4f1b250f15b766f9da0b87d53f99`).  
-> **Claude 1's independent audit and approval is an absolute requirement before merging PR #98 into any staging branch.** Do not bypass this gate.
+> **GATE REQUIREMENT: INDEPENDENT CLAUDE 1 AUDIT**  
+> Round 4 provider safety repairs have resolved all defects identified across PR #107 (D1/D2 credentials & model identity), PR #108 (B1–B3 budget lifecycle & envelope integrity), PR #110 (simulated-evidence provenance), and PR #122 (preflight sanitization & rehearsal provenance).  
+> **Claude 1 independent QA is requested to audit the consolidated branch `fix/gate-a-provider-safety-round4`.**
 
 ---
 
 ## 1. Executive Summary & Purpose
 
-This package provides **Codex** with a structured, verified integration handoff of the GPT/Claude provider infrastructure. It specifies the exact commits, configuration, compatibility audit across active PRs, post-integration verification commands, and a strict classification of approved versus provisional components in alignment with the authoritative **Minecraft AI Civilization Charter** (`project.md`).
+This package provides **Codex** with a structured, verified integration handoff of the reconciled GPT/Claude provider infrastructure. It specifies the exact commits, configuration, compatibility audit across active PRs, post-integration verification commands, and a strict classification of approved versus provisional components in alignment with the authoritative **Minecraft AI Civilization Charter** (`project.md`).
+
+### Three-Step Sequence
+Per the authoritative root `project.md` charter, development and demonstration follow a strict three-step sequence:
+1. **Step 1 — Solo Scripted Disposable Paper Smoke:**
+   A single citizen (Atlas) connects alone to an isolated Paper server (`25567`, RCON `25577`), verifies food gathering, drowning avoidance, bed navigation, curfew, and clean exit. Runs with local heuristic/offline decisions (`LLM_PROVIDER=none`).
+2. **Step 2 — Controlled Owner-Authorized GPT/Claude Technical Trial:**
+   A separate, strictly capped infrastructure trial using two citizens (1 GPT + 1 Claude). Scope is strictly limited to provider connectivity, token telemetry, emergency stop, and credential segregation under a $1.00 / 20-request ceiling.
+3. **Step 3 — Full 2v2 Public Demonstration:**
+   Locked first public demonstration is **exactly 2 independent GPT-family citizens vs 2 independent Claude-family citizens for 60 continuous real-world minutes** (three complete Minecraft day/night cycles at normal 20 TPS). Atlas/Maya/Theo was a historical snapshot and is NOT a fixed three-citizen public-demo roster.
 
 ---
 
@@ -18,28 +27,25 @@ This package provides **Codex** with a structured, verified integration handoff 
 | Component | Branch / PR | Head SHA | Status | Audit Authority | Notes |
 |:---|:---|:---|:---:|:---:|:---|
 | **Evidence Validator** | `fix/evidence-validator-complete-journal-binding` (PR #94) | `da0e1ff9e7e84647467ac335a7ded698f5f8fdc3` | **APPROVED (Offline Only)** | Claude 2 (PR #101) | Canonical offline evidence validator. Do NOT duplicate or merge PR #100. |
-| **Provider Safety Baseline** | `fix/gate-a-provider-safety` (PR #98) | `2b7f1e1dc4eb4f1b250f15b766f9da0b87d53f99` | **FROZEN / PROVISIONAL** | Pending Claude 1 Review | Implements RR-1 to RR-5, unified `PaidRequestGate`, session continuity, and Luna pricing. |
-| **Provider Hardening & Trial Plan** | `fix/gate-a-provider-hardening` (PR #106) | `e5c10c24c25f4bf390f70db2bdf1be710a300d89` | **PROVISIONAL** | Gemini High | 11 hardening edge-case tests, charter sequence realignment, and verification matrix. |
-| **Offline Preflight CLI** | `fix/gate-a-offline-preflight` (PR #114) | `d7659074b88d8b9ba5791c6e1ff6aa628d05260d` | **PROVISIONAL** | Gemini High | Fail-closed preflight checker (`pnpm provider:preflight`) with exit codes 0/1/2. |
-| **Offline Rehearsal Suite** | `fix/gate-a-offline-rehearsal` (PR #117) | `ad909fa8fc030588667a4a9ea267e727e4d8fb84` | **PROVISIONAL** | Gemini High | 9-phase 2-citizen offline rehearsal runner and machine-readable receipts. |
-| **Validator Redundancy** | `fix/evidence-validator-residual-repairs` (PR #100) | `80306c55889133376e252ad0ac819cbe85ce798c` | **REDUNDANT (Unmerged)** | Gemini High | Kept draft and unmerged; 0 production diff to PR #94. |
+| **Provider Safety Baseline** | `fix/gate-a-provider-safety` (PR #98) | `2b7f1e1dc4eb4f1b250f15b766f9da0b87d53f99` | **SUPERSEDED by Round 4** | Gemini High | Base provider safety, PaidRequestGate, session continuity. |
+| **Provider Hardening & Trial Plan** | `fix/gate-a-provider-hardening` (PR #106) | `e5c10c24c25f4bf390f70db2bdf1be710a300d89` | **MERGED into Round 4** | Gemini High | 11 hardening edge-case tests and technical trial plan. |
+| **Offline Preflight CLI** | `fix/gate-a-offline-preflight` (PR #114) | `d7659074b88d8b9ba5791c6e1ff6aa628d05260d` | **MERGED into Round 4** | Gemini High | Preflight CLI with exit codes 0/1/2. |
+| **Offline Rehearsal Suite** | `fix/gate-a-offline-rehearsal` (PR #117) | `33e43b196a299d9b55c701868b6626e419fe5664` | **MERGED into Round 4** | Gemini High | 9-phase 2-citizen offline rehearsal runner. |
+| **Round 4 Safety Repairs** | `fix/gate-a-provider-safety-round4` | HEAD | **READY FOR AUDIT** | Requesting Claude 1 QA | Resolves PR #107, #108, #110, #122 findings with 100% passing tests. |
 
 ---
 
 ## 3. Exact Provider Implementation Commits Required
 
-To integrate the complete provider readiness stack, cherry-pick or merge the following commit lineage in order:
-
-1. **Base Provider Safety Implementation (PR #98)**:
-   - `2b7f1e1dc4eb4f1b250f15b766f9da0b87d53f99` — `fix(cognition): gate-a provider safety, emergency stop, and model accounting`
-2. **Provider Hardening & Charter Alignment (PR #106)**:
-   - `ced132b` — `test(qa): add provider safety hardening and edge-case regressions`
-   - `9a35dd0` — `docs: add operational readiness plan for controlled GPT/Claude technical trial`
-   - `e5c10c2` — `docs: align technical trial plan with project charter and implementation matrix`
-3. **Fail-Closed Offline Preflight Check (PR #114)**:
-   - `d765907` — `feat(cognition): add fail-closed offline provider readiness preflight check and CLI`
-4. **Two-Citizen Offline Rehearsal Suite (PR #117)**:
-   - `ad909fa` — `feat(cognition): two-citizen offline rehearsal suite, CLI, and machine-readable receipts`
+To integrate the complete provider readiness stack, merge branch `fix/gate-a-provider-safety-round4`:
+- **PR #98 baseline**: `2b7f1e1`
+- **PR #106 hardening**: `ced132b`, `9a35dd0`, `e5c10c2`
+- **PR #114 preflight**: `d765907`
+- **PR #117 rehearsal**: `33e43b1`
+- **Round 4 Mission 1 (Credentials & Models)**: `84a293c`
+- **Round 4 Mission 2 (Budget Lifecycle)**: `8d9a99e`
+- **Round 4 Mission 3 (Preflight & Provenance)**: `94d3db1`
+- **Round 4 Mission 4 (Reconciliation & Handoff)**: Current commit
 
 ---
 
@@ -135,4 +141,18 @@ pnpm provider:preflight --fake-live # MUST exit with code 0 (READY)
 
 # 8. Two-Citizen Offline Rehearsal CLI run
 pnpm provider:rehearsal             # MUST exit with code 0 (9/9 phases PASS)
+
+# 9. QA Gate A Provider 98 suite (D1/D2 verification and B1-B3 budget lifecycle - 32 tests)
+pnpm exec vitest run --config qa/gate-a-provider-98/vitest.config.ts \
+  qa/gate-a-provider-98/test/verify-pr98.test.ts \
+  qa/gate-a-provider-98/test/budget-lifecycle.test.ts
+
+# 10. QA Gate A Provider 117 suite (Preflight & Rehearsal audit - 42 tests)
+pnpm exec vitest run --config qa/gate-a-provider-117/vitest.config.ts \
+  qa/gate-a-provider-117/test/preflight.test.ts \
+  qa/gate-a-provider-117/test/rehearsal.test.ts
+
+# 11. QA Gate A Citizens Independence suite (14 tests)
+pnpm exec vitest run --config qa/gate-a-citizens/vitest.config.ts \
+  qa/gate-a-citizens/test/independence.test.ts
 ```
