@@ -7,7 +7,7 @@ import {
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
 import { formatPrompt } from "./ollama.js";
-import { type PaidRequestGate } from "./routing/paid-request-gate.js";
+import { isOpenAiApiKeyFormat, type PaidRequestGate } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecisionForLogging } from "./schema.js";
 
@@ -430,9 +430,10 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       ? (payload as { model: string }).model
       : undefined;
     if (reportedModel !== undefined) {
+      const escapedModel = this.config.model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const isSameOrSnapshot =
         reportedModel === this.config.model ||
-        reportedModel.startsWith(`${this.config.model}-`);
+        new RegExp(`^${escapedModel}-\\d{4}-\\d{2}-\\d{2}$`).test(reportedModel);
       if (!isSameOrSnapshot) {
         throw closeForUnknownUsage(`was served by a different model than requested: '${reportedModel}'`);
       }
@@ -483,6 +484,9 @@ export function assertOpenAiConfig(
 ): void {
   if (!config.apiKey || !config.apiKey.trim()) {
     throw new Error("OPENAI_API_KEY is required when cloud OpenAI cognition is enabled");
+  }
+  if (!isOpenAiApiKeyFormat(config.apiKey)) {
+    throw new Error("OPENAI_API_KEY must be a valid OpenAI Platform API key format (sk-...)");
   }
   if (!isAllowedOpenAiModel(config.model)) {
     throw new Error(`Unsupported OpenAI model '${config.model}' — update allowlist intentionally`);

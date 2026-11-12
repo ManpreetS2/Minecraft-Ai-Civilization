@@ -1,0 +1,14 @@
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > control: a Platform-shaped key i
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] ChatGPT-style JWT used as 
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] browser session id used as
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] Claude key given to the GP
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with 
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with 
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with 
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with 
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > an expired approval blocks BOTH families
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > one approval ceiling is shared: maxReque
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > gpt: gate.revoke() aborts a request that
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > claude: gate.revoke() aborts a request t
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > cumulative accounting across three run ids with a real JSON session store > run A -> B -> C: requests and spend never 
+      Tests  13 passed (13)

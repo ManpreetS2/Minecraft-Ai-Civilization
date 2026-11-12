@@ -13,7 +13,7 @@ import {
   type CitizenBudgetLimits,
 } from "./citizen-budget.js";
 import { ClaudeMessagesProvider, type ClaudeEffort, type ClaudeMessagesTransport } from "./claude-messages.js";
-import { PaidRequestGate, type PaidRequestApproval } from "./paid-request-gate.js";
+import { PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat } from "./paid-request-gate.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -516,6 +516,12 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   const secret = options.resolveSecret(assignment.credential);
   if (!secret?.trim()) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
+  }
+  if (family === "gpt" && !isOpenAiApiKeyFormat(secret)) {
+    throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed OpenAI Platform API key format`);
+  }
+  if (family === "claude" && !isClaudeApiKeyFormat(secret)) {
+    throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed Claude Console API key format`);
   }
   if (family === "gpt" && !options.fetchImpl && !options.allowPaidRequests) {
     throw new Error(`citizen ${citizenId}: paid requests are not enabled and no offline fetch was supplied`);
