@@ -1,0 +1,153 @@
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-1cadbd78/d21b1f56-76c0-4a0d-a40c-932176fc6d7c/scratchpad/wt/prov117
+
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > zero network, default deny, fake-live > N1 the default (no approval, no credentials in the environment) exits 1, is NOT_APPROVED, and makes zero network or DNS attempts 1640ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > zero network, default deny, fake-live > N2 --fake-live also makes zero network attempts and never prints its synthetic key values 1263ms
+ × qa/gate-a-provider-117/test/preflight.test.ts > zero network, default deny, fake-live > N3 [RED] --fake-live exits 0 and says READY with ready:true; nothing in the JSON marks the fixtures as fake, so exit-code 0 is indistinguishable from a genuine authorization 1215ms
+   → expected true to be false // Object.is equality
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > zero network, default deny, fake-live > N4 a real environment key is read for the run but its value never reaches stdout or stderr 1150ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C0 control: both well-formed Platform keys pass and the whole configuration is READY 5ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C1 GPT credential that is a ChatGPT-style JWT: ready=false, a problem names the variable, and the value is not printed 2ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C1 GPT credential that is a browser session id: ready=false, a problem names the variable, and the value is not printed 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C1 GPT credential that is a Claude key: ready=false, a problem names the variable, and the value is not printed 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C1 GPT credential that is a key with surrounding whitespace: ready=false, a problem names the variable, and the value is not printed 2ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C1 GPT credential that is an empty key: ready=false, a problem names the variable, and the value is not printed 1ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C1 GPT credential that is a bare prefix: ready=false, a problem names the variable, and the value is not printed 1ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C2 Claude credential that is a subscription OAuth token is refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C2 Claude credential that is an admin key is refused 1ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C2 Claude credential that is an OpenAI key is refused 1ms
+ × qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C3 [RED] a key mistyped into the credential NAME field is printed back in the problem text (secret in a log) 18ms
+   → expected '{"ready":false,"verdict":"BLOCKED","e…' not to contain 'QA-SENTINEL-SECRET'
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C4 two citizens sharing one credential variable are refused 1ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > E1 expiry boundary matches the gate: at exactly expiresAt it is expired and not ready; one ms earlier it is ready 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > E2 an unparseable expiry, a zero or fractional request ceiling, and a run-id mismatch are each refused 1ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B1 spendAllowanceUsd negative is refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B1 spendAllowanceUsd zero is refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B1 spendAllowanceUsd NaN is refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B1 spendAllowanceUsd the string 'abc' is refused 0ms
+ × qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B2 [RED] a non-numeric string or Infinity is accepted as a budget ceiling (the test is `> 0`): 'READY' with no real ceiling 6ms
+   → expected { bad: 'Infinity', ready: true } to deeply equal { bad: 'Infinity', ready: false }
+ × qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B3 [RED] a request ceiling in the run options that exceeds the owner's approved ceiling is reported READY (the gate would stop at the smaller one) 2ms
+   → expected true to be false // Object.is equality
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M1 unknown, retired-alias and cross-family models are refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M2 gpt-6-luna without an explicit reasoning effort is refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M3 one citizen, two GPT citizens, duplicate ids and an empty roster are each refused 0ms
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M4 malformed entries never produce ready=true (a throw counts as refusal) 1ms
+ × qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M5 [RED] numeric limits are not validated: a negative timeout, 99 retries and a zero token limit are reported READY (the strict assignment schema exists but preflight does not use it) 2ms
+   → expected true to be false // Object.is equality
+ ✓ qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M6 --config pointing at a missing or corrupt file exits 2 without a stack that contains the file contents 1167ms
+ × qa/gate-a-provider-117/test/preflight.test.ts > inherited defect: the preflight is advisory; the code that actually sends does not enforce what it checks > I1 [RED] preflight rejects a ChatGPT JWT for a GPT citizen, yet CitizenProviderRegistry (D1 from PR #107) still accepts it and would send it 398ms
+   → expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider-117/test/preflight.test.ts > zero network, default deny, fake-live > N3 [RED] --fake-live exits 0 and says READY with ready:true; nothing in the JSON marks the fixtures as fake, so exit-code 0 is indistinguishable from a genuine authorization
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ qa/gate-a-provider-117/test/preflight.test.ts:78:62
+     76|     const report = JSON.parse(r.out) as Record<string, unknown>;
+     77|     const marked = /fake|synthetic|fixture|dry-?run/i.test(JSON.string…
+     78|     expect(r.code === 0 && report.ready === true && !marked).toBe(fals…
+       |                                                              ^
+     79|   }, 60_000);
+     80| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  qa/gate-a-provider-117/test/preflight.test.ts > credentials: rejected, not merely masked > C3 [RED] a key mistyped into the credential NAME field is printed back in the problem text (secret in a log)
+AssertionError: expected '{"ready":false,"verdict":"BLOCKED","e…' not to contain 'QA-SENTINEL-SECRET'
+
+Expected: "QA-SENTINEL-SECRET"
+Received: "{"ready":false,"verdict":"BLOCKED","environment":"offline_simulated","disclaimer":"This report assesses offline provider configuration readiness. Offline simulated readiness does NOT demonstrate or claim a completed live Paper Minecraft trial.","citizens":[{"citizenId":"gpt-a","citizenName":"GPT_A","family":"gpt","model":"gpt-4o-mini","credentialEnv":"sk-proj-QA-SENTINEL-SECRET-MISTYPED","credentialPresent":false,"credentialFormatValid":false,"hasConfiguredPrice":true},{"citizenId":"claude-a","citizenName":"Claude_A","family":"claude","model":"claude-haiku-5-5","credentialEnv":"KEY_CLAUDE_A","credentialPresent":true,"credentialFormatValid":true,"hasConfiguredPrice":true}],"gate":{"approved":true,"approvalPresent":true,"runIdMatches":true,"expired":false,"maxRequests":20},"budgets":{"budgetPresent":true,"persistentStoreConfigured":true,"spendAllowanceUsd":1,"maxRequestsPerRun":20,"maxConcurrency":2},"revocation":{"revocationFunctional":true},"problems":["gpt-a: credential sk-proj-QA-SENTINEL-SECRET-MISTYPED is not set"]}"
+
+ ❯ qa/gate-a-provider-117/test/preflight.test.ts:122:35
+    120|     const r = validateProviderReadinessPreflight(good({ assignments: a…
+    121|     expect(r.ready).toBe(false);
+    122|     expect(JSON.stringify(r)).not.toContain("QA-SENTINEL-SECRET");
+       |                                   ^
+    123|     expect(JSON.stringify(r.citizens)).not.toContain("QA-SENTINEL-SECR…
+    124|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B2 [RED] a non-numeric string or Infinity is accepted as a budget ceiling (the test is `> 0`): 'READY' with no real ceiling
+AssertionError: expected { bad: 'Infinity', ready: true } to deeply equal { bad: 'Infinity', ready: false }
+
+- Expected
++ Received
+
+  {
+    "bad": "Infinity",
+-   "ready": false,
++   "ready": true,
+  }
+
+ ❯ qa/gate-a-provider-117/test/preflight.test.ts:155:129
+    153|   it("B2 [RED] a non-numeric string or Infinity is accepted as a budge…
+    154|     for (const bad of [Number.POSITIVE_INFINITY, "5" as never, 1e12]) {
+    155|       expect({ bad: String(bad), ready: validateProviderReadinessPrefl…
+       |                                                                                                                                 ^
+    156|     }
+    157|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  qa/gate-a-provider-117/test/preflight.test.ts > approval expiry and budget limits > B3 [RED] a request ceiling in the run options that exceeds the owner's approved ceiling is reported READY (the gate would stop at the smaller one)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ qa/gate-a-provider-117/test/preflight.test.ts:160:21
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  qa/gate-a-provider-117/test/preflight.test.ts > wrong models and malformed input fail closed > M5 [RED] numeric limits are not validated: a negative timeout, 99 retries and a zero token limit are reported READY (the strict assignment schema exists but preflight does not use it)
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ qa/gate-a-provider-117/test/preflight.test.ts:188:21
+    186|   it("M5 [RED] numeric limits are not validated: a negative timeout, 9…
+    187|     const r = validateProviderReadinessPreflight(good({ assignments: b…
+    188|     expect(r.ready).toBe(false);
+       |                     ^
+    189|   });
+    190|   it("M6 --config pointing at a missing or corrupt file exits 2 withou…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  qa/gate-a-provider-117/test/preflight.test.ts > inherited defect: the preflight is advisory; the code that actually sends does not enforce what it checks > I1 [RED] preflight rejects a ChatGPT JWT for a GPT citizen, yet CitizenProviderRegistry (D1 from PR #107) still accepts it and would send it
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-117/test/preflight.test.ts:216:35
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  6 failed | 25 passed (31)
+   Start at  20:32:17
+   Duration  9.22s (transform 636ms, setup 135ms, collect 644ms, tests 6.88s, environment 0ms, prepare 236ms)
+

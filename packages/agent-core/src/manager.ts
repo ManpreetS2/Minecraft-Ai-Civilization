@@ -636,7 +636,7 @@ export class AgentManager {
           this.emitIfLive(
             createEvent(
               "LLMDecisionMade",
-              { goal: decision.goal, reason: decision.reason, provider: providerName },
+              { goal: decision.goal, reason: decision.reason, provider: providerName, transport: "simulated" },
               citizen.record.id,
             ),
           );

@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-1cadbd78/d21b1f56-76c0-4a0d-a40c-932176fc6d7c/scratchpad/wt/prov117
+
+ ✓ packages/cognition/src/routing/preflight.test.ts (36 tests) 152ms
+ ✓ packages/cognition/src/routing/mixed-provider-faults.test.ts (7 tests) 411ms
+ ✓ packages/cognition/src/routing/citizen-routing.test.ts (100 tests) 330ms
+ ✓ packages/cognition/src/routing/claude-sdk-transport.contract.test.ts (90 tests) 697ms
+
+ Test Files  4 passed (4)
+      Tests  233 passed (233)
+   Start at  20:38:39
+   Duration  2.88s (transform 1.54s, setup 555ms, collect 3.38s, tests 1.59s, environment 1ms, prepare 906ms)
+

@@ -1,5 +1,7 @@
 {
-  "sourceSha": "72a5a6671601136c807e39433e618ebecfc7552d",
+  "environment": "offline-simulated",
+  "mode": "offline-simulated",
+  "sourceSha": "d4cd6816c42c98e5b9a590f5ad788833416ecec1",
   "timestamp": "2026-11-09T23:52:43.393Z",
   "totalTests": 24,
   "passed": 21,

@@ -480,12 +480,13 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 export function assertOpenAiConfig(
-  config: Pick<OpenAiResponsesConfig, "apiKey" | "model" | "baseUrl" | "customEndpointHost">,
+  config: Pick<OpenAiResponsesConfig, "apiKey" | "model" | "baseUrl" | "customEndpointHost"> & { fetchImpl?: FetchLike },
 ): void {
   if (!config.apiKey || !config.apiKey.trim()) {
     throw new Error("OPENAI_API_KEY is required when cloud OpenAI cognition is enabled");
   }
-  if (!isOpenAiApiKeyFormat(config.apiKey)) {
+  const isSyntheticOffline = Boolean(config.fetchImpl) && config.apiKey.startsWith("synthetic-");
+  if (!isSyntheticOffline && !isOpenAiApiKeyFormat(config.apiKey)) {
     throw new Error("OPENAI_API_KEY must be a valid OpenAI Platform API key format (sk-...)");
   }
   if (!isAllowedOpenAiModel(config.model)) {

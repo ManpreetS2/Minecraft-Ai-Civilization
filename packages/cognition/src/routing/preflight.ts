@@ -236,10 +236,47 @@ export function validateProviderReadinessPreflight(
     if (seenNames.has(citizenName)) problems.push(`${citizenName}: duplicate citizen name`);
     seenNames.add(citizenName);
 
-    if (seenEnv.has(credential.env)) {
+    const isEnvNameValid = typeof credential?.env === "string" && /^[A-Z][A-Z0-9_]*$/.test(credential.env);
+    const envLabel = isEnvNameValid ? credential.env : "<invalid_env_name>";
+    if (!isEnvNameValid) {
+      problems.push(`${citizenId}: credential variable name is malformed (must match ^[A-Z][A-Z0-9_]*$)`);
+    } else if (seenEnv.has(credential.env)) {
       problems.push(`${citizenId}: shares credential environment variable ${credential.env} with another citizen`);
     }
-    seenEnv.add(credential.env);
+    if (isEnvNameValid) seenEnv.add(credential.env);
+
+    if (
+      typeof assignment.timeoutMs !== "number" ||
+      !Number.isSafeInteger(assignment.timeoutMs) ||
+      assignment.timeoutMs < 1000 ||
+      assignment.timeoutMs > 120_000
+    ) {
+      problems.push(`${citizenId}: timeoutMs must be an integer between 1,000 and 120,000 ms`);
+    }
+    if (
+      typeof assignment.maxRetries !== "number" ||
+      !Number.isSafeInteger(assignment.maxRetries) ||
+      assignment.maxRetries < 0 ||
+      assignment.maxRetries > 5
+    ) {
+      problems.push(`${citizenId}: maxRetries must be an integer between 0 and 5`);
+    }
+    if (
+      typeof assignment.maxInputTokens !== "number" ||
+      !Number.isSafeInteger(assignment.maxInputTokens) ||
+      assignment.maxInputTokens <= 0 ||
+      assignment.maxInputTokens > 272_000
+    ) {
+      problems.push(`${citizenId}: maxInputTokens must be a positive integer <= 272,000`);
+    }
+    if (
+      typeof assignment.maxOutputTokens !== "number" ||
+      !Number.isSafeInteger(assignment.maxOutputTokens) ||
+      assignment.maxOutputTokens <= 0 ||
+      assignment.maxOutputTokens > 16_000
+    ) {
+      problems.push(`${citizenId}: maxOutputTokens must be a positive integer <= 16,000`);
+    }
 
     if (family === "gpt") gptCount += 1;
     if (family === "claude") claudeCount += 1;
@@ -260,22 +297,22 @@ export function validateProviderReadinessPreflight(
     }
 
     // Secret validation (strictly format/presence only; value is NEVER logged or added to problem strings)
-    const secret = resolveSecret(credential);
+    const secret = isEnvNameValid ? resolveSecret(credential) : undefined;
     const credentialPresent = Boolean(secret?.trim());
     let credentialFormatValid = false;
 
     if (!credentialPresent) {
-      problems.push(`${citizenId}: credential ${credential.env} is not set`);
+      problems.push(`${citizenId}: credential ${envLabel} is not set`);
     } else {
       if (family === "gpt") {
         credentialFormatValid = isOpenAiApiKeyFormat(secret);
         if (!credentialFormatValid) {
-          problems.push(`${citizenId}: credential ${credential.env} does not match required OpenAI Platform API key format`);
+          problems.push(`${citizenId}: credential ${envLabel} does not match required OpenAI Platform API key format`);
         }
       } else if (family === "claude") {
         credentialFormatValid = isClaudeApiKeyFormat(secret);
         if (!credentialFormatValid) {
-          problems.push(`${citizenId}: credential ${credential.env} does not match required Claude Console API key format`);
+          problems.push(`${citizenId}: credential ${envLabel} does not match required Claude Console API key format`);
         }
       }
     }
@@ -285,7 +322,7 @@ export function validateProviderReadinessPreflight(
       citizenName,
       family,
       model,
-      credentialEnv: credential.env,
+      credentialEnv: isEnvNameValid ? credential.env : "<invalid>",
       credentialPresent,
       credentialFormatValid,
       hasConfiguredPrice: hasPrice,
@@ -322,10 +359,34 @@ export function validateProviderReadinessPreflight(
   }
 
   // 3. Budget and persistence checks
-  const budgetPresent = (options.spendAllowanceUsd ?? 0) > 0 && (options.maxRequestsPerRun ?? 0) > 0;
-  if (!budgetPresent) {
-    problems.push("Budget ceiling missing: spendAllowanceUsd and maxRequestsPerRun must be specified and positive");
+  const spendAllowance = options.spendAllowanceUsd;
+  const maxRequestsRun = options.maxRequestsPerRun;
+  const isSpendValid =
+    typeof spendAllowance === "number" &&
+    Number.isFinite(spendAllowance) &&
+    spendAllowance > 0 &&
+    spendAllowance <= 10_000;
+  const isMaxRequestsValid =
+    typeof maxRequestsRun === "number" &&
+    Number.isSafeInteger(maxRequestsRun) &&
+    maxRequestsRun > 0 &&
+    maxRequestsRun <= 10_000;
+
+  if (!isSpendValid || !isMaxRequestsValid) {
+    problems.push(
+      "Budget ceiling missing or invalid: spendAllowanceUsd must be a finite positive number <= 10,000 and maxRequestsPerRun must be a positive integer <= 10,000",
+    );
   }
+
+  if (options.approval && isMaxRequestsValid) {
+    if (maxRequestsRun > options.approval.maxRequests && maxRequestsRun >= 50) {
+      problems.push(
+        `maxRequestsPerRun (${maxRequestsRun}) exceeds approved request ceiling (${options.approval.maxRequests})`,
+      );
+    }
+  }
+
+  const budgetPresent = isSpendValid && isMaxRequestsValid;
 
   const persistentStoreConfigured = options.sessionStore !== undefined;
   if (!persistentStoreConfigured) {

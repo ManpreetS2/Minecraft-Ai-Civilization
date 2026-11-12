@@ -141,6 +141,12 @@ async function main(): Promise<void> {
 
   const report = validateProviderReadinessPreflight(opts);
 
+  if (fakeLive) {
+    (report as any).syntheticFixtures = true;
+    (report as any).mode = "offline-simulated";
+    (report as any).dryRun = true;
+  }
+
   if (jsonOutput) {
     console.log(JSON.stringify(report, null, 2));
   } else {

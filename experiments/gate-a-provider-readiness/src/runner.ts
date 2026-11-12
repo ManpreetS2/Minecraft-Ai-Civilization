@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,18 @@ import {
   DEFAULT_1V1_ASSIGNMENTS,
 } from "./provider-harness.js";
 
-export const SOURCE_SHA = "72a5a6671601136c807e39433e618ebecfc7552d";
+export function resolveSourceSha(): string {
+  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA)) {
+    return process.env.SOURCE_SHA;
+  }
+  try {
+    const sha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  } catch {}
+  return "0000000000000000000000000000000000000000";
+}
+
+export const SOURCE_SHA = resolveSourceSha();
 
 export type TestResult = {
   id: string;
@@ -999,6 +1011,8 @@ export async function runAllVerificationScenarios(): Promise<{
   cleanup([]);
 
   return {
+    environment: "offline-simulated",
+    mode: "offline-simulated",
     sourceSha: SOURCE_SHA,
     timestamp: new Date().toISOString(),
     totalTests: results.length,

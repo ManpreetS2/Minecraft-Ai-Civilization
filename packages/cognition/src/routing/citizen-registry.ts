@@ -478,7 +478,13 @@ export class CitizenProviderRegistry {
             persist();
           },
           evidence: (entry) => {
-            const full: DecisionEvidence = { seq: (this.seq += 1), runId: options.runId, ...entry };
+            const isSimulated = Boolean(options.fetchImpl || options.claudeTransportFor);
+            const full: DecisionEvidence = {
+              seq: (this.seq += 1),
+              runId: options.runId,
+              ...(isSimulated ? { transport: "simulated" } : {}),
+              ...entry,
+            };
             this.evidence.push(full);
             options.onEvidence?.(full);
           },
@@ -538,11 +544,18 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   if (!secret?.trim()) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
   }
-  if (family === "gpt" && !isOpenAiApiKeyFormat(secret)) {
-    throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed OpenAI Platform API key format`);
-  }
-  if (family === "claude" && !isClaudeApiKeyFormat(secret)) {
-    throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed Claude Console API key format`);
+  const isSyntheticOffline = Boolean(options.fetchImpl) && !options.allowPaidRequests && secret.startsWith("synthetic-");
+  if (!isSyntheticOffline) {
+    if (family === "gpt" && !isOpenAiApiKeyFormat(secret)) {
+      throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed OpenAI Platform API key format`);
+    }
+    if (family === "claude" && !isClaudeApiKeyFormat(secret)) {
+      throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed Claude Console API key format`);
+    }
+  } else {
+    if (secret.startsWith("eyJ") || secret.startsWith("sess-") || (family === "gpt" && secret.startsWith("sk-ant-"))) {
+      throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed ${family} key format`);
+    }
   }
   if (family === "gpt" && !options.fetchImpl && !options.allowPaidRequests) {
     throw new Error(`citizen ${citizenId}: paid requests are not enabled and no offline fetch was supplied`);

@@ -11,6 +11,7 @@ import {
   GateAOfflineHarness,
   DEFAULT_1V1_ASSIGNMENTS,
 } from "./provider-harness.js";
+import { resolveSourceSha } from "./runner.js";
 
 export const OFFLINE_REHEARSAL_DISCLAIMER =
   "OFFLINE SIMULATED REHEARSAL: All activity uses mocked HTTP wire transports and synthetic observations. This rehearsal exercises cognition routing, agent manager, session persistence, and accounting boundaries offline. It does NOT represent real Paper Minecraft execution or live LLM provider inference.";
@@ -70,6 +71,10 @@ export type PhaseReceipt = {
 
 export type RehearsalReceipt = {
   rehearsalId: string;
+  sourceSha: string;
+  environment: "offline-simulated";
+  mode: "offline-simulated";
+  syntheticFixtures: true;
   disclaimer: string;
   timestamp: string;
   status: "PASS" | "FAIL";
@@ -251,8 +256,9 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         id: "REHEARSAL-03",
         name: "provider_routing_and_credentials",
         status: pass ? "PASS" : "FAIL",
-        details: "Verified OpenAI and Anthropic dispatches use distinct endpoints, protocols, and credentials.",
+        details: "Verified OpenAI and Anthropic dispatches use distinct endpoints, protocols, and credentials over simulated mock transport.",
         receipts: {
+          transport: "simulated_mock",
           openAiEndpoint: openAiCall.url,
           openAiKeyPrefix: openAiCall.apiKey.slice(0, 7),
           claudeEndpoint: claudeCall.url,
@@ -572,6 +578,10 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
 
   return {
     rehearsalId,
+    sourceSha: resolveSourceSha(),
+    environment: "offline-simulated",
+    mode: "offline-simulated",
+    syntheticFixtures: true,
     disclaimer: OFFLINE_REHEARSAL_DISCLAIMER,
     timestamp,
     status: overallStatus,
