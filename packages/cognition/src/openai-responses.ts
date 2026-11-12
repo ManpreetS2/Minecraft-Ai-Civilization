@@ -583,6 +583,8 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     output_tokens?: unknown;
     prompt_tokens?: unknown;
     completion_tokens?: unknown;
+    input_tokens_details?: { cached_tokens?: unknown };
+    output_tokens_details?: { reasoning_tokens?: unknown };
   };
   const inputTokens = raw.input_tokens ?? raw.prompt_tokens;
   const outputTokens = raw.output_tokens ?? raw.completion_tokens;
@@ -596,6 +598,32 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
   ) {
     return "invalid";
   }
+
+  // Reject impossible subset relations (PR #108 B1 & B2)
+  const cachedTokens = raw.input_tokens_details?.cached_tokens;
+  if (
+    cachedTokens !== undefined &&
+    cachedTokens !== null &&
+    (typeof cachedTokens !== "number" ||
+      !Number.isSafeInteger(cachedTokens) ||
+      cachedTokens < 0 ||
+      cachedTokens > inputTokens)
+  ) {
+    return "invalid";
+  }
+
+  const reasoningTokens = raw.output_tokens_details?.reasoning_tokens;
+  if (
+    reasoningTokens !== undefined &&
+    reasoningTokens !== null &&
+    (typeof reasoningTokens !== "number" ||
+      !Number.isSafeInteger(reasoningTokens) ||
+      reasoningTokens < 0 ||
+      reasoningTokens > outputTokens)
+  ) {
+    return "invalid";
+  }
+
   return { model, inputTokens, outputTokens };
 }
 

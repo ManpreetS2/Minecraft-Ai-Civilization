@@ -375,6 +375,27 @@ export class CitizenProviderRegistry {
       return { assignment, prior };
     });
 
+    // Reconcile envelope against citizen accounts (PR #108 B3: prevent silent reset from missing citizen records)
+    if (
+      storedEnvelope &&
+      (storedEnvelope.requestsUsed > 0 || storedEnvelope.spendUsd > 0 || storedEnvelope.heldUsd > 0)
+    ) {
+      for (const { assignment, prior } of restored) {
+        if (!prior) {
+          throw new Error(
+            `stored budget envelope shows spend (${storedEnvelope.requestsUsed} requests, $${storedEnvelope.spendUsd}), but citizen ${assignment.citizenId} has no record; refusing to start with lost account history`,
+          );
+        }
+      }
+      const sumRequests = restored.reduce((acc, r) => acc + (r.prior?.account.requests ?? 0), 0);
+      const sumSpend = restored.reduce((acc, r) => acc + (r.prior?.account.estimatedSpendUsd ?? 0), 0);
+      if (sumRequests < storedEnvelope.requestsUsed || sumSpend < storedEnvelope.spendUsd - 1e-6) {
+        throw new Error(
+          `stored citizen records account for ${sumRequests} requests / $${sumSpend}, which is less than envelope totals (${storedEnvelope.requestsUsed} requests / $${storedEnvelope.spendUsd}); refusing inconsistent state`,
+        );
+      }
+    }
+
     // A restart must not reset spending or reopen a closure, even if restarting under a different runId.
     // Work that was in flight may have been billed, so it stays as a hold.
     for (const { prior } of restored) {
