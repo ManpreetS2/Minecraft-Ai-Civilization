@@ -73,6 +73,11 @@ async function main(): Promise<void> {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--config") {
+      if (i + 1 >= args.length) {
+        console.error("Error: --config requires a file path");
+        process.exitCode = 2;
+        return;
+      }
       i++; // skip next arg (the path)
       continue;
     }
@@ -99,6 +104,10 @@ async function main(): Promise<void> {
     }
     try {
       opts = JSON.parse(readFileSync(resolve(configPath), "utf8")) as ProviderPreflightOptions;
+      opts.sessionStore ??= createInMemoryCitizenSessionStore();
+      opts.env ??= process.env;
+      opts.hasClaudeTransport ??= true;
+      if (fakeLive) opts.fakeLive = true;
     } catch (err) {
       console.error(`Error: failed to read config file: ${err instanceof Error ? err.message : String(err)}`);
       process.exitCode = 2;

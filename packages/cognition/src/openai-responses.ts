@@ -606,11 +606,62 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     output_tokens?: unknown;
     prompt_tokens?: unknown;
     completion_tokens?: unknown;
-    input_tokens_details?: { cached_tokens?: unknown };
-    prompt_tokens_details?: { cached_tokens?: unknown };
-    output_tokens_details?: { reasoning_tokens?: unknown };
-    completion_tokens_details?: { reasoning_tokens?: unknown };
+    input_tokens_details?: { cached_tokens?: unknown } | null;
+    prompt_tokens_details?: { cached_tokens?: unknown } | null;
+    output_tokens_details?: { reasoning_tokens?: unknown } | null;
+    completion_tokens_details?: { reasoning_tokens?: unknown } | null;
   };
+
+  // If both alias families are present, they must strictly agree
+  if (
+    raw.input_tokens !== undefined &&
+    raw.prompt_tokens !== undefined &&
+    raw.input_tokens !== raw.prompt_tokens
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.output_tokens !== undefined &&
+    raw.completion_tokens !== undefined &&
+    raw.output_tokens !== raw.completion_tokens
+  ) {
+    return "invalid";
+  }
+
+  // Validate each field individually if present
+  if (
+    raw.input_tokens !== undefined &&
+    (typeof raw.input_tokens !== "number" ||
+      !Number.isSafeInteger(raw.input_tokens) ||
+      raw.input_tokens < 0)
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.prompt_tokens !== undefined &&
+    (typeof raw.prompt_tokens !== "number" ||
+      !Number.isSafeInteger(raw.prompt_tokens) ||
+      raw.prompt_tokens < 0)
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.output_tokens !== undefined &&
+    (typeof raw.output_tokens !== "number" ||
+      !Number.isSafeInteger(raw.output_tokens) ||
+      raw.output_tokens < 0)
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.completion_tokens !== undefined &&
+    (typeof raw.completion_tokens !== "number" ||
+      !Number.isSafeInteger(raw.completion_tokens) ||
+      raw.completion_tokens < 0)
+  ) {
+    return "invalid";
+  }
+
   const inputTokens = raw.input_tokens ?? raw.prompt_tokens;
   const outputTokens = raw.output_tokens ?? raw.completion_tokens;
   if (
@@ -624,27 +675,67 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     return "invalid";
   }
 
-  // Reject impossible subset relations (PR #108 B1 & B2, Round 6 R3)
-  const cachedTokens = raw.input_tokens_details?.cached_tokens ?? raw.prompt_tokens_details?.cached_tokens;
+  // Reject impossible subset relations across all detail alias families (PR #108 B1 & B2, Round 6 R3)
+  const c1 = raw.input_tokens_details?.cached_tokens;
+  const c2 = raw.prompt_tokens_details?.cached_tokens;
+  if (c1 !== undefined && c1 !== null) {
+    if (
+      typeof c1 !== "number" ||
+      !Number.isSafeInteger(c1) ||
+      c1 < 0 ||
+      c1 > inputTokens
+    ) {
+      return "invalid";
+    }
+  }
+  if (c2 !== undefined && c2 !== null) {
+    if (
+      typeof c2 !== "number" ||
+      !Number.isSafeInteger(c2) ||
+      c2 < 0 ||
+      c2 > inputTokens
+    ) {
+      return "invalid";
+    }
+  }
   if (
-    cachedTokens !== undefined &&
-    cachedTokens !== null &&
-    (typeof cachedTokens !== "number" ||
-      !Number.isSafeInteger(cachedTokens) ||
-      cachedTokens < 0 ||
-      cachedTokens > inputTokens)
+    c1 !== undefined &&
+    c1 !== null &&
+    c2 !== undefined &&
+    c2 !== null &&
+    c1 !== c2
   ) {
     return "invalid";
   }
 
-  const reasoningTokens = raw.output_tokens_details?.reasoning_tokens ?? raw.completion_tokens_details?.reasoning_tokens;
+  const r1 = raw.output_tokens_details?.reasoning_tokens;
+  const r2 = raw.completion_tokens_details?.reasoning_tokens;
+  if (r1 !== undefined && r1 !== null) {
+    if (
+      typeof r1 !== "number" ||
+      !Number.isSafeInteger(r1) ||
+      r1 < 0 ||
+      r1 > outputTokens
+    ) {
+      return "invalid";
+    }
+  }
+  if (r2 !== undefined && r2 !== null) {
+    if (
+      typeof r2 !== "number" ||
+      !Number.isSafeInteger(r2) ||
+      r2 < 0 ||
+      r2 > outputTokens
+    ) {
+      return "invalid";
+    }
+  }
   if (
-    reasoningTokens !== undefined &&
-    reasoningTokens !== null &&
-    (typeof reasoningTokens !== "number" ||
-      !Number.isSafeInteger(reasoningTokens) ||
-      reasoningTokens < 0 ||
-      reasoningTokens > outputTokens)
+    r1 !== undefined &&
+    r1 !== null &&
+    r2 !== undefined &&
+    r2 !== null &&
+    r1 !== r2
   ) {
     return "invalid";
   }

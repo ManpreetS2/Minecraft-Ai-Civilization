@@ -22,24 +22,23 @@ Zero paid requests are authorized or executed as part of this audit.
 - **Endpoint Protocol:** HTTPS POST to official endpoints (`/v1/chat/completions` or `/v1/responses`).
 - **Auth Header:** `Authorization: Bearer <KEY>`
 - **Credential Format Enforcement:**
-  - Modern Project Keys: `sk-proj-[A-Za-z0-9_-]{48,}` (Enforced by `assertOpenAiCredential`).
-  - Legacy User Keys: `sk-[A-Za-z0-9]{48}`.
+  - Validated by `assertOpenAiCredential` (`isOpenAiApiKeyFormat`), requiring valid OpenAI Platform API key format (`sk-proj-...` or `sk-...`).
   - **Fail-Closed Rejections:** Claude keys (`sk-ant-api03-...`), session JWTs (`eyJ...`), browser tokens, and whitespace/malformed strings fail closed before any network dispatch.
 
 ### 2.2 Model Allowlist Verification (`OPENAI_ALLOWED_MODELS`)
 
 | Model Identifier in Code | Verification Status | Published List Price (per 1M tokens) | Documented Lifecycle & Notes |
 |:---|:---:|:---:|:---|
-| `gpt-4o-mini-2024-07-18` | **VERIFIED** | $0.15 input / $0.60 output | Official pinned snapshot. Deterministic behavior; structured output support. |
-| `gpt-4o-mini` | **VERIFIED** | $0.15 input / $0.60 output | Alias pointing to the canonical mini release. Pinned snapshot preferred for trials. |
-| `gpt-4o-2024-08-06` | **VERIFIED** | $2.50 input / $10.00 output | Official pinned snapshot. 100% strict `json_schema` response format reliability. |
-| `gpt-4o` | **VERIFIED** | $2.50 input / $10.00 output | Alias pointing to the canonical 4o release. Pinned snapshot preferred for trials. |
-| `gpt-4.1-mini` | **VERIFIED** | $0.40 input / $1.60 output | Documented official OpenAI model (released April 14, 2025). Efficient reasoning tier. |
-| `gpt-4.1` | **VERIFIED** | $2.00 input / $8.00 output | Documented official OpenAI model (released April 14, 2025). High-capability tier. |
-| `gpt-6-luna` | **UNVERIFIED** | N/A (Speculative rate in code) | Speculative / unreleased model identifier. Prohibited from live dispatch; fails closed. |
+| `gpt-6-luna` | **VERIFIED** | $0.10 input ($0.01 cached) / $0.50 output | Released official OpenAI model; context 1,050,000 tokens (standard tier limit <= 272K enforced by registry); requires explicit reasoning `effort` (`none`, `low`, `medium`, `high`, `xhigh`, `max`); reasoning tokens count inside output. Official replacement for the GPT-4o and GPT-4.1 families. |
+| `gpt-4o-mini-2024-07-18` | **DEPRECATED** | $0.15 input / $0.60 output | Deprecated pinned snapshot (notice 2026-10-14, shutdown 2027-01-14). Replacement is `gpt-6-luna`. |
+| `gpt-4o-mini` | **DEPRECATED** | $0.15 input / $0.60 output | Deprecated alias (notice 2026-10-14, shutdown 2027-01-14). |
+| `gpt-4o-2024-08-06` | **DEPRECATED** | $2.50 input / $10.00 output | Deprecated pinned snapshot (notice 2026-10-14, shutdown 2027-01-14). |
+| `gpt-4o` | **DEPRECATED** | $2.50 input / $10.00 output | Deprecated alias (notice 2026-10-14, shutdown 2027-01-14). |
+| `gpt-4.1-mini` | **DEPRECATED** | $0.40 input / $1.60 output | Deprecated model (notice 2026-10-14, shutdown 2027-01-14). |
+| `gpt-4.1` | **DEPRECATED** | $2.00 input / $8.00 output | Deprecated model (notice 2026-10-14, shutdown 2027-01-14). |
 
 ### 2.3 Account Entitlement vs. Model Validity
-While `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, and `gpt-4.1-mini` are documented production models, individual OpenAI API organization accounts require appropriate tier access and usage limits to call specific models. Prior to any live operator-approved trial, account permission should be confirmed via read-only model discovery (`GET /v1/models`) without inference spend.
+While `gpt-6-luna` is the documented production replacement model and `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, and `gpt-4.1-mini` remain accessible until their scheduled deprecation shutdown on 2027-01-14, individual OpenAI API organization accounts require appropriate tier access and usage limits. Prior to any live operator-approved trial, account permission should be confirmed via read-only model discovery (`GET /v1/models`) without inference spend.
 
 ### 2.4 Response Identity Binding & Token Accounting
 - **Identity Binding (R1/R1b):** Settled response must contain a non-empty string `model` matching the requested model family or exact alias. Missing, null, or mismatched model names close admissions with an unverified hold (`closeForUnknownUsage`).
@@ -54,11 +53,12 @@ While `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, and `gpt-4.1-mini` are documented prod
 ### 3.1 Transport & Authentication
 - **Endpoint Protocol:** HTTPS POST to `https://api.anthropic.com/v1/messages`.
 - **Required Headers:**
-  - `x-api-key: <KEY>`
-  - `anthropic-version: 2023-06-01`
+  - `Authorization: Bearer <KEY>` (primary form required by transport; `x-api-key` is legacy fallback)
+  - `anthropic-version: 2026-10-21` (required header)
+  - `anthropic-workspace-id: <workspace-id>` (required when using keys not scoped to a workspace; workspace-scoped key is recommended)
   - `content-type: application/json`
 - **Credential Format Enforcement:**
-  - Standard API Key: `sk-ant-api03-[A-Za-z0-9_-]{80,}` (Enforced by `assertClaudeCredential`).
+  - Validated by `assertClaudeCredential` (`isClaudeApiKeyFormat`), requiring valid Claude Console API key format (`sk-ant-api03-...`).
   - **Fail-Closed Rejections:** OpenAI keys (`sk-proj-...`), synthetic prefixes (`synthetic-...`), and malformed strings fail closed.
 
 ### 3.2 Claude Model Lifecycle & Active Generation (Claude 5.5)

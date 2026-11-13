@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEvent } from "@civ/shared";
@@ -20,6 +20,11 @@ export type SourceProvenance = {
 
 export function resolveSourceProvenance(): SourceProvenance {
   try {
+    const topLevel = execSync("git rev-parse --show-toplevel", { encoding: "utf8" }).trim();
+    const pkgPath = join(topLevel, "package.json");
+    if (!existsSync(pkgPath)) throw new Error("Not inside minecraft-ai-civilization repo");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    if (pkg.name !== "minecraft-ai-civilization") throw new Error("Foreign git repo");
     const gitSha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
     if (/^[0-9a-f]{40}$/.test(gitSha)) {
       const statusOutput = execSync("git status --porcelain", { encoding: "utf8" }).trim();

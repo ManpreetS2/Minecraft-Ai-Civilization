@@ -197,5 +197,6 @@
       "status": "NOT PROVEN",
       "details": "Offline harness uses verified mock bodies. Real Mineflayer bot connection to Paper 1.21.11 required for live survival trial."
     }
-  ]
+  ],
+  "provenance": "offline_simulated"
 }

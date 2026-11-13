@@ -366,7 +366,29 @@ export class CitizenProviderRegistry {
         throw new Error(`citizen ${assignment.citizenId} is assigned twice`);
       }
       seen.add(assignment.citizenId);
+      const prior = options.store?.load(assignment.citizenId);
+      if (prior && (prior.family !== assignment.family || prior.model !== assignment.model)) {
+        // A silent family change would invalidate the experiment. Changing a model must be a new run.
+        throw new Error(
+          `citizen ${assignment.citizenId} was ${prior.family}/${prior.model}; refusing to continue as ${assignment.family}/${assignment.model}`,
+        );
+      }
       assertAssignment(assignment, options);
+    }
+    const seenEnv = new Set<string>();
+    const seenSecrets = new Set<string>();
+    for (const assignment of options.assignments) {
+      if (seenEnv.has(assignment.credential.env)) {
+        throw new Error(`two citizens must not share one credential: ${assignment.credential.env}`);
+      }
+      seenEnv.add(assignment.credential.env);
+      const secret = options.resolveSecret(assignment.credential);
+      if (secret) {
+        if (seenSecrets.has(secret)) {
+          throw new Error(`two citizens must not share one credential (same key resolved)`);
+        }
+        seenSecrets.add(secret);
+      }
     }
     this.gate = new CloudBudgetGate(options.experiment);
     const ids = options.ids ?? (() => crypto.randomUUID());
@@ -500,7 +522,7 @@ export class CitizenProviderRegistry {
             persist();
           },
           evidence: (entry) => {
-            const isSimulated = Boolean(options.fetchImpl || options.claudeTransportFor);
+            const isSimulated = !options.allowPaidRequests || Boolean(options.fetchImpl);
             const full: DecisionEvidence = {
               seq: (this.seq += 1),
               runId: options.runId,
@@ -551,6 +573,9 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : family === "claude" && isAllowedClaudeModel(model);
   if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is not an allowed ${family} model`);
   if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId}: no configured price for '${model}'`);
+  if (assignment.model === "gpt-6-luna" && !assignment.effort) {
+    throw new Error(`citizen ${citizenId}: effort is required for gpt-6-luna`);
+  }
   if (family === "gpt" && assignment.effort) {
     if (assignment.model !== "gpt-6-luna") {
       throw new Error(`citizen ${citizenId}: effort is not a setting for the allowed GPT models`);
@@ -566,10 +591,10 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   if (!secret?.trim()) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
   }
-  if (options.allowPaidRequests && !options.fetchImpl && secret.startsWith("synthetic-")) {
+  if (options.allowPaidRequests && !options.fetchImpl && /synthetic/i.test(secret)) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is synthetic and cannot authorize real paid network dispatch`);
   }
-  const isSyntheticOffline = Boolean(options.fetchImpl) && !options.allowPaidRequests && secret.startsWith("synthetic-");
+  const isSyntheticOffline = Boolean(options.fetchImpl || options.claudeTransportFor) && /synthetic/i.test(secret);
   if (!isSyntheticOffline) {
     if (family === "gpt" && !isOpenAiApiKeyFormat(secret)) {
       throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed OpenAI Platform API key format`);

@@ -156,5 +156,6 @@
     "failed": 0,
     "totalPaidRequestsSent": 14,
     "totalSpendUsd": 0.00112
-  }
+  },
+  "provenance": "offline_simulated"
 }

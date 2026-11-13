@@ -1,6 +1,6 @@
 # Codex Provider Integration Guide: Owner Approval Gating & AgentManager Wiring
 
-**Status:** APPROVED FOR INTEGRATION  
+**Status:** CANDIDATE UNDER REVIEW (MERGE CANDIDATE)  
 **Primary Target Platform:** Windows Native (Secondary: macOS development)  
 **Provider Branch:** `fix/r6-provider-hardening` (PR #171)  
 **Related PRs / Issues:** Codex PR #180, Issue #181, PR #178, PR #173  

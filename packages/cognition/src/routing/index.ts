@@ -53,6 +53,8 @@ export {
   type ProviderPreflightReport,
 } from "./preflight.js";
 export {
+  assertClaudeCredential,
+  assertOpenAiCredential,
   isClaudeApiKeyFormat,
   isOpenAiApiKeyFormat,
   PAID_RUN_APPROVAL_ENV,

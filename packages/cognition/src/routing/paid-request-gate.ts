@@ -98,6 +98,10 @@ export class PaidRequestGate {
     }
   }
 
+  isRevoked(): boolean {
+    return this.revokedFor !== undefined;
+  }
+
   get snapshot(): PaidRequestGateSnapshot {
     return {
       approved: this.refusal() === undefined,
@@ -132,4 +136,16 @@ export function isOpenAiApiKeyFormat(value: string | undefined): boolean {
  */
 export function isClaudeApiKeyFormat(value: string | undefined): boolean {
   return typeof value === "string" && /^sk-ant-api\d*-\S+$/.test(value);
+}
+
+export function assertOpenAiCredential(apiKey: string): void {
+  if (!isOpenAiApiKeyFormat(apiKey)) {
+    throw new Error("Invalid OpenAI Platform API key format");
+  }
+}
+
+export function assertClaudeCredential(apiKey: string): void {
+  if (!isClaudeApiKeyFormat(apiKey)) {
+    throw new Error("Invalid Claude Console API key format");
+  }
 }

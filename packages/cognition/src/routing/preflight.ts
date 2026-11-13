@@ -174,6 +174,9 @@ export type ProviderPreflightOptions = {
 };
 
 export type ProviderPreflightReport = {
+  sourceSha?: string;
+  provenance?: string;
+  isGitVerified?: boolean;
   ready: boolean;
   verdict: "READY" | "BLOCKED" | "NOT_APPROVED" | "NOT_READY";
   environment: "offline_simulated";
@@ -222,6 +225,7 @@ export function validateProviderReadinessPreflight(
   const now = options.now ?? (() => new Date());
   const runId = options.runId ?? options.approval?.runId ?? "unspecified-run";
 
+  const isFakeLive = Boolean(options.fakeLive || options.syntheticFixtures);
   // 1. Citizen separation & configuration
   const seenIds = new Set<string>();
   const seenNames = new Set<string>();
@@ -309,7 +313,11 @@ export function validateProviderReadinessPreflight(
     if (!credentialPresent) {
       problems.push(`${citizenId}: credential ${envLabel} is not set`);
     } else {
-      if (family === "gpt") {
+      const isKeySynthetic = Boolean(secret && /synthetic/i.test(secret));
+      if (isKeySynthetic && !isFakeLive) {
+        problems.push(`${citizenId}: credential ${envLabel} is synthetic and cannot authorize real paid network dispatch`);
+        credentialFormatValid = false;
+      } else if (family === "gpt") {
         credentialFormatValid = isOpenAiApiKeyFormat(secret);
         if (!credentialFormatValid) {
           problems.push(`${citizenId}: credential ${envLabel} does not match required OpenAI Platform API key format`);
@@ -384,7 +392,7 @@ export function validateProviderReadinessPreflight(
   }
 
   if (options.approval && isMaxRequestsValid) {
-    if (maxRequestsRun > options.approval.maxRequests && maxRequestsRun >= 50) {
+    if (maxRequestsRun > options.approval.maxRequests) {
       problems.push(
         `maxRequestsPerRun (${maxRequestsRun}) exceeds approved request ceiling (${options.approval.maxRequests})`,
       );
@@ -423,7 +431,6 @@ export function validateProviderReadinessPreflight(
     problems.push("Emergency revocation drill failed: gate.revoke() did not cleanly abort and refuse requests");
   }
 
-  const isFakeLive = Boolean(options.fakeLive || options.syntheticFixtures);
   if (isFakeLive) {
     problems.push("--fake-live uses synthetic fixtures only; it cannot authorize real paid network dispatch");
   }
