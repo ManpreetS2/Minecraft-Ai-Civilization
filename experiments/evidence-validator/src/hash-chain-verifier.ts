@@ -28,13 +28,16 @@ export function verifyHashChain(lines: readonly string[]): HashChainAudit {
       };
     }
 
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { valid: false, totalRows: lines.length, brokenSeq: i + 1, error: "Journal row must be an object" };
+    }
     const expectedSeq = i + 1;
     if (parsed.seq !== expectedSeq) {
       return {
         valid: false,
         totalRows: lines.length,
         brokenSeq: expectedSeq,
-        error: `Row ${expectedSeq} sequence mismatch: expected ${expectedSeq}, got ${String(parsed.seq)}`,
+        error: `Row ${expectedSeq} sequence mismatch`,
       };
     }
 
@@ -43,25 +46,28 @@ export function verifyHashChain(lines: readonly string[]): HashChainAudit {
         valid: false,
         totalRows: lines.length,
         brokenSeq: expectedSeq,
-        error: `Row ${expectedSeq} previousHash mismatch: expected '${priorHash}', got '${String(parsed.previousHash)}'`,
+        error: `Row ${expectedSeq} previousHash mismatch`,
       };
     }
 
     const { hash, ...withoutHash } = parsed;
-    const computedHash = createHash("sha256")
-      .update(JSON.stringify(withoutHash))
-      .digest("hex");
+    let computedHash: string;
+    try {
+      computedHash = createHash("sha256").update(JSON.stringify(withoutHash)).digest("hex");
+    } catch {
+      return { valid: false, totalRows: lines.length, brokenSeq: expectedSeq, error: "Hash-chain row exceeds serialization resource limit" };
+    }
 
     if (hash !== computedHash) {
       return {
         valid: false,
         totalRows: lines.length,
         brokenSeq: expectedSeq,
-        error: `Row ${expectedSeq} hash tampering detected: recorded '${String(hash)}' != computed '${computedHash}'`,
+        error: `Row ${expectedSeq} hash tampering detected: recorded '${typeof hash === 'string' ? hash : '[invalid hash]'}' != computed '${computedHash}'`,
       };
     }
 
-    priorHash = String(hash);
+    priorHash = computedHash;
   }
 
   return {

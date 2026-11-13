@@ -16,6 +16,8 @@ export {
 export {
   CitizenCognitionSession,
   CitizenProviderRegistry,
+  runtimeDecisionBinding,
+  type RuntimeDecisionBinding,
   CitizenRoutingError,
   createInMemoryCitizenSessionStore,
   createJsonFileCitizenSessionStore,

@@ -16,6 +16,12 @@ export type SkillContext = {
   /** Trusted runtime correlation, never copied from a model plan. */
   runId?: string;
   actionId?: string;
+  /** Trusted registry binding supplied by the manager, never model metadata. */
+  decisionBinding?: { runId: string; citizenId: string; correlationId: string; sessionId: string;
+    provider: string; model: string | null; family: "gpt" | "claude" | null };
+  /** Trusted executor write-ahead hook. Throws before send if durability fails. */
+  onTransferIssued?: (intent: { transferId: string; direction: "deposit" | "withdraw"; item: string;
+    citizenBefore: number; containerBefore: number; position: {x:number;y:number;z:number}; access: "personal" | "household" | "communal" | null }) => void;
   timeoutMs?: number;
   skipBlock?: (position: { x: number; y: number; z: number }) => boolean;
   reservations?: ItemReservationBook;

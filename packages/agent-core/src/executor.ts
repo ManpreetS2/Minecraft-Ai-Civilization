@@ -1,3 +1,4 @@
+import { beginPendingTransfer, reconcilePendingTransfers } from "./pending-transfers.js";
 import { trackEventOperation } from "./operation-tracker.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -280,6 +281,9 @@ async function executeOwnedPlan(
     {
       action: gated.action,
       actionId: ctx.actionId ?? null, runId: ctx.runId ?? null,
+      decisionCorrelationId: gated.source === "llm" ? ctx.decisionBinding?.correlationId ?? null : null,
+      decisionSessionId: gated.source === "llm" ? ctx.decisionBinding?.sessionId ?? null : null,
+      decisionBinding: gated.source === "llm" ? ctx.decisionBinding ?? null : null,
       task: gated.task,
       source: gated.source,
       reason: gated.reason,
@@ -292,6 +296,8 @@ async function executeOwnedPlan(
     ctx.citizenId,
   );
   events.emit(started);
+  ctx.onTransferIssued = intent => beginPendingTransfer(store,ctx,intent);
+  await reconcilePendingTransfers(ctx,store);
 
   ctx.skipBlock = (position) => {
     if (skipProtectedPropertyCell(store, position)) return true;

@@ -568,9 +568,13 @@ async function resolveContainer(
 }
 
 function containerCounts(chest: { containerItems: () => Array<{ name: string; count: number }> }): Record<string, number> {
-  const contents: Record<string, number> = {};
+  const contents: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const item of chest.containerItems()) {
-    contents[item.name] = (contents[item.name] ?? 0) + item.count;
+    if (!item || typeof item.name !== "string" || !/^[a-z0-9_]+$/.test(item.name)
+      || !Number.isSafeInteger(item.count) || item.count < 0) throw new Error("Container observation unavailable");
+    const total = (contents[item.name] ?? 0) + item.count;
+    if (!Number.isSafeInteger(total)) throw new Error("Container observation unavailable");
+    contents[item.name] = total;
   }
   return contents;
 }
@@ -624,6 +628,8 @@ export async function depositItem(
       return cancelledResult(started, "deposit cancelled before moving items");
     }
     const transferId = randomUUID();
+    ctx.onTransferIssued?.({ transferId, direction: "deposit", item: name, citizenBefore, containerBefore,
+      position: found.data.position, access: ctx.storageAccess ?? null });
     issued = { transferId, containerBefore };
     await chest.deposit(stack.type, null, Math.min(want, stack.count));
     let citizenAfter: number | null = null, containerAfter: number | null = null;
@@ -646,9 +652,10 @@ export async function depositItem(
       retain(citizenAfter, containerAfter);
       return fail("DEPOSIT_FAILED", `Deposit of ${name} did not move items (citizen ${citizenBefore}->${citizenAfter}, chest ${containerBefore}->${containerAfter})`, Date.now() - started, true);
     }
+    retained = true; // One producer attempt, even if a subscriber throws after persisting it.
     ctx.events?.emit(
       createEvent("ItemDeposited", {
-        item: name, count: depositedCitizen, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
+        direction: "deposit", item: name, count: depositedCitizen, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
           position: found.data.position, access: ctx.storageAccess,
           contents: { [name]: containerAfter },
       }, ctx.citizenId),
@@ -669,7 +676,7 @@ export async function depositItem(
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }
-    return fail("CONTAINER_BUSY", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail("CONTAINER_BUSY", error instanceof Error ? error.message : String(error), Date.now() - started, !retained);
   }
 }
 
@@ -719,6 +726,8 @@ export async function withdrawItem(
       return cancelledResult(started, "withdraw cancelled before moving items");
     }
     const transferId = randomUUID();
+    ctx.onTransferIssued?.({ transferId, direction: "withdraw", item: name, citizenBefore, containerBefore,
+      position: found.data.position, access: ctx.storageAccess ?? null });
     issued = { transferId, containerBefore };
     await chest.withdraw(stack.type, null, Math.min(count, stack.count));
     // A resolved operation may precede slot synchronization. Failure to observe a
@@ -747,8 +756,9 @@ export async function withdrawItem(
       retain(citizenAfter, containerAfter);
       return fail("VERIFY_FAILED", `Withdraw of ${name} did not move items`, Date.now() - started, true);
     }
+    retained = true; // Do not produce a second physical receipt after subscriber failure.
     ctx.events?.emit(createEvent("ItemWithdrawn", {
-      item: name, count: gained, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
+      direction: "withdraw", item: name, count: gained, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
       position: found.data.position, access: ctx.storageAccess,
       contents: { [name]: containerAfter },
     }, ctx.citizenId));
@@ -759,7 +769,7 @@ export async function withdrawItem(
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }
-    return fail("WITHDRAW_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail("WITHDRAW_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, !retained);
   }
 }
 
@@ -947,3 +957,18 @@ export function findInventoryItem(ctx: SkillContext, name: string): { name: stri
 }
 
 export { type DropPurpose };
+
+/** Bounded, nearby read only; no transfer, no path to a remote/hidden container, no mutation retries. */
+export async function observeContainerCounts(ctx: SkillContext, position: Vec3): Promise<ActionResult<{contents:Record<string,number>}>> {
+  const started = Date.now();
+  const here = ctx.body.position();
+  if (!here || Math.hypot(here.x-position.x,here.y-position.y,here.z-position.z) > 4
+    || ctx.signal?.aborted || ctx.isActionCurrent?.() === false) return fail("CANCELLED","observation unavailable",0,false);
+  const block = ctx.bot.blockAt(new Vec3Class(position.x,position.y,position.z));
+  if (!block || !["chest","barrel","trapped_chest"].includes(block.name)) return fail("CONTAINER_NOT_FOUND","container unavailable",0,true);
+  try {
+    const chest = await openWindowBounded(ctx,() => ctx.bot.openContainer(block),started);
+    try { return ok({ contents:containerCounts(chest) },Date.now()-started); }
+    finally { try { chest.close(); } catch { /* read remains valid */ } }
+  } catch { return fail("VERIFY_FAILED","container observation unavailable",Date.now()-started,true); }
+}

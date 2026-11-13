@@ -181,6 +181,7 @@ export class CitizenCognitionSession implements CognitionProvider {
     private readonly fallback: CognitionProvider | undefined,
     private readonly hooks: {
       correlationId(): string;
+      runId(): string;
       now(): Date;
       decided(session: CitizenCognitionSession): void;
       evidence(entry: Omit<DecisionEvidence, "seq" | "runId">): void;
@@ -256,6 +257,9 @@ export class CitizenCognitionSession implements CognitionProvider {
       }
       const usedPrimary = decidedBy === this.provider.name;
       record({ outcome: usedPrimary ? "decided" : "fallback", decidedBy, goal: decision.goal }, usedPrimary);
+      decisionBindings.set(decision, Object.freeze({ runId: this.hooks.runId(), citizenId: this.citizenId,
+        correlationId, sessionId: this.sessionId, provider: decidedBy,
+        model: usedPrimary ? this.assignment.model : null, family: usedPrimary ? this.family : null }));
       this.hooks.decided(this);
       return decision;
     } finally {
@@ -382,6 +386,7 @@ export class CitizenProviderRegistry {
         {
           correlationId: ids,
           now,
+          runId: () => options.runId,
           decided: () => {
             decisions += 1;
             persist();
@@ -495,4 +500,12 @@ function buildFallback(assignment: CitizenAssignment): CognitionProvider | undef
   if (fallback.kind === "heuristic") return new HeuristicProvider();
   if (fallback.kind === "loopback-ollama") return new OllamaProvider(fallback.host, fallback.model);
   return undefined;
+}
+
+export type RuntimeDecisionBinding = Readonly<{ runId: string; citizenId: string; correlationId: string;
+  sessionId: string; provider: string; model: string | null; family: ProviderFamily | null }>;
+// Out-of-band identity: model JSON, spread copies and caller-supplied fields cannot create a binding.
+const decisionBindings = new WeakMap<HighLevelDecision, RuntimeDecisionBinding>();
+export function runtimeDecisionBinding(decision: HighLevelDecision): RuntimeDecisionBinding | undefined {
+  return decisionBindings.get(decision);
 }

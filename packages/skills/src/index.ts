@@ -184,6 +184,7 @@ export {
   findStacks,
   countItem,
   transferItemToCitizen,
+  observeContainerCounts,
 } from "./inventory-service.js";
 export { ItemReservationBook } from "./inventory-reservations.js";
 export {
