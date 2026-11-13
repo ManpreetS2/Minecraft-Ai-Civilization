@@ -59,7 +59,7 @@ import { CivilizationStore, type StoreWriteResult } from "./store.js";
 import { openOfflineRuntimeStore } from "./runtime-launch-policy.js";
 import { DirectiveBoard } from "./directives.js";
 import { applyBodyRespawn, applyTemporaryBodyDeath, applyTerminalDeath } from "./lifecycle.js";
-import { OperationTracker, type DrainResult } from "./operation-tracker.js";
+import { OperationTracker, registerEventOperationTracker, type DrainResult } from "./operation-tracker.js";
 import type { DirectiveMode, HumanDirective } from "./directive-parse.js";
 
 /** One provider per citizen. Structural, so a registry from @civ/cognition/routing satisfies it directly. */
@@ -177,6 +177,7 @@ export class AgentManager {
       () => this.config.HUMAN_DIRECTIVES_ENABLED,
       () => this.runId,
     );
+    registerEventOperationTracker(this.events, this.ops);
     this.events.on((event) => {
       this.eventTimes.push(Date.now());
       if (!this.ops.canWrite() || !this.store.isOpen()) return;

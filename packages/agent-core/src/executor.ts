@@ -1,3 +1,4 @@
+import { trackEventOperation } from "./operation-tracker.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { captureActionOwnership } from "./action-boundary.js";
@@ -245,7 +246,7 @@ export async function executePlan(
   try {
     return await executionScope.run(
       isActionCurrent,
-      () => executeOwnedPlan({ ...ctx, events, isActionCurrent, actionId: randomUUID() }, plan, store, events, baseRuntime),
+      () => trackEventOperation(events, executeOwnedPlan({ ...ctx, events, isActionCurrent, actionId: randomUUID() }, plan, store, events, baseRuntime)),
     );
   } finally {
     active = false;

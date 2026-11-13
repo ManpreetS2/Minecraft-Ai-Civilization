@@ -598,6 +598,14 @@ export async function depositItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
+  let issued: { transferId: string; containerBefore: number } | undefined;
+  let retained = false;
+  const retain = (citizenAfter: number | null, containerAfter: number | null) => {
+    if (!issued || retained) return;
+    retained = true;
+    pendingTransfer(ctx, "deposit", name, issued.transferId, citizenBefore, citizenAfter,
+      issued.containerBefore, containerAfter, found.data.position);
+  };
   try {
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) return cancelledResult(started, "deposit cancelled before the chest opened");
     const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), started);
@@ -616,26 +624,31 @@ export async function depositItem(
       return cancelledResult(started, "deposit cancelled before moving items");
     }
     const transferId = randomUUID();
+    issued = { transferId, containerBefore };
     await chest.deposit(stack.type, null, Math.min(want, stack.count));
     let citizenAfter: number | null = null, containerAfter: number | null = null;
     try { citizenAfter = await waitForCount(ctx, name, value => value < citizenBefore && (containerCounts(chest)[name] ?? 0) > containerBefore); } catch { /* unavailable */ }
     try { citizenAfter = countItem(ctx, name); } catch { citizenAfter = null; }
     try { containerAfter = containerCounts(chest)[name] ?? 0; } catch { /* unavailable */ }
     if (ctx.signal?.aborted || ctx.isActionCurrent?.() === false) {
-      pendingTransfer(ctx, "deposit", name, transferId, citizenBefore, citizenAfter, containerBefore, containerAfter, found.data.position);
+      retain(citizenAfter, containerAfter);
       try { chest.close(); } catch { /* receipt retained */ }
       return cancelledResult(started, "deposit cancelled; physical observation pending reconciliation");
     }
-    chest.close();
-    if (citizenAfter === null || containerAfter === null) return fail("DEPOSIT_FAILED", "Deposit measurement unavailable", Date.now() - started, true);
+    try { chest.close(); } catch { /* cleanup cannot erase an observed movement */ }
+    if (citizenAfter === null || containerAfter === null) {
+      retain(citizenAfter, containerAfter);
+      return fail("DEPOSIT_FAILED", "Deposit measurement unavailable", Date.now() - started, true);
+    }
     const depositedCitizen = citizenBefore - citizenAfter;
     const depositedContainer = containerAfter - containerBefore;
-    if (depositedCitizen <= 0 || depositedContainer <= 0) {
+    if (depositedCitizen <= 0 || depositedContainer <= 0 || depositedCitizen !== depositedContainer) {
+      retain(citizenAfter, containerAfter);
       return fail("DEPOSIT_FAILED", `Deposit of ${name} did not move items (citizen ${citizenBefore}->${citizenAfter}, chest ${containerBefore}->${containerAfter})`, Date.now() - started, true);
     }
     ctx.events?.emit(
       createEvent("ItemDeposited", {
-        item: name, count: depositedCitizen, citizenBefore, citizenAfter, containerBefore, containerAfter,
+        item: name, count: depositedCitizen, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
           position: found.data.position, access: ctx.storageAccess,
           contents: { [name]: containerAfter },
       }, ctx.citizenId),
@@ -651,6 +664,8 @@ export async function depositItem(
       Date.now() - started,
     );
   } catch (error) {
+    // A rejected click may already be on the wire. No view is trusted on this path.
+    retain(null, null);
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }
@@ -678,6 +693,14 @@ export async function withdrawItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
+  let issued: { transferId: string; containerBefore: number } | undefined;
+  let retained = false;
+  const retain = (citizenAfter: number | null, containerAfter: number | null) => {
+    if (!issued || retained) return;
+    retained = true;
+    pendingTransfer(ctx, "withdraw", name, issued.transferId, citizenBefore, citizenAfter,
+      issued.containerBefore, containerAfter, found.data.position);
+  };
   try {
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) return cancelledResult(started, "withdraw cancelled before the chest opened");
     const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), started);
@@ -696,6 +719,7 @@ export async function withdrawItem(
       return cancelledResult(started, "withdraw cancelled before moving items");
     }
     const transferId = randomUUID();
+    issued = { transferId, containerBefore };
     await chest.withdraw(stack.type, null, Math.min(count, stack.count));
     // A resolved operation may precede slot synchronization. Failure to observe a
     // delta within this bounded wait is uncertainty, not proof of zero movement.
@@ -708,24 +732,30 @@ export async function withdrawItem(
     try { containerAfter = containerCounts(chest)[name] ?? 0; } catch { /* unavailable */ }
     const abandoned = ctx.signal?.aborted || ctx.isActionCurrent?.() === false;
     if (abandoned) {
-      pendingTransfer(ctx, "withdraw", name, transferId, citizenBefore, citizenAfter, containerBefore, containerAfter, found.data.position);
+      retain(citizenAfter, containerAfter);
       try { chest.close(); } catch { /* receipt already retained; cleanup cannot erase it */ }
       return cancelledResult(started, "withdraw cancelled; physical observation pending reconciliation");
     }
-    chest.close();
-    if (citizenAfter === null || containerAfter === null) return fail("VERIFY_FAILED", "Withdrawal measurement unavailable", Date.now() - started, true);
+    try { chest.close(); } catch { /* cleanup cannot erase an observed movement */ }
+    if (citizenAfter === null || containerAfter === null) {
+      retain(citizenAfter, containerAfter);
+      return fail("VERIFY_FAILED", "Withdrawal measurement unavailable", Date.now() - started, true);
+    }
     const gained = citizenAfter - citizenBefore;
     const removed = containerBefore - containerAfter;
-    if (gained <= 0 || removed <= 0) {
+    if (gained <= 0 || removed <= 0 || gained !== removed) {
+      retain(citizenAfter, containerAfter);
       return fail("VERIFY_FAILED", `Withdraw of ${name} did not move items`, Date.now() - started, true);
     }
     ctx.events?.emit(createEvent("ItemWithdrawn", {
-      item: name, count: gained, citizenBefore, citizenAfter, containerBefore, containerAfter,
+      item: name, count: gained, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
       position: found.data.position, access: ctx.storageAccess,
       contents: { [name]: containerAfter },
     }, ctx.citizenId));
     return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
   } catch (error) {
+    // A rejected click may already be on the wire. No view is trusted on this path.
+    retain(null, null);
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }

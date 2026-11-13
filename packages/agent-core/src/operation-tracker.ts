@@ -122,3 +122,12 @@ export class OperationTracker {
     return { attempted, remaining, timedOut, fullyDrained };
   }
 }
+
+/** Executor continuations outlive an action boundary; the owning bus supplies its existing shutdown tracker. */
+const eventTrackers = new WeakMap<object, OperationTracker>();
+export function registerEventOperationTracker(events: object, tracker: OperationTracker): void {
+  eventTrackers.set(events, tracker);
+}
+export function trackEventOperation<T>(events: object, operation: Promise<T>): Promise<T> {
+  return eventTrackers.get(events)?.track(operation) ?? operation;
+}
