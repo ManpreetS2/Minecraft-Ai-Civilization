@@ -262,7 +262,7 @@ describe("costs that cannot be bounded (mock-only)", () => {
   it("rejects an allowlisted model that has no usable price", () => {
     OPENAI_MODEL_PRICES[MODEL] = { inputPerMillionUsd: 0, outputPerMillionUsd: 0.6 };
     expect(() =>
-      assertOpenAiConfig({ apiKey: "sk-x", model: MODEL, baseUrl: "https://api.openai.com/v1" }),
+      assertOpenAiConfig({ apiKey: "sk-test-key", model: MODEL, baseUrl: "https://api.openai.com/v1" }),
     ).toThrow(/cannot be bounded/);
   });
 

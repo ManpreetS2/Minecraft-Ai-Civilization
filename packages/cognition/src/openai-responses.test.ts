@@ -307,7 +307,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
 
   it("rejects unknown models before billing", () => {
     expect(() =>
-      assertOpenAiConfig({ apiKey: "sk-x", model: "totally-unknown-model", baseUrl: "https://api.openai.com/v1" }),
+      assertOpenAiConfig({ apiKey: "sk-test-key", model: "totally-unknown-model", baseUrl: "https://api.openai.com/v1" }),
     ).toThrow(/Unsupported OpenAI model/);
   });
 });

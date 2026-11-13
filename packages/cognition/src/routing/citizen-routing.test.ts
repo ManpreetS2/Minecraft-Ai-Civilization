@@ -851,7 +851,8 @@ describe("assignment preflight fails closed", () => {
       runId: "r",
       assignments: [assignment("gpt-a")],
       experiment: { maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 1 },
-      resolveSecret: () => "synthetic",
+      // Format-valid Platform-shaped stub; still must refuse unpaid live dispatch.
+      resolveSecret: () => "sk-proj-test-key-not-for-live",
     };
     expect(() => new CitizenProviderRegistry(options)).toThrow(/paid requests are not enabled/);
   });
@@ -863,7 +864,7 @@ describe("assignment preflight fails closed", () => {
           runId: "r",
           assignments: [assignment("claude-a")],
           experiment: { maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 1 },
-          resolveSecret: () => "synthetic",
+          resolveSecret: () => "sk-ant-api03-test-key-not-for-live",
           allowPaidRequests: true,
         }),
     ).toThrow(/no Claude transport/);
@@ -914,6 +915,7 @@ describe("evidence and logs", () => {
       outputTokens: 20,
       estimatedCostUsd: expect.any(Number),
       unverifiedHoldUsd: undefined,
+      transport: "simulated",
     });
     const text = JSON.stringify(log);
     expect(text).not.toContain("PRIVATE-MEMORY");
