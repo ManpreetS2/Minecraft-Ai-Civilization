@@ -552,7 +552,7 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   if (!secret?.trim()) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
   }
-  if (options.allowPaidRequests && !options.fetchImpl && /synthetic/i.test(secret)) {
+  if (options.allowPaidRequests && !options.fetchImpl && secret.startsWith("synthetic-")) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is synthetic and cannot authorize real paid network dispatch`);
   }
   const isSyntheticOffline = Boolean(options.fetchImpl) && !options.allowPaidRequests && secret.startsWith("synthetic-");

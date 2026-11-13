@@ -67,9 +67,17 @@ export function createScriptedOpenAiFetch(script: (apiKey: string, body: Record<
       return new Response(JSON.stringify(body), { status: reply.status, headers });
     }
     const usage = reply.usage === undefined ? DEFAULT_USAGE : reply.usage;
+    let reqModel: string | undefined;
+    try {
+      const parsed = JSON.parse(body) as { model?: unknown };
+      if (typeof parsed?.model === "string") reqModel = parsed.model;
+    } catch {
+      // ignore non-json or unparseable request body
+    }
     return new Response(
       JSON.stringify({
         id: `resp_${calls.length}`,
+        model: reply.model ?? reqModel ?? "gpt-4o-mini",
         ...(reply.serviceTier ? { service_tier: reply.serviceTier } : {}),
         output_text: decisionText(reply, "a gpt citizen"),
         ...(usage ? { usage: { input_tokens: usage.input, output_tokens: usage.output } } : {}),

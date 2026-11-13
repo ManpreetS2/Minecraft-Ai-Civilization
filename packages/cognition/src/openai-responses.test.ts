@@ -31,7 +31,11 @@ function okResponse(goal = "gather_food") {
 }
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  const payload =
+    status === 200 && typeof body === "object" && body !== null && !("model" in body)
+      ? { model: "gpt-4o-mini", ...(body as Record<string, unknown>) }
+      : body;
+  return new Response(JSON.stringify(payload), {
     status,
     headers: { "content-type": "application/json" },
   });

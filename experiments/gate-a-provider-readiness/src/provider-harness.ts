@@ -121,11 +121,11 @@ export class GateAOfflineHarness {
 
     this.store = new CivilizationStore(options.databasePath ?? ":memory:");
 
-    const northMembers = this.assignments.filter((a) => a.citizenId.endsWith("-a")).map((a) => a.citizenId);
-    const southMembers = this.assignments.filter((a) => a.citizenId.endsWith("-b")).map((a) => a.citizenId);
+    const northMembers = this.assignments.filter((a) => a.family === "gpt").map((a) => a.citizenId);
+    const southMembers = this.assignments.filter((a) => a.family === "claude").map((a) => a.citizenId);
     const communities = options.communities ?? [
-      { id: "community-north", memberIds: northMembers.length > 0 ? northMembers : this.assignments.map((a) => a.citizenId) },
-      ...(southMembers.length > 0 ? [{ id: "community-south", memberIds: southMembers }] : []),
+      ...(northMembers.length > 0 ? [{ id: "community-north", memberIds: northMembers }] : [{ id: "community-north", memberIds: ["gpt-a"] }]),
+      ...(southMembers.length > 0 ? [{ id: "community-south", memberIds: southMembers }] : [{ id: "community-south", memberIds: ["claude-a"] }]),
     ];
 
     const config = loadConfig({

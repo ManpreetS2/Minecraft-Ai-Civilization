@@ -23,6 +23,7 @@ function mockProvider(rawUsage?: unknown) {
   });
   const body = {
     id: "resp_mock",
+    model: "gpt-4o-mini",
     output_text: JSON.stringify({
       goal: "gather_food",
       priority: 0.9,
@@ -97,7 +98,15 @@ function billingProvider(fetchImpl: unknown, over: { maxRetries?: number; timeou
   return { budget, provider };
 }
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const json = (status: number, body: unknown) =>
+  new Response(
+    JSON.stringify(
+      typeof body === "object" && body !== null && !("model" in body)
+        ? { model: "gpt-4o-mini", ...(body as Record<string, unknown>) }
+        : body,
+    ),
+    { status },
+  );
 const RATE_LIMITED = { error: { type: "requests", code: "rate_limit_exceeded" } };
 
 describe("OpenAI Responses billing settlement (mock-only)", () => {
@@ -179,7 +188,7 @@ describe("OpenAI Responses billing settlement (mock-only)", () => {
     const target = createServer((req, res) => {
       delivered.push(req.url ?? "");
       req.resume();
-      res.writeHead(200).end(JSON.stringify({ output_text: "{}", usage }));
+      res.writeHead(200).end(JSON.stringify({ model: "gpt-4o-mini", output_text: "{}", usage }));
     });
     await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", resolve));
     const origin = createServer((req, res) => {

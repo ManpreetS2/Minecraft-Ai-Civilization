@@ -16,7 +16,7 @@ const prompt = {
   nearbyCitizens: [],
 };
 const cloudEnv = { LLM_PROVIDER: "openai", LLM_ENABLED: "true", CLOUD_LLM_ENABLED: "true", OPENAI_API_KEY: "sk-test" };
-const missingUsage = () => new Response(JSON.stringify({ output_text: '{"goal":"rest","priority":0.1,"reason":"x"}' }), { status: 200 });
+const missingUsage = () => new Response(JSON.stringify({ model: "gpt-4o-mini", output_text: '{"goal":"rest","priority":0.1,"reason":"x"}' }), { status: 200 });
 
 function wrapped(fetchImpl: unknown, budget = new CloudBudgetGate({ maxConcurrency: 1, maxRequestsPerRun: 10, spendAllowanceUsd: 1 })) {
   const primary = new OpenAiResponsesProvider({

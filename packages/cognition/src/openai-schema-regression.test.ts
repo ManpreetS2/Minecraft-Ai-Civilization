@@ -19,6 +19,7 @@ function providerReturning(output: unknown) {
     async (_url: string, _init?: RequestInit) =>
       new Response(
         JSON.stringify({
+          model: "gpt-4o-mini",
           output_text: JSON.stringify(output),
           usage: { input_tokens: 10, output_tokens: 5 },
         }),

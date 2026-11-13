@@ -5,7 +5,15 @@ import { OpenAiResponsesProvider, assertOpenAiConfig } from "./openai-responses.
 
 const MODEL = "gpt-4o-mini";
 const decision = JSON.stringify({ goal: "rest", priority: 0.1, reason: "x" });
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const json = (status: number, body: unknown) =>
+  new Response(
+    JSON.stringify(
+      status === 200 && typeof body === "object" && body !== null && !("model" in body)
+        ? { model: MODEL, ...(body as Record<string, unknown>) }
+        : body,
+    ),
+    { status },
+  );
 const RATE_LIMITED = { error: { type: "requests", code: "rate_limit_exceeded" } };
 
 const basePrompt = {
@@ -224,9 +232,9 @@ describe("cloud spend admission (mock-only)", () => {
           case 1:
             return json(429, RATE_LIMITED);
           case 2:
-            return json(200, { output_text: "not-json", usage: { input_tokens: 5_000, output_tokens: 128 } });
+            return json(200, { model: "gpt-4o", output_text: "not-json", usage: { input_tokens: 5_000, output_tokens: 128 } });
           default:
-            return json(200, { output_text: decision, usage: { input_tokens: 5_000, output_tokens: 128 } });
+            return json(200, { model: "gpt-4o", output_text: decision, usage: { input_tokens: 5_000, output_tokens: 128 } });
         }
       };
       const fetchImpl = vi.fn(async () => outcomes());
