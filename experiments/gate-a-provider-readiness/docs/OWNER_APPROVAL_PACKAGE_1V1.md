@@ -1,95 +1,113 @@
-# Owner Authorization & Configuration Package: 1v1 Technical Trial (Step 2)
+# Owner Authorization Package (Proposal): 1v1 Technical Trial (Step 2)
 
 > [!CAUTION]
-> **AUTHORIZATION REQUEST ONLY — ZERO PAID CALLS ARE PRE-AUTHORIZED**  
-> This document specifies the precise operational boundaries, budget limits, emergency procedures, and cryptographic/source prerequisites for a future **Step 2 controlled technical trial**.  
-> **No live network or paid inference is authorized until the Owner explicitly approves this package in writing.**
+> **PROPOSAL AND AUDIT SPECIFICATION ONLY — ZERO PAID CALLS ARE PRE-AUTHORIZED**  
+> This document specifies the proposed operational boundaries, proposed budget ceilings, native-Windows emergency procedures, and safety prerequisites for a future **Step 2 controlled technical trial**.  
+> **No live network or paid inference is authorized. The real 1v1 trial remains STRICTLY BLOCKED until native-Windows Paper execution (resolving Issue #176) and independently reviewed combined provider/runtime safety.**
 
 ---
 
-## 1. Prerequisites Checklist
+## 1. Platform Hierarchy & Prerequisites Checklist
 
-Before owner authorization can be granted or scheduled, the following prerequisites must be verified green:
+### 1.1 Platform Hierarchy
+- **Windows 11 Native:** Primary execution, testing, and production runtime platform.
+- **macOS:** Secondary development reference only. PR #164 macOS smoke does not satisfy Windows execution requirements.
 
-- [ ] **Charter Step 1 Complete (Solo Paper Smoke):**
-  - Solo citizen (Atlas) has run alone on a dedicated, isolated Paper server (`localhost:25567`, RCON `25577`) under heuristic decision-making (`LLM_PROVIDER=none`).
-  - Bot survival, wood gathering, food eating, bed navigation, curfew adherence, and clean process termination have been independently witnessed and approved.
-  - Windows-native process/world lock ownership (issue #176) is resolved.
+### 1.2 Prerequisites Checklist
+Before owner authorization can be considered or scheduled, all of the following prerequisites must be verified green:
+
+- [ ] **Charter Step 1 Complete (Solo Scripted Paper Smoke on Windows Native):**
+  - Solo citizen (Atlas) connects alone on an isolated Paper server on Windows native under heuristic decision-making (`LLM_PROVIDER=none`).
+  - **Accurate Step 1 Scope:** The scripted solo smoke demonstrates physical connection, bounded navigation, wood gathering, crash/restart lock recovery, and clean exit without unhandled exceptions. **It does NOT demonstrate or claim food acquisition, shelter building, bed navigation, curfew adherence, or autonomous civilization behavior.**
+  - **Port & RCON Invariants:** Complies strictly with the Paper safety package (`construction-experiment-guard`). Explicitly forbids protected ports `25565`, `25566`, `25567`, `25575`, and `25577`. **Setting RCON credentials or enabling RCON is strictly forbidden.**
+  - Windows-native process and world lock ownership (Issue #176) is completely resolved.
+- [ ] **Combined Runtime Integration Verified (Resolving Codex #180 Gaps):**
+  - Codex PR #180 identified that the standalone `PaidRequestGate` is not yet wired across the combined `AgentManager` for shared emergency revocation across both provider families (remaining RED in `qa/round8-interface/desired.test.ts`).
+  - Shared owner revoke, decision-to-action causal binding, and normal physical success joins must be integrated and verified before live execution.
 - [ ] **Provider Offline Verification Complete (Round 7):**
-  - Full workspace passes `pnpm test` (217 files, 2,565+ tests).
+  - Full workspace passes `pnpm test` on Windows native (217 files, 2,565+ tests).
   - Claude 1 independent QA suite (`qa/gate-a-provider-r4`) passes 100% (89/89 tests).
   - Four-citizen (2v2) deterministic rehearsal passes 100% (9/9 phases).
   - Preflight CLI fails closed (`pnpm provider:preflight` exits with code 1).
 - [ ] **Exact Git Source Baseline:**
   - Base Commit: `60a88239acf065153bafe70f65a65d5867c884ea` (PR #171)
-  - Integration Head: Exact signed commit of PR #171 after round 7 test harness alignment.
+  - Integration Head: Exact signed commit of PR #171.
 
 ---
 
-## 2. Trial Topology: 1v1 Controlled Infrastructure Scope
+## 2. Proposed Trial Scope: 1v1 Controlled Infrastructure Scope
 
-This technical trial is strictly limited to proving **transport telemetry, credential separation, token accounting, and emergency stop**. It does NOT attempt full civilization gameplay.
+This proposed technical trial is strictly limited to proving **transport telemetry, credential separation, token accounting, and emergency stop**. It does NOT attempt full civilization gameplay.
 
 | Citizen ID | Family | Assigned Model Identifier | Secret Env Variable | Role / Community |
 |:---|:---:|:---|:---|:---|
 | `gpt-a` | `gpt` | `gpt-4o-mini-2024-07-18` | `KEY_GPT_A` | North Community |
-| `claude-a` | `claude` | `claude-3-5-haiku-20241022` | `KEY_CLAUDE_A` | South Community |
+| `claude-a` | `claude` | `claude-haiku-5-5` | `KEY_CLAUDE_A` | South Community |
 
 ### Strict Isolation Rules
 1. `KEY_GPT_A` and `KEY_CLAUDE_A` must contain distinct, non-overlapping credentials.
 2. If either key is missing, malformed, or detected on the opposite citizen, the cluster fails closed immediately.
 3. Private scratchpads, inventories, and memory facts never cross community boundaries.
+4. **Active Generation Models Only:** Claude models must use the active Claude 5.5 generation (`claude-haiku-5-5`). Retired Claude 3/3.5 models (`claude-3-5-haiku-20241022`, etc.) are prohibited. Account entitlement must be verified via read-only model discovery before trial initiation.
 
 ---
 
-## 3. Strict Safety & Spend Ceilings
+## 3. Proposed Safety & Spend Ceilings
 
-The trial enforces hard code-level ceilings that cannot be bypassed:
+The following limits are **proposed ceilings submitted for owner review**, NOT previously authorized funds:
 
 ```json
 {
-  "maxCumulativeSpendUsd": 1.00,
-  "maxTotalRequests": 20,
-  "maxConcurrency": 2,
+  "proposedMaxSpendUsd": 1.00,
+  "proposedMaxRequests": 20,
+  "proposedMaxConcurrency": 2,
   "perRequestTimeoutMs": 15000,
   "maxRetries": 1
 }
 ```
 
-- **Spend Limit:** If total cumulative spend reaches **$1.00 USD**, the admission gate closes permanently.
+- **Spend Limit:** If total cumulative spend reaches the proposed **$1.00 USD**, the admission gate closes permanently.
 - **Request Limit:** If total requests across both citizens reach **20 requests**, the admission gate closes permanently.
 - **Fail-Closed on Corrupt Metadata (R1/R3):** If any response omits model identity, returns an unverified model, or provides invalid token counts, admissions close immediately with an unverified hold.
 - **Automatic Fallback:** Once admissions close, citizens automatically switch to local heuristic decision making (`LLMDecisionMade.payload.provider = 'heuristic'`). Zero unhandled exceptions or crashes.
 
 ---
 
-## 4. Emergency Revocation Protocol
+## 4. Real Native-Windows Emergency Revocation Protocol
 
-If any anomalous behavior occurs during the trial, the operator can abort paid inference instantly via two independent mechanisms:
+### 4.1 Shell Variable Ineffectiveness Notice
+In Windows, unsetting a shell variable (e.g. `$env:CIV_APPROVE_PAID_RUN = $null` in PowerShell or `set CIV_APPROVE_PAID_RUN=` in CMD) does **NOT** dynamically mutate the inherited environment block of an already-running Node.js process. It does not stop in-flight HTTP requests.
 
-### Method A: Process Environment Revocation
-```bash
-# Clear or unset the approval environment variable
-unset CIV_APPROVE_PAID_RUN
+### 4.2 Verified Out-of-Process Native-Windows Emergency Termination
+To instantly halt an executing run on Windows, operators must use native process termination commands:
+
+**PowerShell (Run as Administrator or process owner):**
+```powershell
+# Terminate by Process ID (PID displayed at startup)
+Stop-Process -Id <PID> -Force
+
+# Or terminate all Node runtime processes immediately
+Stop-Process -Name node -Force
 ```
-Any subsequent request tick fails closed immediately as `paid requests are not approved`.
 
-### Method B: Runtime Operator Abort
-```typescript
-// Invoking revoke() aborts all in-flight requests and locks the gate
-gate.revoke("Operator manual emergency abort");
+**Windows Command Prompt:**
+```cmd
+# Forcefully terminate the process tree
+taskkill /F /PID <PID> /T
 ```
-- In-flight HTTP requests receive immediate `AbortSignal` cancellation.
-- Ongoing and future ticks fall back to deterministic heuristics.
-- All already-persisted events and token totals remain intact in SQLite and JSON session files.
+
+### 4.3 Runtime Revocation Status & Known Codex #180 Limitations
+- Within `@civ/cognition`, `PaidRequestGate.revoke("reason")` aborts in-flight network requests that hold the gate's `AbortSignal` and flips `gate.isRevoked() = true`.
+- **Known Runtime Gap (Codex PR #180):** In the combined `AgentManager` runtime, `PaidRequestGate` is not yet wired across both provider families (remaining RED in `qa/round8-interface/desired.test.ts`).
+- Therefore, out-of-process process kill (`Stop-Process` / `taskkill /F /T`) remains the **only guaranteed emergency stop** until shared runtime integration is implemented and verified.
 
 ---
 
-## 5. Audit Schema & Receipt Requirements
+## 5. Audit Schema & Receipt Boundaries
 
-Every single API interaction during the trial must generate a cryptographic-grade verifiable record.
+Local JSON session files and SQLite event records generated by the runtime are **local accounting, rehearsal, and debugging logs**. They are **NOT** cryptographically authenticated Paper/provider world evidence. Cryptographic proof requires post-run Ed25519-signed journal attestation bound to a genuine Paper server instance.
 
-### 5.1 JSON Session File (`citizen-sessions.json`)
+### 5.1 Local JSON Session File (`citizen-sessions.json`)
 ```json
 {
   "__envelope__": {
@@ -112,7 +130,7 @@ Every single API interaction during the trial must generate a cryptographic-grad
   "claude-a": {
     "citizenId": "claude-a",
     "family": "claude",
-    "assignedModel": "claude-3-5-haiku-20241022",
+    "assignedModel": "claude-haiku-5-5",
     "totalSpentUsd": 0.00206500,
     "requestCount": 2,
     "inputTokens": 2800,
@@ -140,18 +158,19 @@ Each decision is recorded in the immutable `events` table:
 
 ---
 
-## 6. Formal Request for Owner Approval
+## 6. Formal Template for Future Owner Approval
 
-To schedule and execute this 1v1 technical trial, the owner must provide signed authorization matching this template:
+If and when all prerequisites (including Windows Paper smoke and combined runtime revoke wiring) are achieved, owner authorization must be provided explicitly using this template:
 
 ```markdown
-### Owner Technical Trial Authorization
+### Owner Technical Trial Authorization (Future Step 2)
 - **Approved Run ID:** `trial-YYYY-MM-DD-01`
-- **Source Commit SHA:** `<HEAD_SHA>`
-- **Max Total Spend:** $1.00 USD
-- **Max Requests:** 20
-- **Approved Citizens:** gpt-a (gpt-4o-mini-2024-07-18), claude-a (claude-3-5-haiku-20241022)
-- **Signature:** `<OWNER_SIGNATURE>`
+- **Source Commit SHA:** `<VERIFIED_HEAD_SHA>`
+- **Authorized Spend Ceiling:** $1.00 USD (or lower)
+- **Authorized Request Ceiling:** 20 requests
+- **Approved Citizens:** gpt-a (gpt-4o-mini-2024-07-18), claude-a (claude-haiku-5-5)
+- **Prerequisites Verified:** Solo Windows Paper Smoke PASSED, PR #180 shared revoke PASSED
+- **Owner Signature:** `<OWNER_SIGNATURE>`
 ```
 
-Until this explicit block is provided, the runtime remains locked in offline simulation mode.
+Until this explicit signed authorization is provided, the runtime remains locked in offline simulation mode.
