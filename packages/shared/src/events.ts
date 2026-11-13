@@ -85,9 +85,19 @@ export class EventBus {
     if (this.recent.length > this.maxRecent) {
       this.recent.shift();
     }
+    let failed = false;
+    let firstError: unknown;
     for (const listener of this.listeners) {
-      listener(event);
+      try {
+        listener(event);
+      } catch (error) {
+        // Deliver to the recorder and other listeners before reporting the observer failure.
+        // Re-throwing preserves the caller's failure contract without recursively emitting an error event.
+        if (!failed) firstError = error;
+        failed = true;
+      }
     }
+    if (failed) throw firstError;
   }
 
   on(listener: EventListener): () => void {

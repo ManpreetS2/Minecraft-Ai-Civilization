@@ -1,3 +1,4 @@
+import { runtimeDecisionBinding } from "@civ/cognition/routing";
 import { MinecraftBody, VALID_USERNAME, activePathCount, lastPathDurationMs, pathMetrics } from "@civ/minecraft-adapter";
 import { createCognition, isDecisionStale, type CognitionProvider, type CognitionPrompt, type DecisionAssumptions, type HighLevelDecision } from "@civ/cognition";
 import { createMemory, retrieveRelevant } from "@civ/memory";
@@ -59,7 +60,7 @@ import { CivilizationStore, type StoreWriteResult } from "./store.js";
 import { openOfflineRuntimeStore } from "./runtime-launch-policy.js";
 import { DirectiveBoard } from "./directives.js";
 import { applyBodyRespawn, applyTemporaryBodyDeath, applyTerminalDeath } from "./lifecycle.js";
-import { OperationTracker, type DrainResult } from "./operation-tracker.js";
+import { OperationTracker, registerEventOperationTracker, type DrainResult } from "./operation-tracker.js";
 import type { DirectiveMode, HumanDirective } from "./directive-parse.js";
 
 /** One provider per citizen. Structural, so a registry from @civ/cognition/routing satisfies it directly. */
@@ -177,6 +178,7 @@ export class AgentManager {
       () => this.config.HUMAN_DIRECTIVES_ENABLED,
       () => this.runId,
     );
+    registerEventOperationTracker(this.events, this.ops);
     this.events.on((event) => {
       this.eventTimes.push(Date.now());
       if (!this.ops.canWrite() || !this.store.isOpen()) return;
@@ -420,6 +422,7 @@ export class AgentManager {
     this.perfTimer = undefined;
     for (const citizen of this.citizens.values()) {
       citizen.abort?.abort();
+      this.cancelCognition(citizen.record.id, "simulation-stop");
     }
     this.hooks.cognitionRouter?.closeAll();
     this.lastDrain = await this.ops.drainAndClose(this.hooks.drainTimeoutMs ?? 8_000);
@@ -608,8 +611,13 @@ export class AgentManager {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
           if ((citizen.llmEpoch ?? 0) !== epoch) {
-            this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it stopped applying", provider: cognition.name }, citizen.record.id));
+            this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it stopped applying", decisionBinding: runtimeDecisionBinding(decision) ?? null, decisionCorrelationId: runtimeDecisionBinding(decision)?.correlationId ?? null, provider: cognition.name }, citizen.record.id));
             return;
+          }
+          if (citizen.pendingLlm) {
+            this.emitIfLive(createEvent("LLMSkipped", { error: "decision superseded before dispatch",
+              decisionBinding: runtimeDecisionBinding(citizen.pendingLlm) ?? null,
+              decisionCorrelationId: runtimeDecisionBinding(citizen.pendingLlm)?.correlationId ?? null }, citizen.record.id));
           }
           citizen.pendingLlm = decision;
           citizen.pendingLlmAssumptions = assumptions;
@@ -626,7 +634,7 @@ export class AgentManager {
           this.emitIfLive(
             createEvent(
               "LLMDecisionMade",
-              { goal: decision.goal, reason: decision.reason, provider: cognition.name },
+              { goal: decision.goal, reason: decision.reason, provider: runtimeDecisionBinding(decision)?.provider ?? cognition.name, decisionBinding: runtimeDecisionBinding(decision) ?? null, decisionCorrelationId: runtimeDecisionBinding(decision)?.correlationId ?? null, decisionSessionId: runtimeDecisionBinding(decision)?.sessionId ?? null },
               citizen.record.id,
             ),
           );
@@ -708,6 +716,9 @@ export class AgentManager {
     citizen.record.currentAction = plan.action;
     citizen.record.decisionSource = plan.source;
     citizen.record.reason = plan.reason;
+    if (llmDecision && plan.source !== "llm") this.emitIfLive(createEvent("LLMSkipped", {
+      error: "higher-priority plan selected", decisionBinding: runtimeDecisionBinding(llmDecision) ?? null,
+      decisionCorrelationId: runtimeDecisionBinding(llmDecision)?.correlationId ?? null },citizen.record.id));
     if (plan.occupation) citizen.record.occupation = plan.occupation;
     this.writeCitizen(citizen.record);
 
@@ -736,6 +747,11 @@ export class AgentManager {
 
     const ctx = bodyContext(citizen.body, undefined, this.events, citizen.record.id);
     if (!ctx) return;
+    ctx.runId = this.runId || undefined;
+    const decisionBinding = llmDecision ? runtimeDecisionBinding(llmDecision) : undefined;
+    if (plan.source === "llm" && decisionBinding?.runId === this.runId && decisionBinding.citizenId === citizen.record.id) {
+      ctx.decisionBinding = decisionBinding;
+    }
 
     citizen.busy = true;
     citizen.actionLive = true;
@@ -966,7 +982,7 @@ export class AgentManager {
     if (!decision || !assumptions) return decision;
     const stale = isDecisionStale(assumptions, decisionAssumptions(observation));
     if (!stale.stale) return decision;
-    this.emitIfLive(createEvent("LLMSkipped", { error: `decision is stale: ${stale.reason}`, provider: this.cognitionFor(citizen.record.id).name }, citizen.record.id));
+    this.emitIfLive(createEvent("LLMSkipped", { error: `decision is stale: ${stale.reason}`, decisionBinding: runtimeDecisionBinding(decision) ?? null, decisionCorrelationId: runtimeDecisionBinding(decision)?.correlationId ?? null, provider: this.cognitionFor(citizen.record.id).name }, citizen.record.id));
     return undefined;
   }
 
@@ -974,6 +990,9 @@ export class AgentManager {
     const citizen = this.citizens.get(citizenId);
     if (!citizen) return;
     citizen.llmEpoch = (citizen.llmEpoch ?? 0) + 1;
+    if (citizen.pendingLlm) this.emitIfLive(createEvent("LLMSkipped", { error: "decision cancelled before dispatch",
+      decisionBinding: runtimeDecisionBinding(citizen.pendingLlm) ?? null,
+      decisionCorrelationId: runtimeDecisionBinding(citizen.pendingLlm)?.correlationId ?? null }, citizenId));
     citizen.pendingLlm = undefined;
     citizen.pendingLlmAssumptions = undefined;
     citizen.pendingBulletinEventIds = undefined;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   classifyIncompleteTransfer,
   compactCarriedFacts,
@@ -260,6 +261,29 @@ async function syncInventory(bot: Bot): Promise<void> {
     // 1.21.11 may not answer a dummy click
   }
 }
+
+/** One non-countable-until-confirmed physical observation; command wrappers never add a transfer. */
+function pendingTransfer(
+  ctx: SkillContext, direction: "deposit" | "withdraw", item: string, transferId: string,
+  citizenBefore: number, citizenAfter: number | null, containerBefore: number,
+  containerAfter: number | null, position: Vec3,
+): void {
+  const citizenDelta = citizenAfter === null ? null : direction === "withdraw" ? citizenAfter - citizenBefore : citizenBefore - citizenAfter;
+  const containerDelta = containerAfter === null ? null : direction === "withdraw" ? containerBefore - containerAfter : containerAfter - containerBefore;
+  const confirmed = citizenDelta !== null && citizenDelta > 0 && citizenDelta === containerDelta;
+  const runId = ctx.runId || null, actionId = ctx.actionId || null, citizenId = ctx.citizenId || null;
+  ctx.events?.emit(createEvent("SystemIncident", {
+    kind: "AbandonedTransferObservation", reconciliation: "PENDING", authoritativeStorageUpdated: false,
+    direction, item, transferId, actionId, runId, citizenId,
+    correlationComplete: Boolean(runId && actionId && citizenId),
+    count: confirmed ? citizenDelta : null,
+    measurementStatus: confirmed ? "CONFIRMED_MOVEMENT" : citizenDelta === 0 && containerDelta === 0 ? "ZERO_OBSERVED" : "UNKNOWN",
+    citizenBefore, citizenAfter, containerBefore, containerAfter,
+    position, access: ctx.storageAccess ?? null,
+    contents: containerAfter === null ? null : { [item]: containerAfter },
+  }, ctx.citizenId));
+}
+
 async function waitForCount(
   ctx: SkillContext,
   name: string,
@@ -544,9 +568,13 @@ async function resolveContainer(
 }
 
 function containerCounts(chest: { containerItems: () => Array<{ name: string; count: number }> }): Record<string, number> {
-  const contents: Record<string, number> = {};
+  const contents: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const item of chest.containerItems()) {
-    contents[item.name] = (contents[item.name] ?? 0) + item.count;
+    if (!item || typeof item.name !== "string" || !/^[a-z0-9_]+$/.test(item.name)
+      || !Number.isSafeInteger(item.count) || item.count < 0) throw new Error("Container observation unavailable");
+    const total = (contents[item.name] ?? 0) + item.count;
+    if (!Number.isSafeInteger(total)) throw new Error("Container observation unavailable");
+    contents[item.name] = total;
   }
   return contents;
 }
@@ -574,9 +602,19 @@ export async function depositItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
+  let issued: { transferId: string; containerBefore: number } | undefined;
+  let closeBeforeIssueFailure: (() => void) | undefined;
+  let retained = false;
+  const retain = (citizenAfter: number | null, containerAfter: number | null) => {
+    if (!issued || retained) return;
+    retained = true;
+    pendingTransfer(ctx, "deposit", name, issued.transferId, citizenBefore, citizenAfter,
+      issued.containerBefore, containerAfter, found.data.position);
+  };
   try {
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) return cancelledResult(started, "deposit cancelled before the chest opened");
     const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), started);
+    closeBeforeIssueFailure = () => chest.close();
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) {
       chest.close();
       return cancelledResult(started, "deposit cancelled after the chest opened");
@@ -591,19 +629,35 @@ export async function depositItem(
       chest.close();
       return cancelledResult(started, "deposit cancelled before moving items");
     }
+    const transferId = randomUUID();
+    ctx.onTransferIssued?.({ transferId, direction: "deposit", item: name, citizenBefore, containerBefore,
+      position: found.data.position, access: ctx.storageAccess ?? null });
+    issued = { transferId, containerBefore };
     await chest.deposit(stack.type, null, Math.min(want, stack.count));
-    const containerAfter = containerCounts(chest)[name] ?? 0;
-    chest.close();
-    const citizenAfter = await waitForCount(ctx, name, (value) => value < citizenBefore);
+    let citizenAfter: number | null = null, containerAfter: number | null = null;
+    try { citizenAfter = await waitForCount(ctx, name, value => value < citizenBefore && (containerCounts(chest)[name] ?? 0) > containerBefore); } catch { /* unavailable */ }
+    try { citizenAfter = countItem(ctx, name); } catch { citizenAfter = null; }
+    try { containerAfter = containerCounts(chest)[name] ?? 0; } catch { /* unavailable */ }
+    if (ctx.signal?.aborted || ctx.isActionCurrent?.() === false) {
+      retain(citizenAfter, containerAfter);
+      try { chest.close(); } catch { /* receipt retained */ }
+      return cancelledResult(started, "deposit cancelled; physical observation pending reconciliation");
+    }
+    try { chest.close(); } catch { /* cleanup cannot erase an observed movement */ }
+    if (citizenAfter === null || containerAfter === null) {
+      retain(citizenAfter, containerAfter);
+      return fail("DEPOSIT_FAILED", "Deposit measurement unavailable", Date.now() - started, true);
+    }
     const depositedCitizen = citizenBefore - citizenAfter;
     const depositedContainer = containerAfter - containerBefore;
-    if (depositedCitizen <= 0 || depositedContainer <= 0) {
+    if (depositedCitizen <= 0 || depositedContainer <= 0 || depositedCitizen !== depositedContainer) {
+      retain(citizenAfter, containerAfter);
       return fail("DEPOSIT_FAILED", `Deposit of ${name} did not move items (citizen ${citizenBefore}->${citizenAfter}, chest ${containerBefore}->${containerAfter})`, Date.now() - started, true);
     }
+    retained = true; // One producer attempt, even if a subscriber throws after persisting it.
     ctx.events?.emit(
-      createEvent((ctx.signal?.aborted || ctx.isActionCurrent?.() === false) ? "SystemIncident" : "ItemDeposited", {
-        ...((ctx.signal?.aborted || ctx.isActionCurrent?.() === false) ? { kind: "AbandonedTransferObservation", reconciliation: "PENDING", direction: "deposit" } : {}),
-        item: name, count: depositedCitizen, citizenBefore, citizenAfter, containerBefore, containerAfter,
+      createEvent("ItemDeposited", {
+        direction: "deposit", item: name, count: depositedCitizen, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
           position: found.data.position, access: ctx.storageAccess,
           contents: { [name]: containerAfter },
       }, ctx.citizenId),
@@ -619,10 +673,13 @@ export async function depositItem(
       Date.now() - started,
     );
   } catch (error) {
+    // A rejected click may already be on the wire. No view is trusted on this path.
+    if (!issued) { try { closeBeforeIssueFailure?.(); } catch { /* cleanup cannot invent movement */ } }
+    retain(null, null);
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }
-    return fail("CONTAINER_BUSY", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail("CONTAINER_BUSY", error instanceof Error ? error.message : String(error), Date.now() - started, !retained);
   }
 }
 
@@ -646,9 +703,19 @@ export async function withdrawItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
+  let issued: { transferId: string; containerBefore: number } | undefined;
+  let closeBeforeIssueFailure: (() => void) | undefined;
+  let retained = false;
+  const retain = (citizenAfter: number | null, containerAfter: number | null) => {
+    if (!issued || retained) return;
+    retained = true;
+    pendingTransfer(ctx, "withdraw", name, issued.transferId, citizenBefore, citizenAfter,
+      issued.containerBefore, containerAfter, found.data.position);
+  };
   try {
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) return cancelledResult(started, "withdraw cancelled before the chest opened");
     const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), started);
+    closeBeforeIssueFailure = () => chest.close();
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) {
       chest.close();
       return cancelledResult(started, "withdraw cancelled after the chest opened");
@@ -663,42 +730,52 @@ export async function withdrawItem(
       chest.close();
       return cancelledResult(started, "withdraw cancelled before moving items");
     }
+    const transferId = randomUUID();
+    ctx.onTransferIssued?.({ transferId, direction: "withdraw", item: name, citizenBefore, containerBefore,
+      position: found.data.position, access: ctx.storageAccess ?? null });
+    issued = { transferId, containerBefore };
     await chest.withdraw(stack.type, null, Math.min(count, stack.count));
-    const containerAfter = containerCounts(chest)[name] ?? 0;
-    if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) {
-      const citizenAfter = countItem(ctx, name);
-      const gained = citizenAfter - citizenBefore;
-      chest.close();
-      ctx.events?.emit(createEvent("SystemIncident", {
-        kind: "AbandonedTransferObservation", reconciliation: "PENDING", direction: "withdraw",
-        item: name, citizenBefore, citizenAfter, containerBefore, containerAfter,
-      }, ctx.citizenId));
-      // Items that already moved are reported on the result. Do not emit ItemWithdrawn once the signal has
-      // aborted: the boundary may already have recorded TIMEOUT, and a later success event would contradict it.
-      if (gained > 0) {
-        return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
-      }
-      return cancelledResult(started, "withdraw cancelled during the transfer");
+    // A resolved operation may precede slot synchronization. Failure to observe a
+    // delta within this bounded wait is uncertainty, not proof of zero movement.
+    let citizenAfter: number | null = null;
+    let containerAfter: number | null = null;
+    try {
+      citizenAfter = await waitForCount(ctx, name, (value) => value > citizenBefore && (containerCounts(chest)[name] ?? 0) < containerBefore);
+    } catch { /* disconnected or unavailable view: preserve an unknown observation */ }
+    try { citizenAfter = countItem(ctx, name); } catch { citizenAfter = null; }
+    try { containerAfter = containerCounts(chest)[name] ?? 0; } catch { /* unavailable */ }
+    const abandoned = ctx.signal?.aborted || ctx.isActionCurrent?.() === false;
+    if (abandoned) {
+      retain(citizenAfter, containerAfter);
+      try { chest.close(); } catch { /* receipt already retained; cleanup cannot erase it */ }
+      return cancelledResult(started, "withdraw cancelled; physical observation pending reconciliation");
     }
-    chest.close();
-    const citizenAfter = await waitForCount(ctx, name, (value) => value > citizenBefore);
+    try { chest.close(); } catch { /* cleanup cannot erase an observed movement */ }
+    if (citizenAfter === null || containerAfter === null) {
+      retain(citizenAfter, containerAfter);
+      return fail("VERIFY_FAILED", "Withdrawal measurement unavailable", Date.now() - started, true);
+    }
     const gained = citizenAfter - citizenBefore;
     const removed = containerBefore - containerAfter;
-    if (gained <= 0 || removed <= 0) {
+    if (gained <= 0 || removed <= 0 || gained !== removed) {
+      retain(citizenAfter, containerAfter);
       return fail("VERIFY_FAILED", `Withdraw of ${name} did not move items`, Date.now() - started, true);
     }
-    ctx.events?.emit(createEvent((ctx.signal?.aborted || ctx.isActionCurrent?.() === false) ? "SystemIncident" : "ItemWithdrawn", {
-      ...((ctx.signal?.aborted || ctx.isActionCurrent?.() === false) ? { kind: "AbandonedTransferObservation", reconciliation: "PENDING", direction: "withdraw" } : {}),
-      item: name, count: gained, citizenBefore, citizenAfter, containerBefore, containerAfter,
+    retained = true; // Do not produce a second physical receipt after subscriber failure.
+    ctx.events?.emit(createEvent("ItemWithdrawn", {
+      direction: "withdraw", item: name, count: gained, transferId, actionId: ctx.actionId ?? null, runId: ctx.runId ?? null, citizenId: ctx.citizenId ?? null, citizenBefore, citizenAfter, containerBefore, containerAfter,
       position: found.data.position, access: ctx.storageAccess,
       contents: { [name]: containerAfter },
     }, ctx.citizenId));
     return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
   } catch (error) {
+    // A rejected click may already be on the wire. No view is trusted on this path.
+    if (!issued) { try { closeBeforeIssueFailure?.(); } catch { /* cleanup cannot invent movement */ } }
+    retain(null, null);
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }
-    return fail("WITHDRAW_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail("WITHDRAW_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, !retained);
   }
 }
 
@@ -886,3 +963,18 @@ export function findInventoryItem(ctx: SkillContext, name: string): { name: stri
 }
 
 export { type DropPurpose };
+
+/** Bounded, nearby read only; no transfer, no path to a remote/hidden container, no mutation retries. */
+export async function observeContainerCounts(ctx: SkillContext, position: Vec3): Promise<ActionResult<{contents:Record<string,number>}>> {
+  const started = Date.now();
+  const here = ctx.body.position();
+  if (!here || Math.hypot(here.x-position.x,here.y-position.y,here.z-position.z) > 4
+    || ctx.signal?.aborted || ctx.isActionCurrent?.() === false) return fail("CANCELLED","observation unavailable",0,false);
+  const block = ctx.bot.blockAt(new Vec3Class(position.x,position.y,position.z));
+  if (!block || !["chest","barrel","trapped_chest"].includes(block.name)) return fail("CONTAINER_NOT_FOUND","container unavailable",0,true);
+  try {
+    const chest = await openWindowBounded(ctx,() => ctx.bot.openContainer(block),started);
+    try { return ok({ contents:containerCounts(chest) },Date.now()-started); }
+    finally { try { chest.close(); } catch { /* read remains valid */ } }
+  } catch { return fail("VERIFY_FAILED","container observation unavailable",Date.now()-started,true); }
+}

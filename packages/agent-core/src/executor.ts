@@ -1,3 +1,6 @@
+import { beginPendingTransfer, reconcilePendingTransfers } from "./pending-transfers.js";
+import { trackEventOperation } from "./operation-tracker.js";
+import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { captureActionOwnership } from "./action-boundary.js";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
@@ -224,7 +227,9 @@ function executionIsCurrent(ctx: SkillContext): boolean {
   return !ctx.signal?.aborted && (executionScope.getStore()?.() ?? true);
 }
 function abandonedObservation(ctx: SkillContext, events: EventBus, action: string, result: ActionResult): ActionResult {
-  events.emit(createEvent("SystemIncident", {
+  // Chest skills own physical transfer observations, including abandoned transfers.
+  // Failed/no-effect actions do not introduce a second reconciliation receipt.
+  if (result.success && action !== "depositItems" && action !== "withdrawItems") events.emit(createEvent("SystemIncident", {
     kind: "AbandonedActionObservation", action, reconciliation: "PENDING",
     observedResult: result, authoritativeStorageUpdated: false,
   }, ctx.citizenId));
@@ -242,7 +247,7 @@ export async function executePlan(
   try {
     return await executionScope.run(
       isActionCurrent,
-      () => executeOwnedPlan({ ...ctx, isActionCurrent }, plan, store, events, baseRuntime),
+      () => trackEventOperation(events, executeOwnedPlan({ ...ctx, events, isActionCurrent, actionId: randomUUID() }, plan, store, events, baseRuntime)),
     );
   } finally {
     active = false;
@@ -275,6 +280,10 @@ async function executeOwnedPlan(
     "ActionStarted",
     {
       action: gated.action,
+      actionId: ctx.actionId ?? null, runId: ctx.runId ?? null,
+      decisionCorrelationId: gated.source === "llm" ? ctx.decisionBinding?.correlationId ?? null : null,
+      decisionSessionId: gated.source === "llm" ? ctx.decisionBinding?.sessionId ?? null : null,
+      decisionBinding: gated.source === "llm" ? ctx.decisionBinding ?? null : null,
       task: gated.task,
       source: gated.source,
       reason: gated.reason,
@@ -287,6 +296,15 @@ async function executeOwnedPlan(
     ctx.citizenId,
   );
   events.emit(started);
+  ctx.onTransferIssued = intent => store.db.transaction(() => {
+    // executePlan is also used without a manager recorder. Persist this executor-owned
+    // dispatch with its intent before the click; a failed write must prevent the operation.
+    if (!store.db.prepare("SELECT 1 FROM events WHERE id=?").get(started.id)) {
+      store.appendEvent(started);
+    }
+    beginPendingTransfer(store,ctx,intent);
+  })();
+  if (gated.action !== "flee") await reconcilePendingTransfers(ctx,store);
 
   ctx.skipBlock = (position) => {
     if (skipProtectedPropertyCell(store, position)) return true;
@@ -614,6 +632,7 @@ async function executeOwnedPlan(
       result.success ? "ActionCompleted" : "ActionFailed",
       {
         action: gated.action,
+        actionId: ctx.actionId ?? null, runId: ctx.runId ?? null,
         task: gated.task,
         goal: gated.goal,
         source: gated.source,

@@ -1,3 +1,4 @@
+import { migratePendingTransfers, recordPhysicalReceipt } from "./pending-transfers.js";
 import Database from "better-sqlite3";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -234,6 +235,7 @@ export class CivilizationStore {
       this.db.pragma("journal_mode = WAL");
       this.db.pragma("busy_timeout = 5000");
       this.db.exec(SCHEMA);
+      migratePendingTransfers(this);
       this.migrate();
       this.seed();
     } catch (error) {
@@ -1173,11 +1175,14 @@ export class CivilizationStore {
   }
 
   appendEvent(event: SimEvent): void {
+    this.db.transaction(() => {
     this.db
       .prepare(
         `INSERT INTO events (id, type, timestamp, citizen_id, payload) VALUES (?, ?, ?, ?, ?)`,
       )
       .run(event.id, event.type, event.timestamp, event.citizenId ?? null, JSON.stringify(event.payload));
+    recordPhysicalReceipt(this,event);
+    })();
   }
 
   recentEvents(limit = 100): SimEvent[] {
