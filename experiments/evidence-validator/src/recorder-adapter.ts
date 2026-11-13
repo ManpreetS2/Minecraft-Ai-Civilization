@@ -91,7 +91,10 @@ export function adaptRecorderJournal(rawLines: readonly string[]): RecorderAdapt
     const result = journalRowSchema.safeParse(clean);
     // Preserve every raw line, including quarantined and unknown rows, for authentication.
     outputLines.push(trimmed);
-    if (result.success) journalRows.push({ ...parsed, ...result.data } as JournalRow);
+    if (result.success) {
+      adapterBindings.set(result.data, parsed);
+      journalRows.push(result.data);
+    }
     else notProven.push({
       code: clean ? `RECORDER_SCHEMA_MISMATCH_${kind === "action_observation" ? "OBSERVATION" : kind === "action_attempt" ? "ATTEMPT" : String(kind).toUpperCase()}` : "RECORDER_UNKNOWN_ROW_KIND",
       description: `Row kind '${String(kind)}' quarantined by adapter`,
@@ -232,4 +235,10 @@ export function rehashJournalLines(
   }
 
   return lines;
+}
+
+// Preserve raw binding privately while keeping the public semantic projection strict.
+const adapterBindings = new WeakMap<object, Record<string, unknown>>();
+export function adapterBinding(row: object): Record<string, unknown> | undefined {
+  return adapterBindings.get(row);
 }

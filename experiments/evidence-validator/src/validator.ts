@@ -1,3 +1,4 @@
+import { adapterBinding } from "./recorder-adapter.js";
 import { createHash } from "node:crypto";
 import { journalAttemptSchema, journalRowSchema, projectKnownFields } from "./schemas.js";
 import { verifyHashChain } from "./hash-chain-verifier.js";
@@ -222,7 +223,8 @@ function validateEvidence(input: ValidatorInput): ValidationReport {
     }
     if (journalRows.length !== bindingRows.length) violations.push({ code: "RAW_JOURNAL_ROW_MISMATCH", description: "Known signed row count differs from caller rows", severity: "ERROR" });
     for (let i = 0; i < bindingRows.length; i++) {
-      const parsed = journalRows[i] as unknown as Record<string, unknown> | undefined;
+      const supplied = journalRows[i] as unknown as Record<string, unknown> | undefined;
+      const parsed = supplied && typeof supplied === "object" ? adapterBinding(supplied) ?? supplied : supplied;
       // Library callers may supply authenticated extras too; strip only extras
       // actually present in the raw row. Caller-injected fields still fail.
       let comparable = parsed;
