@@ -91,7 +91,7 @@ export function adaptRecorderJournal(rawLines: readonly string[]): RecorderAdapt
     const result = journalRowSchema.safeParse(clean);
     // Preserve every raw line, including quarantined and unknown rows, for authentication.
     outputLines.push(trimmed);
-    if (result.success) journalRows.push(result.data);
+    if (result.success) journalRows.push({ ...parsed, ...result.data } as JournalRow);
     else notProven.push({
       code: clean ? `RECORDER_SCHEMA_MISMATCH_${kind === "action_observation" ? "OBSERVATION" : kind === "action_attempt" ? "ATTEMPT" : String(kind).toUpperCase()}` : "RECORDER_UNKNOWN_ROW_KIND",
       description: `Row kind '${String(kind)}' quarantined by adapter`,

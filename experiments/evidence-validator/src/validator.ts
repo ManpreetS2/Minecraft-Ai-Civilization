@@ -230,8 +230,7 @@ function validateEvidence(input: ValidatorInput): ValidationReport {
         comparable = Object.fromEntries(Object.entries(parsed).filter(([key]) =>
           !rowExtraKeys[i]!.has(key)));
       }
-      const suppliedExtras = parsed && [...rowExtraKeys[i]!].some((key) => Object.hasOwn(parsed, key));
-      const metadataMatches = !suppliedExtras || [...rowExtraKeys[i]!].every((key) => {
+      const metadataMatches = [...rowExtraKeys[i]!].every((key) => {
         try { return Object.hasOwn(parsed!, key) && JSON.stringify(canonicalJson(parsed![key])) === JSON.stringify(canonicalJson(bindingRaw[i]![key])); }
         catch { return false; }
       });
