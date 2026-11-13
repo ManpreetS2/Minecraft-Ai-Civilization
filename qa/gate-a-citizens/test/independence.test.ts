@@ -13,7 +13,15 @@ import { DEFAULT_1V1_ASSIGNMENTS, claudeWire, expect, install, openaiWire, ready
  */
 install();
 const dirs: string[] = [];
-afterEach(() => { for (const d of dirs.splice(0)) { try { rmSync(d, { recursive: true, force: true }); } catch {} } });
+afterEach(() => {
+  for (const d of dirs.splice(0)) {
+    try {
+      rmSync(d, { recursive: true, force: true });
+    } catch {
+      // best-effort temp cleanup
+    }
+  }
+});
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), "gate-a-cit-")); dirs.push(d); return d; };
 type H = Awaited<ReturnType<typeof ready>>;
 const wire = (h: H) => ({

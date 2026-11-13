@@ -18,7 +18,9 @@ export function resolveSourceSha(): string {
   try {
     const sha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
     if (/^[0-9a-f]{40}$/.test(sha)) return sha;
-  } catch {}
+  } catch {
+    // git unavailable or not a repository — report unverifiable identity below
+  }
   return "0000000000000000000000000000000000000000";
 }
 
