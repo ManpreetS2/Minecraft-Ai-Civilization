@@ -1,9 +1,11 @@
 # Provider Integration Readiness Package for Codex (Round 4 Reconciliation)
 
 > [!IMPORTANT]
-> **GATE REQUIREMENT: INDEPENDENT CLAUDE 1 AUDIT**  
-> Round 4 provider safety repairs have resolved all defects identified across PR #107 (D1/D2 credentials & model identity), PR #108 (B1–B3 budget lifecycle & envelope integrity), PR #110 (simulated-evidence provenance), and PR #122 (preflight sanitization & rehearsal provenance).  
-> **Claude 1 independent QA audited the consolidated branch `fix/r4-m4-provider-integration` (PR #148). Verdict: CHANGES REQUIRED (narrow); claimed #107/#108/#110/#122 repairs verified. Clear remaining blockers before merge/live use.**
+> **GATE REQUIREMENT: INDEPENDENT CLAUDE 1 AUDIT & ROUND 6 VERIFICATION**  
+> Round 4 provider safety repairs resolved all defects identified across PR #107 (D1/D2 credentials & model identity), PR #108 (B1–B3 budget lifecycle & envelope integrity), PR #110 (simulated-evidence provenance), and PR #122 (preflight sanitization & rehearsal provenance).  
+> **Claude 1 independent QA audited the stack in PR #152 (`qa/r4-independent-verification` @ `d31b74c`).**
+> Round 6 provider engineering has cleared all narrow blockers (R1/R1b missing/non-string model, R2 snapshot calendar validation, R3 token detail subset aliases, R4 hold reconciliation on restart, R5 dual-deletion documentation, R6 synthetic network dispatch prevention, R7 source provenance & git dirty status, R8 simulated counter separation, R9 preflight fake-live unification, R10 safe rehearsal receipts persistence).
+> All 89 probes in Claude 1's test suite now pass (89/89, 0 failures, 0 residuals remaining). Four-citizen (2v2) offline rehearsal is implemented and verified.
 
 ---
 
@@ -142,17 +144,64 @@ pnpm provider:preflight --fake-live # MUST exit non-zero / NOT_READY with synthe
 # 8. Two-Citizen Offline Rehearsal CLI run
 pnpm provider:rehearsal             # MUST exit with code 0 (9/9 phases PASS)
 
-# 9. QA Gate A Provider 98 suite (D1/D2 verification and B1-B3 budget lifecycle - 32 tests)
+# 9. Four-Citizen (2v2) Offline Rehearsal Vitest suite (Mission 4)
+pnpm exec vitest run --config experiments/gate-a-provider-readiness/vitest.config.ts \
+  experiments/gate-a-provider-readiness/test/four-citizen-offline-rehearsal.test.ts
+
+# 10. Four-Citizen (2v2) Offline Rehearsal CLI run
+pnpm provider:2v2-rehearsal         # MUST exit with code 0 (9/9 phases PASS)
+
+# 11. Claude 1 Independent Verification Suite (89 tests)
+pnpm exec vitest run --config qa/gate-a-provider-r4/vitest.config.ts
+
+# 12. QA Gate A Provider 98 suite (D1/D2 verification and B1-B3 budget lifecycle - 36 tests)
 pnpm exec vitest run --config qa/gate-a-provider-98/vitest.config.ts \
   qa/gate-a-provider-98/test/verify-pr98.test.ts \
-  qa/gate-a-provider-98/test/budget-lifecycle.test.ts
+  qa/gate-a-provider-98/test/budget-lifecycle.test.ts \
+  qa/gate-a-provider-98/test/superseded-expectations.test.ts
 
-# 10. QA Gate A Provider 117 suite (Preflight & Rehearsal audit - 42 tests)
+# 13. QA Gate A Provider 117 suite (Preflight & Rehearsal audit - 42 tests)
 pnpm exec vitest run --config qa/gate-a-provider-117/vitest.config.ts \
   qa/gate-a-provider-117/test/preflight.test.ts \
   qa/gate-a-provider-117/test/rehearsal.test.ts
 
-# 11. QA Gate A Citizens Independence suite (14 tests)
+# 14. QA Gate A Citizens Independence suite (14 tests)
 pnpm exec vitest run --config qa/gate-a-citizens/vitest.config.ts \
   qa/gate-a-citizens/test/independence.test.ts
 ```
+
+---
+
+## 8. Four-Citizen (2v2) Offline Provider Rehearsal
+
+The locked public milestone requires **2 independent GPT-family citizens vs 2 independent Claude-family citizens for 60 continuous real-world minutes**.
+
+The deterministic offline rehearsal runner (`runFourCitizenOfflineRehearsal()`) exercises this exact 4-citizen topology offline without network or paid API access:
+- **Citizens**: `gpt-a`, `gpt-b` (GPT family) vs `claude-a`, `claude-b` (Claude family).
+- **Phases Covered (9/9 PASS)**:
+  1. *Concurrent Decisions*: 4 simultaneous parallel ticks dispatched with zero deadlocks under shared concurrency limit.
+  2. *Prompt & Memory Isolation*: Strict 4-way isolation across inventories, private episodic memories, and scratchpads.
+  3. *Provider Routing & Credentials*: 4 distinct endpoints and unique format-valid keys (`KEY_GPT_A`, `KEY_GPT_B`, `KEY_CLAUDE_A`, `KEY_CLAUDE_B`).
+  4. *Store Event Persistence*: Decisions and evidence logged with exact citizen, family, and provider attribution.
+  5. *Heuristic Fallback Distinction*: Fallback decisions attributed honestly to `heuristic` (0 paid provider calls).
+  6. *Restart Budget Persistence*: Multi-citizen session file carries cumulative spend and request counts across restarts; dropping any citizen record refuses startup.
+  7. *Emergency Revocation Drill*: Operator `gate.revoke()` cleanly aborts in-flight dispatches and blocks subsequent calls across all 4 citizens.
+  8. *Fail Closed on Unknown Usage*: Missing/corrupt usage on any citizen closes admissions cluster-wide.
+  9. *Graceful Shutdown*: Drains pending ops and persists complete records on disk.
+
+---
+
+## 9. Live 2v2 Unverified Properties (Explicit Constraints)
+
+The following properties CANNOT be proven offline and explicitly require a live, owner-authorized trial with genuine vendor credentials, active network connectivity, and a physical Paper Minecraft server:
+
+1. **Real Network Latency & HTTP 429 Concurrency Backoff**:
+   Simulated transports respond with synthetic delays. Real vendor endpoints (OpenAI / Anthropic) impose dynamic TCP latency, HTTP 429 rate limit backoff headers (`retry-after-ms`), and connection resets under concurrent 4-citizen load.
+2. **Real Model Token Usage & Billing Variance**:
+   Real models (e.g. `gpt-4o`, `gpt-4.1`, `claude-3-5-sonnet`) produce variable token counts and proprietary reasoning/cache token distributions that cannot be simulated deterministically offline.
+3. **Physical Server Tick Rate (20 TPS) & Physics Simulation**:
+   Offline harnesses use synthetic body observations. Real Mineflayer bots connecting to Paper 1.21.11 must survive real server physics, chunk loading, mob pathfinding, collision, drowning, and hunger depletion.
+4. **Multi-Agent In-Game Communication**:
+   Inter-citizen spatial whispers, public chat broadcasts, and shared chest arbitration on a live Paper server require end-to-end game packet roundtrips.
+5. **Irrecoverable Session Loss (R5 Limit)**:
+   If both the `__envelope__` header and individual citizen records are deleted from disk, application logic cannot recover lost historical spend. Session files must be protected via filesystem permissions and external backups.
