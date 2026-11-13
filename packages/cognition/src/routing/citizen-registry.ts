@@ -389,9 +389,17 @@ export class CitizenProviderRegistry {
       }
       const sumRequests = restored.reduce((acc, r) => acc + (r.prior?.account.requests ?? 0), 0);
       const sumSpend = restored.reduce((acc, r) => acc + (r.prior?.account.estimatedSpendUsd ?? 0), 0);
-      if (sumRequests < storedEnvelope.requestsUsed || sumSpend < storedEnvelope.spendUsd - 1e-6) {
+      const sumHeld = restored.reduce(
+        (acc, r) => acc + (r.prior?.account.unverifiedHoldUsd ?? 0) + (r.prior?.account.reservedUsd ?? 0),
+        0,
+      );
+      if (
+        sumRequests < storedEnvelope.requestsUsed ||
+        sumSpend < storedEnvelope.spendUsd - 1e-6 ||
+        sumHeld < storedEnvelope.heldUsd - 1e-6
+      ) {
         throw new Error(
-          `stored citizen records account for ${sumRequests} requests / $${sumSpend}, which is less than envelope totals (${storedEnvelope.requestsUsed} requests / $${storedEnvelope.spendUsd}); refusing inconsistent state`,
+          `stored citizen records account for ${sumRequests} requests / $${sumSpend} (held $${sumHeld}), which is less than envelope totals (${storedEnvelope.requestsUsed} requests / $${storedEnvelope.spendUsd}, held $${storedEnvelope.heldUsd}); refusing inconsistent state`,
         );
       }
     }
@@ -543,6 +551,9 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   const secret = options.resolveSecret(assignment.credential);
   if (!secret?.trim()) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
+  }
+  if (options.allowPaidRequests && !options.fetchImpl && /synthetic/i.test(secret)) {
+    throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is synthetic and cannot authorize real paid network dispatch`);
   }
   const isSyntheticOffline = Boolean(options.fetchImpl) && !options.allowPaidRequests && secret.startsWith("synthetic-");
   if (!isSyntheticOffline) {

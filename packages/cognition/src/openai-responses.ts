@@ -426,17 +426,14 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       // Flex bills below and priority above the modeled rate, so the cost of this call cannot be bounded.
       throw closeForUnknownUsage(`response used non-standard service tier '${safeToken(tier) ?? "unrecognized"}'`);
     }
-    const reportedModel = typeof (payload as { model?: unknown } | null)?.model === "string"
-      ? (payload as { model: string }).model
-      : undefined;
-    if (reportedModel !== undefined) {
-      const escapedModel = this.config.model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const isSameOrSnapshot =
-        reportedModel === this.config.model ||
-        new RegExp(`^${escapedModel}-\\d{4}-\\d{2}-\\d{2}$`).test(reportedModel);
-      if (!isSameOrSnapshot) {
-        throw closeForUnknownUsage(`was served by a different model than requested: '${reportedModel}'`);
-      }
+    const rawReportedModel = (payload as { model?: unknown } | null)?.model;
+    if (typeof rawReportedModel !== "string") {
+      throw closeForUnknownUsage("response had missing or non-string model identity");
+    }
+    const reportedModel = rawReportedModel;
+    const isSameOrSnapshot = isMatchingModelOrDatedSnapshot(this.config.model, reportedModel);
+    if (!isSameOrSnapshot) {
+      throw closeForUnknownUsage(`was served by a different model than requested: '${reportedModel}'`);
     }
     const usage = readUsage(payload, this.config.model);
     if (usage === "missing") {
@@ -575,6 +572,21 @@ export function extractResponsesOutputText(payload: Record<string, unknown>): st
   throw new Error("OpenAI response contained no decision text");
 }
 
+export function isMatchingModelOrDatedSnapshot(assignedModel: string, reportedModel: string): boolean {
+  if (reportedModel === assignedModel) return true;
+  const escapedModel = assignedModel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`^${escapedModel}-(\\d{4})-(\\d{2})-(\\d{2})$`).exec(reportedModel);
+  if (!match) return false;
+  const year = parseInt(match[1]!, 10);
+  const month = parseInt(match[2]!, 10);
+  const day = parseInt(match[3]!, 10);
+  if (year < 2020 || year > 2040) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day;
+}
+
 function readUsage(payload: unknown, model: string): CloudUsageReport | "missing" | "invalid" {
   const usageRaw = (payload as { usage?: unknown } | null)?.usage;
   if (usageRaw === undefined || usageRaw === null) return "missing";
@@ -585,7 +597,9 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     prompt_tokens?: unknown;
     completion_tokens?: unknown;
     input_tokens_details?: { cached_tokens?: unknown };
+    prompt_tokens_details?: { cached_tokens?: unknown };
     output_tokens_details?: { reasoning_tokens?: unknown };
+    completion_tokens_details?: { reasoning_tokens?: unknown };
   };
   const inputTokens = raw.input_tokens ?? raw.prompt_tokens;
   const outputTokens = raw.output_tokens ?? raw.completion_tokens;
@@ -600,8 +614,8 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     return "invalid";
   }
 
-  // Reject impossible subset relations (PR #108 B1 & B2)
-  const cachedTokens = raw.input_tokens_details?.cached_tokens;
+  // Reject impossible subset relations (PR #108 B1 & B2, Round 6 R3)
+  const cachedTokens = raw.input_tokens_details?.cached_tokens ?? raw.prompt_tokens_details?.cached_tokens;
   if (
     cachedTokens !== undefined &&
     cachedTokens !== null &&
@@ -613,7 +627,7 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     return "invalid";
   }
 
-  const reasoningTokens = raw.output_tokens_details?.reasoning_tokens;
+  const reasoningTokens = raw.output_tokens_details?.reasoning_tokens ?? raw.completion_tokens_details?.reasoning_tokens;
   if (
     reasoningTokens !== undefined &&
     reasoningTokens !== null &&
