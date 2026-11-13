@@ -16,6 +16,7 @@ export type TransferIntent = {
   access: "personal" | "household" | "communal" | null;
 };
 type PendingRow = {
+  queue_rowid: number;
   key: string;
   run_id: string;
   citizen_id: string;
@@ -31,7 +32,10 @@ export function migratePendingTransfers(store: CivilizationStore): void {
     key TEXT PRIMARY KEY, run_id TEXT NOT NULL, citizen_id TEXT NOT NULL, action_id TEXT NOT NULL,
     transfer_id TEXT NOT NULL, intent_json TEXT NOT NULL, receipt_event_id TEXT,
     revision INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'PENDING', observation_json TEXT,
-    UNIQUE(run_id,citizen_id,action_id,transfer_id))`);
+    UNIQUE(run_id,citizen_id,action_id,transfer_id));
+    CREATE TABLE IF NOT EXISTS pending_transfer_scan (
+      run_id TEXT NOT NULL, citizen_id TEXT NOT NULL, last_rowid INTEGER NOT NULL,
+      PRIMARY KEY(run_id,citizen_id))`);
 }
 function key(run: string, citizen: string, action: string, transfer: string): string {
   return JSON.stringify([run, citizen, action, transfer]);
@@ -116,9 +120,12 @@ export function pendingTransfers(
 ): PendingRow[] {
   return store.db
     .prepare(
-      "SELECT * FROM pending_physical_transfers WHERE run_id=? AND citizen_id=? AND state='PENDING' ORDER BY rowid LIMIT 8",
+      `SELECT rowid AS queue_rowid,* FROM pending_physical_transfers
+       WHERE run_id=? AND citizen_id=? AND state='PENDING'
+       ORDER BY CASE WHEN rowid > COALESCE((SELECT last_rowid FROM pending_transfer_scan
+         WHERE run_id=? AND citizen_id=?),0) THEN 0 ELSE 1 END,rowid LIMIT 8`,
     )
-    .all(runId, citizenId) as PendingRow[];
+    .all(runId, citizenId, runId, citizenId) as PendingRow[];
 }
 /** Refresh last-observed storage, never infer the original movement or create a successful logical action. */
 export async function reconcilePendingTransfers(
@@ -128,6 +135,10 @@ export async function reconcilePendingTransfers(
   if (!ctx.runId || !ctx.citizenId) return;
   for (const row of pendingTransfers(store, ctx.runId, ctx.citizenId)) {
     if (ctx.signal?.aborted || ctx.isActionCurrent?.() === false) return;
+    // Rotate even an inaccessible or unavailable row; retain uncertainty without starving later receipts.
+    store.db.prepare(`INSERT INTO pending_transfer_scan(run_id,citizen_id,last_rowid) VALUES (?,?,?)
+      ON CONFLICT(run_id,citizen_id) DO UPDATE SET last_rowid=excluded.last_rowid`)
+      .run(ctx.runId, ctx.citizenId, row.queue_rowid);
     // A still-running continuation can apply a later movement. Only a terminal receipt is eligible for a refresh.
     const intent = JSON.parse(row.intent_json) as TransferIntent & {
       dimension: string;

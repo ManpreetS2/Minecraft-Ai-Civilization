@@ -75,7 +75,7 @@ function pending(f: ReturnType<typeof fixture>) {
       kind: "AbandonedTransferObservation",
       runId: "run",
       actionId: "action",
-      transferId: "transfer",
+      transferId: f.intent.transferId,
       count: null,
       measurementStatus: "UNKNOWN",
       authoritativeStorageUpdated: false,
@@ -263,4 +263,26 @@ it("malformed snapshot counts remain pending rather than being coerced to zero",
   await reconcilePendingTransfers(f.ctx, f.store);
   expect(f.store.getSettlement().storageContents).toEqual({ bread: 4 });
   expect(pendingTransfers(f.store, "run", "citizen_atlas")).toHaveLength(1);
+});
+
+it("eight inaccessible rows cannot starve a later eligible receipt, including after reopening the store", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pending-fairness-"));
+  dirs.push(dir);
+  const file = join(dir, "runtime.sqlite");
+  const f = fixture(file);
+  for (let i = 0; i < 9; i++) {
+    f.intent.transferId = `transfer-${i}`;
+    f.ctx.bot.game.dimension = i < 8 ? "the_nether" : "overworld";
+    pending(f);
+  }
+  await reconcilePendingTransfers(f.ctx, f.store);
+  expect(f.opened()).toBe(0);
+  f.store.close();
+  const reopened = new CivilizationStore(file);
+  stores.push(reopened);
+  await reconcilePendingTransfers(f.ctx, reopened);
+  expect(f.opened()).toBe(1);
+  expect(reopened.getSettlement().storageContents).toEqual({ bread: 3 });
+  expect(reopened.db.prepare("SELECT state FROM pending_physical_transfers WHERE transfer_id='transfer-8'").get())
+    .toEqual({ state: "REFRESHED" });
 });

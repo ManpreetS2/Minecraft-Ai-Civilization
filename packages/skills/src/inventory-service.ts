@@ -603,6 +603,7 @@ export async function depositItem(
   }
   const citizenBefore = countItem(ctx, name);
   let issued: { transferId: string; containerBefore: number } | undefined;
+  let closeBeforeIssueFailure: (() => void) | undefined;
   let retained = false;
   const retain = (citizenAfter: number | null, containerAfter: number | null) => {
     if (!issued || retained) return;
@@ -613,6 +614,7 @@ export async function depositItem(
   try {
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) return cancelledResult(started, "deposit cancelled before the chest opened");
     const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), started);
+    closeBeforeIssueFailure = () => chest.close();
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) {
       chest.close();
       return cancelledResult(started, "deposit cancelled after the chest opened");
@@ -672,6 +674,7 @@ export async function depositItem(
     );
   } catch (error) {
     // A rejected click may already be on the wire. No view is trusted on this path.
+    if (!issued) { try { closeBeforeIssueFailure?.(); } catch { /* cleanup cannot invent movement */ } }
     retain(null, null);
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
@@ -701,6 +704,7 @@ export async function withdrawItem(
   }
   const citizenBefore = countItem(ctx, name);
   let issued: { transferId: string; containerBefore: number } | undefined;
+  let closeBeforeIssueFailure: (() => void) | undefined;
   let retained = false;
   const retain = (citizenAfter: number | null, containerAfter: number | null) => {
     if (!issued || retained) return;
@@ -711,6 +715,7 @@ export async function withdrawItem(
   try {
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) return cancelledResult(started, "withdraw cancelled before the chest opened");
     const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), started);
+    closeBeforeIssueFailure = () => chest.close();
     if ((ctx.signal?.aborted || ctx.isActionCurrent?.() === false)) {
       chest.close();
       return cancelledResult(started, "withdraw cancelled after the chest opened");
@@ -765,6 +770,7 @@ export async function withdrawItem(
     return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
   } catch (error) {
     // A rejected click may already be on the wire. No view is trusted on this path.
+    if (!issued) { try { closeBeforeIssueFailure?.(); } catch { /* cleanup cannot invent movement */ } }
     retain(null, null);
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");

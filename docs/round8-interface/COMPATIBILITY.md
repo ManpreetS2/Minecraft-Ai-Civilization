@@ -1,5 +1,21 @@
 ﻿# Paper / cognition / physical-action compatibility contract
 
+## Round 11 status (supersedes the historical assessment below)
+
+All executions remain offline_simulated / NOT_PROVEN. Chest #173 `44506b34c321bcbe9f6349ce5ae8249375d998cb` has provisional offline approval. #180 `721dac8c665460ce30f0c6125e74181dc6a1118a` adds two pre-operation write-ahead callbacks and a bounded nearby read helper to inventory-service; its issued/retained guards, strict counts, two-sided deltas, nullable receipts, generated transfer IDs, guarded close and non-retryable subscriber failures are preserved. Combined-source approval is separate from chest approval.
+
+The combined runtime adds the existing-store inbox, executor/manager causal wiring, registry decision binding and skill context/exports. Round 11 additionally delivers an event to every listener before rethrowing its first subscriber error, so an early observer cannot prevent a later recorder from seeing a physical event. The original independent subscriber-order assertion is unchanged. Standalone executor calls atomically persist their own generated ActionStarted with the transfer intent before the click when no manager recorder persisted it; durability failure prevents movement. Model plan fields cannot supply those identifiers.
+
+Inbox identity is run/citizen/action/transfer. A second distinct receipt quarantines the entry without erasing either event. Actor/run scope, access recheck, dimension and existing revision/CAS rules constrain nearby snapshot refresh. REFRESHED means a fresh authorized snapshot was applied once; it does not prove the historical movement. UNKNOWN stays nullable, private chest data stays out of shared projections, and no late ActionCompleted or transfer success is synthesized. In-flight current-process intents wait; prior-process intents can be refreshed after restart. Historical receipts lacking write-ahead scope/dimension are not automatically applied. A short shutdown drain remains explicitly incomplete; a durable intent preserves uncertainty rather than inventing exactly-once server execution.
+
+Decision identity is an out-of-band frozen WeakMap binding on the actual registry object. Copied decisions, model JSON and fields called decisionBinding cannot mint it. The manager accepts only matching runtime run/citizen bindings; non-LLM dispatch correlation is explicitly null. The four-citizen regression checks evidence joins, distinct references and forged/copied decisions.
+
+Provider #171 `0cac8bd0a039630040abfcc89a27b4145a22281e` stays excluded pending Claude 1 exact-source review. Shared revoke assertions stay ordinary RED tests. Gemini's attempt gate must bind the same run, deny every attempt/retry for GPT and Claude including injected transports, and preserve abort/unknown-usage holds without double counting SDK-gated attempts. Merge adapters must retain runId(), decision binding/getter, physical IDs and continuation drain. Windows Paper #183/#184 remains excluded pending its independent safety review. Mock #165 is never authenticated world authority.
+
+The published integration lane preserves full #150/#163 ancestry, original QA103 bytes and original #187 tests. Hosted CI is billing-blocked before execution; no green status or merge waiver is claimed. Round 9's eight imported QA blobs are unchanged; the narrow lint configuration permits their existing fixture casts and declares Node script globals without changing assertions or test selection.
+
+## Historical Round 8 assessment
+
 OFFLINE CONTRACT ASSESSMENT / NOT_PROVEN. No Paper or provider candidate has been imported. Existing AgentManager, CitizenProviderRegistry, MinecraftBody, executor and inventory skills are retained. The tests reuse OfflinePhysicalWorld and the existing fake home/chest rigs; no new orchestration framework exists.
 
 ## Verified current interfaces

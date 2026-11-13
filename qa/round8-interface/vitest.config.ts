@@ -6,7 +6,7 @@ import { civPackageAliases } from "../../tools/civ-package-aliases.js";
 export default defineConfig({
   resolve: { alias: civPackageAliases(new URL("../../packages/", import.meta.url)) },
   test: {
-    include: ["contracts.test.ts"],
+    include: ["contracts.test.ts", "dispatch-durability.test.ts"],
     root: fileURLToPath(new URL(".", import.meta.url)),
     setupFiles: [fileURLToPath(new URL("../../test-support/setup.ts", import.meta.url))],
     environment: "node",

@@ -296,8 +296,15 @@ async function executeOwnedPlan(
     ctx.citizenId,
   );
   events.emit(started);
-  ctx.onTransferIssued = intent => beginPendingTransfer(store,ctx,intent);
-  await reconcilePendingTransfers(ctx,store);
+  ctx.onTransferIssued = intent => store.db.transaction(() => {
+    // executePlan is also used without a manager recorder. Persist this executor-owned
+    // dispatch with its intent before the click; a failed write must prevent the operation.
+    if (!store.db.prepare("SELECT 1 FROM events WHERE id=?").get(started.id)) {
+      store.appendEvent(started);
+    }
+    beginPendingTransfer(store,ctx,intent);
+  })();
+  if (gated.action !== "flee") await reconcilePendingTransfers(ctx,store);
 
   ctx.skipBlock = (position) => {
     if (skipProtectedPropertyCell(store, position)) return true;

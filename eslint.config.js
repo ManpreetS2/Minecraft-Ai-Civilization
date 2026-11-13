@@ -31,4 +31,18 @@ export default tseslint.config(
       "no-constant-condition": "off",
     },
   },
+  {
+    // Preserve independent QA fixture casts byte-for-byte, as with the historical QA above.
+    files: ["qa/round9-qa/**/*.test.ts"],
+    rules: { "@typescript-eslint/no-explicit-any": "off" },
+  },
+  {
+    files: ["qa/round9-qa/scripts/*.mjs"],
+    languageOptions: { globals: { process: "readonly", console: "readonly" } },
+  },
+  {
+    // Unmodified independent overlay includes an unused predicate and conditional fixture assignment.
+    files: ["qa-r10-independent/test/c2-r10-e2e.test.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": "off", "@typescript-eslint/no-unused-expressions": "off" },
+  },
 );
