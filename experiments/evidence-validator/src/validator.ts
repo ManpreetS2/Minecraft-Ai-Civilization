@@ -224,7 +224,10 @@ function validateEvidence(input: ValidatorInput): ValidationReport {
     if (journalRows.length !== bindingRows.length) violations.push({ code: "RAW_JOURNAL_ROW_MISMATCH", description: "Known signed row count differs from caller rows", severity: "ERROR" });
     for (let i = 0; i < bindingRows.length; i++) {
       const supplied = journalRows[i] as unknown as Record<string, unknown> | undefined;
-      const parsed = supplied && typeof supplied === "object" ? adapterBinding(supplied) ?? supplied : supplied;
+      const original = supplied && typeof supplied === "object" ? adapterBinding(supplied) : undefined;
+      const parsed = original && supplied
+        ? Object.fromEntries([...Object.entries(original).filter(([key]) => rowExtraKeys[i]!.has(key)), ...Object.entries(supplied)])
+        : supplied;
       // Library callers may supply authenticated extras too; strip only extras
       // actually present in the raw row. Caller-injected fields still fail.
       let comparable = parsed;
