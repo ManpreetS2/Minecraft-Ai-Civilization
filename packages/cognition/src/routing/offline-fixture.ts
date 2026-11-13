@@ -135,14 +135,25 @@ export function offlineRegistry(
 ) {
   const { script = () => ({}), ...options } = over;
   const assignments = options.assignments ?? OFFLINE_2V2_ASSIGNMENTS;
-  const keyToCitizen = new Map(assignments.map((a) => [`synthetic-${a.credential.env}`, a.citizenId]));
+  const defaultSecretFor = (env: string) =>
+    options.allowPaidRequests
+      ? env.startsWith("KEY_CLAUDE")
+        ? `sk-ant-api03-offline-${env}`
+        : `sk-proj-offline-${env}`
+      : `synthetic-${env}`;
+  const keyToCitizen = new Map(
+    assignments.map((a) => [
+      options.resolveSecret ? options.resolveSecret(a.credential) ?? "" : defaultSecretFor(a.credential.env),
+      a.citizenId,
+    ]),
+  );
   const openai = createScriptedOpenAiFetch((apiKey) => script(keyToCitizen.get(apiKey) ?? "unknown"));
   const claude = new Map<string, ReturnType<typeof createScriptedClaudeTransport>>();
   const registry = new CitizenProviderRegistry({
     runId: "offline-run",
     retryBaseDelayMs: 0,
     experiment: { maxConcurrency: 8, maxRequestsPerRun: 100, spendAllowanceUsd: 1 },
-    resolveSecret: (ref) => `synthetic-${ref.env}`,
+    resolveSecret: (ref) => defaultSecretFor(ref.env),
     fetchImpl: openai.fetchImpl,
     claudeTransportFor: (assignment) => {
       const transport = createScriptedClaudeTransport(() => script(assignment.citizenId));

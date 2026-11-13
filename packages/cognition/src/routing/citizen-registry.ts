@@ -344,8 +344,7 @@ export class CitizenProviderRegistry {
   constructor(private readonly options: CitizenRegistryOptions) {
     this.paidGate =
       options.gate ??
-      (options.approval ? PaidRequestGate.fromApproval(options.approval) : undefined) ??
-      (options.allowPaidRequests ? PaidRequestGate.denyAll() : undefined);
+      (options.approval ? PaidRequestGate.fromApproval(options.approval) : undefined);
 
     const seen = new Set<string>();
     for (const assignment of options.assignments) {
@@ -592,6 +591,7 @@ function buildProvider(
   options: CitizenRegistryOptions,
   paidGate?: PaidRequestGate,
 ): ProviderWithControls {
+  const explicitGate = paidGate ?? options.gate;
   const shared = {
     model: assignment.model,
     timeoutMs: assignment.timeoutMs,
@@ -600,6 +600,7 @@ function buildProvider(
     maxRetries: assignment.maxRetries,
     apiKey,
     budget,
+    gate: explicitGate,
   };
   if (assignment.family === "gpt") {
     return new OpenAiResponsesProvider({
@@ -608,7 +609,7 @@ function buildProvider(
       baseUrl: "https://api.openai.com/v1",
       fetchImpl: options.fetchImpl,
       retryBaseDelayMs: options.retryBaseDelayMs,
-      gate: paidGate ?? options.gate,
+      gate: explicitGate ?? (options.allowPaidRequests ? PaidRequestGate.denyAll() : undefined),
     });
   }
   const transport = options.claudeTransportFor!(assignment, apiKey);

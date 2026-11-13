@@ -232,6 +232,8 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             if (refusal) {
               throw new Error(`OpenAI request not sent: ${refusal}`);
             }
+          } else if (!this.config.fetchImpl) {
+            throw new Error("A PaidRequestGate is required for paid OpenAI requests");
           }
           if (controller.signal.aborted || this.closed) {
             throw new Error("OpenAI request cancelled");
@@ -312,6 +314,14 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           await abortableDelay(waitMs!, controller.signal);
           // The retry is charged only once it is about to go out, so a cancellation during the wait costs nothing.
           if (controller.signal.aborted || this.closed) giveUp("OpenAI request cancelled", new Error("OpenAI request cancelled"));
+          if (this.config.gate) {
+            const gateRefusal = this.config.gate.refusal();
+            if (gateRefusal) {
+              giveUp(`OpenAI retry not sent: ${gateRefusal}`, new Error(`OpenAI retry not sent: ${gateRefusal}`));
+            }
+          } else if (!this.config.fetchImpl) {
+            giveUp("A PaidRequestGate is required for paid OpenAI requests", new Error("A PaidRequestGate is required for paid OpenAI requests"));
+          }
           if (!this.config.budget.tryChargeRetry()) giveUp(message, error);
         }
       }
