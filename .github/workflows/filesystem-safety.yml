@@ -2,7 +2,7 @@ name: Filesystem safety
 
 on:
   push:
-    branches: [agents/codex-off13-off14-integration]
+    branches: [agents/codex-off13-off14-integration, integration/windows-v1]
   pull_request:
     paths:
       - .github/workflows/filesystem-safety.yml

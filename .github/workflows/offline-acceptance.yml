@@ -18,6 +18,7 @@ on:
       - tsconfig*.json
   push:
     branches:
+      - integration/windows-v1
       - infra/offline-acceptance-ci
       - "work/*"
       - "fix/*"
