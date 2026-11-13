@@ -93,11 +93,14 @@ describe("zero network, default deny, fake-live", () => {
     expect(r.out + r.err).not.toContain("synthetic-non-secret-preflight-key");
   }, 60_000);
 
-  it("N3 [RED] --fake-live exits 0 and says READY with ready:true; nothing in the JSON marks the fixtures as fake, so exit-code 0 is indistinguishable from a genuine authorization", async () => {
+  it("N3 --fake-live is marked offline-simulated and must not report authorized READY", async () => {
     const r = await cli(["--fake-live", "--json"]);
     const report = JSON.parse(r.out) as Record<string, unknown>;
-    const marked = /fake|synthetic|fixture|dry-?run/i.test(JSON.stringify(report));
-    expect(r.code === 0 && report.ready === true && !marked).toBe(false);
+    expect(r.code).not.toBe(0);
+    expect(report.ready).toBe(false);
+    expect(report.syntheticFixtures).toBe(true);
+    expect(String(report.mode)).toMatch(/offline-simulated|offline_simulated/i);
+    expect(r.code === 0 && report.ready === true).toBe(false);
   }, 60_000);
 
   it("N4 a real environment key is read for the run but its value never reaches stdout or stderr", async () => {

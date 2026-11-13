@@ -137,7 +137,7 @@ pnpm exec vitest run --config experiments/gate-a-provider-readiness/vitest.confi
 
 # 7. Fail-closed Preflight CLI checks
 pnpm provider:preflight             # MUST exit with code 1 (NOT_APPROVED)
-pnpm provider:preflight --fake-live # MUST exit with code 0 (READY)
+pnpm provider:preflight --fake-live # MUST exit non-zero / NOT_READY with syntheticFixtures=true (never authorizes paid dispatch)
 
 # 8. Two-Citizen Offline Rehearsal CLI run
 pnpm provider:rehearsal             # MUST exit with code 0 (9/9 phases PASS)

@@ -142,9 +142,20 @@ async function main(): Promise<void> {
   const report = validateProviderReadinessPreflight(opts);
 
   if (fakeLive) {
-    (report as any).syntheticFixtures = true;
-    (report as any).mode = "offline-simulated";
-    (report as any).dryRun = true;
+    // Fake-live must never look like an authorized paid-trial READY gate.
+    // Keep machine-readable offline markers and force a non-ready verdict/exit.
+    (report as { ready: boolean }).ready = false;
+    (report as { verdict: string }).verdict = "NOT_READY";
+    (report as { syntheticFixtures: boolean }).syntheticFixtures = true;
+    (report as { mode: string }).mode = "offline-simulated";
+    (report as { dryRun: boolean }).dryRun = true;
+    const problems = Array.isArray((report as { problems?: string[] }).problems)
+      ? (report as { problems: string[] }).problems
+      : [];
+    problems.push(
+      "--fake-live uses synthetic fixtures only; it cannot authorize real paid network dispatch",
+    );
+    (report as { problems: string[] }).problems = problems;
   }
 
   if (jsonOutput) {
