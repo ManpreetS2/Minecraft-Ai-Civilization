@@ -41,6 +41,8 @@ export type ClaudeMessagesResponse = {
 export type ClaudeMessagesTransport = {
   /** Set by a transport that can spend money. A registry refuses it unless paid requests were enabled. */
   paid?: boolean;
+  /** When true, this transport owns and consumes attempts directly at its network boundary. */
+  ownsGate?: boolean;
   create(request: ClaudeMessagesRequest, options: { signal: AbortSignal }): Promise<ClaudeMessagesResponse>;
 };
 
@@ -256,13 +258,18 @@ export class ClaudeMessagesProvider implements CognitionProvider {
         let attemptSent = false;
         try {
           if (this.config.gate) {
-            const refusal = this.config.gate.take();
+            const refusal = this.config.transport.ownsGate
+              ? (this.config.gate.refusal() ? this.config.gate.take() : undefined)
+              : this.config.gate.take();
             if (refusal) {
               throw new ClaudeTransportError({
                 outcome: "not_sent",
                 safeMessage: `Claude request not sent: ${refusal}`,
               });
             }
+          }
+          if (!this.config.gate && this.config.transport.paid && !this.config.transport.ownsGate) {
+            throw new Error("A PaidRequestGate is required for paid Claude requests");
           }
           if (controller.signal.aborted || this.closed) throw new Error("Claude request cancelled");
           attemptSent = true;
@@ -306,6 +313,9 @@ export class ClaudeMessagesProvider implements CognitionProvider {
                 safeMessage: `Claude retry not sent: ${gateRefusal}`,
               }));
             }
+          }
+          if (!this.config.gate && this.config.transport.paid && !this.config.transport.ownsGate) {
+            giveUp("A PaidRequestGate is required for paid Claude requests", new Error("A PaidRequestGate is required for paid Claude requests"));
           }
           if (!this.config.budget.tryChargeRetry()) giveUp(message, asError);
         }

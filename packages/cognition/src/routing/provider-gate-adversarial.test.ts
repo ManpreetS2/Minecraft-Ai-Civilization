@@ -5,6 +5,8 @@ import type { CognitionPrompt } from "../schema.js";
 import {
   createInMemoryCitizenSessionStore,
 } from "./citizen-registry.js";
+import { ClaudeMessagesProvider } from "./claude-messages.js";
+import { createClaudeSdkTransport } from "./claude-sdk-transport.js";
 import {
   OFFLINE_2V2_ASSIGNMENTS,
   offlineRegistry,
@@ -226,6 +228,33 @@ describe("Adversarial Provider Safety: Gate Contract & Boundaries", () => {
       );
     });
 
+    it("Claude provider throws if required PaidRequestGate is absent for paid transport", async () => {
+      const budget = new CloudBudgetGate({
+        maxConcurrency: 1,
+        maxRequestsPerRun: 5,
+        spendAllowanceUsd: 1,
+      });
+
+      const provider = new ClaudeMessagesProvider({
+        model: "claude-haiku-5-5",
+        apiKey: "sk-ant-api03-testkey1234567890abcdef1234567890",
+        timeoutMs: 5_000,
+        maxInputTokens: 16_000,
+        maxOutputTokens: 256,
+        maxRetries: 0,
+        budget,
+        transport: {
+          paid: true,
+          ownsGate: false,
+          create: vi.fn(),
+        },
+      });
+
+      await expect(provider.decide(prompt("Claude-A"))).rejects.toThrow(
+        /A PaidRequestGate is required for paid Claude requests/,
+      );
+    });
+
     it("approval with mismatched run ID refuses dispatch before send", async () => {
       const wrongRunGate = makeApprovedGate({ runId: "expected-run" }, "different-run");
       const { registry, openai } = offlineRegistry({
@@ -401,6 +430,188 @@ describe("Adversarial Provider Safety: Gate Contract & Boundaries", () => {
         denied: 1,
         approved: false,
       });
+    });
+  });
+
+  describe("9. Injected transport attempting to bypass approval gate & no-double-take contract", () => {
+    it("injected transport without ownsGate is intercepted by provider gate before dispatch (refusal)", async () => {
+      const gate = makeApprovedGate({ maxRequests: 5 });
+      gate.revoke("stop-injected-transport");
+
+      const transportCreate = vi.fn();
+      const budget = new CloudBudgetGate({
+        maxConcurrency: 1,
+        maxRequestsPerRun: 5,
+        spendAllowanceUsd: 1,
+      });
+
+      const provider = new ClaudeMessagesProvider({
+        model: "claude-haiku-5-5",
+        apiKey: "sk-ant-api03-testkey1234567890abcdef1234567890",
+        timeoutMs: 5_000,
+        maxInputTokens: 16_000,
+        maxOutputTokens: 256,
+        maxRetries: 0,
+        budget,
+        gate,
+        transport: {
+          paid: false,
+          ownsGate: false,
+          create: transportCreate,
+        },
+      });
+
+      await expect(provider.decide(prompt("Claude-A"))).rejects.toThrow(
+        /Claude request not sent: .*stop-injected-transport/,
+      );
+
+      // Verify zero calls reached the injected transport
+      expect(transportCreate).not.toHaveBeenCalled();
+    });
+
+    it("injected transport cannot bypass gate request ceiling", async () => {
+      const gate = makeApprovedGate({ maxRequests: 1 });
+      const validDecision = JSON.stringify({
+        goal: "gather_food",
+        priority: 0.5,
+        reason: "hungry",
+        targetCitizenId: null,
+        communication: null,
+      });
+
+      const transportCreate = vi.fn(async () => ({
+        id: "msg_injected_1",
+        type: "message" as const,
+        role: "assistant" as const,
+        model: "claude-haiku-5-5",
+        stop_reason: "end_turn" as const,
+        stop_sequence: null,
+        stop_details: null,
+        content: [{ type: "text" as const, text: validDecision }],
+        usage: {
+          input_tokens: 100,
+          output_tokens: 20,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+      }));
+
+      const budget = new CloudBudgetGate({
+        maxConcurrency: 1,
+        maxRequestsPerRun: 5,
+        spendAllowanceUsd: 1,
+      });
+
+      const provider = new ClaudeMessagesProvider({
+        model: "claude-haiku-5-5",
+        apiKey: "sk-ant-api03-testkey1234567890abcdef1234567890",
+        timeoutMs: 5_000,
+        maxInputTokens: 16_000,
+        maxOutputTokens: 256,
+        maxRetries: 0,
+        budget,
+        gate,
+        transport: {
+          paid: false,
+          ownsGate: false,
+          create: transportCreate,
+        },
+      });
+
+      // Attempt 1: consumes the 1 approved request
+      const res1 = await provider.decide(prompt("Claude-A"));
+      expect(res1.goal).toBe("gather_food");
+      expect(transportCreate).toHaveBeenCalledTimes(1);
+      expect(gate.snapshot.requestsTaken).toBe(1);
+
+      // Attempt 2: rejected by provider gate; transport is NEVER invoked
+      await expect(provider.decide(prompt("Claude-A"))).rejects.toThrow(
+        /approved request ceiling is used up/,
+      );
+      expect(transportCreate).toHaveBeenCalledTimes(1);
+      expect(gate.snapshot.denied).toBe(1);
+    });
+
+    it("ownsGate: true SDK transport consumes exactly 1 gate attempt per request (no double counting)", async () => {
+      const gate = makeApprovedGate({ maxRequests: 2 });
+      const validDecision = JSON.stringify({
+        goal: "gather_food",
+        priority: 0.5,
+        reason: "hungry",
+        targetCitizenId: null,
+        communication: null,
+      });
+
+      const fakeFetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            id: "msg_sdk_1",
+            type: "message",
+            role: "assistant",
+            model: "claude-haiku-5-5",
+            stop_reason: "end_turn",
+            stop_sequence: null,
+            stop_details: null,
+            content: [{ type: "text", text: validDecision }],
+            usage: {
+              input_tokens: 100,
+              output_tokens: 20,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+      const sdkTransport = createClaudeSdkTransport({
+        apiKey: "sk-ant-api03-testkey1234567890abcdef1234567890",
+        gate,
+        timeoutMs: 5_000,
+        fetchImpl: fakeFetch as unknown as typeof fetch,
+      });
+
+      expect(sdkTransport.ownsGate).toBe(true);
+
+      const budget = new CloudBudgetGate({
+        maxConcurrency: 1,
+        maxRequestsPerRun: 5,
+        spendAllowanceUsd: 1,
+      });
+
+      const provider = new ClaudeMessagesProvider({
+        model: "claude-haiku-5-5",
+        apiKey: "sk-ant-api03-testkey1234567890abcdef1234567890",
+        timeoutMs: 5_000,
+        maxInputTokens: 16_000,
+        maxOutputTokens: 256,
+        maxRetries: 0,
+        budget,
+        gate,
+        transport: sdkTransport,
+      });
+
+      // Request 1
+      const decision1 = await provider.decide(prompt("Claude-A"));
+      expect(decision1.goal).toBe("gather_food");
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      // Invariant: exactly 1 request taken from gate, NOT 2!
+      expect(gate.snapshot.requestsTaken).toBe(1);
+
+      // Request 2
+      const decision2 = await provider.decide(prompt("Claude-A"));
+      expect(decision2.goal).toBe("gather_food");
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+      // Invariant: exactly 2 requests taken from gate
+      expect(gate.snapshot.requestsTaken).toBe(2);
+
+      // Request 3: ceiling is 2, so third request is refused by gate
+      await expect(provider.decide(prompt("Claude-A"))).rejects.toThrow(
+        /approved request ceiling is used up/,
+      );
+      // Fetch is NOT called for the refused request
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+      expect(gate.snapshot.denied).toBe(1);
     });
   });
 });

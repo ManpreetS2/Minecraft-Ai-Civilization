@@ -41,6 +41,7 @@ export function createClaudeSdkTransport(options: ClaudeSdkTransportOptions): Cl
   }
   return {
     paid: true,
+    ownsGate: true,
     async create(request: ClaudeMessagesRequest, { signal }): Promise<ClaudeMessagesResponse> {
       // take() records the denial. It cannot claim an attempt here, because refusal() just said it would refuse.
       const preflight = environmentRefusal() ?? (options.gate.refusal() ? options.gate.take() : undefined);

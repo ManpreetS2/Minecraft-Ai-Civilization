@@ -25,6 +25,8 @@ export {
   type CitizenRoutingErrorCode,
   type CitizenSessionRecord,
   type CitizenSessionStore,
+  runtimeDecisionBinding,
+  type RuntimeDecisionBinding,
   type CredentialRef,
   type DecisionEvidence,
   type ProviderFamily,

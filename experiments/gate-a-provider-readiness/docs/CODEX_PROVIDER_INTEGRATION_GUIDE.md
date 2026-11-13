@@ -107,19 +107,63 @@ const registry = new CitizenProviderRegistry({
 ### B. Behavior Across Citizens & Transports
 
 - **GPT Citizens (`gpt-a`, `gpt-b`):** The shared `gate` is checked before attempt 1 and before each retry. If missing in a paid environment (`!fetchImpl && allowPaidRequests`), dispatch is blocked.
-- **Claude Citizens (`claude-a`, `claude-b`):** The shared `gate` is checked on both the provider level and the SDK transport level (`createClaudeSdkTransport`). Offline scripted transports also honor provider-level revocation.
+- **Claude Citizens (`claude-a`, `claude-b`):** The shared `gate` is checked on both the provider level and the SDK transport level (`createClaudeSdkTransport`). 
+  - `ClaudeMessagesTransport.ownsGate: true`: For SDK transports, the transport owns the network gate. The provider checks `gate.refusal()` during preflight/retry backoff, while `guardedFetch` calls `gate.take()` at the network boundary. This guarantees **exactly 1 gate attempt per request** (no double counting).
+  - `ClaudeMessagesTransport.ownsGate: false` (or undefined): For custom or injected transports, `ClaudeMessagesProvider` calls `gate.take()` directly, guaranteeing that injected transports cannot bypass owner approval or exceed ceilings. If `paid: true` and no gate is configured, it fails closed with `"A PaidRequestGate is required for paid Claude requests"`.
 - **Shared Request Ceiling:** All citizens share the same `maxRequests` envelope. When the ceiling is reached, excess attempts are refused without billing.
 
 ---
 
-## 4. Decision Correlation ID on `ActionStarted`
+## 4. Decision Correlation ID & Runtime Decision Binding
 
-In `qa/round8-interface/desired.test.ts`, Codex specified:
+Codex's `manager.ts` and `qa/round8-interface/desired.test.ts` require decision correlation and run-id attribution:
 ```typescript
 it("model-derived dispatch carries its actual provider decision correlation rather than only citizen/time", async () => { ... });
 ```
 
-### How `decisionCorrelationId` is Exposed:
+### A. `runtimeDecisionBinding(decision)` (WeakMap Binding)
+
+PR #171 exports `runtimeDecisionBinding` and type `RuntimeDecisionBinding` from `@civ/cognition/routing`:
+```typescript
+import {
+  runtimeDecisionBinding,
+  type RuntimeDecisionBinding,
+} from "@civ/cognition/routing";
+
+// Whenever a decision is returned from session.decide():
+const binding = runtimeDecisionBinding(decision);
+// Returns:
+// {
+//   runId: string;
+//   citizenId: string;
+//   correlationId: string;
+//   provider: string;
+//   model: string;
+//   decidedAt: string;
+// }
+```
+
+In `AgentManager`, this allows binding the decision out-of-band without modifying the decision object structure or schema:
+```typescript
+const binding = runtimeDecisionBinding(decision);
+store.append({
+  type: "ActionStarted",
+  citizenId,
+  payload: {
+    actionId,
+    source: "llm",
+    runId: binding?.runId ?? session.runId,
+    decisionCorrelationId: binding?.correlationId,
+    goal: decision.goal,
+  },
+});
+```
+
+### B. Session `runId` Getter
+
+Each `CitizenCognitionSession` exposes `session.runId` matching the parent registry's configured `runId`.
+
+### C. Via `onEvidence` callback & `registry.evidenceLog()`:
 
 1. **Via `onEvidence` callback:**
    When initializing `CitizenProviderRegistry`:
@@ -141,22 +185,6 @@ it("model-derived dispatch carries its actual provider decision correlation rath
      .filter(e => e.citizenId === citizenId && e.outcome === "decided")
      .at(-1);
    const correlationId = latestEvidence?.correlationId;
-   ```
-
-3. **Stamping onto `ActionStarted`:**
-   In `AgentManager`, when a decision completes and triggers an action event:
-   ```typescript
-   store.append({
-     type: "ActionStarted",
-     citizenId,
-     payload: {
-       actionId,
-       source: "llm",
-       runId,
-       decisionCorrelationId: correlationId, // Matches evidence entry
-       goal: decision.goal,
-     },
-   });
    ```
 
 ---
@@ -193,8 +221,23 @@ pnpm provider:2v2-rehearsal
 
 ---
 
-## 6. Zero Merge Conflict Guarantee
+## 6. Zero Merge Conflict Guarantee & Integration Resolution
 
-- **Zero Overlapping Files:** PR #171 modifies files strictly in `packages/cognition/` and `experiments/gate-a-provider-readiness/`.
-- **Zero Collision with Codex Integration:** PR #171 does not modify `packages/agent-core/src/manager.ts`, `packages/agent-core/src/skills/`, or chest storage services.
-- **Git Merge Tree Status:** 3-way merge between PR #171 (`fix/r6-provider-hardening`) and Codex integration (`origin/test/round8-trial-interface`) resolves cleanly with 0 merge conflicts.
+In round 8 interface planning, 6 file-level conflict points between PR #171 and PR #180 were analyzed:
+
+1. **`packages/agent-core/src/manager.ts`**:
+   - **Resolution:** Retain Codex's version from PR #180. PR #171 exports `runtimeDecisionBinding` and `runId()` on `CitizenCognitionSession`, providing the exact contract `manager.ts` consumes without requiring any changes to `manager.ts` from PR #171.
+2. **`AUTHENTICATION_FEASIBILITY.md`**:
+   - **Resolution:** Retain the verified Bearer authentication and model capability documentation from PR #171.
+3. **`OPERATOR_CHECKLIST.md`**:
+   - **Resolution:** Keep the complete operator safety checklist from PR #171, ensuring all preflight and gate instructions are preserved.
+4. **`gate-a-readiness-report.json`**:
+   - **Resolution:** Retain the complete offline verification report from PR #171.
+5. **`provider-harness.ts`**:
+   - **Resolution:** Retain the 2v2 multi-citizen rehearsal runner from PR #171.
+6. **`runner.ts`**:
+   - **Resolution:** Retain the offline rehearsal runner from PR #171.
+
+- **Zero Overlapping Production Logic:** PR #171 isolates provider-side safety to `packages/cognition/src/routing/` and `openai-responses.ts`.
+- **Zero Collision with Codex Integration:** PR #171 does not touch `packages/agent-core/src/manager.ts`, `packages/agent-core/src/skills/`, or chest storage services.
+- **Git Merge Status:** Clean compatibility when merging Codex's `origin/test/round8-trial-interface` and PR #171.
