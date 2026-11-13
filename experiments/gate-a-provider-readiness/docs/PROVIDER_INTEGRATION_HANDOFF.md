@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **GATE REQUIREMENT: INDEPENDENT CLAUDE 1 AUDIT**  
 > Round 4 provider safety repairs have resolved all defects identified across PR #107 (D1/D2 credentials & model identity), PR #108 (B1–B3 budget lifecycle & envelope integrity), PR #110 (simulated-evidence provenance), and PR #122 (preflight sanitization & rehearsal provenance).  
-> **Claude 1 independent QA is requested to audit the consolidated branch `fix/gate-a-provider-safety-round4`.**
+> **Claude 1 independent QA audited the consolidated branch `fix/r4-m4-provider-integration` (PR #148). Verdict: CHANGES REQUIRED (narrow); claimed #107/#108/#110/#122 repairs verified. Clear remaining blockers before merge/live use.**
 
 ---
 
@@ -31,13 +31,13 @@ Per the authoritative root `project.md` charter, development and demonstration f
 | **Provider Hardening & Trial Plan** | `fix/gate-a-provider-hardening` (PR #106) | `e5c10c24c25f4bf390f70db2bdf1be710a300d89` | **MERGED into Round 4** | Gemini High | 11 hardening edge-case tests and technical trial plan. |
 | **Offline Preflight CLI** | `fix/gate-a-offline-preflight` (PR #114) | `d7659074b88d8b9ba5791c6e1ff6aa628d05260d` | **MERGED into Round 4** | Gemini High | Preflight CLI with exit codes 0/1/2. |
 | **Offline Rehearsal Suite** | `fix/gate-a-offline-rehearsal` (PR #117) | `33e43b196a299d9b55c701868b6626e419fe5664` | **MERGED into Round 4** | Gemini High | 9-phase 2-citizen offline rehearsal runner. |
-| **Round 4 Safety Repairs** | `fix/gate-a-provider-safety-round4` | HEAD | **READY FOR AUDIT** | Requesting Claude 1 QA | Resolves PR #107, #108, #110, #122 findings with 100% passing tests. |
+| **Round 4 Safety Repairs** | `fix/r4-m4-provider-integration` (PR #148) | `f1a2130` (+ follow-up blocker fixes) | **PROVISIONAL FOR REVIEW** | Claude 1 QA (#152): CHANGES REQUIRED (narrow) | Claimed #107/#108/#110/#122 repairs verified offline. Not merge-ready until blockers cleared; not for live/paid use. |
 
 ---
 
 ## 3. Exact Provider Implementation Commits Required
 
-To integrate the complete provider readiness stack, merge branch `fix/gate-a-provider-safety-round4`:
+To integrate the complete provider readiness stack, review the stacked Round 4 draft PRs ending at `fix/r4-m4-provider-integration` (PR #148):
 - **PR #98 baseline**: `2b7f1e1`
 - **PR #106 hardening**: `ced132b`, `9a35dd0`, `e5c10c2`
 - **PR #114 preflight**: `d765907`
@@ -75,9 +75,9 @@ To integrate the complete provider readiness stack, merge branch `fix/gate-a-pro
 - **Contract**: When a citizen uses local heuristic fallback, `LLMDecisionMade.payload.provider` is `'heuristic'`. When primary models decide, the provider is `'openai-responses'` or `'anthropic-messages'`.
 - **Resolution**: Do NOT assume `payload.provider` always matches the assigned cloud provider name. Event consumers must handle `'heuristic'`.
 
-### 2. Mandatory `PaidRequestGate` in `CitizenProviderRegistry`
-- **Contract**: The registry constructor now requires `gate: PaidRequestGate`.
-- **Resolution**: For offline testing, pass `PaidRequestGate.denyAll()` or use `PaidRequestGate.fromApproval(...)`. If the gate is absent or unapproved, all cloud admissions immediately fail closed.
+### 2. `PaidRequestGate` in `CitizenProviderRegistry`
+- **Contract**: A `PaidRequestGate` is required when paid/live requests are enabled. When `allowPaidRequests` is false and an offline `fetchImpl`/simulated transport is supplied, the gate may be omitted for offline composition.
+- **Resolution**: For owner-authorized trials, pass `PaidRequestGate.fromApproval(...)`. For offline tests, either omit the gate under `allowPaidRequests: false` or pass `PaidRequestGate.denyAll()`. If a gate is present and unapproved, cloud admissions fail closed.
 
 ### 3. Session Store Lifetime & Multi-Run Accounting
 - **Contract**: `CitizenProviderRegistry` loads and flushes cumulative accounting to `CitizenSessionStore`.
