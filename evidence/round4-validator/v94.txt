@@ -1,0 +1,154 @@
+
+ RUN  v3.2.7 C:/Users/sh1ft/codex-round4-validator/qa/v94
+
+stdout | test/adv94-canonical.test.ts > exhaustive leaf mutation: every populated value at every depth of every row is bound > 1338 (leaf change/delete) mutations: every one yields RAW_JOURNAL_ROW_MISMATCH (except the documented root-default no-ops) and never a real_minecraft report
+QA94 leaf mutations total= 1338 survivors= 10 unexpected= 0
+
+ ❯ test/adv94-canonical.test.ts (27 tests | 5 failed) 7765ms
+   × controls > rich signed run is real_minecraft / VERIFIED with 9 verified actions and no violations (nothing about the canonical binding rejects valid evidence) 25ms
+     → expected false to be true // Object.is equality
+   ✓ exhaustive leaf mutation: every populated value at every depth of every row is bound > 1338 (leaf change/delete) mutations: every one yields RAW_JOURNAL_ROW_MISMATCH (except the documented root-default no-ops) and never a real_minecraft report  6003ms
+   ✓ exhaustive leaf mutation: every populated value at every depth of every row is bound > adding an unexpected key at EVERY object level of every row is rejected  822ms
+   ✓ exhaustive leaf mutation: every populated value at every depth of every row is bound > array mutations (push, remove, reorder, duplicate) of authorizedRecipients and worldChanges are rejected 39ms
+   ✓ what is NOT bound (documented, by design) > root hash / previousHash edits in the parsed row are ignored because the signed raw hash chain verifies them independently 10ms
+   ✓ what is NOT bound (documented, by design) > ...and the same hashes edited in the RAW lines break the chain/attestation, so the run is never real_minecraft 5ms
+   ✓ what is NOT bound (documented, by design) > NESTED fields that happen to be named hash / previousHash ARE bound (only the root pair is excluded) 11ms
+   × benign differences are not false positives > key order: reversing the key order of every row and of every nested object in the parsed rows is accepted and changes nothing 15ms
+     → expected 8 to be 9 // Object.is equality
+   ✓ benign differences are not false positives > optional/default fields: absent vs empty for beforeInventory, afterInventory, worldChanges, authorizedRecipients is equal in BOTH directions 16ms
+   ✓ benign differences are not false positives > explicit `undefined` values in the parsed rows are equal to absent keys 12ms
+   ✓ benign differences are not false positives > the default equivalence is limited to action_observation collections: an added worldChanges:[] on a TICK row is rejected 9ms
+   ✓ benign differences are not false positives > null is NOT equal to absent (stricter than the defaults): characterised so a future recorder change is noticed 9ms
+   ✓ benign differences are not false positives > number spellings are equal after parsing: 1, 1.0 and 1e0 in raw text bind to the numeric 1 in the parsed row 5ms
+   ✓ row-level structure > row order: swapping any two adjacent parsed rows is rejected; reordering never yields VERIFIED 62ms
+   ✓ row-level structure > count: removing, duplicating or injecting a row is rejected; replacing a row with a copy of its neighbour (same count) is rejected 26ms
+   ✓ row-level structure > seq edits are bound: renumbering a parsed row is rejected 9ms
+   ✓ the five PR #90 defects, replayed independently with different values > hunger, health, recipients, citizenId and the start roster: each divergence is a RAW_JOURNAL_ROW_MISMATCH and never VERIFIED/real 58ms
+   × the five PR #90 defects, replayed independently with different values > the decisions use the SIGNED values: an eat whose signed row has no hunger increase stays UNVERIFIED whatever the caller supplies 8ms
+     → expected 7 to be 8 // Object.is equality
+   ✓ the five PR #90 defects, replayed independently with different values > re-attributing a signed action between citizens does not move verified work: per-citizen verified counts equal the honest run's 8ms
+   ✓ unexpected (non-JSON / exotic) values in the caller's parsed rows > each exotic value, placed in a numeric field, a string field, an inventory leaf and an array element, is rejected as a mismatch without throwing and never reaches real_minecraft  545ms
+   ✓ unexpected (non-JSON / exotic) values in the caller's parsed rows > a JSON null in the SIGNED row is not equal to a NaN/undefined-ish caller value (no silent normalisation of non-JSON values into null) 16ms
+   ✓ unexpected (non-JSON / exotic) values in the caller's parsed rows > decisionSource outside the enum in a SIGNED attempt (raw == parsed) is INVALID_ACTION_DECISION_SOURCE and the action is not verified 6ms
+   × unexpected (non-JSON / exotic) values in the caller's parsed rows > __proto__ / constructor / prototype keys are ordinary data: equal when identical, mismatch when only one side has them; no prototype pollution 11ms
+     → expected false to be true // Object.is equality
+   ✓ unexpected (non-JSON / exotic) values in the caller's parsed rows > Object.create(null) rows equal their plain-object twins (not a false positive) 5ms
+   ✓ unexpected (non-JSON / exotic) values in the caller's parsed rows > deeply nested parsed values (depth 5 000) fail closed without a stack overflow escaping 11ms
+   × additional signed metadata (present in BOTH the signed row and the caller row) and its handling > future signed fields at the top level and nested (recorderVersion, meta.build, tags[]) are accepted and ignored when both copies carry them 9ms
+     → expected 8 to be 9 // Object.is equality
+   ✓ additional signed metadata (present in BOTH the signed row and the caller row) and its handling > ...but removing ONE nested metadata leaf from the caller copy is rejected 6ms
+pnpm : 
+At line:13 char:155
++ ... ','v67')) { pnpm exec vitest run -c qa/$suite/vitest.config.ts --pool ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/adv94-canonical.test.ts > controls > rich signed run is real_minecraft / VERIFIED with 9 verified actions 
+and no violations (nothing about the canonical binding rejects valid evidence)
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/adv94-canonical.test.ts:27:53
+     25| describe("controls", () => {
+     26|   it("rich signed run is real_minecraft / VERIFIED with 9 verified act…
+     27|     const { honest } = base(); expect(real(honest)).toBe(true); expect…
+       |                                                     ^
+     28|   });
+     29| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  test/adv94-canonical.test.ts > benign differences are not false positives > key order: reversing the key order 
+of every row and of every nested object in the parsed rows is accepted and changes nothing
+AssertionError: expected 8 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 8
+
+ ❯ test/adv94-canonical.test.ts:98:151
+     96|     const rev = (v: unknown): unknown => (Array.isArray(v) ? v.map(rev…
+     97|     const r = validateRich({ ...l, rows: (l.rows as Row[]).map((x) => …
+     98|     expect(codes(r)).not.toContain("RAW_JOURNAL_ROW_MISMATCH"); expect…
+       |                                                                                                               
+                                        ^
+     99|   });
+    100|   it("optional/default fields: absent vs empty for beforeInventory, af…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  test/adv94-canonical.test.ts > the five PR #90 defects, replayed independently with different values > the 
+decisions use the SIGNED values: an eat whose signed row has no hunger increase stays UNVERIFIED whatever the caller 
+supplies
+AssertionError: expected 7 to be 8 // Object.is equality
+
+- Expected
++ Received
+
+- 8
++ 7
+
+ ❯ test/adv94-canonical.test.ts:159:44
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  test/adv94-canonical.test.ts > unexpected (non-JSON / exotic) values in the caller's parsed rows > __proto__ / 
+constructor / prototype keys are ordinary data: equal when identical, mismatch when only one side has them; no 
+prototype pollution
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/adv94-canonical.test.ts:206:45
+    204|     const same = validateRich(j); expect(codes(same)).not.toContain("R…
+    205|     const dropped = withRows(j, (rows) => { delete (rows.find((r) => r…
+    206|     expect(mismatch(validateRich(dropped))).toBe(true); expect(({} as …
+       |                                             ^
+    207|   });
+    208|   it("Object.create(null) rows equal their plain-object twins (not a f…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  test/adv94-canonical.test.ts > additional signed metadata (present in BOTH the signed row and the caller row) 
+and its handling > future signed fields at the top level and nested (recorderVersion, meta.build, tags[]) are accepted 
+and ignored when both copies carry them
+AssertionError: expected 8 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 8
+
+ ❯ test/adv94-canonical.test.ts:226:126
+    224|   it("future signed fields at the top level and nested (recorderVersio…
+    225|     const j = extraSigned((r) => { r.recorderVersion = "2.1"; r.meta =…
+    226|     const r = validateRich(j); expect(codes(r)).not.toContain("RAW_JOU…
+       |                                                                                                               
+               ^
+    227|   });
+    228|   it("...but removing ONE nested metadata leaf from the caller copy is…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 22 passed (27)
+   Start at  11:33:10
+   Duration  8.50s (transform 253ms, setup 52ms, collect 306ms, tests 7.76s, environment 0ms, prepare 188ms)
+

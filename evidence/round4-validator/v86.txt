@@ -1,0 +1,273 @@
+
+ RUN  v3.2.7 C:/Users/sh1ft/codex-round4-validator/qa/v86
+
+ ❯ test/adv86-replay.test.ts (24 tests | 3 failed) 3642ms
+   ✓ QA75-M1 replay: the signed window must contain the journal > 30 min late, 1 s overlap, 1 s early-overlap, disjoint before/after, partial middle: none is real_minecraft or VERIFIED 63ms
+   ✓ QA75-M1 replay: the signed window must contain the journal > the rejection says why (an auditable reason, not a silent downgrade) 6ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > control: the full journal surfaces the ghost citizen 9ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > omitting the ghost's attempt+observation from journalRows still surfaces a violation (RAW_JOURNAL_ROW_MISMATCH and/or PHANTOM_CITIZEN_ACTION) 14ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > omitting ONLY the ghost's observation, ONLY its attempt, a tick row, or the shutdown row: each is a RAW_JOURNAL_ROW_MISMATCH 30ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > a signed conflicting second start row (different sourceSha) omitted from journalRows still yields SOURCE_IDENTITY_CONFLICT 9ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > a conflicting second start row differing only in runId or experimentId: also surfaced when omitted 16ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > INJECTING a row that is not in the signed raw lines (new seq, or a duplicate of a signed row) is rejected 15ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > reordering two parsed rows (a before b) is rejected or harmless-and-identical, never a VERIFIED upgrade of a worse run 7ms
+   ✓ QA75-M2 replay: omitted / injected / reordered signed rows > EMPTY or missing journalRows with genuine raw lines can never make the run VERIFIED/real_minecraft with 0 verified actions 10ms
+   ✓ QA75-M3 replay: fields bound to the signed raw lines > smoothing a genuine tick REGRESSION in the parsed rows cannot upgrade the run (raw ticks go 5000..., then 100, then recover) 9ms
+   ✓ QA75-M3 replay: fields bound to the signed raw lines > tick regression with parsed rows ALSO fully smoothed (every tick rewritten monotone) is still caught from the raw lines 4ms
+   ✓ QA75-M3 replay: fields bound to the signed raw lines > wall-clock timestamps edited in the parsed rows (compressing a 10-minute run into a claimed hour) cannot satisfy the duration claim 3ms
+   × QA75-M3 replay: fields bound to the signed raw lines > a FAILED move (raw position 40 blocks away) cannot become a verified move by editing the parsed position 22ms
+     → expected 7 to be 8 // Object.is equality
+   × QA75-M3 replay: fields bound to the signed raw lines > a place action whose signed worldChanges show NO block change cannot be verified by adding a matching worldChange to the parsed row 11ms
+     → expected 7 to be 8 // Object.is equality
+   ✓ QA75-M3 replay: fields bound to the signed raw lines > editing before/after inventories, verified, successReported, expectedItem, target, range, decisionSource, decisionEventId, attemptId or action in the parsed rows is flagged for EACH field 73ms
+   ✓ QA75-M3 replay: fields bound to the signed raw lines > scripted -> planner/model relabelling of a signed scripted attempt is flagged (provenance cannot be laundered) 18ms
+   ✓ QA75-L1 / L2 / L3 replay > L1: a signed run whose FIRST observation claims a non-empty before-inventory is not VERIFIED when the physical final inventory disagrees 6ms
+   ✓ QA75-L1 / L2 / L3 replay > L1: final journal inventory that differs from the physical final inventory is INVENTORY_CONTINUITY_DISRUPTION 6ms
+   ✓ QA75-L1 / L2 / L3 replay > L2: mode is never real_minecraft while an ERROR violation is present (roster mismatch, ghost, phantom gather, identity conflicts) 26ms
+   × QA75-L1 / L2 / L3 replay > L3: empty trustedAuthorities fails closed; a populated list that omits the signer fails closed; the signer named alone passes 13ms
+     → expected false to be true // Object.is equality
+   ✓ QA75-L5 replay: CLI headline (real CLI processes) > journal-only run on the simulated sample: NOT_PROVEN, offline_simulated, a report really exists  1143ms
+   ✓ QA75-L5 replay: CLI headline (real CLI processes) > run WITH manifest, facts, inventories and events on the simulated sample: NOT_PROVEN (headline capped), with the verified-action count intact and the markdown saying so  1077ms
+   ✓ QA75-L5 replay: CLI headline (real CLI processes) > the cap does not hide REAL violations: a corrupted journal through the CLI is not downgraded to NOT_PROVEN  1049ms
+ ❯ test/adv86-controls.test.ts (27 tests | 3 failed) 177ms
+   × valid signed controls > rich run (gather, craft, place, move, eat, speech, deposit; two citizens) signed by node:crypto: real_minecraft / VERIFIED, 9/9 actions, zero violations 11ms
+     → expected 'offline_simulated' to be 'real_minecraft' // Object.is equality
+   × valid signed controls > the same run signed by the QA-owned BigInt RFC 8032 signer (no node:crypto in the signing path) is also accepted, via PEM, hex and KeyObject keys 20ms
+     → seed#0: RAW_JOURNAL_SCHEMA_VIOLATION,UNMATCHED_ACTION_OBSERVATION,UNEXPLAINED_LOSS: expected false to be true // Object.is equality
+   ✓ valid signed controls > TPS jitter (1140/1230 ticks per minute alternating, ~19.5 TPS) is accepted 5ms
+   ✓ valid signed controls > signed window padded by 10 min on each side, or written with a +00:00 offset, is accepted (containment, not equality) 8ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > start exactly 5.000 s after the first journal row is accepted; 5.001 s is rejected 8ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > end exactly 5.000 s before the last journal row is accepted; 5.001 s is rejected 7ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window shifted 30 min later is not proven, and the report cannot read real_minecraft / VERIFIED 4ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window shifted 30 min earlier is not proven, and the report cannot read real_minecraft / VERIFIED 4ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window overlaps only the final second is not proven, and the report cannot read real_minecraft / VERIFIED 4ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window overlaps only the first second is not proven, and the report cannot read real_minecraft / VERIFIED 3ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window window entirely after the journal is not proven, and the report cannot read real_minecraft / VERIFIED 4ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window window entirely before the journal is not proven, and the report cannot read real_minecraft / VERIFIED 5ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window zero-length window inside the journal is not proven, and the report cannot read real_minecraft / VERIFIED 3ms
+   ✓ capture-window containment: exact skew boundaries (journal spans T0 .. T0+3600 s; tolerance is 5 s) > window window covers only the middle 10 minutes is not proven, and the report cannot read real_minecraft / VERIFIED 4ms
+   ✓ trusted-authority allow-list > undefined allow-list + trustedKeys: the keyed authority is trusted (documented behaviour) 4ms
+   ✓ trusted-authority allow-list > allow-list naming the signer: accepted 4ms
+   ✓ trusted-authority allow-list > EMPTY allow-list: fail closed, never real_minecraft 3ms
+   ✓ trusted-authority allow-list > allow-list naming someone else, a prefix, a case variant or the prototype key: all rejected 18ms
+   ✓ trusted-authority allow-list > a signer whose authority name is 'constructor'/'__proto__' cannot borrow a trust-root entry via the prototype chain 9ms
+   × legitimate physical inventory losses, with and without attributable evidence > WITH attributable evidence (a verified deposit/craft/place/eat action whose observed before/after shows the loss) the ledger balances: no UNEXPLAINED_LOSS 7ms
+     → expected [ Array(3) ] to not include 'UNEXPLAINED_LOSS'
+   ✓ legitimate physical inventory losses, with and without attributable evidence > WITHOUT evidence (an item vanishes from the final physical inventory with no action): flagged as UNEXPLAINED_LOSS, not silently accepted 6ms
+   ✓ legitimate physical inventory losses, with and without attributable evidence > a loss that is real but unattributed is reported as a hard violation (documented limit: there is no 'loss event' kind a chest deposit can be recorded with besides an action observation) 7ms
+   ✓ legitimate physical inventory losses, with and without attributable evidence > a gain with no action is a SPONTANEOUS_GAIN violation 5ms
+   ✓ evidence that is not genuinely signed never becomes real_minecraft > unsigned journal with the same rows: offline_simulated, not VERIFIED-as-real 4ms
+   ✓ evidence that is not genuinely signed never becomes real_minecraft > signature by a key that is not the trusted key: rejected 14ms
+   ✓ evidence that is not genuinely signed never becomes real_minecraft > evidence digest of a different journal: rejected 5ms
+   ✓ evidence that is not genuinely signed never becomes real_minecraft > sixtyMinuteTicks helper sanity: 61 samples, 3 600 000 ms 0ms
+stdout | test/canonical-binding.test.ts > every populated parsed row field except derived root hashes is bound, without changing authenticated action results
+{ boundFieldMutations: 638 }
+
+ ❯ test/canonical-binding.test.ts (7 tests | 4 failed) 2863ms
+   × object key order does not change canonical signed-row equality 10ms
+     → expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+   ✓ every populated parsed row field except derived root hashes is bound, without changing authenticated action results  2816ms
+   × only root hash fields are derived from the original raw chain 4ms
+     → expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+   × empty collection defaults and absent optional undefined values remain compatible 4ms
+     → expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+   × future signed fields and nested hash-named fields cannot be edited or omitted 4ms
+     → expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+   ✓ caller row reordering is rejected and authenticated order drives verification 9ms
+   ✓ non-JSON caller values do not canonicalize into signed values 16ms
+stdout | test/adv86-performance.test.ts > binding cost > 2000 tick rows + the rich action set validate in < 3000 ms and remain real_minecraft/VERIFIED
+PERF rows=2020 ms=68 mode=offline_simulated status=VIOLATIONS_DETECTED
+
+stdout | test/adv86-performance.test.ts > binding cost > 10000 tick rows + the rich action set validate in < 20000 ms and remain real_minecraft/VERIFIED
+PERF rows=10020 ms=305 mode=offline_simulated status=VIOLATIONS_DETECTED
+
+ ✓ test/adv86-performance.test.ts (2 tests) 431ms
+   ✓ binding cost > 10000 tick rows + the rich action set validate in < 20000 ms and remain real_minecraft/VERIFIED  351ms
+ ✓ test/adv86-scenarios.test.ts (18 tests) 66ms
+pnpm : 
+At line:13 char:155
++ ... ','v67')) { pnpm exec vitest run -c qa/$suite/vitest.config.ts --pool ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/adv86-controls.test.ts > valid signed controls > rich run (gather, craft, place, move, eat, speech, 
+deposit; two citizens) signed by node:crypto: real_minecraft / VERIFIED, 9/9 actions, zero violations
+AssertionError: expected 'offline_simulated' to be 'real_minecraft' // Object.is equality
+
+Expected: "real_minecraft"
+Received: "offline_simulated"
+
+ ❯ test/adv86-controls.test.ts:19:20
+     17|   it("rich run (gather, craft, place, move, eat, speech, deposit; two …
+     18|     const r = validateRich(richLive());
+     19|     expect(r.mode).toBe("real_minecraft"); expect(r.overallStatus).toB…
+       |                    ^
+     20|     expect(r.summary.verifiedActions).toBe(9); expect(r.summary.totalA…
+     21|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+ FAIL  test/adv86-controls.test.ts > valid signed controls > the same run signed by the QA-owned BigInt RFC 8032 
+signer (no node:crypto in the signing path) is also accepted, via PEM, hex and KeyObject keys
+AssertionError: seed#0: RAW_JOURNAL_SCHEMA_VIOLATION,UNMATCHED_ACTION_OBSERVATION,UNEXPLAINED_LOSS: expected false to 
+be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/adv86-controls.test.ts:28:84
+     26|       for (const k of [pemOf(pub), pub.toString("hex"), createPublicKe…
+     27|         const r = validateLive(l, a, { trustedKeys: { [AUTH]: k }, fin…
+     28|         expect(real(r), `seed#${i}: ${r.violations.map((v) => v.code).…
+       |                                                                                    ^
+     29|       }
+     30|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+ FAIL  test/adv86-controls.test.ts > legitimate physical inventory losses, with and without attributable evidence > 
+WITH attributable evidence (a verified deposit/craft/place/eat action whose observed before/after shows the loss) the 
+ledger balances: no UNEXPLAINED_LOSS
+AssertionError: expected [ Array(3) ] to not include 'UNEXPLAINED_LOSS'
+ ❯ test/adv86-controls.test.ts:87:62
+     85| describe("legitimate physical inventory losses, with and without attri…
+     86|   it("WITH attributable evidence (a verified deposit/craft/place/eat a…
+     87|     const r = validateRich(richLive()); expect(codes(r)).not.toContain…
+       |                                                              ^
+     88|   });
+     89|   it("WITHOUT evidence (an item vanishes from the final physical inven…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/10]⎯
+
+ FAIL  test/adv86-replay.test.ts > QA75-M3 replay: fields bound to the signed raw lines > a FAILED move (raw position 
+40 blocks away) cannot become a verified move by editing the parsed position
+AssertionError: expected 7 to be 8 // Object.is equality
+
+- Expected
++ Received
+
+- 8
++ 7
+
+ ❯ test/adv86-replay.test.ts:107:44
+    105|     const j = richLive({ extra }); const honest = validateRich(j);
+    106|     const forged = validateRich(parsed(j, (rows) => { find(rows, "acti…
+    107|     expect(honest.summary.verifiedActions).toBe(8); expect(forged.summ…
+       |                                            ^
+    108|   });
+    109|   it("a place action whose signed worldChanges show NO block change ca…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/10]⎯
+
+ FAIL  test/adv86-replay.test.ts > QA75-M3 replay: fields bound to the signed raw lines > a place action whose signed 
+worldChanges show NO block change cannot be verified by adding a matching worldChange to the parsed row
+AssertionError: expected 7 to be 8 // Object.is equality
+
+- Expected
++ Received
+
+- 8
++ 7
+
+ ❯ test/adv86-replay.test.ts:113:44
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/10]⎯
+
+ FAIL  test/adv86-replay.test.ts > QA75-L1 / L2 / L3 replay > L3: empty trustedAuthorities fails closed; a populated 
+list that omits the signer fails closed; the signer named alone passes
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ test/adv86-replay.test.ts:156:94
+    154|     expect(real(validateRich(richLive(), { trustedAuthorities: [] })))…
+    155|     expect(real(validateRich(richLive(), { trustedAuthorities: ["nobod…
+    156|     expect(real(validateRich(richLive(), { trustedAuthorities: ["paper…
+       |                                                                                              ^
+    157|   });
+    158| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/10]⎯
+
+ FAIL  test/canonical-binding.test.ts > object key order does not change canonical signed-row equality
+AssertionError: expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+
+Expected: "VERIFIED"
+Received: "VIOLATIONS_DETECTED"
+
+ ❯ test/canonical-binding.test.ts:13:32
+     11|   const l = richLive();
+     12|   const report = validateRich({ ...l, rows: reordered(l.rows) as Row[]…
+     13|   expect(report.overallStatus).toBe("VERIFIED");
+       |                                ^
+     14|   expect(codes(report)).not.toContain("RAW_JOURNAL_ROW_MISMATCH");
+     15| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/10]⎯
+
+ FAIL  test/canonical-binding.test.ts > only root hash fields are derived from the original raw chain
+AssertionError: expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+
+Expected: "VERIFIED"
+Received: "VIOLATIONS_DETECTED"
+
+ ❯ test/canonical-binding.test.ts:34:54
+     32|   const l = richLive(); const rows = clone(l.rows) as Row[];
+     33|   for (const row of rows) { row.hash = "caller hash"; row.previousHash…
+     34|   expect(validateRich({ ...l, rows }).overallStatus).toBe("VERIFIED");
+       |                                                      ^
+     35| });
+     36| it("empty collection defaults and absent optional undefined values rem…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/10]⎯
+
+ FAIL  test/canonical-binding.test.ts > empty collection defaults and absent optional undefined values remain 
+compatible
+AssertionError: expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+
+Expected: "VERIFIED"
+Received: "VIOLATIONS_DETECTED"
+
+ ❯ test/canonical-binding.test.ts:46:54
+     44|     }
+     45|   }
+     46|   expect(validateRich({ ...l, rows }).overallStatus).toBe("VERIFIED");
+       |                                                      ^
+     47| });
+     48| it("future signed fields and nested hash-named fields cannot be edited…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/10]⎯
+
+ FAIL  test/canonical-binding.test.ts > future signed fields and nested hash-named fields cannot be edited or omitted
+AssertionError: expected 'VIOLATIONS_DETECTED' to be 'VERIFIED' // Object.is equality
+
+Expected: "VERIFIED"
+Received: "VIOLATIONS_DETECTED"
+
+ ❯ test/canonical-binding.test.ts:50:41
+     48| it("future signed fields and nested hash-named fields cannot be edited…
+     49|   const l = richLive({ extra: richExtra().map(r => ({ ...r, futureMeta…
+     50|   expect(validateRich(l).overallStatus).toBe("VERIFIED");
+       |                                         ^
+     51|   for (const edit of ["nested", "delete"]) {
+     52|     const rows = clone(l.rows) as Row[]; const row = rows.find(r => r.…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/10]⎯
+
+
+ Test Files  3 failed | 2 passed (5)
+      Tests  10 failed | 68 passed (78)
+   Start at  11:33:20
+   Duration  8.09s (transform 299ms, setup 62ms, collect 419ms, tests 7.18s, environment 0ms, prepare 194ms)
+
