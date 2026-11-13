@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { journalAttemptSchema, journalRowSchema, projectKnownFields } from "./schemas.js";
 import { verifyHashChain } from "./hash-chain-verifier.js";
 import { verifySingleAction } from "./action-verifier.js";
@@ -211,7 +212,14 @@ function validateEvidence(input: ValidatorInput): ValidationReport {
       }
       validRows.push(result.data);
     }
-    for (const [key, count] of extras) notProven.push({ code: "UNKNOWN_SIGNED_FIELD", description: `Authenticated inert field '${key}' occurs ${count} time(s)`, missingFields: [key] });
+    for (const [key, count] of extras) {
+      // Unrecognized provenance claims remain inert. Fingerprint their names so
+      // audits can detect changes without echoing untrusted authority claims.
+      const label = /provider|genuine|auth|model|provenance/i.test(key)
+        ? `claim-sha256:${createHash("sha256").update(key).digest("hex")}`
+        : key;
+      notProven.push({ code: "UNKNOWN_SIGNED_FIELD", description: `Authenticated inert field '${label}' occurs ${count} time(s)`, missingFields: [label] });
+    }
     if (journalRows.length !== bindingRows.length) violations.push({ code: "RAW_JOURNAL_ROW_MISMATCH", description: "Known signed row count differs from caller rows", severity: "ERROR" });
     for (let i = 0; i < bindingRows.length; i++) {
       const parsed = journalRows[i] as unknown as Record<string, unknown> | undefined;

@@ -52,7 +52,7 @@ export const journalAttemptSchema = z
     hash: z.string(),
     citizenId: z.string(),
     attemptId: z.string(),
-    action: z.enum(["gather", "craft", "place", "eat", "move", "speech"]),
+    action: z.enum(["gather", "craft", "place", "eat", "move", "speech", "deposit", "withdraw"]),
     decisionSource: z.enum(["scripted", "model", "planner", "reflex"]),
     decisionEventId: z.string(),
     expectedItem: z.string().optional(),
