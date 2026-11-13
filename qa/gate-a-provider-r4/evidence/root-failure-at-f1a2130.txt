@@ -1,0 +1,29 @@
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/orchestrator/src/pr48-review-escapes.test.ts > refuses shared resolved credential values across GPT citizens
+AssertionError: expected [Function] to throw error matching /shared credential values/ but got 'citizen gpt-a: credential KEY_GPT_A i…'
+
+- Expected: 
+/shared credential values/
+
++ Received: 
+"citizen gpt-a: credential KEY_GPT_A is not an allowed OpenAI Platform API key format"
+
+ ❯ apps/orchestrator/src/pr48-review-escapes.test.ts:160:7
+    158|         createBody: () => offlineBody() as never,
+    159|       }),
+    160|     ).toThrow(/shared credential values/);
+       |       ^
+    161|   } finally {
+    162|     store.close();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 216 passed (217)
+      Tests  1 failed | 2565 passed | 1 skipped (2567)
+   Start at  20:03:52
+   Duration  67.58s (transform 10.26s, setup 4.88s, collect 80.12s, tests 287.36s, environment 35ms, prepare 25.72s)
+
+ ELIFECYCLE  Test failed. See above for more details.
+exit=1

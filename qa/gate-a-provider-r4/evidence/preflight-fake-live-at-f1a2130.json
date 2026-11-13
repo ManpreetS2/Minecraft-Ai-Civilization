@@ -1,0 +1,51 @@
+{
+  "ready": false,
+  "verdict": "NOT_READY",
+  "environment": "offline_simulated",
+  "disclaimer": "This report assesses offline provider configuration readiness. Offline simulated readiness does NOT demonstrate or claim a completed live Paper Minecraft trial.",
+  "citizens": [
+    {
+      "citizenId": "gpt-a",
+      "citizenName": "GPT_A",
+      "family": "gpt",
+      "model": "gpt-4o-mini",
+      "credentialEnv": "KEY_GPT_A",
+      "credentialPresent": true,
+      "credentialFormatValid": true,
+      "hasConfiguredPrice": true
+    },
+    {
+      "citizenId": "claude-a",
+      "citizenName": "Claude_A",
+      "family": "claude",
+      "model": "claude-haiku-5-5",
+      "credentialEnv": "KEY_CLAUDE_A",
+      "credentialPresent": true,
+      "credentialFormatValid": true,
+      "hasConfiguredPrice": true
+    }
+  ],
+  "gate": {
+    "approved": true,
+    "approvalPresent": true,
+    "runIdMatches": true,
+    "expired": false,
+    "maxRequests": 20
+  },
+  "budgets": {
+    "budgetPresent": true,
+    "persistentStoreConfigured": true,
+    "spendAllowanceUsd": 1,
+    "maxRequestsPerRun": 20,
+    "maxConcurrency": 2
+  },
+  "revocation": {
+    "revocationFunctional": true
+  },
+  "problems": [
+    "--fake-live uses synthetic fixtures only; it cannot authorize real paid network dispatch"
+  ],
+  "syntheticFixtures": true,
+  "mode": "offline-simulated",
+  "dryRun": true
+}
