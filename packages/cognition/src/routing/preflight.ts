@@ -169,13 +169,18 @@ export type ProviderPreflightOptions = {
   allowPaidRequests?: boolean;
   hasClaudeTransport?: boolean;
   now?: () => Date;
+  syntheticFixtures?: boolean;
+  fakeLive?: boolean;
 };
 
 export type ProviderPreflightReport = {
   ready: boolean;
-  verdict: "READY" | "BLOCKED" | "NOT_APPROVED";
+  verdict: "READY" | "BLOCKED" | "NOT_APPROVED" | "NOT_READY";
   environment: "offline_simulated";
   disclaimer: string;
+  syntheticFixtures?: boolean;
+  mode?: string;
+  dryRun?: boolean;
   citizens: Array<{
     citizenId: string;
     citizenName: string;
@@ -418,19 +423,27 @@ export function validateProviderReadinessPreflight(
     problems.push("Emergency revocation drill failed: gate.revoke() did not cleanly abort and refuse requests");
   }
 
-  const verdict: "READY" | "BLOCKED" | "NOT_APPROVED" =
-    problems.length === 0
-      ? "READY"
-      : !options.approval
-        ? "NOT_APPROVED"
-        : "BLOCKED";
+  const isFakeLive = Boolean(options.fakeLive || options.syntheticFixtures);
+  if (isFakeLive) {
+    problems.push("--fake-live uses synthetic fixtures only; it cannot authorize real paid network dispatch");
+  }
 
-  const ready = problems.length === 0 && gateApproved;
+  const verdict: "READY" | "BLOCKED" | "NOT_APPROVED" | "NOT_READY" =
+    isFakeLive
+      ? "NOT_READY"
+      : problems.length === 0
+        ? "READY"
+        : !options.approval
+          ? "NOT_APPROVED"
+          : "BLOCKED";
+
+  const ready = !isFakeLive && problems.length === 0 && gateApproved;
 
   return {
     ready,
     verdict,
     environment: "offline_simulated",
+    ...(isFakeLive ? { syntheticFixtures: true, mode: "offline-simulated", dryRun: true } : {}),
     disclaimer:
       "This report assesses offline provider configuration readiness. Offline simulated readiness does NOT demonstrate or claim a completed live Paper Minecraft trial.",
     citizens,

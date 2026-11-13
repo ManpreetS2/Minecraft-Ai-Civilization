@@ -11,7 +11,7 @@ import {
   GateAOfflineHarness,
   DEFAULT_1V1_ASSIGNMENTS,
 } from "./provider-harness.js";
-import { resolveSourceSha } from "./runner.js";
+import { resolveSourceProvenance } from "./runner.js";
 
 export const OFFLINE_REHEARSAL_DISCLAIMER =
   "OFFLINE SIMULATED REHEARSAL: All activity uses mocked HTTP wire transports and synthetic observations. This rehearsal exercises cognition routing, agent manager, session persistence, and accounting boundaries offline. It does NOT represent real Paper Minecraft execution or live LLM provider inference.";
@@ -72,6 +72,8 @@ export type PhaseReceipt = {
 export type RehearsalReceipt = {
   rehearsalId: string;
   sourceSha: string;
+  provenance: string;
+  dirty: boolean;
   environment: "offline-simulated";
   mode: "offline-simulated";
   syntheticFixtures: true;
@@ -85,6 +87,10 @@ export type RehearsalReceipt = {
     failed: number;
     totalPaidRequestsSent: number;
     totalSpendUsd: number;
+    actualPaidRequestsSent: number;
+    actualPaidSpendUsd: number;
+    simulatedRequestsExecuted: number;
+    simulatedSpendUsd: number;
   };
 };
 
@@ -148,6 +154,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Exercised parallel tick dispatch and concurrent adapter requests with zero deadlocks.",
         receipts: {
+          transport: "simulated_mock",
           gptGoal: gptRuntime?.pendingLlm?.goal,
           claudeGoal: claudeRuntime?.pendingLlm?.goal,
           openaiCalls: gptCalls,
@@ -219,6 +226,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified strict bidirectional boundary on prompts, inventories, and episodic memories.",
         receipts: {
+          transport: "simulated_mock",
           gptPromptContainsGptSecret: gptPrompt.includes(gptSecret),
           gptPromptContainsClaudeSecret: gptPrompt.includes(claudeSecret),
           claudePromptContainsClaudeSecret: claudePrompt.includes(claudeSecret),
@@ -313,6 +321,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified store events and registry audit logs attribute decisions to correct citizen and provider.",
         receipts: {
+          transport: "simulated_mock",
           gptDecision: gptDecision,
           claudeDecision: claudeDecision,
           gptEvidenceDecidedBy: gptEvidence?.decidedBy,
@@ -357,6 +366,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified heuristic fallback decisions are attributed to 'heuristic' and never to a paid provider.",
         receipts: {
+          transport: "simulated_mock",
           paidCallsSent: h.openaiTransport.calls.length + h.claudeTransport.calls.length,
           decisionProviders: decisions.map((d) => ({ citizen: d.citizenId, provider: d.provider })),
           evidenceDecidedBy: fallbackEvidence.map((e) => ({ citizen: e.citizenId, decidedBy: e.decidedBy })),
@@ -416,6 +426,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified restarting under a new run ID does NOT reset cumulative spend or request counts.",
         receipts: {
+          transport: "simulated_mock",
           run1SpendUsd: acct1.experiment.spendUsd,
           run1Requests: acct1.experiment.requestsUsed,
           run2SpendUsd: acct2.experiment.spendUsd,
@@ -474,6 +485,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified gate.revoke() aborts in-flight requests and halts all subsequent paid dispatch.",
         receipts: {
+          transport: "simulated_mock",
           revocationReason: h.gate.snapshot.revokedFor,
           postRevocationOpenAiCalls: h.openaiTransport.calls.length,
           postRevocationClaudeCalls: h.claudeTransport.calls.length,
@@ -511,6 +523,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified missing/null token usage closes admissions and prevents unmeasured inference.",
         receipts: {
+          transport: "simulated_mock",
           closedReason,
           claudeCallsAfterClosure: claudeCalls,
         },
@@ -562,6 +575,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
         status: pass ? "PASS" : "FAIL",
         details: "Verified graceful stop drains pending ops and preserves complete persisted event records on disk.",
         receipts: {
+          transport: "simulated_mock",
           finalPendingOps: h.manager.pendingOps(),
           persistedDecisionsCount: decisions.length,
           persistedEventsTotal: events.length,
@@ -576,9 +590,13 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
   const failedCount = phases.filter((p) => p.status === "FAIL").length;
   const overallStatus = failedCount === 0 ? "PASS" : "FAIL";
 
+  const prov = resolveSourceProvenance();
+
   return {
     rehearsalId,
-    sourceSha: resolveSourceSha(),
+    sourceSha: prov.sourceSha,
+    provenance: prov.provenance,
+    dirty: prov.dirty,
     environment: "offline-simulated",
     mode: "offline-simulated",
     syntheticFixtures: true,
@@ -590,8 +608,12 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
       totalPhases: phases.length,
       passed: passedCount,
       failed: failedCount,
-      totalPaidRequestsSent: totalPaidCalls,
-      totalSpendUsd,
+      totalPaidRequestsSent: 0,
+      totalSpendUsd: 0,
+      actualPaidRequestsSent: 0,
+      actualPaidSpendUsd: 0,
+      simulatedRequestsExecuted: totalPaidCalls,
+      simulatedSpendUsd: totalSpendUsd,
     },
   };
 }

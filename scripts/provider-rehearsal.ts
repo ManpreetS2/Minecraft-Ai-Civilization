@@ -22,9 +22,10 @@ Usage:
   pnpm exec tsx scripts/provider-rehearsal.ts [options]
 
 Options:
-  --json            Output machine-readable JSON receipts to stdout
-  --out <path>      Custom path to write JSON receipts (default: experiments/gate-a-provider-readiness/reports/rehearsal-receipts.json)
-  --help            Show this help message
+  --json              Output machine-readable JSON receipts to stdout
+  --out <path>        Custom path to write JSON receipts
+  --update-tracked    Explicitly overwrite the tracked reports/rehearsal-receipts.json file
+  --help              Show this help message
 
 Exit codes:
   0: All rehearsal phases PASSED
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
   }
 
   // Validate args
-  const recognizedArgs = new Set(["--json", "--out", "--help", "-h"]);
+  const recognizedArgs = new Set(["--json", "--out", "--update-tracked", "--help", "-h"]);
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--out") {
@@ -58,9 +59,12 @@ async function main(): Promise<void> {
 
   const jsonOutput = args.includes("--json");
   const outIdx = args.indexOf("--out");
+  const updateTracked = args.includes("--update-tracked");
   const outPath = outIdx !== -1 && args[outIdx + 1]
     ? resolve(args[outIdx + 1]!)
-    : resolve(__dirname, "../experiments/gate-a-provider-readiness/reports/rehearsal-receipts.json");
+    : updateTracked
+      ? resolve(__dirname, "../experiments/gate-a-provider-readiness/reports/rehearsal-receipts.json")
+      : null;
 
   if (!jsonOutput) {
     console.log("==================================================================");
@@ -71,12 +75,14 @@ async function main(): Promise<void> {
 
   const receipt: RehearsalReceipt = await runTwoCitizenOfflineRehearsal();
 
-  // Write receipt to disk
-  try {
-    mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, JSON.stringify(receipt, null, 2), "utf8");
-  } catch (err) {
-    console.error(`Warning: Failed to write receipts file to ${outPath}:`, err);
+  // Write receipt to disk if explicit destination requested
+  if (outPath) {
+    try {
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, JSON.stringify(receipt, null, 2), "utf8");
+    } catch (err) {
+      console.error(`Warning: Failed to write receipts file to ${outPath}:`, err);
+    }
   }
 
   if (jsonOutput) {
@@ -98,7 +104,7 @@ async function main(): Promise<void> {
     console.log(` Total Phases:  ${receipt.summary.totalPhases}`);
     console.log(` Passed:        ${receipt.summary.passed}`);
     console.log(` Failed:        ${receipt.summary.failed}`);
-    console.log(` Receipts File: ${outPath}`);
+    console.log(` Receipts File: ${outPath ?? "(none; pass --out <path> or --update-tracked to persist)"}`);
     console.log("==================================================================");
   }
 

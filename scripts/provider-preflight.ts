@@ -117,6 +117,8 @@ async function main(): Promise<void> {
       runId: testRunId,
       assignments: DEFAULT_PREFLIGHT_ASSIGNMENTS,
       approval: testApproval,
+      fakeLive: true,
+      syntheticFixtures: true,
       env: {
         [PAID_RUN_APPROVAL_ENV]: testRunId,
         KEY_GPT_A: "sk-proj-synthetic-non-secret-preflight-key-for-test",
@@ -140,23 +142,6 @@ async function main(): Promise<void> {
   }
 
   const report = validateProviderReadinessPreflight(opts);
-
-  if (fakeLive) {
-    // Fake-live must never look like an authorized paid-trial READY gate.
-    // Keep machine-readable offline markers and force a non-ready verdict/exit.
-    (report as { ready: boolean }).ready = false;
-    (report as { verdict: string }).verdict = "NOT_READY";
-    (report as { syntheticFixtures: boolean }).syntheticFixtures = true;
-    (report as { mode: string }).mode = "offline-simulated";
-    (report as { dryRun: boolean }).dryRun = true;
-    const problems = Array.isArray((report as { problems?: string[] }).problems)
-      ? (report as { problems: string[] }).problems
-      : [];
-    problems.push(
-      "--fake-live uses synthetic fixtures only; it cannot authorize real paid network dispatch",
-    );
-    (report as { problems: string[] }).problems = problems;
-  }
 
   if (jsonOutput) {
     console.log(JSON.stringify(report, null, 2));

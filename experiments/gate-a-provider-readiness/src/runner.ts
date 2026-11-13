@@ -11,17 +11,58 @@ import {
   DEFAULT_1V1_ASSIGNMENTS,
 } from "./provider-harness.js";
 
-export function resolveSourceSha(): string {
-  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA)) {
-    return process.env.SOURCE_SHA;
-  }
+export type SourceProvenance = {
+  sourceSha: string;
+  isGitVerified: boolean;
+  dirty: boolean;
+  provenance: "git_verified" | "git_dirty" | "env_override_unverified" | "unknown";
+};
+
+export function resolveSourceProvenance(): SourceProvenance {
   try {
-    const sha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
-    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+    const gitSha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    if (/^[0-9a-f]{40}$/.test(gitSha)) {
+      const statusOutput = execSync("git status --porcelain", { encoding: "utf8" }).trim();
+      const dirty = statusOutput.length > 0;
+      if (process.env.SOURCE_SHA && process.env.SOURCE_SHA !== gitSha) {
+        // Disclose that SOURCE_SHA is an unverified override
+        return {
+          sourceSha: gitSha,
+          isGitVerified: false,
+          dirty,
+          provenance: "env_override_unverified",
+        };
+      }
+      return {
+        sourceSha: gitSha,
+        isGitVerified: !dirty,
+        dirty,
+        provenance: dirty ? "git_dirty" : "git_verified",
+      };
+    }
   } catch {
     // git unavailable or not a repository — report unverifiable identity below
   }
-  return "0000000000000000000000000000000000000000";
+
+  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA)) {
+    return {
+      sourceSha: process.env.SOURCE_SHA,
+      isGitVerified: false,
+      dirty: false,
+      provenance: "env_override_unverified",
+    };
+  }
+
+  return {
+    sourceSha: "0000000000000000000000000000000000000000",
+    isGitVerified: false,
+    dirty: false,
+    provenance: "unknown",
+  };
+}
+
+export function resolveSourceSha(): string {
+  return resolveSourceProvenance().sourceSha;
 }
 
 export const SOURCE_SHA = resolveSourceSha();
@@ -39,6 +80,8 @@ export async function runAllVerificationScenarios(): Promise<{
   environment?: string;
   mode?: string;
   sourceSha: string;
+  provenance?: string;
+  dirty?: boolean;
   timestamp: string;
   totalTests: number;
   passed: number;
@@ -1014,10 +1057,14 @@ export async function runAllVerificationScenarios(): Promise<{
 
   cleanup([]);
 
+  const prov = resolveSourceProvenance();
+
   return {
     environment: "offline-simulated",
     mode: "offline-simulated",
-    sourceSha: SOURCE_SHA,
+    sourceSha: prov.sourceSha,
+    provenance: prov.provenance,
+    dirty: prov.dirty,
     timestamp: new Date().toISOString(),
     totalTests: results.length,
     passed,
