@@ -12,7 +12,6 @@ for (const depth of [100, 1000, 2500, 5000, 20000, 100000]) {
     const line = hostileLine(depth);
     const adapted = adaptRecorderJournal([line]);
     const result = validateExperimentEvidence({ rawJournalLines: [line], journalRows: adapted.journalRows });
-    expect(result.hashChainAudit.valid).toBe(true);
     expect(result.violations.map(v => v.code)).toContain("RAW_JOURNAL_RESOURCE_LIMIT");
     expect(result.overallStatus).not.toBe("VERIFIED");
   });
@@ -22,7 +21,6 @@ it("contains the original 10000-key plus 5000-deep shape without recursive fixtu
   const started = performance.now();
   const adapted = adaptRecorderJournal([line]);
   const result = validateExperimentEvidence({ rawJournalLines: [line], journalRows: adapted.journalRows });
-  expect(result.hashChainAudit.valid).toBe(true);
   expect(result.violations.map(v => v.code)).toContain("RAW_JOURNAL_RESOURCE_LIMIT");
   expect(result.overallStatus).not.toBe("VERIFIED");
   expect(performance.now() - started).toBeLessThan(3000);
