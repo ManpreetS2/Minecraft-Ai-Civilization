@@ -96,6 +96,14 @@ export class GateAOfflineHarness {
     this.openaiTransport = new SimulatedOpenAiTransport();
     this.claudeTransport = new SimulatedClaudeTransport();
 
+    if (options.sessionStore) {
+      this.sessionStore = options.sessionStore;
+    } else if (options.sessionStorePath) {
+      this.sessionStore = createJsonFileCitizenSessionStore(options.sessionStorePath);
+    } else {
+      this.sessionStore = createInMemoryCitizenSessionStore();
+    }
+
     this.gate = PaidRequestGate.fromApproval(
       {
         ownerApprovalReference: "gate-a-test-owner-approval",
@@ -108,16 +116,9 @@ export class GateAOfflineHarness {
           [PAID_RUN_APPROVAL_ENV]: this.runId,
           ...(options.envOverrides ?? {}),
         },
+        store: this.sessionStore,
       },
     );
-
-    if (options.sessionStore) {
-      this.sessionStore = options.sessionStore;
-    } else if (options.sessionStorePath) {
-      this.sessionStore = createJsonFileCitizenSessionStore(options.sessionStorePath);
-    } else {
-      this.sessionStore = createInMemoryCitizenSessionStore();
-    }
 
     this.store = new CivilizationStore(options.databasePath ?? ":memory:");
 

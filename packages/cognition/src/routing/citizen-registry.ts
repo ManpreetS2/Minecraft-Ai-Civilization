@@ -13,7 +13,7 @@ import {
   type CitizenBudgetLimits,
 } from "./citizen-budget.js";
 import { ClaudeMessagesProvider, type ClaudeEffort, type ClaudeMessagesTransport } from "./claude-messages.js";
-import { PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat } from "./paid-request-gate.js";
+import { PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat, type BudgetRevocationRecord } from "./paid-request-gate.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -105,6 +105,7 @@ export type BudgetEnvelopeRecord = {
   heldUsd: number;
   requestsUsed: number;
   closedReason?: string;
+  revocation?: BudgetRevocationRecord;
   lastRunId: string;
   updatedAt: string;
 };
@@ -358,7 +359,11 @@ export class CitizenProviderRegistry {
   constructor(private readonly options: CitizenRegistryOptions) {
     this.paidGate =
       options.gate ??
-      (options.approval ? PaidRequestGate.fromApproval(options.approval) : undefined);
+      (options.approval ? PaidRequestGate.fromApproval(options.approval, { store: options.store, now: options.now }) : undefined);
+
+    if (this.paidGate && options.store) {
+      this.paidGate.setStore(options.store);
+    }
 
     const seen = new Set<string>();
     for (const assignment of options.assignments) {
@@ -395,8 +400,23 @@ export class CitizenProviderRegistry {
     const now = options.now ?? (() => new Date());
 
     const storedEnvelope = options.store?.loadEnvelope?.();
-    if (storedEnvelope?.closedReason) {
-      this.gate.close(storedEnvelope.closedReason);
+    if (storedEnvelope) {
+      if (storedEnvelope.revocation) {
+        const reason = storedEnvelope.revocation.reason || storedEnvelope.closedReason || "owner emergency stop";
+        const fullReason = `paid request approval was revoked: ${reason}`;
+        this.gate.close(fullReason);
+        this.paidGate?.revoke(reason);
+      } else if (storedEnvelope.closedReason) {
+        this.gate.close(storedEnvelope.closedReason);
+        if (storedEnvelope.closedReason.includes("revok")) {
+          this.paidGate?.revoke(storedEnvelope.closedReason);
+        }
+      }
+    }
+
+    if (this.paidGate?.isRevoked()) {
+      const reason = this.paidGate.snapshot.revokedFor ?? "owner emergency stop";
+      this.gate.close(`paid request approval was revoked: ${reason}`);
     }
 
     const restored = options.assignments.map((assignment) => {
@@ -537,6 +557,43 @@ export class CitizenProviderRegistry {
       this.sessions.set(assignment.citizenId, session);
       this.accounts.set(assignment.citizenId, account);
       persist();
+    }
+
+    if (this.paidGate) {
+      this.paidGate.onRevoke((reason, approval) => {
+        const fullReason = `paid request approval was revoked: ${reason}`;
+        this.gate.close(fullReason);
+        if (options.store) {
+          const snap = this.gate.snapshot;
+          try {
+            options.store.saveEnvelope?.({
+              schemaVersion: 1,
+              spendAllowanceUsd: snap.spendAllowanceUsd,
+              maxRequests: snap.maxRequestsPerRun,
+              spendUsd: snap.spendUsd,
+              heldUsd: snap.heldUsd,
+              requestsUsed: snap.requestsUsed,
+              closedReason: fullReason,
+              revocation: {
+                revokedAt: now().toISOString(),
+                reason,
+                ownerApprovalReference: approval?.ownerApprovalReference,
+                runId: approval?.runId ?? options.runId,
+              },
+              lastRunId: options.runId,
+              updatedAt: now().toISOString(),
+            });
+            for (const write of records) {
+              const rec = write();
+              rec.experimentClosedReason = fullReason;
+              options.store.save(rec);
+            }
+          } catch {
+            // Crash during revocation fails closed
+            this.gate.close(fullReason);
+          }
+        }
+      });
     }
   }
 

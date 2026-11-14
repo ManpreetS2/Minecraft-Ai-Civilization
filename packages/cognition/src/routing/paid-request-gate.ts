@@ -17,6 +17,31 @@ export type PaidRequestApproval = {
   expiresAt: string;
 };
 
+export type BudgetRevocationRecord = {
+  revokedAt: string;
+  reason: string;
+  ownerApprovalReference?: string;
+  runId?: string;
+};
+
+export type BudgetEnvelopeRecord = {
+  schemaVersion: 1;
+  spendAllowanceUsd: number;
+  maxRequests: number;
+  spendUsd: number;
+  heldUsd: number;
+  requestsUsed: number;
+  closedReason?: string;
+  revocation?: BudgetRevocationRecord;
+  lastRunId: string;
+  updatedAt: string;
+};
+
+export type PaidRequestGateSessionStore = {
+  loadEnvelope?(): BudgetEnvelopeRecord | undefined;
+  saveEnvelope?(envelope: BudgetEnvelopeRecord): void;
+};
+
 export type PaidRequestGateSnapshot = {
   approved: boolean;
   ownerApprovalReference?: string;
@@ -27,17 +52,35 @@ export type PaidRequestGateSnapshot = {
   revokedFor?: string;
 };
 
+export type PaidRequestGateOptions = {
+  env?: Record<string, string | undefined>;
+  now?: () => Date;
+  store?: PaidRequestGateSessionStore;
+  onRevoke?: (reason: string, approval?: PaidRequestApproval) => void;
+};
+
 export class PaidRequestGate {
   private taken = 0;
   private denied = 0;
   private revokedFor: string | undefined;
   private readonly abortController = new AbortController();
+  private store?: PaidRequestGateSessionStore;
+  private readonly revokeListeners: Array<(reason: string, approval?: PaidRequestApproval) => void> = [];
 
   private constructor(
     private readonly approval: PaidRequestApproval | undefined,
     private readonly env: Record<string, string | undefined>,
     private readonly now: () => Date,
-  ) {}
+    options: PaidRequestGateOptions = {},
+  ) {
+    this.store = options.store;
+    if (options.onRevoke) {
+      this.revokeListeners.push(options.onRevoke);
+    }
+    if (this.store && this.approval) {
+      this.checkStoreRevocation(this.approval);
+    }
+  }
 
   /** The default. Every request is refused. */
   static denyAll(): PaidRequestGate {
@@ -47,9 +90,70 @@ export class PaidRequestGate {
   /** Malformed approvals are not errors here: they produce a gate that denies and says why. */
   static fromApproval(
     approval: PaidRequestApproval | undefined,
-    options: { env?: Record<string, string | undefined>; now?: () => Date } = {},
+    options: PaidRequestGateOptions = {},
   ): PaidRequestGate {
-    return new PaidRequestGate(approval, options.env ?? process.env, options.now ?? (() => new Date()));
+    return new PaidRequestGate(
+      approval,
+      options.env ?? process.env,
+      options.now ?? (() => new Date()),
+      options,
+    );
+  }
+
+  setStore(store: PaidRequestGateSessionStore): void {
+    this.store = store;
+    if (this.approval) {
+      this.checkStoreRevocation(this.approval);
+    }
+  }
+
+  onRevoke(listener: (reason: string, approval?: PaidRequestApproval) => void): () => void {
+    this.revokeListeners.push(listener);
+    if (this.revokedFor) {
+      try {
+        listener(this.revokedFor, this.approval);
+      } catch {
+        // Fail closed
+      }
+    }
+    return () => {
+      const idx = this.revokeListeners.indexOf(listener);
+      if (idx >= 0) this.revokeListeners.splice(idx, 1);
+    };
+  }
+
+  private checkStoreRevocation(approval: PaidRequestApproval): void {
+    try {
+      const envelope = this.store?.loadEnvelope?.();
+      if (envelope) {
+        if (envelope.revocation) {
+          if (
+            envelope.revocation.ownerApprovalReference === approval.ownerApprovalReference ||
+            envelope.revocation.runId === approval.runId ||
+            envelope.lastRunId === approval.runId
+          ) {
+            const reason = envelope.revocation.reason || "prior emergency revocation";
+            this.revokedFor = reason;
+            if (!this.abortController.signal.aborted) {
+              this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
+            }
+          }
+        } else if (envelope.closedReason?.includes("revok")) {
+          if (envelope.lastRunId === approval.runId) {
+            const reason = envelope.closedReason;
+            this.revokedFor = reason;
+            if (!this.abortController.signal.aborted) {
+              this.abortController.abort(new Error(reason));
+            }
+          }
+        }
+      }
+    } catch {
+      this.revokedFor = "failed to read persisted session store during revocation check";
+      if (!this.abortController.signal.aborted) {
+        this.abortController.abort(new Error(this.revokedFor));
+      }
+    }
   }
 
   /** Why a request may not be sent now, or undefined. Takes nothing. */
@@ -95,6 +199,43 @@ export class PaidRequestGate {
     this.revokedFor ??= reason;
     if (!this.abortController.signal.aborted) {
       this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
+    }
+    // 1. Synchronously notify registered listeners
+    for (const listener of this.revokeListeners) {
+      try {
+        listener(reason, this.approval);
+      } catch {
+        // Crash during revocation fails closed
+      }
+    }
+    // 2. Synchronously persist to store if attached
+    if (this.store) {
+      try {
+        const existing = this.store.loadEnvelope?.() ?? {
+          schemaVersion: 1,
+          spendAllowanceUsd: 0,
+          maxRequests: this.approval?.maxRequests ?? 0,
+          spendUsd: 0,
+          heldUsd: 0,
+          requestsUsed: this.taken,
+          lastRunId: this.approval?.runId ?? "unknown",
+          updatedAt: this.now().toISOString(),
+        };
+        const fullReason = `paid request approval was revoked: ${reason}`;
+        this.store.saveEnvelope?.({
+          ...existing,
+          closedReason: fullReason,
+          revocation: {
+            revokedAt: this.now().toISOString(),
+            reason,
+            ownerApprovalReference: this.approval?.ownerApprovalReference,
+            runId: this.approval?.runId,
+          },
+          updatedAt: this.now().toISOString(),
+        });
+      } catch {
+        // Crash during revocation fails closed
+      }
     }
   }
 
