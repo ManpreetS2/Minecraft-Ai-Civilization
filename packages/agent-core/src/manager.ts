@@ -150,6 +150,7 @@ export class AgentManager {
   private snapshot: DashboardSnapshot;
   private lastTickMs = 0;
   private runId = "";
+  private ownerStopped = false;
   private readonly loop = new EventLoopMonitor();
   private readonly runtime = new SettlementRuntime();
   private readonly directives: DirectiveBoard;
@@ -164,6 +165,7 @@ export class AgentManager {
         throw new Error("Owner gate and manager require the same explicit run ID");
       }
       this.hooks.ownerGate.signal.addEventListener("abort", () => {
+        this.ownerStopped = true;
         for (const citizen of this.citizens.values()) this.cancelCognition(citizen.record.id, "owner-revoked");
       }, { once: true });
     }
@@ -420,7 +422,13 @@ export class AgentManager {
   /** Concurrent callers share one shutdown promise. */
   stop(): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
-    this.hooks.ownerGate?.revoke("manager-stop");
+    this.ownerStopped = true;
+    try {
+      this.hooks.ownerGate?.revoke("manager-stop");
+    } catch {
+      this.stopPromise = this.performStop().then(() => { throw new Error("Owner revocation failed; runtime stopped"); });
+      return this.stopPromise;
+    }
     this.stopPromise = this.performStop();
     return this.stopPromise;
   }
@@ -510,7 +518,7 @@ export class AgentManager {
     sharedNeeds: SettlementNeed[],
     sharedWorkRole?: WorkRole,
   ): Promise<void> {
-    if (!this.ops.canAcceptWork() || this.hooks.ownerGate?.signal.aborted) return;
+    if (!this.ops.canAcceptWork() || this.ownerStopped || this.hooks.ownerGate?.signal.aborted) return;
     // SEC-001: with communities configured, the shared settlement row and work split derived from it stay out of this tick.
     seedCommunitiesOnce(this.store, this.config);
     const { scoped, settlement } = scopeSettlementForCitizen(this.store, citizen.record.id, sharedSettlement);
@@ -621,7 +629,7 @@ export class AgentManager {
         .then(() => cognition.decide(prompt))
         .then((decision) => {
           lastLlmMs = Date.now() - started;
-          if (!this.ops.canWrite() || this.hooks.ownerGate?.signal.aborted) return;
+          if (!this.ops.canWrite() || this.ownerStopped || this.hooks.ownerGate?.signal.aborted) return;
           if ((citizen.llmEpoch ?? 0) !== epoch) {
             this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it stopped applying", decisionBinding: runtimeDecisionBinding(decision) ?? null, decisionCorrelationId: runtimeDecisionBinding(decision)?.correlationId ?? null, provider: cognition.name }, citizen.record.id));
             return;
@@ -653,7 +661,7 @@ export class AgentManager {
         })
         .catch((error: unknown) => {
           lastLlmMs = Date.now() - started;
-          if (!this.ops.canWrite() || this.hooks.ownerGate?.signal.aborted) return;
+          if (!this.ops.canWrite() || this.ownerStopped || this.hooks.ownerGate?.signal.aborted) return;
           this.writeLlmCall({
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,
@@ -755,7 +763,7 @@ export class AgentManager {
       );
     }
 
-    if (!this.ops.canAcceptWork() || this.hooks.ownerGate?.signal.aborted) return;
+    if (!this.ops.canAcceptWork() || this.ownerStopped || this.hooks.ownerGate?.signal.aborted) return;
 
     const ctx = bodyContext(citizen.body, undefined, this.events, citizen.record.id);
     if (!ctx) return;
@@ -1072,7 +1080,13 @@ export class AgentManager {
       this.citizens.get(nameOrId) ??
       [...this.citizens.values()].find((c) => c.record.name.toLowerCase() === nameOrId.toLowerCase());
     if (!citizen) return { ok: false as const, reason: "Citizen not found", status: 404 };
-    this.hooks.ownerGate?.revoke("owner-stop-citizen");
+    let revokeFailed = false;
+    if (this.hooks.ownerGate) {
+      this.ownerStopped = true;
+      try { this.hooks.ownerGate.revoke("owner-stop-citizen"); }
+      catch { revokeFailed = true; }
+      for (const member of this.citizens.values()) this.cancelCognition(member.record.id, "owner-stop");
+    }
     cancelCitizenWork(citizen);
     this.cancelCognition(citizen.record.id, "owner-stop");
     citizen.body.stopPathfinding();
@@ -1082,6 +1096,7 @@ export class AgentManager {
     citizen.record.currentTask = undefined;
     citizen.record.reason = "stopped by human; replanning";
     this.writeCitizen(citizen.record);
+    if (revokeFailed) return { ok: false as const, reason: "Owner revocation failed; inference stopped", status: 503 };
     return { ok: true as const, citizenId: citizen.record.id };
   }
 

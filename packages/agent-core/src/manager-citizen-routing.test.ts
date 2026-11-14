@@ -353,8 +353,10 @@ describe("manager owner gate boundary", () => {
   const gate = () => PaidRequestGate.fromApproval({ ownerApprovalReference: "offline-test", runId: "owner-test",
     maxRequests: 20, expiresAt: new Date(Date.now()+60_000).toISOString() }, { env: { [PAID_RUN_APPROVAL_ENV]: "owner-test" } });
   it.each(["gpt-a", "claude-a"])("external revoke rejects late %s and stops later ticks", async (id) => {
-    const g=gate();const w=world(() => ({ delayMs: 80 }), [], { ownerGate:g });
-    await w.tickOnly(id);g.revoke("owner emergency");
+    let release!: () => void;
+    const after=new Promise<void>((resolve) => { release=resolve; });
+    const g=gate();const w=world(() => ({ after }), [], { ownerGate:g });
+    await w.tickOnly(id);g.revoke("owner emergency");release();
     await vi.waitFor(() => expect(w.manager.pendingOps()).toBe(0));
     expect((w.citizens.get(id) as unknown as {pendingLlm?: unknown})?.pendingLlm).toBeUndefined();
     const before=w.sent(id);await w.tickOnly(id);expect(w.sent(id)).toBe(before);
@@ -368,6 +370,13 @@ describe("manager owner gate boundary", () => {
   });
   it("rejects mismatched manager run before opening runtime resources", () => {
     expect(() => new AgentManager(loadConfig({ SIM_RUN_ID: "foreign" }), undefined, {ownerGate:gate()})).toThrow(/same explicit run ID/);
+  });
+  it("stops inference even when provider revocation persistence throws", async () => {
+    const g=gate();const w=world(() => ({}), [], {ownerGate:g});
+    vi.spyOn(g,"revoke").mockImplementation(() => { throw new Error("offline persistence failure"); });
+    expect(w.manager.stopCitizen("gpt-a")).toMatchObject({ok:false,status:503});
+    const before=w.sent("claude-a");await w.tickOnly("claude-a");expect(w.sent("claude-a")).toBe(before);
+    await expect(w.manager.stop()).rejects.toThrow(/runtime stopped/);
   });
   it("stop revokes before draining", async () => {
     const g=gate();const w=world(() => ({}), [], {ownerGate:g});
