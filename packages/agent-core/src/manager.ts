@@ -73,6 +73,8 @@ export type AgentManagerHooks = {
   drainTimeoutMs?: number;
   /** The same owner gate supplied to the registry; persistence is owned by the provider. */
   ownerGate?: PaidRequestGate;
+  /** Run identity supplied by the trusted registry composition root. */
+  cognitionRunId?: string;
   /** When set, every citizen decides through its own provider and the shared provider is never used. */
   cognitionRouter?: CitizenCognitionRouter;
   /** Trusted operator roster, never model/tool input. Names are Minecraft usernames. */
@@ -157,8 +159,11 @@ export class AgentManager {
   private readonly pendingDrops = new Map<string, { item: string; count: number; giverId: string; giverBefore: number }>();
 
   constructor(config: AppConfig, store?: CivilizationStore, hooks?: AgentManagerHooks) {
-    this.config = config;
-    this.hooks = hooks ?? {};
+    this.config = { ...config };
+    this.hooks = { ...hooks };
+    if (this.hooks.cognitionRunId !== undefined && this.hooks.cognitionRunId !== this.config.SIM_RUN_ID) {
+      throw new Error("Registry and manager require the same explicit run ID");
+    }
     if (this.hooks.ownerGate) {
       const gateRun = this.hooks.ownerGate.snapshot.runId;
       if (!config.SIM_RUN_ID || (gateRun !== undefined && gateRun !== config.SIM_RUN_ID)) {
@@ -297,6 +302,7 @@ export class AgentManager {
       throw new Error("Cannot start AgentManager while shutting down or after stop");
     }
     if (this.running) return;
+    if (this.ownerStopped || this.hooks.ownerGate?.signal.aborted) throw new Error("Owner approval revoked; runtime start refused");
     if (this.hooks.roster && count !== this.hooks.roster.length) throw new Error("Explicit roster count must match all assigned identities");
     if (this.config.SIM_RUN_ID !== undefined && !this.config.SIM_RUN_ID.trim()) throw new Error("Experiment run ID must not be empty");
     for (const identity of this.hooks.roster ?? []) {
@@ -1168,7 +1174,14 @@ export class AgentManager {
   }
 
   private logPerformance(): void {
-    const perf = this.performance();
+    let perf: PerformanceSnapshot;
+    try {
+      perf = this.performance();
+    } catch {
+      // Telemetry is observational. An unavailable body metric must not crash inference or claim a zero count.
+      console.warn("[perf] unavailable: body telemetry failed");
+      return;
+    }
     console.log(
       `[perf] tick=${perf.tickMs}ms avgTick=${perf.avgTickMs}ms task=${perf.lastTaskMs}ms path=${perf.pathMs}ms activePaths=${perf.activePaths} llmInFlight=${perf.llmInFlight} llm=${perf.llmLastMs}ms events/min=${perf.eventsLastMinute} reconnects=${perf.reconnectAttempts}`,
     );

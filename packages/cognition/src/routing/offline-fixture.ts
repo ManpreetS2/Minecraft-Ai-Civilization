@@ -117,10 +117,10 @@ const LIMITS = { timeoutMs: 2_000, maxInputTokens: 16_000, maxRetries: 1 };
 
 /** Two independent GPT citizens and two independent Claude citizens, each with its own credential. */
 export const OFFLINE_2V2_ASSIGNMENTS: readonly CitizenAssignment[] = [
-  { citizenId: "gpt-a", citizenName: "GPT-A", family: "gpt", model: "gpt-4o-mini", credential: { env: "KEY_GPT_A" }, maxOutputTokens: 256, ...LIMITS },
-  { citizenId: "gpt-b", citizenName: "GPT-B", family: "gpt", model: "gpt-4.1-mini", credential: { env: "KEY_GPT_B" }, maxOutputTokens: 256, ...LIMITS },
-  { citizenId: "claude-a", citizenName: "Claude-A", family: "claude", model: "claude-haiku-5-5", credential: { env: "KEY_CLAUDE_A" }, maxOutputTokens: 1_024, effort: "low", ...LIMITS },
-  { citizenId: "claude-b", citizenName: "Claude-B", family: "claude", model: "claude-sonnet-5-5", credential: { env: "KEY_CLAUDE_B" }, maxOutputTokens: 1_024, effort: "low", ...LIMITS },
+  { citizenId: "gpt-a", citizenName: "GPT_A", family: "gpt", model: "gpt-4o-mini", credential: { env: "KEY_GPT_A" }, maxOutputTokens: 256, ...LIMITS },
+  { citizenId: "gpt-b", citizenName: "GPT_B", family: "gpt", model: "gpt-4.1-mini", credential: { env: "KEY_GPT_B" }, maxOutputTokens: 256, ...LIMITS },
+  { citizenId: "claude-a", citizenName: "Claude_A", family: "claude", model: "claude-haiku-5-5", credential: { env: "KEY_CLAUDE_A" }, maxOutputTokens: 1_024, effort: "low", ...LIMITS },
+  { citizenId: "claude-b", citizenName: "Claude_B", family: "claude", model: "claude-sonnet-5-5", credential: { env: "KEY_CLAUDE_B" }, maxOutputTokens: 1_024, effort: "low", ...LIMITS },
 ];
 
 /**

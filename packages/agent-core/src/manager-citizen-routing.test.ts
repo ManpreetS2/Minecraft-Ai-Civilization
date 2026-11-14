@@ -350,6 +350,11 @@ describe("T3 1v1 and restart routing acceptance (body/planner mocked)", () => {
 
 
 describe("manager owner gate boundary", () => {
+  it("contains unavailable fake-body telemetry without claiming a zero", () => {
+    const w=world();
+    expect(() => (w.manager as unknown as {logPerformance():void}).logPerformance()).not.toThrow();
+    expect(console.warn).toHaveBeenCalledWith("[perf] unavailable: body telemetry failed");
+  });
   const gate = () => PaidRequestGate.fromApproval({ ownerApprovalReference: "offline-test", runId: "owner-test",
     maxRequests: 20, expiresAt: new Date(Date.now()+60_000).toISOString() }, { env: { [PAID_RUN_APPROVAL_ENV]: "owner-test" } });
   it.each(["gpt-a", "claude-a"])("external revoke rejects late %s and stops later ticks", async (id) => {
