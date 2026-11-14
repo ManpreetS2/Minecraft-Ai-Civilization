@@ -114,7 +114,9 @@ export function guardedFetch(options: ClaudeSdkTransportOptions, attempt: Attemp
         ? "the request was not for the Claude Messages endpoint"
         : headers.get("authorization") !== `Bearer ${options.apiKey}` || headers.has("x-api-key")
           ? "the request was not authenticated with the configured API key alone"
-          : options.gate.take(options.runId);
+          : !options.fetchImpl && !options.gate.persistenceReady
+            ? "Durable authorization store required for paid requests"
+            : options.gate.take(options.runId);
     if (refusal) {
       attempt.refusal = refusal;
       throw new Error(refusal);

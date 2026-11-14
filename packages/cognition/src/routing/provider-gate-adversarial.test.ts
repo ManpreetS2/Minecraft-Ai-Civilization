@@ -1,9 +1,9 @@
+import { createDurableTestSessionStore } from "../testing/durable-session-fixture.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloudBudgetGate } from "../cloud-budget.js";
 import { CloudDecisionLedger } from "../decision-record.js";
 import type { CognitionPrompt } from "../schema.js";
 import {
-  createInMemoryCitizenSessionStore,
 } from "./citizen-registry.js";
 import { ClaudeMessagesProvider } from "./claude-messages.js";
 import { createClaudeSdkTransport } from "./claude-sdk-transport.js";
@@ -325,7 +325,7 @@ describe("Adversarial Provider Safety: Gate Contract & Boundaries", () => {
 
   describe("6. Unknown usage after cancellation / missing usage", () => {
     it("response missing usage holds maximum attempt cost and permanently closes admissions", async () => {
-      const store = createInMemoryCitizenSessionStore();
+      const store = createDurableTestSessionStore();
       const { registry } = offlineRegistry({
         runId: RUN,
         store,
@@ -351,7 +351,7 @@ describe("Adversarial Provider Safety: Gate Contract & Boundaries", () => {
 
   describe("7. Restart after partial budget reservation", () => {
     it("persists unverified holds across session restarts and blocks reopening", async () => {
-      const store = createInMemoryCitizenSessionStore();
+      const store = createDurableTestSessionStore();
 
       // Session 1: citizen encounters 503 error, holding attempt cost
       const first = offlineRegistry({
@@ -379,7 +379,7 @@ describe("Adversarial Provider Safety: Gate Contract & Boundaries", () => {
     });
 
     it("refuses to restart if store records have been tampered with or are inconsistent with envelope", async () => {
-      const store = createInMemoryCitizenSessionStore();
+      const store = createDurableTestSessionStore();
       const first = offlineRegistry({
         runId: RUN,
         store,

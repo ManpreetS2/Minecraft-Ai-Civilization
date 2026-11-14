@@ -1,4 +1,7 @@
-import { CitizenProviderRegistry, type CitizenAssignment, type CitizenRegistryOptions } from "./citizen-registry.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createJsonFileCitizenSessionStore, CitizenProviderRegistry, type CitizenAssignment, type CitizenRegistryOptions } from "./citizen-registry.js";
 import type { ClaudeMessagesRequest, ClaudeMessagesResponse, ClaudeMessagesTransport } from "./claude-messages.js";
 
 /**
@@ -134,6 +137,11 @@ export function offlineRegistry(
   } = {},
 ) {
   const { script = () => ({}), ...options } = over;
+  let disposableDir: string | undefined;
+  if (options.allowPaidRequests && !options.store) {
+    disposableDir=mkdtempSync(join(tmpdir(),"scripted-provider-store-"));
+    options.store=createJsonFileCitizenSessionStore(join(disposableDir,"sessions.json"));
+  }
   const assignments = options.assignments ?? OFFLINE_2V2_ASSIGNMENTS;
   const defaultSecretFor = (env: string) =>
     options.allowPaidRequests
@@ -163,5 +171,9 @@ export function offlineRegistry(
     ...options,
     assignments,
   });
+  if (disposableDir) {
+    const close=registry.closeAll.bind(registry);
+    registry.closeAll=() => {close();rmSync(disposableDir!,{recursive:true,force:true});};
+  }
   return { registry, openai, claude };
 }

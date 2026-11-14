@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import {
   AgentManager,
@@ -6,7 +9,6 @@ import {
 } from "@civ/agent-core";
 import {
   CitizenProviderRegistry,
-  createInMemoryCitizenSessionStore,
   createJsonFileCitizenSessionStore,
   type CitizenAssignment,
   type CitizenSessionStore,
@@ -83,6 +85,7 @@ export class GateAOfflineHarness {
   readonly store: CivilizationStore;
   readonly registry: CitizenProviderRegistry;
   readonly manager: AgentManager;
+  private disposableSessionDir?: string;
   readonly evidenceLog: DecisionEvidence[] = [];
   private readonly bodies = new Map<string, { body: MinecraftBody; observation: BodyObservation }>();
 
@@ -101,7 +104,8 @@ export class GateAOfflineHarness {
     } else if (options.sessionStorePath) {
       this.sessionStore = createJsonFileCitizenSessionStore(options.sessionStorePath);
     } else {
-      this.sessionStore = createInMemoryCitizenSessionStore();
+      this.disposableSessionDir=mkdtempSync(join(tmpdir(),"provider-offline-session-"));
+      this.sessionStore = createJsonFileCitizenSessionStore(join(this.disposableSessionDir,"sessions.json"));
     }
 
     this.gate = PaidRequestGate.fromApproval(
@@ -328,5 +332,6 @@ export class GateAOfflineHarness {
     if (this.store.isOpen()) {
       this.store.close();
     }
+    if (this.disposableSessionDir) rmSync(this.disposableSessionDir,{recursive:true,force:true});
   }
 }

@@ -30,7 +30,7 @@ Before owner authorization can be considered or scheduled, all of the following 
   - Four-citizen (2v2) deterministic rehearsal passes 100% (9/9 phases).
   - Preflight CLI fails closed (`pnpm provider:preflight` exits with code 1).
 - [ ] **Exact Git Source Baseline:**
-  - Base Commit: `b6c6f3efc33ab06215e0450ccbb0ce5d1548876e` (PR #171)
+  - Implementation lineage base: `4361194b4eb520b7a68aba38b567d0d53e34d9ba` (PR #171). Exact tested repair SHA and independent verdict are recorded on issue #191; this template does not grant approval.
   - Integration Head: Exact signed commit of PR #171.
 
 ---
@@ -188,7 +188,7 @@ If and when all prerequisites (including Windows Paper smoke and combined runtim
 - **Authorized Spend Ceiling:** $1.00 USD (or lower)
 - **Authorized Request Ceiling:** 20 requests
 - **Approved Citizens:** gpt-a (gpt-4o-mini-2024-07-18), claude-a (claude-haiku-5-5)
-- **Prerequisites Verified:** Solo Windows Paper Smoke PASSED, PR #180 shared revoke PASSED
+- **Prerequisites required before approval (not verified by this template):** Owner-authorized solo Windows Paper smoke PASS and independently reviewed shared revoke PASS
 - **Owner Signature:** `<OWNER_SIGNATURE>`
 ```
 

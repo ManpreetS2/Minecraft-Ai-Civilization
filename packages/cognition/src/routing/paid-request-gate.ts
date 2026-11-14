@@ -1,3 +1,4 @@
+import type { ApprovalState } from "./approval-journal.js";
 /**
  * The last check before a paid provider request leaves this process. It denies unless the owner approved this exact run,
  * and it is consulted for every attempt rather than once at startup.
@@ -36,11 +37,21 @@ export type BudgetEnvelopeRecord = {
   closedReason?: string;
   revocation?: BudgetRevocationRecord;
   activeApprovalReference?: string;
+  approvalJournalRequired?: boolean;
   lastRunId: string;
   updatedAt: string;
 };
 
 export type PaidRequestGateSessionStore = {
+  durable?: boolean;
+  hasPriorRecords?(): boolean;
+  hasApprovalJournal?(): boolean;
+  readApproval?(approval: PaidRequestApproval): ApprovalState | undefined;
+  claimApproval?(approval: PaidRequestApproval): ApprovalState;
+  persistRevocation?(
+    approval: PaidRequestApproval,
+    record: BudgetRevocationRecord,
+  ): BudgetRevocationRecord;
   loadEnvelope?(): BudgetEnvelopeRecord | undefined;
   saveEnvelope?(envelope: BudgetEnvelopeRecord): void;
 };
@@ -54,6 +65,7 @@ export type PaidRequestGateSnapshot = {
   maxRequests: number;
   denied: number;
   revokedFor?: string;
+  blockedFor?: string;
   revocationPersisted?: boolean;
   durable?: boolean;
 };
@@ -68,12 +80,16 @@ export type PaidRequestGateOptions = {
 
 export class PaidRequestGate {
   private taken = 0;
+  private blockedFor?: string;
+  private revocationRecord?: BudgetRevocationRecord;
   private denied = 0;
   private revokedFor: string | undefined;
   private revocationPersisted?: boolean;
   private readonly abortController = new AbortController();
   private store?: PaidRequestGateSessionStore;
-  private readonly revokeListeners: Array<(reason: string, approval?: PaidRequestApproval) => void> = [];
+  private readonly revokeListeners: Array<
+    (reason: string, approval?: PaidRequestApproval) => void
+  > = [];
   private expectedRunId?: string;
 
   private constructor(
@@ -82,10 +98,13 @@ export class PaidRequestGate {
     private readonly now: () => Date,
     options: PaidRequestGateOptions = {},
   ) {
+    this.approval = approval ? Object.freeze({ ...approval }) : undefined;
     this.store = options.store;
     this.expectedRunId = options.expectedRunId;
     if (this.expectedRunId && this.approval && this.approval.runId !== this.expectedRunId) {
-      this.revoke(`approval runId '${this.approval.runId}' does not match expected runId '${this.expectedRunId}'`);
+      this.block(
+        `approval runId '${this.approval.runId}' does not match expected runId '${this.expectedRunId}'`,
+      );
     }
     if (options.onRevoke) {
       this.revokeListeners.push(options.onRevoke);
@@ -100,7 +119,7 @@ export class PaidRequestGate {
       throw new Error("runId must be a non-empty string");
     }
     if (this.approval && this.approval.runId !== runId) {
-      this.revoke(`approval runId '${this.approval.runId}' does not match runtime runId '${runId}'`);
+      this.block(`approval runId '${this.approval.runId}' does not match runtime runId '${runId}'`);
     }
     this.expectedRunId = runId;
   }
@@ -124,6 +143,8 @@ export class PaidRequestGate {
   }
 
   setStore(store: PaidRequestGateSessionStore): void {
+    if (this.store && this.store !== store && this.taken > 0)
+      throw new Error("Cannot rebind an active owner approval store");
     this.store = store;
     if (this.approval) {
       this.checkStoreRevocation(this.approval);
@@ -132,87 +153,109 @@ export class PaidRequestGate {
 
   onRevoke(listener: (reason: string, approval?: PaidRequestApproval) => void): () => void {
     this.revokeListeners.push(listener);
-    if (this.revokedFor) {
-      try {
-        listener(this.revokedFor, this.approval);
-      } catch {
-        // Fail closed
-      }
-    }
+    // Subscriptions observe new owner actions, not a replay of a historical record.
     return () => {
       const idx = this.revokeListeners.indexOf(listener);
       if (idx >= 0) this.revokeListeners.splice(idx, 1);
     };
   }
 
-  private checkStoreRevocation(approval: PaidRequestApproval): void {
+  get rebootApproved(): boolean {
+    return this.approval?.rebootApproved === true;
+  }
+  get persistenceReady(): boolean {
+    return (
+      this.store?.durable === true && !!this.store.claimApproval && !!this.store.persistRevocation
+    );
+  }
+
+  private block(reason: string): void {
+    this.blockedFor ??= reason;
+    if (!this.abortController.signal.aborted) this.abortController.abort(new Error(reason));
+  }
+
+  private refreshStore(boot: boolean): void {
+    if (!this.store || !this.approval) return;
     try {
-      const envelope = this.store?.loadEnvelope?.();
-      if (envelope) {
-        if (envelope.revocation) {
-          if (
-            envelope.revocation.ownerApprovalReference === approval.ownerApprovalReference ||
-            envelope.revocation.runId === approval.runId ||
-            envelope.lastRunId === approval.runId
-          ) {
-            const reason = envelope.revocation.reason || "prior emergency revocation";
-            this.revokedFor = reason;
-            this.revocationPersisted = true;
-            if (!this.abortController.signal.aborted) {
-              this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
-            }
-          }
-        } else if (envelope.closedReason?.includes("revok")) {
-          if (envelope.lastRunId === approval.runId) {
-            const reason = envelope.closedReason;
-            this.revokedFor = reason;
-            this.revocationPersisted = true;
-            if (!this.abortController.signal.aborted) {
-              this.abortController.abort(new Error(reason));
-            }
-          }
-        } else if (
-          (envelope.requestsUsed > 0 || envelope.spendUsd > 0) &&
-          (envelope.lastRunId === approval.runId || envelope.activeApprovalReference === approval.ownerApprovalReference) &&
-          !approval.rebootApproved
-        ) {
-          const reason = `cannot resume prior dispatched run '${approval.runId}' with unproven prior approval '${approval.ownerApprovalReference}'; reboot requires fresh explicit owner approval`;
-          this.revokedFor = reason;
-          this.revocationPersisted = false;
-          if (!this.abortController.signal.aborted) {
-            this.abortController.abort(new Error(reason));
-          }
-        } else if (
-          envelope.activeApprovalReference === approval.ownerApprovalReference &&
-          envelope.lastRunId === approval.runId &&
-          !approval.rebootApproved
-        ) {
-          const reason = `cannot reuse active approval '${approval.ownerApprovalReference}' for run '${approval.runId}'; reboot requires fresh explicit owner approval`;
-          this.revokedFor = reason;
-          this.revocationPersisted = false;
-          if (!this.abortController.signal.aborted) {
-            this.abortController.abort(new Error(reason));
-          }
-        }
+      const envelope = this.store.loadEnvelope?.();
+      if (envelope !== undefined) {
+        if (
+          !envelope ||
+          typeof envelope !== "object" ||
+          Array.isArray(envelope) ||
+          envelope.schemaVersion !== 1 ||
+          !Number.isSafeInteger(envelope.requestsUsed) ||
+          envelope.requestsUsed < 0 ||
+          !Number.isFinite(envelope.spendUsd) ||
+          envelope.spendUsd < 0 ||
+          !Number.isFinite(envelope.heldUsd) ||
+          envelope.heldUsd < 0 ||
+          typeof envelope.lastRunId !== "string" ||
+          !envelope.lastRunId.trim()
+        )
+          throw new Error("Malformed budget envelope");
+        if (envelope.revocation !== undefined && !validRevocation(envelope.revocation))
+          throw new Error("Malformed owner revocation");
+      } else if (this.store.hasPriorRecords?.()) {
+        this.block("Missing accounting envelope with prior authorization history");
+        return;
+      }
+      const state = this.store.readApproval?.(this.approval);
+      if (envelope?.approvalJournalRequired && !this.store.hasApprovalJournal?.()) {
+        this.block("Missing durable approval history; owner recovery required");
+        return;
+      }
+      if (state) this.taken = Math.max(this.taken, state.requestsTaken);
+      const revocation = state?.revocation ?? envelope?.revocation;
+      if (revocation !== undefined) {
+        if (!validRevocation(revocation)) throw new Error("Malformed owner revocation");
+        this.revocationRecord = { ...revocation };
+        this.revokedFor = revocation.reason;
+        this.revocationPersisted ??= true;
+        if (!this.signal.aborted) this.abortController.abort(new Error(revocation.reason));
+        return;
+      }
+      if (envelope?.closedReason?.includes("revok")) {
+        this.block(envelope.closedReason);
+        return;
+      }
+      if (
+        boot &&
+        !this.rebootApproved &&
+        (state?.requestsTaken ||
+          envelope?.activeApprovalReference === this.approval.ownerApprovalReference ||
+          (envelope &&
+            (envelope.requestsUsed > 0 || envelope.spendUsd > 0) &&
+            envelope.lastRunId === this.approval.runId))
+      ) {
+        this.block("Prior active approval: reboot requires fresh explicit owner approval");
       }
     } catch {
-      this.revokedFor = "failed to read persisted session store during revocation check";
-      this.revocationPersisted = false;
-      if (!this.abortController.signal.aborted) {
-        this.abortController.abort(new Error(this.revokedFor));
-      }
+      this.block("Failed to validate persisted authorization state");
     }
+  }
+
+  private checkStoreRevocation(_approval: PaidRequestApproval): void {
+    this.refreshStore(true);
   }
 
   /** Why a request may not be sent now, or undefined. Takes nothing. */
   refusal(expectedRunId?: string): string | undefined {
+    this.refreshStore(false);
     const approval = this.approval;
     if (!approval) return "paid requests are not approved";
+    if (!this.store)
+      this.taken = Math.max(this.taken, ephemeralClaims.get(JSON.stringify(approval)) ?? 0);
+    if (this.blockedFor) return this.blockedFor;
     if (this.revokedFor) return `paid request approval was revoked: ${this.revokedFor}`;
-    if (typeof approval.ownerApprovalReference !== "string" || !approval.ownerApprovalReference.trim()) {
+    if (
+      typeof approval.ownerApprovalReference !== "string" ||
+      !approval.ownerApprovalReference.trim()
+    ) {
       return "no owner approval reference was supplied";
     }
-    if (typeof approval.runId !== "string" || !approval.runId.trim()) return "the approval names no run";
+    if (typeof approval.runId !== "string" || !approval.runId.trim())
+      return "the approval names no run";
     const targetRun = expectedRunId ?? this.expectedRunId;
     if (targetRun !== undefined && approval.runId !== targetRun) {
       return `approval runId '${approval.runId}' does not match runtime runId '${targetRun}'`;
@@ -237,7 +280,27 @@ export class PaidRequestGate {
       this.denied += 1;
       return refusal;
     }
-    this.taken += 1;
+    if (this.store) {
+      if (!this.persistenceReady) {
+        this.denied++;
+        return "Durable authorization store required";
+      }
+      try {
+        this.taken = this.store.claimApproval!(this.approval!).requestsTaken;
+      } catch {
+        this.denied++;
+        return "Authorization claim failed or approval ceiling used up";
+      }
+    } else {
+      const key = JSON.stringify(this.approval);
+      const count = ephemeralClaims.get(key) ?? 0;
+      if (count >= this.approval!.maxRequests) {
+        this.denied++;
+        return "Approved request ceiling used up";
+      }
+      ephemeralClaims.set(key, count + 1);
+      this.taken = count + 1;
+    }
     return undefined;
   }
 
@@ -248,22 +311,37 @@ export class PaidRequestGate {
 
   /** Permanent for this gate. Use it when a run is stopped or something looks wrong. Returns whether revocation was durably persisted. */
   revoke(reason: string): { persisted: boolean } {
+    const firstOwnerAction = this.revocationRecord === undefined;
     this.revokedFor ??= reason;
+    this.revocationRecord ??= {
+      revokedAt: this.now().toISOString(),
+      reason: this.revokedFor,
+      ownerApprovalReference: this.approval?.ownerApprovalReference,
+      runId: this.approval?.runId,
+    };
     if (!this.abortController.signal.aborted) {
       this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
     }
     // 1. Synchronously notify registered listeners
-    for (const listener of this.revokeListeners) {
+    for (const listener of firstOwnerAction ? this.revokeListeners : []) {
       try {
-        listener(reason, this.approval);
+        listener(this.revocationRecord.reason, this.approval);
       } catch {
         // Crash during revocation fails closed
       }
     }
     // 2. Synchronously persist to store if attached
     let persisted = false;
-    if (this.store) {
+    if (
+      this.persistenceReady &&
+      this.approval &&
+      this.store &&
+      validRevocation(this.revocationRecord) &&
+      Number.isSafeInteger(this.approval.maxRequests) &&
+      this.approval.maxRequests > 0
+    ) {
       try {
+        this.revocationRecord = this.store.persistRevocation!(this.approval, this.revocationRecord);
         const existing = this.store.loadEnvelope?.() ?? {
           schemaVersion: 1,
           spendAllowanceUsd: 0,
@@ -274,17 +352,13 @@ export class PaidRequestGate {
           lastRunId: this.approval?.runId ?? "unknown",
           updatedAt: this.now().toISOString(),
         };
-        const fullReason = `paid request approval was revoked: ${reason}`;
+        const fullReason = `paid request approval was revoked: ${this.revocationRecord.reason}`;
         this.store.saveEnvelope?.({
           ...existing,
           closedReason: fullReason,
-          revocation: {
-            revokedAt: this.now().toISOString(),
-            reason,
-            ownerApprovalReference: this.approval?.ownerApprovalReference,
-            runId: this.approval?.runId,
-          },
-          activeApprovalReference: this.approval?.ownerApprovalReference ?? existing.activeApprovalReference,
+          revocation: this.revocationRecord,
+          activeApprovalReference:
+            this.approval?.ownerApprovalReference ?? existing.activeApprovalReference,
           updatedAt: this.now().toISOString(),
         });
         persisted = true;
@@ -300,7 +374,8 @@ export class PaidRequestGate {
   }
 
   isRevoked(): boolean {
-    return this.revokedFor !== undefined;
+    // Legacy availability predicate; only revocationRecord is an owner audit event.
+    return this.revokedFor !== undefined || this.blockedFor !== undefined;
   }
 
   get snapshot(): PaidRequestGateSnapshot {
@@ -313,8 +388,10 @@ export class PaidRequestGate {
       maxRequests: this.approval?.maxRequests ?? 0,
       denied: this.denied,
       revokedFor: this.revokedFor,
-      revocationPersisted: this.revokedFor ? (this.revocationPersisted ?? false) : undefined,
-      durable: this.revokedFor ? (this.revocationPersisted ?? false) : undefined,
+      blockedFor: this.blockedFor,
+      revocationPersisted:
+        this.revokedFor || this.blockedFor ? (this.revocationPersisted ?? false) : undefined,
+      durable: this.revokedFor || this.blockedFor ? (this.revocationPersisted ?? false) : undefined,
     };
   }
 }
@@ -352,4 +429,20 @@ export function assertClaudeCredential(apiKey: string): void {
   if (!isClaudeApiKeyFormat(apiKey)) {
     throw new Error("Invalid Claude Console API key format");
   }
+}
+
+const ephemeralClaims = new Map<string, number>();
+export function validRevocation(value: unknown): value is BudgetRevocationRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const r = value as BudgetRevocationRecord;
+  return (
+    typeof r.revokedAt === "string" &&
+    Number.isFinite(Date.parse(r.revokedAt)) &&
+    typeof r.reason === "string" &&
+    !!r.reason.trim() &&
+    typeof r.runId === "string" &&
+    !!r.runId.trim() &&
+    typeof r.ownerApprovalReference === "string" &&
+    !!r.ownerApprovalReference.trim()
+  );
 }

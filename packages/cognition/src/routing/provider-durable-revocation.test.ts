@@ -1,3 +1,4 @@
+import { createDurableTestSessionStore } from "../testing/durable-session-fixture.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -212,6 +213,11 @@ describe("Mission 2 / S8: Durable emergency revocation across process restarts",
     let failWrites = false;
     const baseStore = createJsonFileCitizenSessionStore(sessionFile);
     const interceptingStore: typeof baseStore = {
+      ...baseStore,
+      persistRevocation: (approval,record) => {
+        if (failWrites) throw new Error("Disk write forced to fail during revocation");
+        return baseStore.persistRevocation!(approval,record);
+      },
       load: (id) => baseStore.load(id),
       save: (record) => {
         if (failWrites) throw new Error("Disk write forced to fail during revocation");
@@ -841,6 +847,7 @@ describe("Priority 2: Approval and Run ID mismatch protection", () => {
     };
     expect(() => {
       new CitizenProviderRegistry({
+      store:createDurableTestSessionStore(),
         runId: "run-registry-abc",
         assignments: OFFLINE_2V2_ASSIGNMENTS,
         approval,
@@ -863,6 +870,7 @@ describe("Priority 2: Approval and Run ID mismatch protection", () => {
     });
     expect(() => {
       new CitizenProviderRegistry({
+      store:createDurableTestSessionStore(),
         runId: "run-different-registry",
         assignments: OFFLINE_2V2_ASSIGNMENTS,
         gate,
@@ -916,6 +924,7 @@ describe("Priority 2: Approval and Run ID mismatch protection", () => {
     }));
 
     const registry = new CitizenProviderRegistry({
+      store:createDurableTestSessionStore(),
       runId,
       assignments: OFFLINE_2V2_ASSIGNMENTS,
       gate,
@@ -971,6 +980,7 @@ describe("Priority 3: Regression protection & revocation lifecycle", () => {
     }));
 
     const registry = new CitizenProviderRegistry({
+      store:createDurableTestSessionStore(),
       runId,
       assignments: patientAssignments,
       gate,
@@ -1085,6 +1095,7 @@ describe("Priority 3: Regression protection & revocation lifecycle", () => {
     };
 
     const registry = new CitizenProviderRegistry({
+      store:createDurableTestSessionStore(),
       runId,
       assignments: OFFLINE_2V2_ASSIGNMENTS,
       gate,
@@ -1153,6 +1164,7 @@ describe("Priority 3: Regression protection & revocation lifecycle", () => {
     };
 
     const registry = new CitizenProviderRegistry({
+      store:createDurableTestSessionStore(),
       runId,
       assignments: OFFLINE_2V2_ASSIGNMENTS.filter((a) => a.citizenId === "claude-a"),
       gate,

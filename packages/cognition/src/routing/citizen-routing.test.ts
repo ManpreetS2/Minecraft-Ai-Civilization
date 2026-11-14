@@ -1,3 +1,4 @@
+import { createDurableTestSessionStore } from "../testing/durable-session-fixture.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -864,6 +865,7 @@ describe("assignment preflight fails closed", () => {
       () =>
         new CitizenProviderRegistry({
           runId: "r",
+          store:createDurableTestSessionStore(),
           assignments: [assignment("claude-a")],
           experiment: { maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 1 },
           resolveSecret: () => "sk-ant-api03-test-key-not-for-live",

@@ -278,6 +278,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           const response = await this.sendOnce(request, controller.signal, admission.reservationId, settlement);
           settlement.billedStatus = 200;
           this.settleBilledResponse(admission.reservationId, response, settlement);
+          if (this.config.gate?.isRevoked()) throw new Error("Decision cancelled after owner revoke");
           const decision = this.parseDecision(response);
           this.push(prompt, startedAt, startedMs, settlement, {
             ok: true,

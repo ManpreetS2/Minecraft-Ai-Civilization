@@ -229,6 +229,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
         attempt += 1;
         let attemptSent = false;
         try {
+          if (this.config.gate && !this.config.fetchImpl && !this.config.gate.persistenceReady) throw new Error("Durable authorization store required for paid requests");
           if (this.config.gate) {
             const refusal = this.config.gate.take(this.config.runId);
             if (refusal) {
@@ -250,6 +251,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             settlement,
           );
           const usage = settlement.usage!;
+          if (this.config.gate?.isRevoked()) throw new Error("Decision cancelled after owner revoke");
           const decision = this.parseDecision(payload);
           const requestId = typeof payload.id === "string" ? payload.id : undefined;
           const latencyMs = Date.now() - startedMs;
