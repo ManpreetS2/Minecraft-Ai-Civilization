@@ -16,7 +16,7 @@ import { isClaudeApiKeyFormat, PAID_RUN_APPROVAL_ENV, PaidRequestGate, type Paid
  * the official documentation. No request leaves this process and no key is real. This shows how this code uses the SDK.
  * It does not show that the live API accepts these requests.
  */
-const API_KEY = "sk-ant-api03-synthetic-offline-key";
+const API_KEY = "sk-ant-api03-contract-offline-key";
 const RUN = "contract-run";
 const MODEL = "claude-haiku-5-5";
 const DECISION = JSON.stringify({ goal: "gather_food", priority: 0.5, reason: "hungry", targetCitizenId: null, communication: null });
@@ -670,7 +670,7 @@ describe("responses and settlement", () => {
 });
 
 describe("nothing private or secret reaches an error, ledger or evidence record", () => {
-  const SECRETS = /PRIVATE-MEMORY-TEXT|sk-ant-api03-synthetic/;
+  const SECRETS = /PRIVATE-MEMORY-TEXT|sk-ant-api03-contract/;
 
   it("an API error body echoing the prompt and key is not repeated", async () => {
     const echo = `bad request: PRIVATE-MEMORY-TEXT ${API_KEY}`;
@@ -723,7 +723,7 @@ describe("through the citizen registry", () => {
   const options = (sim: ReturnType<typeof simulator>, gate = approvedGate()) => ({
     runId: RUN,
     experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1 },
-    resolveSecret: (ref: { env: string }) => `sk-ant-api03-synthetic-${ref.env}`,
+    resolveSecret: (ref: { env: string }) => `sk-ant-api03-contract-${ref.env}`,
     allowPaidRequests: true,
     retryBaseDelayMs: 0,
     claudeTransportFor: liveClaudeTransportFactory(gate, sim.fetchImpl),
@@ -738,7 +738,7 @@ describe("through the citizen registry", () => {
 
   it("a subscription token stops the registry from starting", () => {
     const sim = simulator();
-    expect(() => new CitizenProviderRegistry({ ...options(sim), assignments: two, resolveSecret: () => "sk-ant-oat01-synthetic" })).toThrow(/Claude Console API key/);
+    expect(() => new CitizenProviderRegistry({ ...options(sim), assignments: two, resolveSecret: () => "sk-ant-oat01-contract" })).toThrow(/Claude Console API key/);
   });
 
   it("each citizen sends its own credential, model and settings, and its own prompt only", async () => {

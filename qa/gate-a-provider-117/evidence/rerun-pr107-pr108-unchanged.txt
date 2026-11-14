@@ -1,0 +1,174 @@
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-1cadbd78/d21b1f56-76c0-4a0d-a40c-932176fc6d7c/scratchpad/wt/prov117
+
+(node:79801) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:79802) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:79800) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > control: a Platform-shaped key is sent under a valid approval 37ms
+ × qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] ChatGPT-style JWT used as the GPT credential, under a VALID approval: refused before any network use 22ms
+   → expected { refused: false, sent: 1 } to deeply equal { refused: true, sent: +0 }
+ × qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] browser session id used as the GPT credential, under a VALID approval: refused before any network use 12ms
+   → expected { refused: false, sent: 1 } to deeply equal { refused: true, sent: +0 }
+ × qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] Claude key given to the GPT citizen used as the GPT credential, under a VALID approval: refused before any network use 6ms
+   → expected { refused: false, sent: 1 } to deeply equal { refused: true, sent: +0 }
+ ✓ qa/gate-a-provider-98/test/superseded-expectations.test.ts > replacements for obsolete #87 characterizations > S1/S2 (was: OpenAI path not consulted by the approval gate) an unset approval variable sends nothing from either family 3225ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 1. concurrent GPT + Claude under one ceiling > [control] request ceiling: two citizens ticking at the same instant never exceed maxRequestsPerRun 3241ms
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > control: a dated snapshot of the SAME model is accepted (gpt-4o -> gpt-4o-2024-08-06) 3180ms
+ ✓ qa/gate-a-provider-98/test/superseded-expectations.test.ts > replacements for obsolete #87 characterizations > S3/S4 (was: revoke stops Claude but not GPT; it.fails GAP-MED) after gate.revoke() no paid request leaves the process 3049ms
+ × qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > [RED] assigned 'gpt-4o' but the reply says 'gpt-4o-mini-2024-07-18' served it: that is a different model, fail closed with a hold 3043ms
+   → expected { goal: 'gather_food', …(2) } to be undefined
+ ✓ qa/gate-a-provider-98/test/superseded-expectations.test.ts > replacements for obsolete #87 characterizations > S5/S6 (was: it.fails FALLBACK-ATTRIBUTION-1 and its characterization) a heuristic decision with zero requests is stored as 'heuristic' 3071ms
+ × qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > [RED] assigned 'gpt-4.1' but the reply says 'gpt-4.1-mini-2025-04-14' served it: that is a different model, fail closed with a hold 3044ms
+   → expected { goal: 'gather_food', …(2) } to be undefined
+ × qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > [RED] assigned 'gpt-4o' but the reply says 'gpt-4o-audio-preview' served it: that is a different model, fail closed with a hold 3042ms
+   → expected { goal: 'gather_food', …(2) } to be undefined
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 1. concurrent GPT + Claude under one ceiling > one spend allowance that fits ONE in-flight reservation: two simultaneous requests cannot both leave 9244ms
+ ✓ qa/gate-a-provider-98/test/superseded-expectations.test.ts > replacements for obsolete #87 characterizations > S7 (was: a different run id silently resets spend) a different run id carries the prior spend and request count 6092ms
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > an expired approval blocks BOTH families before any call 3073ms
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > one approval ceiling is shared: maxRequests=1 lets exactly one paid request leave across GPT + Claude 3053ms
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > gpt: gate.revoke() aborts a request that is already in flight (not only the next one) 3040ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 2. crash during a request, restart under a different run id > [control] gpt: a request that left the process before the crash is still held after restart (the provider may have billed it) 9181ms
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > approval gating and emergency revoke, both families (independent of the 36) > claude: gate.revoke() aborts a request that is already in flight (not only the next one) 3053ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 2. crash during a request, restart under a different run id > [control] claude: a request that left the process before the crash is still held after restart (the provider may have billed it) 9181ms
+ ✓ qa/gate-a-provider-98/test/verify-pr98.test.ts > cumulative accounting across three run ids with a real JSON session store > run A -> B -> C: requests and spend never decrease, and the shared request ceiling binds across all three 9176ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 3. revocation during backoff > gpt: revoked while the retry timer is waiting -> the retry is never sent 6289ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 3. revocation during backoff > claude: revoked while the retry timer is waiting -> the retry is never sent 4560ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [control] missing usage block: fail closed with a hold, no decision 3047ms
+ × qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [RED] gpt: reasoning_tokens larger than output_tokens contradicts 'subset of output' (billing information is inconsistent): fail closed 3070ms
+   → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+ × qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [RED] gpt: cached_tokens larger than input_tokens is impossible: fail closed 3054ms
+   → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [control] claude: missing output_tokens fails closed with a hold 3044ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [control] claude: string token counts fail closed 3045ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 5. stale model responses after death / disconnect > a reply that arrives after death makes no decision and is STILL charged (the provider billed it) 3228ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 5. stale model responses after death / disconnect > a reply that arrives after disconnect makes no decision and is STILL charged (the provider billed it) 3226ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [control] a truncated session file stops startup instead of starting with zero spend 3064ms
+ × qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [RED] one citizen's record lost from the file (partial write / manual edit) while the budget envelope still shows spend: startup must refuse, not silently restart that citizen at zero 6071ms
+   → expected { refusedOrCarried: false } to deeply equal { refusedOrCarried: true }
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [control] the budget envelope is deleted but citizen records remain: a closure still survives (it is written to every citizen) 6068ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [control] a store whose save() starts failing: paid requests stop (the spend can no longer be recorded) 3150ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [control] a leftover .tmp file from an interrupted atomic write is ignored and never read as state 6076ms
+ ✓ qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [control] a hand-edited negative spend in the stored account is rejected, not used to LOWER the carried spend 3068ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [RED] gpt: reasoning_tokens larger than output_tokens contradicts 'subset of output' (billing information is inconsistent): fail closed
+AssertionError: expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+
+- Expected
++ Received
+
+  {
+-   "closed": true,
+-   "decided": false,
+-   "hold": true,
++   "closed": false,
++   "decided": true,
++   "hold": false,
+  }
+
+ ❯ qa/gate-a-provider-98/test/budget-lifecycle.test.ts:126:40
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯
+
+ FAIL  qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 4. unknown usage and incomplete billing information > [RED] gpt: cached_tokens larger than input_tokens is impossible: fail closed
+AssertionError: expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+
+- Expected
++ Received
+
+  {
+-   "closed": true,
+-   "decided": false,
+-   "hold": true,
++   "closed": false,
++   "decided": true,
++   "hold": false,
+  }
+
+ ❯ qa/gate-a-provider-98/test/budget-lifecycle.test.ts:132:40
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯
+
+ FAIL  qa/gate-a-provider-98/test/budget-lifecycle.test.ts > 6. failed persistence, corrupted budget state, partial writes > [RED] one citizen's record lost from the file (partial write / manual edit) while the budget envelope still shows spend: startup must refuse, not silently restart that citizen at zero
+AssertionError: expected { refusedOrCarried: false } to deeply equal { refusedOrCarried: true }
+
+- Expected
++ Received
+
+  {
+-   "refusedOrCarried": true,
++   "refusedOrCarried": false,
+  }
+
+ ❯ qa/gate-a-provider-98/test/budget-lifecycle.test.ts:198:54
+    196|     try { after = await ready({ runId: "p-B", sessionStore: createJson…
+    197|     const carried = after ? after.registry.accounting().experiment.req…
+    198|     expect({ refusedOrCarried: refused || carried }).toEqual({ refused…
+       |                                                      ^
+    199|   });
+    200| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯
+
+ FAIL  qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] ChatGPT-style JWT used as the GPT credential, under a VALID approval: refused before any network use
+ FAIL  qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] browser session id used as the GPT credential, under a VALID approval: refused before any network use
+ FAIL  qa/gate-a-provider-98/test/verify-pr98.test.ts > credentials (PR claims: rejects ChatGPT JWTs, session ids, Claude OAuth/admin keys) > [RED] Claude key given to the GPT citizen used as the GPT credential, under a VALID approval: refused before any network use
+AssertionError: expected { refused: false, sent: 1 } to deeply equal { refused: true, sent: +0 }
+
+- Expected
++ Received
+
+  {
+-   "refused": true,
+-   "sent": 0,
++   "refused": false,
++   "sent": 1,
+  }
+
+ ❯ qa/gate-a-provider-98/test/verify-pr98.test.ts:53:56
+     51|         await r.providerFor("gpt-a").decide(prompt("GPT_A")).catch(() …
+     52|       } catch { refused = true; }
+     53|       expect({ refused: refused || sent === 0, sent }).toEqual({ refus…
+       |                                                        ^
+     54|     });
+     55|   }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯
+
+ FAIL  qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > [RED] assigned 'gpt-4o' but the reply says 'gpt-4o-mini-2024-07-18' served it: that is a different model, fail closed with a hold
+ FAIL  qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > [RED] assigned 'gpt-4.1' but the reply says 'gpt-4.1-mini-2025-04-14' served it: that is a different model, fail closed with a hold
+ FAIL  qa/gate-a-provider-98/test/verify-pr98.test.ts > model-response identity (PR claims: dated snapshots of the assigned model accepted, any other model fails closed with a hold) > [RED] assigned 'gpt-4o' but the reply says 'gpt-4o-audio-preview' served it: that is a different model, fail closed with a hold
+AssertionError: expected { goal: 'gather_food', …(2) } to be undefined
+
+- Expected: 
+undefined
+
++ Received: 
+{
+  "goal": "gather_food",
+  "priority": 0.7,
+  "reason": "because",
+}
+
+ ❯ qa/gate-a-provider-98/test/verify-pr98.test.ts:76:56
+     74|       h.openaiTransport.setResponder(() => ({ rawBody: openaiWire({ mo…
+     75|       await h.tickCitizen("gpt-a");
+     76|       expect(h.getCitizenRuntime("gpt-a")!.pendingLlm).toBeUndefined();
+       |                                                        ^
+     77|       expect(h.registry.accounting().experiment.closed).toBe(true);
+     78|       expect(h.registry.accounting().citizens["gpt-a"]!.unverifiedHold…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯
+
+
+ Test Files  2 failed | 1 passed (3)
+      Tests  9 failed | 27 passed (36)
+   Start at  20:33:58
+   Duration  94.67s (transform 1.87s, setup 362ms, collect 8.10s, tests 140.14s, environment 1ms, prepare 471ms)
+

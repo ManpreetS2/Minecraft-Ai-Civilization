@@ -153,7 +153,8 @@ it("refuses shared resolved credential values across GPT citizens", () => {
         store,
         assignmentsJson: JSON.stringify(assignments),
         sessionStore: createInMemoryCitizenSessionStore(),
-        resolveSecret: () => "same-synthetic-secret",
+        // Must use the offline synthetic- prefix so format guards do not preempt the shared-value check.
+        resolveSecret: () => "synthetic-same-shared-secret",
         script: () => ({}),
         createBody: () => offlineBody() as never,
       }),

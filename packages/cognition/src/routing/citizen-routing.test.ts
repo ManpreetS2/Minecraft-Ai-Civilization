@@ -507,13 +507,13 @@ describe("identity across membership changes, death and restart", () => {
       await expect(restarted.registry.providerFor("gpt-a").decide(promptFor("gpt-a"))).resolves.toBeDefined();
     });
 
-    it("a new run is not closed by a fault in an earlier run", async () => {
+    it("a new run carries forward a cost-safety closure from an earlier run in the same store", async () => {
       const store = createInMemoryCitizenSessionStore();
       const first = offlineRegistry({ store, script: () => ({ usage: null }) });
       await first.registry.providerFor("gpt-a").decide(promptFor("gpt-a")).catch(() => undefined);
       const next = offlineRegistry({ store, runId: "second-run" });
-      expect(next.registry.accounting().experiment.closed).toBe(false);
-      expect(store.load("gpt-a")!.experimentClosedReason).toBeUndefined();
+      expect(next.registry.accounting().experiment.closed).toBe(true);
+      expect(store.load("gpt-a")!.experimentClosedReason).toBeDefined();
     });
 
     it("a malformed stored closure stops startup rather than reopening the run", async () => {
@@ -524,13 +524,13 @@ describe("identity across membership changes, death and restart", () => {
     });
   });
 
-  it("a new run gets new sessions and starts its accounting fresh", async () => {
+  it("a new run gets new sessions and carries its accounting forward", async () => {
     const store = createInMemoryCitizenSessionStore();
     const first = offlineRegistry({ store });
     await first.registry.providerFor("gpt-a").decide(promptFor("gpt-a", ["PRIOR-RUN-SECRET"]));
     const next = offlineRegistry({ store, runId: "second-run" });
     expect(next.registry.providerFor("gpt-a").sessionId).not.toBe(first.registry.providerFor("gpt-a").sessionId);
-    expect(next.registry.accounting().citizens["gpt-a"]!.requests).toBe(0);
+    expect(next.registry.accounting().citizens["gpt-a"]!.requests).toBe(1);
     await next.registry.providerFor("gpt-a").decide(promptFor("gpt-a"));
     expect(next.openai.calls.map((c) => c.body).join()).not.toContain("PRIOR-RUN-SECRET");
   });
@@ -851,7 +851,8 @@ describe("assignment preflight fails closed", () => {
       runId: "r",
       assignments: [assignment("gpt-a")],
       experiment: { maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 1 },
-      resolveSecret: () => "synthetic",
+      // Format-valid Platform-shaped stub; still must refuse unpaid live dispatch.
+      resolveSecret: () => "sk-proj-test-key-not-for-live",
     };
     expect(() => new CitizenProviderRegistry(options)).toThrow(/paid requests are not enabled/);
   });
@@ -863,7 +864,7 @@ describe("assignment preflight fails closed", () => {
           runId: "r",
           assignments: [assignment("claude-a")],
           experiment: { maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 1 },
-          resolveSecret: () => "synthetic",
+          resolveSecret: () => "sk-ant-api03-test-key-not-for-live",
           allowPaidRequests: true,
         }),
     ).toThrow(/no Claude transport/);
@@ -914,6 +915,7 @@ describe("evidence and logs", () => {
       outputTokens: 20,
       estimatedCostUsd: expect.any(Number),
       unverifiedHoldUsd: undefined,
+      transport: "simulated",
     });
     const text = JSON.stringify(log);
     expect(text).not.toContain("PRIVATE-MEMORY");

@@ -10,6 +10,7 @@ import {
   createJsonFileCitizenSessionStore,
   type CitizenAssignment,
   type CitizenSessionStore,
+  type CredentialRef,
   type DecisionEvidence,
   PaidRequestGate,
   PAID_RUN_APPROVAL_ENV,
@@ -68,6 +69,7 @@ export type HarnessOptions = {
   retryBaseDelayMs?: number;
   communities?: Array<{ id: string; memberIds: string[] }>;
   envOverrides?: Record<string, string>;
+  resolveSecret?: (ref: CredentialRef) => string | undefined;
   onEvidence?: (entry: DecisionEvidence) => void;
 };
 
@@ -86,7 +88,10 @@ export class GateAOfflineHarness {
 
   constructor(private readonly options: HarnessOptions = {}) {
     this.runId = options.runId ?? GATE_A_RUN_ID;
-    this.assignments = options.assignments ?? DEFAULT_1V1_ASSIGNMENTS;
+    this.assignments = (options.assignments ?? DEFAULT_1V1_ASSIGNMENTS).map((a) => ({
+      ...a,
+      citizenName: a.citizenName.replace(/-/g, "_"),
+    }));
 
     this.openaiTransport = new SimulatedOpenAiTransport();
     this.claudeTransport = new SimulatedClaudeTransport();
@@ -116,9 +121,11 @@ export class GateAOfflineHarness {
 
     this.store = new CivilizationStore(options.databasePath ?? ":memory:");
 
+    const northMembers = this.assignments.filter((a) => a.family === "gpt").map((a) => a.citizenId);
+    const southMembers = this.assignments.filter((a) => a.family === "claude").map((a) => a.citizenId);
     const communities = options.communities ?? [
-      { id: "community-north", memberIds: ["gpt-a"] },
-      { id: "community-south", memberIds: ["claude-a"] },
+      ...(northMembers.length > 0 ? [{ id: "community-north", memberIds: northMembers }] : [{ id: "community-north", memberIds: ["gpt-a"] }]),
+      ...(southMembers.length > 0 ? [{ id: "community-south", memberIds: southMembers }] : [{ id: "community-south", memberIds: ["claude-a"] }]),
     ];
 
     const config = loadConfig({
@@ -149,17 +156,22 @@ export class GateAOfflineHarness {
     this.registry = new CitizenProviderRegistry({
       runId: this.runId,
       assignments: this.assignments,
+      gate: this.gate,
       experiment: {
         maxConcurrency: options.maxConcurrency ?? 4,
         maxRequestsPerRun: options.maxRequestsPerRun ?? 100,
         spendAllowanceUsd: options.spendAllowanceUsd ?? 1.0,
       },
-      resolveSecret: (ref) => {
+      resolveSecret: options.resolveSecret ?? ((ref) => {
         if (ref.env.includes("CLAUDE")) {
-          return "sk-ant-api03-offline-claude-synthetic-key";
+          return ref.env.includes("CLAUDE_B") || ref.env.endsWith("_B")
+            ? "sk-ant-api03-offline-claude-synthetic-key-b"
+            : "sk-ant-api03-offline-claude-synthetic-key";
         }
-        return "sk-proj-offline-openai-synthetic-key";
-      },
+        return ref.env.includes("GPT_B") || ref.env.endsWith("_B")
+          ? "sk-proj-offline-openai-synthetic-key-b"
+          : "sk-proj-offline-openai-synthetic-key";
+      }),
       allowPaidRequests: true,
       retryBaseDelayMs: options.retryBaseDelayMs ?? 0,
       fetchImpl: this.openaiTransport.fetchImpl,

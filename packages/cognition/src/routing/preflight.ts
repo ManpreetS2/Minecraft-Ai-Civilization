@@ -1,8 +1,14 @@
 import { z } from "zod";
 import { CLAUDE_ALLOWED_MODELS, hasCloudModelPrice, OPENAI_ALLOWED_MODELS } from "../cloud-prices.js";
 import type { CognitionPrompt } from "../schema.js";
-import type { CitizenAssignment, CitizenProviderRegistry, CredentialRef } from "./citizen-registry.js";
-import { isClaudeApiKeyFormat } from "./paid-request-gate.js";
+import type { CitizenAssignment, CitizenProviderRegistry, CitizenSessionStore, CredentialRef } from "./citizen-registry.js";
+import {
+  isClaudeApiKeyFormat,
+  isOpenAiApiKeyFormat,
+  PaidRequestGate,
+  PAID_RUN_APPROVAL_ENV,
+  type PaidRequestApproval,
+} from "./paid-request-gate.js";
 
 const fallbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
@@ -148,4 +154,373 @@ export async function runLiveSmoke(args: {
     citizens,
     accounting: args.registry.accounting(),
   };
+}
+
+export type ProviderPreflightOptions = {
+  runId?: string;
+  assignments?: readonly CitizenAssignment[];
+  resolveSecret?: (ref: CredentialRef) => string | undefined;
+  approval?: PaidRequestApproval;
+  env?: Record<string, string | undefined>;
+  sessionStore?: CitizenSessionStore;
+  maxRequestsPerRun?: number;
+  spendAllowanceUsd?: number;
+  maxConcurrency?: number;
+  allowPaidRequests?: boolean;
+  hasClaudeTransport?: boolean;
+  now?: () => Date;
+  syntheticFixtures?: boolean;
+  fakeLive?: boolean;
+};
+
+export type ProviderPreflightReport = {
+  sourceSha?: string;
+  provenance?: string;
+  isGitVerified?: boolean;
+  ready: boolean;
+  verdict: "READY" | "BLOCKED" | "NOT_APPROVED" | "NOT_READY";
+  environment: "offline_simulated";
+  disclaimer: string;
+  syntheticFixtures?: boolean;
+  mode?: string;
+  dryRun?: boolean;
+  citizens: Array<{
+    citizenId: string;
+    citizenName: string;
+    family: string;
+    model: string;
+    credentialEnv: string;
+    credentialPresent: boolean;
+    credentialFormatValid: boolean;
+    hasConfiguredPrice: boolean;
+  }>;
+  gate: {
+    approved: boolean;
+    approvalPresent: boolean;
+    runIdMatches: boolean;
+    expired: boolean;
+    maxRequests: number;
+    refusalReason?: string;
+  };
+  budgets: {
+    budgetPresent: boolean;
+    persistentStoreConfigured: boolean;
+    spendAllowanceUsd?: number;
+    maxRequestsPerRun?: number;
+    maxConcurrency?: number;
+  };
+  revocation: {
+    revocationFunctional: boolean;
+  };
+  problems: string[];
+};
+
+export function validateProviderReadinessPreflight(
+  options: ProviderPreflightOptions = {},
+): ProviderPreflightReport {
+  const problems: string[] = [];
+  const assignments = options.assignments ?? [];
+  const env = options.env ?? process.env;
+  const resolveSecret = options.resolveSecret ?? ((ref) => env[ref.env]);
+  const now = options.now ?? (() => new Date());
+  const runId = options.runId ?? options.approval?.runId ?? "unspecified-run";
+
+  const isFakeLive = Boolean(options.fakeLive || options.syntheticFixtures);
+  // 1. Citizen separation & configuration
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const seenEnv = new Set<string>();
+  let gptCount = 0;
+  let claudeCount = 0;
+
+  if (assignments.length < 2) {
+    problems.push("The configuration must define at least two distinct citizens");
+  }
+
+  const citizens = assignments.map((assignment) => {
+    const { citizenId, citizenName, family, model, credential } = assignment;
+    if (seenIds.has(citizenId)) problems.push(`${citizenId}: duplicate citizen ID`);
+    seenIds.add(citizenId);
+
+    if (seenNames.has(citizenName)) problems.push(`${citizenName}: duplicate citizen name`);
+    seenNames.add(citizenName);
+
+    const isEnvNameValid = typeof credential?.env === "string" && /^[A-Z][A-Z0-9_]*$/.test(credential.env);
+    const envLabel = isEnvNameValid ? credential.env : "<invalid_env_name>";
+    if (!isEnvNameValid) {
+      problems.push(`${citizenId}: credential variable name is malformed (must match ^[A-Z][A-Z0-9_]*$)`);
+    } else if (seenEnv.has(credential.env)) {
+      problems.push(`${citizenId}: shares credential environment variable ${credential.env} with another citizen`);
+    }
+    if (isEnvNameValid) seenEnv.add(credential.env);
+
+    if (
+      typeof assignment.timeoutMs !== "number" ||
+      !Number.isSafeInteger(assignment.timeoutMs) ||
+      assignment.timeoutMs < 1000 ||
+      assignment.timeoutMs > 120_000
+    ) {
+      problems.push(`${citizenId}: timeoutMs must be an integer between 1,000 and 120,000 ms`);
+    }
+    if (
+      typeof assignment.maxRetries !== "number" ||
+      !Number.isSafeInteger(assignment.maxRetries) ||
+      assignment.maxRetries < 0 ||
+      assignment.maxRetries > 5
+    ) {
+      problems.push(`${citizenId}: maxRetries must be an integer between 0 and 5`);
+    }
+    if (
+      typeof assignment.maxInputTokens !== "number" ||
+      !Number.isSafeInteger(assignment.maxInputTokens) ||
+      assignment.maxInputTokens <= 0 ||
+      assignment.maxInputTokens > 272_000
+    ) {
+      problems.push(`${citizenId}: maxInputTokens must be a positive integer <= 272,000`);
+    }
+    if (
+      typeof assignment.maxOutputTokens !== "number" ||
+      !Number.isSafeInteger(assignment.maxOutputTokens) ||
+      assignment.maxOutputTokens <= 0 ||
+      assignment.maxOutputTokens > 16_000
+    ) {
+      problems.push(`${citizenId}: maxOutputTokens must be a positive integer <= 16,000`);
+    }
+
+    if (family === "gpt") gptCount += 1;
+    if (family === "claude") claudeCount += 1;
+
+    const allowed = family === "gpt" ? OPENAI_ALLOWED_MODELS : CLAUDE_ALLOWED_MODELS;
+    const isModelAllowed = (allowed as readonly string[]).includes(model);
+    if (!isModelAllowed) {
+      problems.push(`${citizenId}: '${model}' is not an allowed ${family} model`);
+    }
+
+    const hasPrice = hasCloudModelPrice(model);
+    if (!hasPrice) {
+      problems.push(`${citizenId}: no configured price for '${model}'`);
+    }
+
+    if (model === "gpt-6-luna" && !assignment.effort) {
+      problems.push(`${citizenId}: gpt-6-luna requires an explicit reasoning effort`);
+    }
+
+    // Secret validation (strictly format/presence only; value is NEVER logged or added to problem strings)
+    const secret = isEnvNameValid ? resolveSecret(credential) : undefined;
+    const credentialPresent = Boolean(secret?.trim());
+    let credentialFormatValid = false;
+
+    if (!credentialPresent) {
+      problems.push(`${citizenId}: credential ${envLabel} is not set`);
+    } else {
+      const isKeySynthetic = Boolean(secret && /synthetic/i.test(secret));
+      if (isKeySynthetic && !isFakeLive) {
+        problems.push(`${citizenId}: credential ${envLabel} is synthetic and cannot authorize real paid network dispatch`);
+        credentialFormatValid = false;
+      } else if (family === "gpt") {
+        credentialFormatValid = isOpenAiApiKeyFormat(secret);
+        if (!credentialFormatValid) {
+          problems.push(`${citizenId}: credential ${envLabel} does not match required OpenAI Platform API key format`);
+        }
+      } else if (family === "claude") {
+        credentialFormatValid = isClaudeApiKeyFormat(secret);
+        if (!credentialFormatValid) {
+          problems.push(`${citizenId}: credential ${envLabel} does not match required Claude Console API key format`);
+        }
+      }
+    }
+
+    return {
+      citizenId,
+      citizenName,
+      family,
+      model,
+      credentialEnv: isEnvNameValid ? credential.env : "<invalid>",
+      credentialPresent,
+      credentialFormatValid,
+      hasConfiguredPrice: hasPrice,
+    };
+  });
+
+  if (assignments.length >= 2 && (gptCount === 0 || claudeCount === 0)) {
+    problems.push("Preflight requires at least one GPT and one Claude citizen for separate dual-family validation");
+  }
+
+  // 2. Run Approval & Gate checks
+  let gateApproved = false;
+  let gateRefusal: string | undefined;
+  let runIdMatches = false;
+  let expired = false;
+  let maxRequests = 0;
+
+  if (!options.approval) {
+    gateApproved = false;
+    gateRefusal = "paid requests are not approved";
+    problems.push("Run approval is absent by default (paid requests require explicit owner authorization via PaidRequestApproval)");
+  } else {
+    maxRequests = options.approval.maxRequests;
+    runIdMatches = env[PAID_RUN_APPROVAL_ENV] === options.approval.runId && options.approval.runId === runId;
+    const expMs = Date.parse(options.approval.expiresAt);
+    expired = Number.isFinite(expMs) ? now().getTime() >= expMs : true;
+
+    const gate = PaidRequestGate.fromApproval(options.approval, { env, now });
+    gateRefusal = gate.refusal();
+    gateApproved = gateRefusal === undefined;
+    if (gateRefusal) {
+      problems.push(`Approval gate refusal: ${gateRefusal}`);
+    }
+  }
+
+  // 3. Budget and persistence checks
+  const spendAllowance = options.spendAllowanceUsd;
+  const maxRequestsRun = options.maxRequestsPerRun;
+  const isSpendValid =
+    typeof spendAllowance === "number" &&
+    Number.isFinite(spendAllowance) &&
+    spendAllowance > 0 &&
+    spendAllowance <= 10_000;
+  const isMaxRequestsValid =
+    typeof maxRequestsRun === "number" &&
+    Number.isSafeInteger(maxRequestsRun) &&
+    maxRequestsRun > 0 &&
+    maxRequestsRun <= 10_000;
+
+  if (!isSpendValid || !isMaxRequestsValid) {
+    problems.push(
+      "Budget ceiling missing or invalid: spendAllowanceUsd must be a finite positive number <= 10,000 and maxRequestsPerRun must be a positive integer <= 10,000",
+    );
+  }
+
+  if (options.approval && isMaxRequestsValid) {
+    if (maxRequestsRun > options.approval.maxRequests) {
+      problems.push(
+        `maxRequestsPerRun (${maxRequestsRun}) exceeds approved request ceiling (${options.approval.maxRequests})`,
+      );
+    }
+  }
+
+  const budgetPresent = isSpendValid && isMaxRequestsValid;
+
+  const persistentStoreConfigured = options.sessionStore !== undefined;
+  if (!persistentStoreConfigured) {
+    problems.push("Session store missing: a persistent CitizenSessionStore must be configured for budget continuity");
+  }
+
+  // 4. Emergency Revocation Drill
+  let revocationFunctional = false;
+  try {
+    const drillApproval: PaidRequestApproval = options.approval ?? {
+      ownerApprovalReference: "PREFLIGHT-DRILL-AUTH",
+      runId,
+      maxRequests: 10,
+      expiresAt: new Date(now().getTime() + 60_000).toISOString(),
+    };
+    const drillGate = PaidRequestGate.fromApproval(drillApproval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: drillApproval.runId },
+      now,
+    });
+    drillGate.revoke("preflight verification drill");
+    revocationFunctional =
+      drillGate.refusal()?.includes("paid request approval was revoked") === true &&
+      drillGate.signal.aborted;
+  } catch {
+    revocationFunctional = false;
+  }
+
+  if (!revocationFunctional) {
+    problems.push("Emergency revocation drill failed: gate.revoke() did not cleanly abort and refuse requests");
+  }
+
+  if (isFakeLive) {
+    problems.push("--fake-live uses synthetic fixtures only; it cannot authorize real paid network dispatch");
+  }
+
+  const verdict: "READY" | "BLOCKED" | "NOT_APPROVED" | "NOT_READY" =
+    isFakeLive
+      ? "NOT_READY"
+      : problems.length === 0
+        ? "READY"
+        : !options.approval
+          ? "NOT_APPROVED"
+          : "BLOCKED";
+
+  const ready = !isFakeLive && problems.length === 0 && gateApproved;
+
+  return {
+    ready,
+    verdict,
+    environment: "offline_simulated",
+    ...(isFakeLive ? { syntheticFixtures: true, mode: "offline-simulated", dryRun: true } : {}),
+    disclaimer:
+      "This report assesses offline provider configuration readiness. Offline simulated readiness does NOT demonstrate or claim a completed live Paper Minecraft trial.",
+    citizens,
+    gate: {
+      approved: gateApproved,
+      approvalPresent: Boolean(options.approval),
+      runIdMatches,
+      expired,
+      maxRequests,
+      refusalReason: gateRefusal,
+    },
+    budgets: {
+      budgetPresent,
+      persistentStoreConfigured,
+      spendAllowanceUsd: options.spendAllowanceUsd,
+      maxRequestsPerRun: options.maxRequestsPerRun,
+      maxConcurrency: options.maxConcurrency,
+    },
+    revocation: {
+      revocationFunctional,
+    },
+    problems,
+  };
+}
+
+export function formatProviderPreflightReport(report: ProviderPreflightReport): string {
+  const lines: string[] = [
+    "==================================================================",
+    " Provider Readiness Offline Preflight Assessment",
+    ` Verdict:     ${report.verdict} (${report.ready ? "READY FOR TRIAL" : "NOT READY"})`,
+    ` Environment: ${report.environment} (Offline verification)`,
+    "==================================================================",
+    "",
+    `> Notice: ${report.disclaimer}`,
+    "",
+    "--- Citizen & Transport Configuration ---",
+  ];
+
+  for (const c of report.citizens) {
+    lines.push(
+      ` [${c.credentialFormatValid && c.hasConfiguredPrice ? "PASS" : "FAIL"}] ${c.citizenId} (${c.citizenName}): ` +
+        `Family=${c.family}, Model=${c.model}, Env=${c.credentialEnv}, ` +
+        `CredPresent=${c.credentialPresent}, FormatValid=${c.credentialFormatValid}, Priced=${c.hasConfiguredPrice}`,
+    );
+  }
+
+  lines.push(
+    "",
+    "--- Owner Approval & Gate ---",
+    ` Approval Present: ${report.gate.approvalPresent}`,
+    ` Run ID Match:     ${report.gate.runIdMatches}`,
+    ` Expired:          ${report.gate.expired}`,
+    ` Request Ceiling:  ${report.gate.maxRequests}`,
+    ` Gate Refusal:     ${report.gate.refusalReason ?? "none (approved)"}`,
+    "",
+    "--- Budget & Session Persistence ---",
+    ` Ceilings Present: ${report.budgets.budgetPresent} (Spend=$${report.budgets.spendAllowanceUsd ?? "none"}, MaxReqs=${report.budgets.maxRequestsPerRun ?? "none"})`,
+    ` Persistent Store: ${report.budgets.persistentStoreConfigured}`,
+    "",
+    "--- Emergency Stop Revocation Drill ---",
+    ` Revocation Functional: ${report.revocation.revocationFunctional}`,
+  );
+
+  if (report.problems.length > 0) {
+    lines.push("", "--- Detected Configuration Issues ---");
+    for (const p of report.problems) {
+      lines.push(` - ${p}`);
+    }
+  }
+
+  lines.push("", "==================================================================");
+  return lines.join("\n");
 }

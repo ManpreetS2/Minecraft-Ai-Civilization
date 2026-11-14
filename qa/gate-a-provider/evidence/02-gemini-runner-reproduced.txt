@@ -1,0 +1,40 @@
+==================================================================
+ Gate A Provider Readiness Offline Verification Suite
+ Source SHA: 72a5a6671601136c807e39433e618ebecfc7552d
+ Timestamp:  2026-11-09T21:05:56.936Z
+==================================================================
+
+--- Section 3: Proving Independent Model Decisions ---
+(node:31847) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ [PASS] SEC3-01: GPT routes only to OpenAI adapter (3223ms)
+ [PASS] SEC3-02: Claude routes only to Anthropic adapter (3041ms)
+ [PASS] SEC3-03: Separate authorized world knowledge and memories (3123ms)
+ [PASS] SEC3-04: Private messages cannot leak between citizens (3044ms)
+ [PASS] SEC3-05: Decisions independently recorded with correct provider provenance (3050ms)
+ [PASS] SEC3-06: A delayed GPT response cannot affect Claude (3052ms)
+ [PASS] SEC3-07: A delayed Claude response cannot affect GPT (3060ms)
+ [PASS] SEC3-08: Restart preserves memory without copying another citizen's session (6089ms)
+ [PASS] SEC3-09: Citizen death or shutdown rejects stale model responses (3165ms)
+ [PASS] SEC3-10: Successive decision cycles without swapping identities (3108ms)
+
+--- Section 4: Verifying Budgets and Failure Handling ---
+ [PASS] SEC4-01: Concurrency limits (3071ms)
+ [PASS] SEC4-02: Request counts (3089ms)
+ [PASS] SEC4-03: Token accounting (3044ms)
+ [PASS] SEC4-04: Estimated versus confirmed charges (3037ms)
+ [PASS] SEC4-05: Unknown usage (3036ms)
+ [PASS] SEC4-06: Retry accounting (3035ms)
+ [PASS] SEC4-07: Timeouts (3115ms)
+ [PASS] SEC4-08: Rate limits (4018ms)
+ [PASS] SEC4-09: Provider outages (3035ms)
+ [PASS] SEC4-10: Cancellation during retries (3119ms)
+ [PASS] SEC4-11: Budget exhaustion & Fallback honesty (3065ms)
+
+==================================================================
+ Total Scenarios: 24
+ Verified Offline: 21 PASS, 0 FAIL
+ Unverified Live:  3 NOT PROVEN (Requires live authorization)
+==================================================================
+
+Wrote JSON report to <scratch>/wt/gate/experiments/gate-a-provider-readiness/reports/gate-a-readiness-report.json

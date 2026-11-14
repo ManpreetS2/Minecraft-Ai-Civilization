@@ -10,6 +10,7 @@ export type CloudModelPrice = {
 
 /** Explicit allowlist of models the OpenAI adapter may call. */
 export const OPENAI_ALLOWED_MODELS = [
+  "gpt-6-luna",
   "gpt-4o-mini",
   "gpt-4o-mini-2024-07-18",
   "gpt-4o",
@@ -21,6 +22,7 @@ export const OPENAI_ALLOWED_MODELS = [
 export type OpenAiAllowedModel = (typeof OPENAI_ALLOWED_MODELS)[number];
 
 export const OPENAI_MODEL_PRICES: Record<string, CloudModelPrice> = {
+  "gpt-6-luna": { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.5 },
   "gpt-4o-mini": { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.6 },
   "gpt-4o-mini-2024-07-18": { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.6 },
   "gpt-4o": { inputPerMillionUsd: 2.5, outputPerMillionUsd: 10 },

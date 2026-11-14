@@ -3,6 +3,7 @@ import { boundCloudAttemptCostUsd, hasCloudModelPrice, isAllowedClaudeModel } fr
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
 import { GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
+import type { PaidRequestGate } from "./paid-request-gate.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
 import { extractJson, validateDecisionForLogging } from "../schema.js";
@@ -40,6 +41,8 @@ export type ClaudeMessagesResponse = {
 export type ClaudeMessagesTransport = {
   /** Set by a transport that can spend money. A registry refuses it unless paid requests were enabled. */
   paid?: boolean;
+  /** When true, this transport owns and consumes attempts directly at its network boundary. */
+  ownsGate?: boolean;
   create(request: ClaudeMessagesRequest, options: { signal: AbortSignal }): Promise<ClaudeMessagesResponse>;
 };
 
@@ -106,6 +109,8 @@ export type ClaudeMessagesConfig = {
   effort?: ClaudeEffort;
   budget: CloudBudget;
   ledger?: CloudDecisionLedger;
+  /** Optional owner approval gate for unified emergency stop and spending control. */
+  gate?: PaidRequestGate;
 };
 
 /**
@@ -239,10 +244,33 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     const settlement: Settlement = { unverifiedHoldUsd: 0 };
     const deadlineMs = startedMs + timeoutMs;
 
+    const abortOnRevoke = () => controller.abort(this.config.gate?.signal.reason);
+    if (this.config.gate) {
+      if (this.config.gate.signal.aborted) {
+        controller.abort(this.config.gate.signal.reason);
+      } else {
+        this.config.gate.signal.addEventListener("abort", abortOnRevoke, { once: true });
+      }
+    }
+
     try {
       for (let attempt = 1; ; attempt += 1) {
         let attemptSent = false;
         try {
+          if (this.config.gate) {
+            const refusal = this.config.transport.ownsGate
+              ? (this.config.gate.refusal() ? this.config.gate.take() : undefined)
+              : this.config.gate.take();
+            if (refusal) {
+              throw new ClaudeTransportError({
+                outcome: "not_sent",
+                safeMessage: `Claude request not sent: ${refusal}`,
+              });
+            }
+          }
+          if (!this.config.gate && this.config.transport.paid && !this.config.transport.ownsGate) {
+            throw new Error("A PaidRequestGate is required for paid Claude requests");
+          }
           if (controller.signal.aborted || this.closed) throw new Error("Claude request cancelled");
           attemptSent = true;
           const response = await this.sendOnce(request, controller.signal, admission.reservationId, settlement);
@@ -277,10 +305,25 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           await abortableDelay(waitMs!, controller.signal);
           // The retry is charged only once it is about to go out, so a cancellation during the wait costs nothing.
           if (controller.signal.aborted || this.closed) giveUp("Claude request cancelled", new Error("Claude request cancelled"));
+          if (this.config.gate) {
+            const gateRefusal = this.config.gate.refusal();
+            if (gateRefusal) {
+              giveUp(`Claude retry not sent: ${gateRefusal}`, new ClaudeTransportError({
+                outcome: "not_sent",
+                safeMessage: `Claude retry not sent: ${gateRefusal}`,
+              }));
+            }
+          }
+          if (!this.config.gate && this.config.transport.paid && !this.config.transport.ownsGate) {
+            giveUp("A PaidRequestGate is required for paid Claude requests", new Error("A PaidRequestGate is required for paid Claude requests"));
+          }
           if (!this.config.budget.tryChargeRetry()) giveUp(message, asError);
         }
       }
     } finally {
+      if (this.config.gate) {
+        this.config.gate.signal.removeEventListener("abort", abortOnRevoke);
+      }
       clearTimeout(timer);
       this.inflight.delete(controller);
     }

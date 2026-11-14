@@ -79,10 +79,10 @@ Specifically, this document distinguishes official programmatic developer API ac
 ## 4. Evidence-Based Recommendation for Live 1v1 Trial
 
 ### 4.1 Recommended Model Pairing
-For the authorized, controlled live 1v1 trial, we recommend pairing the two lightweight, high-performance survival models:
-1. **OpenAI Citizen (`gpt-a`):** `gpt-4o-mini`
-   - Input List Price: $0.15 per 1,000,000 tokens ($0.00015 / 1K).
-   - Output List Price: $0.60 per 1,000,000 tokens ($0.00060 / 1K).
+For the authorized, controlled live 1v1 trial, we recommend pairing lightweight, high-performance survival models:
+1. **OpenAI Citizen (`gpt-a`):** `gpt-6-luna` (or legacy `gpt-4o-mini`)
+   - `gpt-6-luna`: Input List Price $0.10 / 1M tokens ($0.00010 / 1K), Output List Price $0.50 / 1M tokens ($0.00050 / 1K). Reasoning tokens accounted inside `max_output_tokens`.
+   - *Deprecation Notice:* `gpt-4o-mini` is scheduled for retirement on January 14, 2027. `gpt-6-luna` is the recommended reasoning successor.
 2. **Claude Citizen (`claude-a`):** `claude-haiku-5-5`
    - Input List Price: $0.10 per 1,000,000 tokens ($0.00010 / 1K).
    - Output List Price: $0.50 per 1,000,000 tokens ($0.00050 / 1K).

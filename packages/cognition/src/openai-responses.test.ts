@@ -31,7 +31,11 @@ function okResponse(goal = "gather_food") {
 }
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  const payload =
+    status === 200 && typeof body === "object" && body !== null && !("model" in body)
+      ? { model: "gpt-4o-mini", ...(body as Record<string, unknown>) }
+      : body;
+  return new Response(JSON.stringify(payload), {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -307,7 +311,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
 
   it("rejects unknown models before billing", () => {
     expect(() =>
-      assertOpenAiConfig({ apiKey: "sk-x", model: "totally-unknown-model", baseUrl: "https://api.openai.com/v1" }),
+      assertOpenAiConfig({ apiKey: "sk-test-key", model: "totally-unknown-model", baseUrl: "https://api.openai.com/v1" }),
     ).toThrow(/Unsupported OpenAI model/);
   });
 });

@@ -1,0 +1,73 @@
+# Counts at M4 head f1a213075c41e502954106b755211aa0c9e34c01 (node v22.12.0, pnpm 10.16.0, darwin)
+## q98
+ Test Files  3 passed (3)
+      Tests  36 passed (36)
+## q117
+ Test Files  2 passed (2)
+      Tests  42 passed (42)
+## qcit
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+## qps
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+## exp
+ Test Files  3 passed (3)
+      Tests  30 passed (30)
+## testai
+ Test Files  20 passed (20)
+      Tests  524 passed (524)
+## testsec
+ Test Files  21 passed (21)
+      Tests  358 passed (358)
+## root
+ Test Files  1 failed | 216 passed (217)
+      Tests  1 failed | 2565 passed | 1 skipped (2567)
+## qprov
+ Test Files  3 failed | 2 passed (5)
+      Tests  8 failed | 113 passed (121)
+
+## typecheck/lint (stack, before adding QA files)
+out2/typecheck.txt:exit=0
+out2/lint.txt:exit=0
+
+# Handoff section 7 commands run verbatim
+## step1-typecheck
+exit=0 (final tree)
+## step10-qa117
+   ✓ zero network, default deny, fake-live > N1 the default (no approval, no credentials in the environment) exits 1, is NOT_APPROVED, and makes zero network or DNS attempts  783ms
+   ✓ wrong models and malformed input fail closed > M6 --config pointing at a missing or corrupt file exits 2 without a stack that contains the file contents  653ms
+   ✓ what the rehearsal does > H1 CONTROL: it runs through the repository CLI with zero network attempts, exits 0, and reports 9 PASS phases  32320ms
+## step11-citizens
+      Tests  14 passed (14)
+## step2-lint (re-run on final tree incl. the QA files)
+exit=0
+## step3-build
+## step4-regress-hardening
+      Tests  47 passed (47)
+## step5-preflight-unit
+      Tests  36 passed (36)
+## step6-rehearsal-suite
+      Tests  9 passed (9)
+## step7a
+ Verdict:     NOT_APPROVED (NOT READY)
+ ELIFECYCLE  Command failed with exit code 1.
+## step7b
+ Verdict:     NOT_READY (NOT READY)
+ ELIFECYCLE  Command failed with exit code 1.
+## step8
+Verdict:      PASS
+ Passed:        9
+## step9-qa98
+      Tests  32 passed (32)
+
+# Full-repo 'pnpm test' per stack member
+## m1 84a293cd4b3927136c36f547e375d19af93f2e23
+ Test Files  15 failed | 202 passed (217)
+      Tests  170 failed | 2386 passed | 1 skipped (2557)
+## m2 8d9a99e12861d07b41c135971eeafa69c7f14d60
+ Test Files  15 failed | 202 passed (217)
+      Tests  170 failed | 2386 passed | 1 skipped (2557)
+## m3 94d3db12727c0d9e5b9d8f2b39954fcc63f1dc77
+ Test Files  4 failed | 213 passed (217)
+      Tests  6 failed | 2560 passed | 1 skipped (2567)

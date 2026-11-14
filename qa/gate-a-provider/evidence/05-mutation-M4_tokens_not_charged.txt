@@ -1,0 +1,125 @@
+
+ RUN  v3.2.7 <scratch>/wt/gate
+
+(node:77848) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ❯ qa/gate-a-provider/test/accounting-retry-fallback.test.ts (45 tests | 5 failed) 140455ms
+   × per-call token, request and price accounting > 20 interleaved concurrent decisions: every citizen total equals the independently recomputed sum, and experiment == sum of citizens 3668ms
+     → expected +0 to be close to 0.00043874999999999996, received difference is 0.00043874999999999996, but expected 5e-9
+   ✓ per-call token, request and price accounting > both citizens are genuinely IN FLIGHT at the same time (gate.inFlight === 2) and finish independently  3042ms
+   ✓ per-call token, request and price accounting > a slow GPT reply does not delay Claude's completed decision (measured)  3043ms
+   ✓ per-call token, request and price accounting > per-citizen limits are independent: GPT exhausting ITS OWN request/spend cap does not stop Claude  3105ms
+   ✓ per-call token, request and price accounting > a refused admission (concurrency) consumes no request and reserves nothing  3042ms
+   × per-call token, request and price accounting > Claude cache-token usage is charged at least at its real rate (cache write 1.25x input, cache read >= 1x here) 3040ms
+     → expected 0 to be greater than or equal to 0.00025199999899999995
+   ✓ per-call token, request and price accounting > [LATENT, config-dependent] Haiku's price rises 5x above a 100K-token prompt, but a citizen may be configured with maxInputTokens above 100K  3045ms
+   ✓ billable attempts and unknown usage (both families) > gpt: usage object missing -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3076ms
+   ✓ billable attempts and unknown usage (both families) > gpt: negative token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3069ms
+   ✓ billable attempts and unknown usage (both families) > gpt: fractional token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3073ms
+   ✓ billable attempts and unknown usage (both families) > gpt: string token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3072ms
+   ✓ billable attempts and unknown usage (both families) > gpt: 200 with an unreadable (non-JSON) body -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3070ms
+   ✓ billable attempts and unknown usage (both families) > claude: usage object missing -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3062ms
+   ✓ billable attempts and unknown usage (both families) > claude: negative token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3060ms
+   ✓ billable attempts and unknown usage (both families) > claude: fractional token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3060ms
+   ✓ billable attempts and unknown usage (both families) > claude: string token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3059ms
+   ✓ billable attempts and unknown usage (both families) > claude: 200 with an unreadable (non-JSON) body -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3061ms
+   ✓ billable attempts and unknown usage (both families) > claude: wrong response model (silent provider/model swap) -> fail-closed with a hold  3039ms
+   ✓ billable attempts and unknown usage (both families) > claude: non-standard service tier / speed in usage -> fail-closed (price table would not apply)  3041ms
+   × billable attempts and unknown usage (both families) > gpt: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage 3047ms
+     → expected +0 to be close to 0.00005535, received difference is 0.00005535, but expected 5e-10
+   × billable attempts and unknown usage (both families) > claude: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage 3035ms
+     → expected +0 to be close to 0.000038100000000000005, received difference is 0.000038100000000000005, but expected 5e-10
+   × billable attempts and unknown usage (both families) > claude: stop_reason 'refusal' and 'max_tokens' replies are billed (usage known) and applied as failures, not decisions 3037ms
+     → expected +0 to be close to 0.000522, received difference is 0.000522, but expected 5e-10
+   ✓ billable attempts and unknown usage (both families) > a wire-accurate Responses body WITHOUT the SDK-only `output_text` field decodes (reads output[].content[])  3034ms
+   ✓ billable attempts and unknown usage (both families) > a wire-accurate Messages body with an adaptive-thinking block BEFORE the text block decodes  3036ms
+   ✓ retry and timeout boundaries > gpt: 5xx is retried exactly maxRetries times; every attempt is counted and each failed 5xx is a HOLD  3035ms
+   ✓ retry and timeout boundaries > gpt: maxRequestsPerRun is enforced MID-decision: the retry that would exceed it is never sent  3037ms
+   ✓ retry and timeout boundaries > gpt: a retry-after longer than the remaining deadline is NOT waited for or retried  3033ms
+   ✓ retry and timeout boundaries > gpt: a hang is cut off at ~timeoutMs, ONE attempt, hold kept, and retries share the same deadline  3265ms
+   ✓ retry and timeout boundaries > gpt: 503 then a hang: the whole decision (both attempts) still ends at the single deadline  3434ms
+   ✓ retry and timeout boundaries > gpt: 400 (request rejected) is not retried and is not held as billable  3034ms
+   ✓ retry and timeout boundaries > gpt: an error body that echoes the API key / private memory never reaches events or evidence  3041ms
+   ✓ retry and timeout boundaries > claude: 5xx is retried exactly maxRetries times; every attempt is counted and each failed 5xx is a HOLD  3035ms
+   ✓ retry and timeout boundaries > claude: maxRequestsPerRun is enforced MID-decision: the retry that would exceed it is never sent  3046ms
+   ✓ retry and timeout boundaries > claude: a retry-after longer than the remaining deadline is NOT waited for or retried  3039ms
+   ✓ retry and timeout boundaries > claude: a hang is cut off at ~timeoutMs, ONE attempt, hold kept, and retries share the same deadline  3328ms
+   ✓ retry and timeout boundaries > claude: 503 then a hang: the whole decision (both attempts) still ends at the single deadline  3449ms
+   ✓ retry and timeout boundaries > claude: 400 (request rejected) is not retried and is not held as billable  3079ms
+   ✓ retry and timeout boundaries > claude: an error body that echoes the API key / private memory never reaches events or evidence  3107ms
+   ✓ retry and timeout boundaries > 429 with retry-after retries once and the first attempt is NOT held (the request was not processed)  4084ms
+   ✓ attribution of heuristic fallbacks > the REGISTRY evidence labels a heuristic fallback as heuristic, family kept, with no tokens or cost attached to it  3061ms
+   ✓ attribution of heuristic fallbacks > [DEFECT FALLBACK-ATTRIBUTION-1] the PERSISTED LLMDecisionMade event must not name a paid provider for a heuristic decision  3143ms
+   ✓ attribution of heuristic fallbacks > [CHARACTERISATION of FALLBACK-ATTRIBUTION-1] with ZERO provider requests sent, the stored decisions are labelled with the paid providers  3119ms
+   ✓ attribution of heuristic fallbacks > a fallback decision does not increment the paid session's decision count or consume any request  3061ms
+   ✓ attribution of heuristic fallbacks > no cross-family fallback ever: GPT refused for budget never reaches Claude's transport (and vice versa)  3057ms
+   ✓ attribution of heuristic fallbacks > a transport failure (5xx) with a heuristic fallback configured is NOT silently replaced by the heuristic  3045ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > 20 interleaved concurrent decisions: every citizen total equals the independently recomputed sum, and experiment == sum of citizens
+AssertionError: expected +0 to be close to 0.00043874999999999996, received difference is 0.00043874999999999996, but expected 5e-9
+ ❯ qa/gate-a-provider/test/accounting-retry-fallback.test.ts:26:33
+     24|     expect(c.inputTokens).toBe(cUse.reduce((s, u) => s + u[0], 0));
+     25|     expect(c.outputTokens).toBe(cUse.reduce((s, u) => s + u[1], 0));
+     26|     expect(g.estimatedSpendUsd).toBeCloseTo(gUse.reduce((s, u) => s + …
+       |                                 ^
+     27|     expect(c.estimatedSpendUsd).toBeCloseTo(cUse.reduce((s, u) => s + …
+     28|     expect(acc.experiment.requestsUsed).toBe(g.requests + c.requests);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  qa/gate-a-provider/test/accounting-retry-fallback.test.ts > per-call token, request and price accounting > Claude cache-token usage is charged at least at its real rate (cache write 1.25x input, cache read >= 1x here)
+AssertionError: expected 0 to be greater than or equal to 0.00025199999899999995
+ ❯ qa/gate-a-provider/test/accounting-retry-fallback.test.ts:101:33
+     99|     const a = h.registry.accounting().citizens["claude-a"]!;
+    100|     const trueCost = 1000 * HAIKU_55.in + 800 * HAIKU_55.in * 1.25 + 2…
+    101|     expect(a.estimatedSpendUsd).toBeGreaterThanOrEqual(trueCost - 1e-1…
+       |                                 ^
+    102|     expect(a.estimatedSpendUsd).toBeLessThan(trueCost * 1.5); // and s…
+    103|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > gpt: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage
+AssertionError: expected +0 to be close to 0.00005535, received difference is 0.00005535, but expected 5e-10
+ ❯ qa/gate-a-provider/test/accounting-retry-fallback.test.ts:170:35
+    168|       const a = h.registry.accounting().citizens[ID[f]]!;
+    169|       expect(a.inputTokens).toBe(321);
+    170|       expect(a.estimatedSpendUsd).toBeCloseTo(cost(f === "gpt" ? GPT4O…
+       |                                   ^
+    171|       expect(h.getCitizenRuntime(ID[f])!.pendingLlm).toBeUndefined();
+    172|       expect(h.registry.accounting().experiment.closed).toBe(false); /…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage
+AssertionError: expected +0 to be close to 0.000038100000000000005, received difference is 0.000038100000000000005, but expected 5e-10
+ ❯ qa/gate-a-provider/test/accounting-retry-fallback.test.ts:170:35
+    168|       const a = h.registry.accounting().citizens[ID[f]]!;
+    169|       expect(a.inputTokens).toBe(321);
+    170|       expect(a.estimatedSpendUsd).toBeCloseTo(cost(f === "gpt" ? GPT4O…
+       |                                   ^
+    171|       expect(h.getCitizenRuntime(ID[f])!.pendingLlm).toBeUndefined();
+    172|       expect(h.registry.accounting().experiment.closed).toBe(false); /…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  qa/gate-a-provider/test/accounting-retry-fallback.test.ts > billable attempts and unknown usage (both families) > claude: stop_reason 'refusal' and 'max_tokens' replies are billed (usage known) and applied as failures, not decisions
+AssertionError: expected +0 to be close to 0.000522, received difference is 0.000522, but expected 5e-10
+ ❯ qa/gate-a-provider/test/accounting-retry-fallback.test.ts:183:35
+    181|       const a = h.registry.accounting().citizens["claude-a"]!;
+    182|       expect(a.outputTokens).toBe(1024);
+    183|       expect(a.estimatedSpendUsd).toBeCloseTo(cost(HAIKU_55, 100, 1024…
+       |                                   ^
+    184|       expect(h.getCitizenRuntime("claude-a")!.pendingLlm).toBeUndefine…
+    185|       await h.stop();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 40 passed (45)
+   Start at  14:16:19
+   Duration  144.45s (transform 1.79s, setup 121ms, collect 2.87s, tests 140.45s, environment 0ms, prepare 130ms)
+

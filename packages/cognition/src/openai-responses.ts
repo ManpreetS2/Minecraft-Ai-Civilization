@@ -7,6 +7,7 @@ import {
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
 import { formatPrompt } from "./ollama.js";
+import { isOpenAiApiKeyFormat, type PaidRequestGate } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecisionForLogging } from "./schema.js";
 
@@ -23,6 +24,8 @@ export type OpenAiResponsesConfig = {
   maxInputTokens?: number;
   maxOutputTokens: number;
   maxRetries: number;
+  /** Optional reasoning effort for reasoning-capable models (e.g. gpt-6-luna). */
+  effort?: "low" | "medium" | "high";
   /** First wait between attempts when the API gives no Retry-After. It doubles each attempt. Default 500. */
   retryBaseDelayMs?: number;
   /** Longest backoff wait when the API gives no Retry-After. Default 8000. */
@@ -32,6 +35,8 @@ export type OpenAiResponsesConfig = {
   budget: CloudBudget;
   ledger?: CloudDecisionLedger;
   fetchImpl?: FetchLike;
+  /** Optional owner approval gate for unified emergency stop and spending control. */
+  gate?: PaidRequestGate;
   /** Optional run/trigger label for records. */
   defaultTrigger?: string;
 };
@@ -204,6 +209,15 @@ export class OpenAiResponsesProvider implements CognitionProvider {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const deadlineMs = startedMs + timeoutMs;
 
+    const abortOnRevoke = () => controller.abort();
+    if (this.config.gate) {
+      if (this.config.gate.signal.aborted) {
+        controller.abort();
+      } else {
+        this.config.gate.signal.addEventListener("abort", abortOnRevoke, { once: true });
+      }
+    }
+
     let lastStatus: number | undefined;
     let attempt = 0;
     const settlement: RequestSettlement = { unverifiedHoldUsd: 0 };
@@ -213,6 +227,14 @@ export class OpenAiResponsesProvider implements CognitionProvider {
         attempt += 1;
         let attemptSent = false;
         try {
+          if (this.config.gate) {
+            const refusal = this.config.gate.take();
+            if (refusal) {
+              throw new Error(`OpenAI request not sent: ${refusal}`);
+            }
+          } else if (!this.config.fetchImpl) {
+            throw new Error("A PaidRequestGate is required for paid OpenAI requests");
+          }
           if (controller.signal.aborted || this.closed) {
             throw new Error("OpenAI request cancelled");
           }
@@ -292,11 +314,22 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           await abortableDelay(waitMs!, controller.signal);
           // The retry is charged only once it is about to go out, so a cancellation during the wait costs nothing.
           if (controller.signal.aborted || this.closed) giveUp("OpenAI request cancelled", new Error("OpenAI request cancelled"));
+          if (this.config.gate) {
+            const gateRefusal = this.config.gate.refusal();
+            if (gateRefusal) {
+              giveUp(`OpenAI retry not sent: ${gateRefusal}`, new Error(`OpenAI retry not sent: ${gateRefusal}`));
+            }
+          } else if (!this.config.fetchImpl) {
+            giveUp("A PaidRequestGate is required for paid OpenAI requests", new Error("A PaidRequestGate is required for paid OpenAI requests"));
+          }
           if (!this.config.budget.tryChargeRetry()) giveUp(message, error);
         }
       }
       throw new Error("OpenAI retry exhaustion");
     } finally {
+      if (this.config.gate) {
+        this.config.gate.signal.removeEventListener("abort", abortOnRevoke);
+      }
       clearTimeout(timer);
       this.inflight.delete(controller);
     }
@@ -320,7 +353,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
   }
 
   private buildRequestBody(prompt: CognitionPrompt): string {
-    return JSON.stringify({
+    const body: Record<string, unknown> = {
       model: this.config.model,
       store: false,
       // Without this, a project default of flex or priority could change the price of a request the bound assumed.
@@ -344,7 +377,11 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           schema: DECISION_JSON_SCHEMA,
         },
       },
-    });
+    };
+    if (this.config.effort) {
+      body.reasoning = { effort: this.config.effort };
+    }
+    return JSON.stringify(body);
   }
 
   private async requestOnce(requestBody: string, signal: AbortSignal): Promise<Response> {
@@ -399,6 +436,15 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       // Flex bills below and priority above the modeled rate, so the cost of this call cannot be bounded.
       throw closeForUnknownUsage(`response used non-standard service tier '${safeToken(tier) ?? "unrecognized"}'`);
     }
+    const rawReportedModel = (payload as { model?: unknown } | null)?.model;
+    if (typeof rawReportedModel !== "string") {
+      throw closeForUnknownUsage("response had missing or non-string model identity");
+    }
+    const reportedModel = rawReportedModel;
+    const isSameOrSnapshot = isMatchingModelOrDatedSnapshot(this.config.model, reportedModel);
+    if (!isSameOrSnapshot) {
+      throw closeForUnknownUsage(`was served by a different model than requested: '${reportedModel}'`);
+    }
     const usage = readUsage(payload, this.config.model);
     if (usage === "missing") {
       throw closeForUnknownUsage("response had missing token usage");
@@ -441,10 +487,14 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 export function assertOpenAiConfig(
-  config: Pick<OpenAiResponsesConfig, "apiKey" | "model" | "baseUrl" | "customEndpointHost">,
+  config: Pick<OpenAiResponsesConfig, "apiKey" | "model" | "baseUrl" | "customEndpointHost"> & { fetchImpl?: FetchLike },
 ): void {
   if (!config.apiKey || !config.apiKey.trim()) {
     throw new Error("OPENAI_API_KEY is required when cloud OpenAI cognition is enabled");
+  }
+  const isSyntheticOffline = Boolean(config.fetchImpl) && config.apiKey.startsWith("synthetic-");
+  if (!isSyntheticOffline && !isOpenAiApiKeyFormat(config.apiKey)) {
+    throw new Error("OPENAI_API_KEY must be a valid OpenAI Platform API key format (sk-...)");
   }
   if (!isAllowedOpenAiModel(config.model)) {
     throw new Error(`Unsupported OpenAI model '${config.model}' — update allowlist intentionally`);
@@ -532,6 +582,21 @@ export function extractResponsesOutputText(payload: Record<string, unknown>): st
   throw new Error("OpenAI response contained no decision text");
 }
 
+export function isMatchingModelOrDatedSnapshot(assignedModel: string, reportedModel: string): boolean {
+  if (reportedModel === assignedModel) return true;
+  const escapedModel = assignedModel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`^${escapedModel}-(\\d{4})-(\\d{2})-(\\d{2})$`).exec(reportedModel);
+  if (!match) return false;
+  const year = parseInt(match[1]!, 10);
+  const month = parseInt(match[2]!, 10);
+  const day = parseInt(match[3]!, 10);
+  if (year < 2020 || year > 2040) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day;
+}
+
 function readUsage(payload: unknown, model: string): CloudUsageReport | "missing" | "invalid" {
   const usageRaw = (payload as { usage?: unknown } | null)?.usage;
   if (usageRaw === undefined || usageRaw === null) return "missing";
@@ -541,7 +606,62 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
     output_tokens?: unknown;
     prompt_tokens?: unknown;
     completion_tokens?: unknown;
+    input_tokens_details?: { cached_tokens?: unknown } | null;
+    prompt_tokens_details?: { cached_tokens?: unknown } | null;
+    output_tokens_details?: { reasoning_tokens?: unknown } | null;
+    completion_tokens_details?: { reasoning_tokens?: unknown } | null;
   };
+
+  // If both alias families are present, they must strictly agree
+  if (
+    raw.input_tokens !== undefined &&
+    raw.prompt_tokens !== undefined &&
+    raw.input_tokens !== raw.prompt_tokens
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.output_tokens !== undefined &&
+    raw.completion_tokens !== undefined &&
+    raw.output_tokens !== raw.completion_tokens
+  ) {
+    return "invalid";
+  }
+
+  // Validate each field individually if present
+  if (
+    raw.input_tokens !== undefined &&
+    (typeof raw.input_tokens !== "number" ||
+      !Number.isSafeInteger(raw.input_tokens) ||
+      raw.input_tokens < 0)
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.prompt_tokens !== undefined &&
+    (typeof raw.prompt_tokens !== "number" ||
+      !Number.isSafeInteger(raw.prompt_tokens) ||
+      raw.prompt_tokens < 0)
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.output_tokens !== undefined &&
+    (typeof raw.output_tokens !== "number" ||
+      !Number.isSafeInteger(raw.output_tokens) ||
+      raw.output_tokens < 0)
+  ) {
+    return "invalid";
+  }
+  if (
+    raw.completion_tokens !== undefined &&
+    (typeof raw.completion_tokens !== "number" ||
+      !Number.isSafeInteger(raw.completion_tokens) ||
+      raw.completion_tokens < 0)
+  ) {
+    return "invalid";
+  }
+
   const inputTokens = raw.input_tokens ?? raw.prompt_tokens;
   const outputTokens = raw.output_tokens ?? raw.completion_tokens;
   if (
@@ -554,6 +674,72 @@ function readUsage(payload: unknown, model: string): CloudUsageReport | "missing
   ) {
     return "invalid";
   }
+
+  // Reject impossible subset relations across all detail alias families (PR #108 B1 & B2, Round 6 R3)
+  const c1 = raw.input_tokens_details?.cached_tokens;
+  const c2 = raw.prompt_tokens_details?.cached_tokens;
+  if (c1 !== undefined && c1 !== null) {
+    if (
+      typeof c1 !== "number" ||
+      !Number.isSafeInteger(c1) ||
+      c1 < 0 ||
+      c1 > inputTokens
+    ) {
+      return "invalid";
+    }
+  }
+  if (c2 !== undefined && c2 !== null) {
+    if (
+      typeof c2 !== "number" ||
+      !Number.isSafeInteger(c2) ||
+      c2 < 0 ||
+      c2 > inputTokens
+    ) {
+      return "invalid";
+    }
+  }
+  if (
+    c1 !== undefined &&
+    c1 !== null &&
+    c2 !== undefined &&
+    c2 !== null &&
+    c1 !== c2
+  ) {
+    return "invalid";
+  }
+
+  const r1 = raw.output_tokens_details?.reasoning_tokens;
+  const r2 = raw.completion_tokens_details?.reasoning_tokens;
+  if (r1 !== undefined && r1 !== null) {
+    if (
+      typeof r1 !== "number" ||
+      !Number.isSafeInteger(r1) ||
+      r1 < 0 ||
+      r1 > outputTokens
+    ) {
+      return "invalid";
+    }
+  }
+  if (r2 !== undefined && r2 !== null) {
+    if (
+      typeof r2 !== "number" ||
+      !Number.isSafeInteger(r2) ||
+      r2 < 0 ||
+      r2 > outputTokens
+    ) {
+      return "invalid";
+    }
+  }
+  if (
+    r1 !== undefined &&
+    r1 !== null &&
+    r2 !== undefined &&
+    r2 !== null &&
+    r1 !== r2
+  ) {
+    return "invalid";
+  }
+
   return { model, inputTokens, outputTokens };
 }
 

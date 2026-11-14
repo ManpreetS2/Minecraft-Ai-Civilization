@@ -67,9 +67,17 @@ export function createScriptedOpenAiFetch(script: (apiKey: string, body: Record<
       return new Response(JSON.stringify(body), { status: reply.status, headers });
     }
     const usage = reply.usage === undefined ? DEFAULT_USAGE : reply.usage;
+    let reqModel: string | undefined;
+    try {
+      const parsed = JSON.parse(body) as { model?: unknown };
+      if (typeof parsed?.model === "string") reqModel = parsed.model;
+    } catch {
+      // ignore non-json or unparseable request body
+    }
     return new Response(
       JSON.stringify({
         id: `resp_${calls.length}`,
+        model: reply.model ?? reqModel ?? "gpt-4o-mini",
         ...(reply.serviceTier ? { service_tier: reply.serviceTier } : {}),
         output_text: decisionText(reply, "a gpt citizen"),
         ...(usage ? { usage: { input_tokens: usage.input, output_tokens: usage.output } } : {}),
@@ -127,14 +135,25 @@ export function offlineRegistry(
 ) {
   const { script = () => ({}), ...options } = over;
   const assignments = options.assignments ?? OFFLINE_2V2_ASSIGNMENTS;
-  const keyToCitizen = new Map(assignments.map((a) => [`synthetic-${a.credential.env}`, a.citizenId]));
+  const defaultSecretFor = (env: string) =>
+    options.allowPaidRequests
+      ? env.startsWith("KEY_CLAUDE")
+        ? `sk-ant-api03-offline-${env}`
+        : `sk-proj-offline-${env}`
+      : `synthetic-${env}`;
+  const keyToCitizen = new Map(
+    assignments.map((a) => [
+      options.resolveSecret ? options.resolveSecret(a.credential) ?? "" : defaultSecretFor(a.credential.env),
+      a.citizenId,
+    ]),
+  );
   const openai = createScriptedOpenAiFetch((apiKey) => script(keyToCitizen.get(apiKey) ?? "unknown"));
   const claude = new Map<string, ReturnType<typeof createScriptedClaudeTransport>>();
   const registry = new CitizenProviderRegistry({
     runId: "offline-run",
     retryBaseDelayMs: 0,
     experiment: { maxConcurrency: 8, maxRequestsPerRun: 100, spendAllowanceUsd: 1 },
-    resolveSecret: (ref) => `synthetic-${ref.env}`,
+    resolveSecret: (ref) => defaultSecretFor(ref.env),
     fetchImpl: openai.fetchImpl,
     claudeTransportFor: (assignment) => {
       const transport = createScriptedClaudeTransport(() => script(assignment.citizenId));

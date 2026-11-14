@@ -1,0 +1,36 @@
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-1cadbd78/d21b1f56-76c0-4a0d-a40c-932176fc6d7c/scratchpad/wt/prov98
+
+(node:48897) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:48898) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ experiments/gate-a-provider-readiness/test/provider-independence.test.ts (10 tests) 35165ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 1. GPT citizen routes only to the configured OpenAI adapter  4062ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 2. Claude citizen routes only to the configured Anthropic adapter  3121ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 3. Each citizen receives only its authorized world knowledge and memories  3141ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 4. Private messages and community broadcasts cannot leak between citizens  3082ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 5. Decisions are independently recorded with correct provider provenance  3080ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 6. A delayed GPT response cannot affect Claude  3112ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 7. A delayed Claude response cannot affect GPT  3099ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 8. Restarting one citizen preserves its legitimate memory without copying another citizen's session (in-process and process-level)  6145ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 9. Citizen death or shutdown rejects stale model responses  3170ms
+   ✓ Section 3 — Provider Independence & Citizen Isolation > 10. Both citizens can complete successive decision cycles without swapping identities  3149ms
+ ✓ experiments/gate-a-provider-readiness/test/provider-budgets-and-faults.test.ts (11 tests) 36366ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 1. Concurrency limits prevent simultaneous requests above ceiling  4200ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 2. Request counts enforce experiment ceiling and citizen allowance  3138ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 3. Token accounting tracks input and output tokens per citizen and across providers  3148ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 4. Estimated versus confirmed charges: reservations settle to confirmed cost  3078ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 5. Unknown usage closes the budget fail-closed and prevents unmeasured inference  3079ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 6. Retry accounting records every attempt against quotas  3046ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 7. Timeouts abort the in-flight request, hold attempt cost, and allow future decisions  3157ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 8. Rate limits: 429 with retry-after retries and succeeds, 429 without retry-after is non-retryable  4089ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 9. Provider outages: 5xx retries up to maxRetries then fails cleanly without corrupting state  3070ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 10. Cancellation during retries prevents further requests and refunds unsent reservations  3284ms
+   ✓ Section 4 — Budgets, Faults & Failure Handling > 11. Budget exhaustion fails closed with no silent cross-family fallback or misattributed inference  3070ms
+
+ Test Files  2 passed (2)
+      Tests  21 passed (21)
+   Start at  16:34:49
+   Duration  43.69s (transform 3.76s, setup 385ms, collect 11.04s, tests 71.53s, environment 1ms, prepare 652ms)
+

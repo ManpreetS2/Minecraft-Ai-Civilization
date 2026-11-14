@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEvent } from "@civ/shared";
@@ -10,7 +11,66 @@ import {
   DEFAULT_1V1_ASSIGNMENTS,
 } from "./provider-harness.js";
 
-export const SOURCE_SHA = "72a5a6671601136c807e39433e618ebecfc7552d";
+export type SourceProvenance = {
+  sourceSha: string;
+  isGitVerified: boolean;
+  dirty: boolean;
+  provenance: "git_verified" | "git_dirty" | "env_override_unverified" | "unknown";
+};
+
+export function resolveSourceProvenance(): SourceProvenance {
+  try {
+    const topLevel = execSync("git rev-parse --show-toplevel", { encoding: "utf8" }).trim();
+    const pkgPath = join(topLevel, "package.json");
+    if (!existsSync(pkgPath)) throw new Error("Not inside minecraft-ai-civilization repo");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    if (pkg.name !== "minecraft-ai-civilization") throw new Error("Foreign git repo");
+    const gitSha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    if (/^[0-9a-f]{40}$/.test(gitSha)) {
+      const statusOutput = execSync("git status --porcelain", { encoding: "utf8" }).trim();
+      const dirty = statusOutput.length > 0;
+      if (process.env.SOURCE_SHA && process.env.SOURCE_SHA !== gitSha) {
+        // Disclose that SOURCE_SHA is an unverified override
+        return {
+          sourceSha: gitSha,
+          isGitVerified: false,
+          dirty,
+          provenance: "env_override_unverified",
+        };
+      }
+      return {
+        sourceSha: gitSha,
+        isGitVerified: !dirty,
+        dirty,
+        provenance: dirty ? "git_dirty" : "git_verified",
+      };
+    }
+  } catch {
+    // git unavailable or not a repository — report unverifiable identity below
+  }
+
+  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA)) {
+    return {
+      sourceSha: process.env.SOURCE_SHA,
+      isGitVerified: false,
+      dirty: false,
+      provenance: "env_override_unverified",
+    };
+  }
+
+  return {
+    sourceSha: "0000000000000000000000000000000000000000",
+    isGitVerified: false,
+    dirty: false,
+    provenance: "unknown",
+  };
+}
+
+export function resolveSourceSha(): string {
+  return resolveSourceProvenance().sourceSha;
+}
+
+export const SOURCE_SHA = resolveSourceSha();
 
 export type TestResult = {
   id: string;
@@ -22,7 +82,11 @@ export type TestResult = {
 };
 
 export async function runAllVerificationScenarios(): Promise<{
+  environment?: string;
+  mode?: string;
   sourceSha: string;
+  provenance?: string;
+  dirty?: boolean;
   timestamp: string;
   totalTests: number;
   passed: number;
@@ -983,7 +1047,7 @@ export async function runAllVerificationScenarios(): Promise<{
     section: "unverified_live",
     title: "Live Paper server physical survival mechanics",
     status: "NOT PROVEN",
-    details: "Offline harness uses verified mock bodies. Real Mineflayer bot connection to Paper 1.21.6 build #48 required for live survival trial.",
+    details: "Offline harness uses verified mock bodies. Real Mineflayer bot connection to Paper 1.21.11 required for live survival trial.",
   });
 
   const passed = results.filter((r) => r.status === "PASS").length;
@@ -998,8 +1062,14 @@ export async function runAllVerificationScenarios(): Promise<{
 
   cleanup([]);
 
+  const prov = resolveSourceProvenance();
+
   return {
-    sourceSha: SOURCE_SHA,
+    environment: "offline-simulated",
+    mode: "offline-simulated",
+    sourceSha: prov.sourceSha,
+    provenance: prov.provenance,
+    dirty: prov.dirty,
     timestamp: new Date().toISOString(),
     totalTests: results.length,
     passed,

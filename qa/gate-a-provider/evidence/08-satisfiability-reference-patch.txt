@@ -1,0 +1,67 @@
+reference patch applied
+ .../gate-a-provider-readiness/src/provider-harness.ts     |  1 +
+ packages/agent-core/src/manager.ts                        |  2 +-
+ packages/cognition/src/cloud-prices.ts                    |  2 ++
+ packages/cognition/src/openai-responses.ts                | 11 ++++++++++-
+ packages/cognition/src/routing/citizen-registry.ts        | 15 +++++++++++++--
+ 5 files changed, 27 insertions(+), 4 deletions(-)
+      Tests  36 passed (36)
+--- full existing suites under the patch (regression check)
+   × credential policy actually enforced in code (vs what the docs claim) > [CHARACTERISATION] gate.revoke() (the checklist's 'emergency stop') stops Claude but NOT the G
+   × credential policy actually enforced in code (vs what the docs claim) > [GAP-MED] after gate.revoke(), NO paid request may leave the process, for any citizen 3044ms
+   × independent memory and restart state > [CHARACTERISATION - operational risk] restarting under a DIFFERENT run id silently resets spend, request count and holds to ze
+   × attribution of heuristic fallbacks > [DEFECT FALLBACK-ATTRIBUTION-1] the PERSISTED LLMDecisionMade event must not name a paid provider for a heuristic decision 3065m
+   × attribution of heuristic fallbacks > [CHARACTERISATION of FALLBACK-ATTRIBUTION-1] with ZERO provider requests sent, the stored decisions are labelled with the paid p
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+      Tests  5 failed | 69 passed (74)
+      Tests  21 passed (21)
+TRAP restored; tracked mods:        0
+
+--- verbose regression run under the reference change:
+
+ RUN  v3.2.7 <scratch>/wt/gate
+
+(node:13701) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > when the approval names a different run, NEITHER citizen sends a paid request 3464ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > when the approval variable is absent, neither citizen sends (default deny) 3051ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > the owner-approval gate counts EVERY paid attempt from EITHER family (1 GPT + 1 Claude request => 2 taken) 3088ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > each refused attempt is recorded by the gate, not silently skipped (denied counter advances for GPT too) 3045ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-1 GPT requires the same owner approval as Claude > control: with a valid approval both citizens send 3066ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > revoked before the first request: no paid request leaves the process 3042ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > revoked after a successful round: the NEXT round sends nothing from either citizen 3081ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > gpt: a retry already in progress is NOT sent once the gate is revoked 3039ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > claude: a retry already in progress is NOT sent once the gate is revoked 3040ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > after revoke the stop is visible to the operator: denials are counted for GPT as well as Claude 3044ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-2 dispatch stops at gate.revoke() for every family > control: manager.stop() halts both citizens (the real stop path) 3042ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > restart under a NEW run id either is refused or carries the prior spend, requests and holds forward 3061ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > the run's request ceiling still binds after a restart under a new run id: total paid requests across both runs never exceed it 3043ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > a spend allowance consumed under run A is not available again under run B 6060ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-3 a new run id must not silently reset approved spending limits > control: restart under the SAME run id carries spend, requests and holds 6052ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > zero requests were sent, yet the heuristic did decide (precondition, passes) 3061ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > the stored LLMDecisionMade provider is not a paid provider 3070ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > the stored provider AGREES with the registry's own evidence for the same citizen 3060ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > control: a genuinely paid decision is stored under its paid provider 3037ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-4 stored events never credit a paid provider with a heuristic decision > control: a LLMSkipped event for a paid attempt that really failed (5xx) still names the paid provider, because that provider was tried 3040ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the registry accepts a gpt-6-luna citizen (with a reasoning effort) and has a price for it 6ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-6-luna has its OWN documented price ($0.10 in / $0.50 out per 1M), not gpt-4o-mini's ($0.15 / $0.60) 0ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > control: a model with no configured price is refused at assignment (cost cannot be bounded) 5ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the request body is valid for a reasoning model: model, explicit reasoning.effort, strict json_schema, store:false, bounded output, no temperature 3036ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a wire-accurate reply (reasoning item BEFORE the message, reasoning tokens inside output_tokens) decodes and is priced at luna's rate 3038ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply cut off DURING reasoning (status incomplete, no message item) is billed, makes no decision, keeps the run open, and is not retried 3034ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > the same incomplete reply on the currently allowlisted gpt-4o-mini is also billed, not retried, and makes no decision (control) 3033ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'flex' (price not modelled) fails closed with a hold 3035ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'priority' (price not modelled) fails closed with a hold 3034ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a reply served at service_tier 'scale' (price not modelled) fails closed with a hold 3037ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > a prompt over luna's 272K-token tier is refused at assignment OR priced at the tier (2x input, 1.5x output); never at the base rate 3016ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > cached input is never priced BELOW its documented rate (spend is an upper bound of the true cost) 3035ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-6-luna assigned but a different model (gpt-4o-mini) reports having served the call: fail closed, do NOT price it at luna's rate 3034ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > gpt-4o-mini assigned but a successor reports having served the call (alias retargeted after shutdown): fail closed, do NOT reuse the deprecated model's price 3033ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > control: a dated snapshot of the SAME assigned alias (gpt-4o-mini-2024-07-18) is accepted and priced normally 3037ms
+ ✓ qa/gate-a-provider/test/live-readiness-regressions.test.ts > RR-5 gpt-6-luna wire compatibility and pricing > control: Claude already refuses a reply from a different model (the behaviour the OpenAI path should match) 3035ms
+
+ Test Files  1 passed (1)
+      Tests  36 passed (36)
+   Start at  14:53:15
+   Duration  112.56s (transform 2.68s, setup 130ms, collect 4.30s, tests 106.94s, environment 0ms, prepare 214ms)
+

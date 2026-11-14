@@ -1,0 +1,509 @@
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-f19-pricehub-prototype-t3-a0b95c2f/eaf1a6c4-aaf4-4926-b6c6-12091ea8c256/scratchpad/base
+
+(node:69175) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts (89 tests | 64 failed) 208578ms
+   ✓ C1. D1 credential format (registry that actually sends) > GPT accepts Platform-shaped 'sk-proj-abcDEF123_-xyz' 5ms
+   ✓ C1. D1 credential format (registry that actually sends) > GPT accepts Platform-shaped 'sk-abc' 1ms
+   ✓ C1. D1 credential format (registry that actually sends) > GPT accepts Platform-shaped 'sk-live_abc-123' 1ms
+   ✓ C1. D1 credential format (registry that actually sends) > GPT accepts Platform-shaped 'sk-svcacct-AbC_123-xyz' 0ms
+   × C1. D1 credential format (registry that actually sends) > GPT refuses ChatGPT JWT before any egress, and the error never echoes it 10ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses browser session id before any egress, and the error never echoes it 6ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses Claude API key before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses Claude OAuth token before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses Claude admin key before any egress, and the error never echoes it 2ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses leading space before any egress, and the error never echoes it 2ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses trailing space before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses trailing newline before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses leading tab before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses bare prefix before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses two-char body before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses embedded space before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses non-ascii body before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses Bearer-prefixed before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses upper-cased prefix before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses underscore prefix before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses synthetic- prefix under live-shaped config before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses slash in body before any egress, and the error never echoes it 0ms
+     → expected '' to match /OpenAI Platform API key format/
+   × C1. D1 credential format (registry that actually sends) > GPT refuses semicolon in body before any egress, and the error never echoes it 1ms
+     → expected '' to match /OpenAI Platform API key format/
+   ✓ C1. D1 credential format (registry that actually sends) > Claude accepts a Console-shaped key 0ms
+   × C1. D1 credential format (registry that actually sends) > Claude refuses OAuth token 2ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses admin key 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses OpenAI key 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses JWT 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses leading space 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses trailing space 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses trailing newline 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses empty tail 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > Claude refuses embedded space 0ms
+     → expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > direct single-provider path (assertOpenAiConfig) enforces the same guard 0ms
+     → eyJhbGciOiJSUzI1NiJ9.x.y: expected [Function] to throw an error
+   × C1. D1 credential format (registry that actually sends) > the synthetic- exemption is offline-only: it needs an injected fetch AND allowPaidRequests=false; it never coexists with a live-shaped config 1ms
+     → expected [Function] to throw an error
+   ✓ C2. D2 model identity (OpenAI Responses path) > accepts 'gpt-4o' for assigned gpt-4o  3145ms
+   ✓ C2. D2 model identity (OpenAI Responses path) > accepts 'gpt-4o-2024-08-06' for assigned gpt-4o  3042ms
+   ✓ C2. D2 model identity (OpenAI Responses path) > accepts 'gpt-4o-2025-12-31' for assigned gpt-4o  3046ms
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-mini" for assigned gpt-4o: closes with a hold and sends nothing further 3057ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-mini-2024-07-18" for assigned gpt-4o: closes with a hold and sends nothing further 3053ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-audio-preview" for assigned gpt-4o: closes with a hold and sends nothing further 3054ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06-preview" for assigned gpt-4o: closes with a hold and sends nothing further 3049ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-20240806" for assigned gpt-4o: closes with a hold and sends nothing further 3051ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-8-6" for assigned gpt-4o: closes with a hold and sends nothing further 3049ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06 " for assigned gpt-4o: closes with a hold and sends nothing further 3048ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   ✓ C2. D2 model identity (OpenAI Responses path) > refuses " gpt-4o" for assigned gpt-4o: closes with a hold and sends nothing further  3081ms
+   ✓ C2. D2 model identity (OpenAI Responses path) > refuses "GPT-4O" for assigned gpt-4o: closes with a hold and sends nothing further  3070ms
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-" for assigned gpt-4o: closes with a hold and sends nothing further 3046ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-latest" for assigned gpt-4o: closes with a hold and sends nothing further 3045ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   ✓ C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4.1" for assigned gpt-4o: closes with a hold and sends nothing further  3069ms
+   ✓ C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4oX2024-08-06" for assigned gpt-4o: closes with a hold and sends nothing further  3065ms
+   ✓ C2. D2 model identity (OpenAI Responses path) > refuses "" for assigned gpt-4o: closes with a hold and sends nothing further  3070ms
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06\n" for assigned gpt-4o: closes with a hold and sends nothing further 3052ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06-2024-08-06" for assigned gpt-4o: closes with a hold and sends nothing further 3050ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   ✓ C2. D2 model identity (OpenAI Responses path) > a regex-special assigned model name cannot widen the match (dot is literal): 'gpt-4.1' does not accept 'gpt-4x1-2025-04-14'  3049ms
+   ✓ C2. D2 model identity (OpenAI Responses path) > Claude path: any model other than the exact assigned id fails closed with a hold  9130ms
+   × C3. B1/B2 usage integrity (OpenAI) > cached > input: fail closed with a hold, no decision 3040ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > reasoning > output: fail closed with a hold, no decision 3044ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > negative cached: fail closed with a hold, no decision 3039ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > negative reasoning: fail closed with a hold, no decision 3045ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > fractional cached: fail closed with a hold, no decision 3045ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > fractional reasoning: fail closed with a hold, no decision 3044ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > string cached: fail closed with a hold, no decision 3042ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > string reasoning: fail closed with a hold, no decision 3041ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > unsafe-integer cached: fail closed with a hold, no decision 3040ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > boolean reasoning: fail closed with a hold, no decision 3045ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   × C3. B1/B2 usage integrity (OpenAI) > object cached: fail closed with a hold, no decision 3041ms
+     → expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+   ✓ C3. B1/B2 usage integrity (OpenAI) > control, cached == input, reasoning == output (boundary): accepted  3042ms
+   ✓ C3. B1/B2 usage integrity (OpenAI) > control, details blocks absent: accepted  3047ms
+   ✓ C3. B1/B2 usage integrity (OpenAI) > control, null details fields: accepted  3044ms
+   ✓ C3. B1/B2 usage integrity (OpenAI) > control, zero everywhere: accepted  3043ms
+   ✓ C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > control: an untouched restart under a different run id carries both citizens' spend and request count  6071ms
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: gpt-a's record lost while the envelope shows spend -> startup refuses 6063ms
+     → expected false to be true // Object.is equality
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: gpt-a's stored request count zeroed (record present, understated) -> startup refuses 6065ms
+     → expected false to be true // Object.is equality
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: gpt-a's stored spend zeroed (record present, understated) -> startup refuses 6071ms
+     → expected false to be true // Object.is equality
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: claude-a's record lost while the envelope shows spend -> startup refuses 6069ms
+     → expected false to be true // Object.is equality
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: claude-a's stored request count zeroed (record present, understated) -> startup refuses 6069ms
+     → expected false to be true // Object.is equality
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: claude-a's stored spend zeroed (record present, understated) -> startup refuses 6071ms
+     → expected false to be true // Object.is equality
+   × C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: roster shrunk to one citizen while the other's spend is still in the envelope -> startup refuses (spend cannot be dropped by changing the roster) 4568ms
+     → expected false to be true // Object.is equality
+   ✓ C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > control: the envelope deleted but both citizen records intact -> totals are rebuilt from the citizens, not reset  6061ms
+   ✓ C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > control: citizens' sums ABOVE the envelope (envelope write lagged a crash) -> starts and carries the larger citizen totals  6061ms
+   ✓ C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > control: truncated / corrupt file -> startup refuses (never starts at zero)  3040ms
+   ✓ C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > control: a closure recorded in the envelope survives a different-run-id restart and no request leaves  6080ms
+   × R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R1] OpenAI path: a 200 response with NO 'model' field cannot prove which model served it -> should fail closed like the Claude path 3043ms
+     → expected false to be true // Object.is equality
+   × R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R1b] OpenAI path: a non-string 'model' (number/object) should fail closed 3042ms
+     → 42: expected false to be true // Object.is equality
+   × R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R2] OpenAI path: a calendar-impossible snapshot suffix (month 99) should not count as a dated snapshot 3037ms
+     → expected false to be true // Object.is equality
+   × R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R3] chat-completions style aliases (prompt_tokens/completion_tokens) accepted by readUsage must get the same subset checks 3036ms
+     → expected false to be true // Object.is equality
+   × R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R4] B3: envelope heldUsd above the sum of citizens' holds should be refused on restart (hold cannot be shed by editing citizen records) 6060ms
+     → expected { refusedOrCarried: false } to deeply equal { refusedOrCarried: true }
+   ✓ R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R5] B3: deleting the envelope AND one citizen's record together leaves nothing to reconcile against; documented limit (expected to start)  6060ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 64 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses ChatGPT JWT before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses browser session id before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses Claude API key before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses Claude OAuth token before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses Claude admin key before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses leading space before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses trailing space before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses trailing newline before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses leading tab before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses bare prefix before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses two-char body before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses embedded space before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses non-ascii body before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses Bearer-prefixed before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses upper-cased prefix before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses underscore prefix before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses synthetic- prefix under live-shaped config before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses slash in body before any egress, and the error never echoes it
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > GPT refuses semicolon in body before any egress, and the error never echoes it
+AssertionError: expected '' to match /OpenAI Platform API key format/
+
+- Expected: 
+/OpenAI Platform API key format/
+
++ Received: 
+""
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:80:23
+     78|       let message = "";
+     79|       try { h.make(); } catch (e) { message = e instanceof Error ? e.m…
+     80|       expect(message).toMatch(/OpenAI Platform API key format/);
+       |                       ^
+     81|       expect(h.sent()).toBe(0);
+     82|       if (secret.trim().length >= 6) expect(message).not.toContain(sec…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses OAuth token
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses admin key
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses OpenAI key
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses JWT
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses leading space
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses trailing space
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses trailing newline
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses empty tail
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > Claude refuses embedded space
+AssertionError: expected [Function] to throw an error
+
+- Expected: 
+null
+
++ Received: 
+undefined
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:103:30
+    101|     it(`Claude refuses ${label}`, () => {
+    102|       const h = liveShaped("claude", secret);
+    103|       expect(() => h.make()).toThrow(/Claude Console API key format/);
+       |                              ^
+    104|       expect(h.sent()).toBe(0);
+    105|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > direct single-provider path (assertOpenAiConfig) enforces the same guard
+AssertionError: eyJhbGciOiJSUzI1NiJ9.x.y: expected [Function] to throw an error
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:112:55
+    110|     expect(() => assertOpenAiConfig(cfg("sk-proj-abcdef123"))).not.toT…
+    111|     for (const bad of ["eyJhbGciOiJSUzI1NiJ9.x.y", "sess-abcdef", "sk-…
+    112|       expect(() => assertOpenAiConfig(cfg(bad)), bad).toThrow();
+       |                                                       ^
+    113|     }
+    114|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C1. D1 credential format (registry that actually sends) > the synthetic- exemption is offline-only: it needs an injected fetch AND allowPaidRequests=false; it never coexists with a live-shaped config
+AssertionError: expected [Function] to throw an error
+
+- Expected: 
+null
+
++ Received: 
+undefined
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:120:93
+    118|     expect(() => liveShaped("gpt", "synthetic-abcdef", { allowPaidRequ…
+    119|     // same secret once paid requests are allowed: refused
+    120|     expect(() => liveShaped("gpt", "synthetic-abcdef", { allowPaidRequ…
+       |                                                                                             ^
+    121|     // credential-shaped garbage is refused even offline-shaped
+    122|     for (const bad of ["eyJhbGciOiJSUzI1NiJ9.x.y", "sess-abcdef", "sk-…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-mini" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-mini-2024-07-18" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-audio-preview" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06-preview" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-20240806" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-8-6" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06 " for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-latest" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06\n" for assigned gpt-4o: closes with a hold and sends nothing further
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C2. D2 model identity (OpenAI Responses path) > refuses "gpt-4o-2024-08-06-2024-08-06" for assigned gpt-4o: closes with a hold and sends nothing further
+AssertionError: expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+
+- Expected
++ Received
+
+  {
+-   "closed": true,
+-   "decided": false,
+-   "hold": true,
++   "closed": false,
++   "decided": true,
++   "hold": false,
+  }
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:151:70
+    149|     it(`refuses ${JSON.stringify(served)} for assigned gpt-4o: closes …
+    150|       const r = await run(served);
+    151|       expect({ closed: r.closed, hold: r.hold, decided: r.decided }).t…
+       |                                                                      ^
+    152|       const before = r.h.openaiTransport.calls.length;
+    153|       await r.h.tickCitizen("gpt-a");
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > cached > input: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > reasoning > output: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > negative cached: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > negative reasoning: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > fractional cached: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > fractional reasoning: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > string cached: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > string reasoning: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > unsafe-integer cached: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > boolean reasoning: fail closed with a hold, no decision
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C3. B1/B2 usage integrity (OpenAI) > object cached: fail closed with a hold, no decision
+AssertionError: expected { closed: false, hold: false, …(1) } to deeply equal { closed: true, hold: true, …(1) }
+
+- Expected
++ Received
+
+  {
+-   "closed": true,
+-   "decided": false,
+-   "hold": true,
++   "closed": false,
++   "decided": true,
++   "hold": false,
+  }
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:200:32
+    198|   for (const [label, u] of bad) {
+    199|     it(`${label}: fail closed with a hold, no decision`, async () => {
+    200|       expect(await outcome(u)).toEqual(FAIL_CLOSED);
+       |                                ^
+    201|     });
+    202|   }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: gpt-a's record lost while the envelope shows spend -> startup refuses
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: claude-a's record lost while the envelope shows spend -> startup refuses
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:249:25
+    247|       edit(file, (all) => { delete all[id]; });
+    248|       const r = await restart(file);
+    249|       expect(r.refused).toBe(true);
+       |                         ^
+    250|       if (r.refused) expect(r.message).toMatch(/no record|lost account…
+    251|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: gpt-a's stored request count zeroed (record present, understated) -> startup refuses
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: claude-a's stored request count zeroed (record present, understated) -> startup refuses
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:256:45
+    254|       await spend(createJsonFileCitizenSessionStore(file));
+    255|       edit(file, (all) => { all[id].account.requests = 0; });
+    256|       expect((await restart(file)).refused).toBe(true);
+       |                                             ^
+    257|     });
+    258|     it(`B3: ${id}'s stored spend zeroed (record present, understated) …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: gpt-a's stored spend zeroed (record present, understated) -> startup refuses
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: claude-a's stored spend zeroed (record present, understated) -> startup refuses
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:262:45
+    260|       await spend(createJsonFileCitizenSessionStore(file));
+    261|       edit(file, (all) => { all[id].account.estimatedSpendUsd = 0; });
+    262|       expect((await restart(file)).refused).toBe(true);
+       |                                             ^
+    263|     });
+    264|   }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > C4. B3 restart reconciliation (single-file JSON store, citizen records + envelope) > B3: roster shrunk to one citizen while the other's spend is still in the envelope -> startup refuses (spend cannot be dropped by changing the roster)
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:269:23
+    267|     await spend(createJsonFileCitizenSessionStore(file));
+    268|     const r = await restart(file, "r4-B", { assignments: DEFAULT_1V1_A…
+    269|     expect(r.refused).toBe(true);
+       |                       ^
+    270|   });
+    271|   it("control: the envelope deleted but both citizen records intact ->…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R1] OpenAI path: a 200 response with NO 'model' field cannot prove which model served it -> should fail closed like the Claude path
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:320:55
+    318|     h.openaiTransport.setResponder(() => ({ rawBody: JSON.stringify(wi…
+    319|     await h.tickCitizen("gpt-a");
+    320|     expect(h.registry.accounting().experiment.closed).toBe(true);
+       |                                                       ^
+    321|   });
+    322|   it("[RESIDUAL R1b] OpenAI path: a non-string 'model' (number/object)…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R1b] OpenAI path: a non-string 'model' (number/object) should fail closed
+AssertionError: 42: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:329:80
+    327|       h.openaiTransport.setResponder(() => ({ rawBody: JSON.stringify(…
+    328|       await h.tickCitizen("gpt-a");
+    329|       expect(h.registry.accounting().experiment.closed, JSON.stringify…
+       |                                                                                ^
+    330|     }
+    331|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R2] OpenAI path: a calendar-impossible snapshot suffix (month 99) should not count as a dated snapshot
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:336:55
+    334|     h.openaiTransport.setResponder(() => ({ rawBody: openaiWire({ mode…
+    335|     await h.tickCitizen("gpt-a");
+    336|     expect(h.registry.accounting().experiment.closed).toBe(true);
+       |                                                       ^
+    337|   });
+    338|   it("[RESIDUAL R3] chat-completions style aliases (prompt_tokens/comp…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R3] chat-completions style aliases (prompt_tokens/completion_tokens) accepted by readUsage must get the same subset checks
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:344:55
+    342|     }));
+    343|     await h.tickCitizen("gpt-a");
+    344|     expect(h.registry.accounting().experiment.closed).toBe(true);
+       |                                                       ^
+    345|   });
+    346|   it("[RESIDUAL R4] B3: envelope heldUsd above the sum of citizens' ho…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/64]⎯
+
+ FAIL  qa/gate-a-provider-r4/test/r4-independent.test.ts > R. [RESIDUAL] hardening gaps found by reading the code (desired behaviour; red = open residual, not a regression of a claimed fix) > [RESIDUAL R4] B3: envelope heldUsd above the sum of citizens' holds should be refused on restart (hold cannot be shed by editing citizen records)
+AssertionError: expected { refusedOrCarried: false } to deeply equal { refusedOrCarried: true }
+
+- Expected
++ Received
+
+  {
+-   "refusedOrCarried": true,
++   "refusedOrCarried": false,
+  }
+
+ ❯ qa/gate-a-provider-r4/test/r4-independent.test.ts:361:58
+    359|     let held = 0;
+    360|     try { held = (await ready({ runId: "r4-B", sessionStore: createJso…
+    361|     expect({ refusedOrCarried: refused || held >= 0.5 }).toEqual({ ref…
+       |                                                          ^
+    362|   });
+    363|   it("[RESIDUAL R5] B3: deleting the envelope AND one citizen's record…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/64]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  64 failed | 25 passed (89)
+   Start at  20:18:33
+   Duration  210.82s (transform 966ms, setup 66ms, collect 1.48s, tests 208.58s, environment 0ms, prepare 61ms)
+

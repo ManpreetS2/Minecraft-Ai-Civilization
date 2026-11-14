@@ -107,6 +107,7 @@ describe("custom OpenAI endpoints require separate configuration", () => {
       async () =>
         new Response(
           JSON.stringify({
+            model: "gpt-4o-mini",
             output_text: '{"goal":"rest","priority":0.1,"reason":"x"}',
             usage: { input_tokens: 1, output_tokens: 1 },
           }),

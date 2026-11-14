@@ -1,0 +1,117 @@
+
+ RUN  v3.2.7 <scratch>/wt/gate
+
+(node:63223) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:63222) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ❯ qa/gate-a-provider/test/lifecycle-and-restart.test.ts (14 tests | 2 failed) 58712ms
+   ✓ stale replies after death, disconnect and kick (production event path) > death: a late reply is discarded BUT STILL BILLED; no decision is applied or recorded  3266ms
+   × stale replies after death, disconnect and kick (production event path) > disconnect: in-flight reply discarded + billed; suspended citizen makes NO provider request; CitizenSpawned resumes it 3129ms
+     → expected [ …(2) ] to have a length of 1 but got 2
+   × stale replies after death, disconnect and kick (production event path) > kick is handled like a disconnect (suspend, then resume on spawn) 3057ms
+     → expected [ { timestamp: 1794260161440, …(5) } ] to have a length of +0 but got 1
+   ✓ stale replies after death, disconnect and kick (production event path) > disconnecting one citizen never suspends or cancels the other  3076ms
+   ✓ stale replies after death, disconnect and kick (production event path) > ZOMBIE request: a reply that ignores cancellation cannot overlap a new decision and cannot steer the citizen; the NEXT decision still applies  3131ms
+   ✓ stale replies after death, disconnect and kick (production event path) > gpt: cancellation that IS honoured by the transport leaves a billable-unknown HOLD (not a refund, not spend)  3032ms
+   ✓ stale replies after death, disconnect and kick (production event path) > claude: cancellation that IS honoured by the transport leaves a billable-unknown HOLD (not a refund, not spend)  3171ms
+   ✓ independent memory and restart state > restart with the SAME run id restores identity, spend, request count and holds for BOTH citizens  6079ms
+   ✓ independent memory and restart state > CRASH mid-request: the persisted in-flight reservation becomes an unverified hold after restart, and the request count survives  6040ms
+   ✓ independent memory and restart state > a budget CLOSURE (unknown usage) survives restart: no request is sent after the process comes back  6131ms
+   ✓ independent memory and restart state > changing a citizen's model between restarts is refused (a silent change would corrupt the experiment)  3041ms
+   ✓ independent memory and restart state > a CORRUPT session file fails closed (construction throws) instead of silently resetting spend to zero  3037ms
+   ✓ independent memory and restart state > [CHARACTERISATION - operational risk] restarting under a DIFFERENT run id silently resets spend, request count and holds to zero  6307ms
+   ✓ independent memory and restart state > memory stays per citizen across a restart in BOTH directions (GPT's never reaches Claude, Claude's never reaches GPT)  6206ms
+ ✓ qa/gate-a-provider/test/accounting-retry-fallback.test.ts (45 tests) 145352ms
+   ✓ per-call token, request and price accounting > 20 interleaved concurrent decisions: every citizen total equals the independently recomputed sum, and experiment == sum of citizens  3690ms
+   ✓ per-call token, request and price accounting > both citizens are genuinely IN FLIGHT at the same time (gate.inFlight === 2) and finish independently  3043ms
+   ✓ per-call token, request and price accounting > a slow GPT reply does not delay Claude's completed decision (measured)  3108ms
+   ✓ per-call token, request and price accounting > per-citizen limits are independent: GPT exhausting ITS OWN request/spend cap does not stop Claude  3202ms
+   ✓ per-call token, request and price accounting > a refused admission (concurrency) consumes no request and reserves nothing  3048ms
+   ✓ per-call token, request and price accounting > Claude cache-token usage is charged at least at its real rate (cache write 1.25x input, cache read >= 1x here)  3040ms
+   ✓ per-call token, request and price accounting > [LATENT, config-dependent] Haiku's price rises 5x above a 100K-token prompt, but a citizen may be configured with maxInputTokens above 100K  3037ms
+   ✓ billable attempts and unknown usage (both families) > gpt: usage object missing -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3077ms
+   ✓ billable attempts and unknown usage (both families) > gpt: negative token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3086ms
+   ✓ billable attempts and unknown usage (both families) > gpt: fractional token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3069ms
+   ✓ billable attempts and unknown usage (both families) > gpt: string token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3072ms
+   ✓ billable attempts and unknown usage (both families) > gpt: 200 with an unreadable (non-JSON) body -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3084ms
+   ✓ billable attempts and unknown usage (both families) > claude: usage object missing -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3130ms
+   ✓ billable attempts and unknown usage (both families) > claude: negative token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3326ms
+   ✓ billable attempts and unknown usage (both families) > claude: fractional token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3329ms
+   ✓ billable attempts and unknown usage (both families) > claude: string token count -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3169ms
+   ✓ billable attempts and unknown usage (both families) > claude: 200 with an unreadable (non-JSON) body -> unverified hold, shared budget CLOSED, the OTHER citizen is refused, nothing silently free  3179ms
+   ✓ billable attempts and unknown usage (both families) > claude: wrong response model (silent provider/model swap) -> fail-closed with a hold  3054ms
+   ✓ billable attempts and unknown usage (both families) > claude: non-standard service tier / speed in usage -> fail-closed (price table would not apply)  3105ms
+   ✓ billable attempts and unknown usage (both families) > gpt: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage  3054ms
+   ✓ billable attempts and unknown usage (both families) > claude: a BILLED reply that cannot be used (garbage decision text) still charges its reported usage  3164ms
+   ✓ billable attempts and unknown usage (both families) > claude: stop_reason 'refusal' and 'max_tokens' replies are billed (usage known) and applied as failures, not decisions  6183ms
+   ✓ billable attempts and unknown usage (both families) > a wire-accurate Responses body WITHOUT the SDK-only `output_text` field decodes (reads output[].content[])  3177ms
+   ✓ billable attempts and unknown usage (both families) > a wire-accurate Messages body with an adaptive-thinking block BEFORE the text block decodes  3095ms
+   ✓ retry and timeout boundaries > gpt: 5xx is retried exactly maxRetries times; every attempt is counted and each failed 5xx is a HOLD  3082ms
+   ✓ retry and timeout boundaries > gpt: maxRequestsPerRun is enforced MID-decision: the retry that would exceed it is never sent  3067ms
+   ✓ retry and timeout boundaries > gpt: a retry-after longer than the remaining deadline is NOT waited for or retried  3073ms
+   ✓ retry and timeout boundaries > gpt: a hang is cut off at ~timeoutMs, ONE attempt, hold kept, and retries share the same deadline  3285ms
+   ✓ retry and timeout boundaries > gpt: 503 then a hang: the whole decision (both attempts) still ends at the single deadline  3440ms
+   ✓ retry and timeout boundaries > gpt: 400 (request rejected) is not retried and is not held as billable  3043ms
+   ✓ retry and timeout boundaries > gpt: an error body that echoes the API key / private memory never reaches events or evidence  3054ms
+   ✓ retry and timeout boundaries > claude: 5xx is retried exactly maxRetries times; every attempt is counted and each failed 5xx is a HOLD  3043ms
+   ✓ retry and timeout boundaries > claude: maxRequestsPerRun is enforced MID-decision: the retry that would exceed it is never sent  3044ms
+   ✓ retry and timeout boundaries > claude: a retry-after longer than the remaining deadline is NOT waited for or retried  3048ms
+   ✓ retry and timeout boundaries > claude: a hang is cut off at ~timeoutMs, ONE attempt, hold kept, and retries share the same deadline  3278ms
+   ✓ retry and timeout boundaries > claude: 503 then a hang: the whole decision (both attempts) still ends at the single deadline  3526ms
+   ✓ retry and timeout boundaries > claude: 400 (request rejected) is not retried and is not held as billable  3047ms
+   ✓ retry and timeout boundaries > claude: an error body that echoes the API key / private memory never reaches events or evidence  3045ms
+   ✓ retry and timeout boundaries > 429 with retry-after retries once and the first attempt is NOT held (the request was not processed)  4035ms
+   ✓ attribution of heuristic fallbacks > the REGISTRY evidence labels a heuristic fallback as heuristic, family kept, with no tokens or cost attached to it  3041ms
+   ✓ attribution of heuristic fallbacks > [DEFECT FALLBACK-ATTRIBUTION-1] the PERSISTED LLMDecisionMade event must not name a paid provider for a heuristic decision  3182ms
+   ✓ attribution of heuristic fallbacks > [CHARACTERISATION of FALLBACK-ATTRIBUTION-1] with ZERO provider requests sent, the stored decisions are labelled with the paid providers  3070ms
+   ✓ attribution of heuristic fallbacks > a fallback decision does not increment the paid session's decision count or consume any request  3129ms
+   ✓ attribution of heuristic fallbacks > no cross-family fallback ever: GPT refused for budget never reaches Claude's transport (and vice versa)  3236ms
+   ✓ attribution of heuristic fallbacks > a transport failure (5xx) with a heuristic fallback configured is NOT silently replaced by the heuristic  3056ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > disconnect: in-flight reply discarded + billed; suspended citizen makes NO provider request; CitizenSpawned resumes it
+AssertionError: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ qa/gate-a-provider/test/lifecycle-and-restart.test.ts:55:37
+     53|     const before = h.registry.accounting().experiment.requestsUsed;
+     54|     await h.tickCitizen("claude-a");
+     55|     expect(h.claudeTransport.calls).toHaveLength(1);
+       |                                     ^
+     56|     expect(h.registry.accounting().experiment.requestsUsed).toBe(befor…
+     57|     expect(h.skips().some((s) => /suspended/i.test(s))).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  qa/gate-a-provider/test/lifecycle-and-restart.test.ts > stale replies after death, disconnect and kick (production event path) > kick is handled like a disconnect (suspend, then resume on spawn)
+AssertionError: expected [ { timestamp: 1794260161440, …(5) } ] to have a length of +0 but got 1
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ qa/gate-a-provider/test/lifecycle-and-restart.test.ts:73:37
+     71|     emit(h, "CitizenKicked", "gpt-a", { reason: "kicked" });
+     72|     await h.tickCitizen("gpt-a");
+     73|     expect(h.openaiTransport.calls).toHaveLength(0);
+       |                                     ^
+     74|     emit(h, "CitizenSpawned", "gpt-a");
+     75|     h.openaiTransport.setResponder(() => ({ rawBody: openaiWire() }));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  2 failed | 57 passed (59)
+   Start at  13:35:46
+   Duration  150.54s (transform 2.68s, setup 232ms, collect 7.65s, tests 204.06s, environment 0ms, prepare 424ms)
+

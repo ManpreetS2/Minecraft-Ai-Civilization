@@ -1,0 +1,42 @@
+
+ RUN  v3.2.7 <scratch>/wt/gate
+
+(node:79698) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ❯ qa/gate-a-provider/test/lifecycle-and-restart.test.ts (14 tests | 1 failed) 58136ms
+   ✓ stale replies after death, disconnect and kick (production event path) > death: a late reply is discarded BUT STILL BILLED; no decision is applied or recorded  3275ms
+   ✓ stale replies after death, disconnect and kick (production event path) > disconnect: in-flight reply discarded + billed; suspended citizen makes NO provider request; CitizenSpawned resumes it  3125ms
+   ✓ stale replies after death, disconnect and kick (production event path) > kick is handled like a disconnect (suspend, then resume on spawn)  3098ms
+   ✓ stale replies after death, disconnect and kick (production event path) > disconnecting one citizen never suspends or cancels the other  3057ms
+   ✓ stale replies after death, disconnect and kick (production event path) > ZOMBIE request: a reply that ignores cancellation cannot overlap a new decision and cannot steer the citizen; the NEXT decision still applies  3124ms
+   ✓ stale replies after death, disconnect and kick (production event path) > gpt: cancellation that IS honoured by the transport leaves a billable-unknown HOLD (not a refund, not spend)  3028ms
+   ✓ stale replies after death, disconnect and kick (production event path) > claude: cancellation that IS honoured by the transport leaves a billable-unknown HOLD (not a refund, not spend)  3038ms
+   ✓ independent memory and restart state > restart with the SAME run id restores identity, spend, request count and holds for BOTH citizens  6061ms
+   × independent memory and restart state > CRASH mid-request: the persisted in-flight reservation becomes an unverified hold after restart, and the request count survives 6075ms
+     → expected +0 to be close to 0.0011301, received difference is 0.0011301, but expected 5e-13
+   ✓ independent memory and restart state > a budget CLOSURE (unknown usage) survives restart: no request is sent after the process comes back  6078ms
+   ✓ independent memory and restart state > changing a citizen's model between restarts is refused (a silent change would corrupt the experiment)  3025ms
+   ✓ independent memory and restart state > a CORRUPT session file fails closed (construction throws) instead of silently resetting spend to zero  3028ms
+   ✓ independent memory and restart state > [CHARACTERISATION - operational risk] restarting under a DIFFERENT run id silently resets spend, request count and holds to zero  6054ms
+   ✓ independent memory and restart state > memory stays per citizen across a restart in BOTH directions (GPT's never reaches Claude, Claude's never reaches GPT)  6068ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/gate-a-provider/test/lifecycle-and-restart.test.ts > independent memory and restart state > CRASH mid-request: the persisted in-flight reservation becomes an unverified hold after restart, and the request count survives
+AssertionError: expected +0 to be close to 0.0011301, received difference is 0.0011301, but expected 5e-13
+ ❯ qa/gate-a-provider/test/lifecycle-and-restart.test.ts:176:52
+    174|     const a = h2.registry.accounting();
+    175|     expect(a.citizens["gpt-a"]!.reservedUsd).toBe(0);
+    176|     expect(a.citizens["gpt-a"]!.unverifiedHoldUsd).toBeCloseTo(inFligh…
+       |                                                    ^
+    177|     expect(a.experiment.requestsUsed).toBe(1);
+    178|     expect(a.experiment.heldUsd).toBeGreaterThan(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 passed (14)
+   Start at  14:18:46
+   Duration  62.55s (transform 1.99s, setup 137ms, collect 3.19s, tests 58.14s, environment 0ms, prepare 152ms)
+

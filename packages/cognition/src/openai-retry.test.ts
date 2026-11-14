@@ -22,6 +22,7 @@ const ok = () =>
   new Response(
     JSON.stringify({
       id: "resp_1",
+      model: "gpt-4o-mini",
       output_text: JSON.stringify({ goal: "gather_food", priority: 0.8, reason: "Need food" }),
       usage: { input_tokens: 120, output_tokens: 40 },
     }),
@@ -321,6 +322,7 @@ describe("OpenAI cost admission under retries", () => {
     const response = () =>
       new Response(
         JSON.stringify({
+          model: "gpt-4o-mini",
           service_tier: "default",
           output_text: JSON.stringify({ goal: "gather_food", priority: 0.8, reason: "x" }),
           usage: { input_tokens: 120, output_tokens: 40 },
