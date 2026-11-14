@@ -762,7 +762,8 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
   if (options.allowPaidRequests && !options.fetchImpl && /synthetic/i.test(secret)) {
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is synthetic and cannot authorize real paid network dispatch`);
   }
-  const isSyntheticOffline = Boolean(options.fetchImpl || options.claudeTransportFor) && /synthetic/i.test(secret);
+  // An injected transport cannot relax credential format checks in paid mode.
+  const isSyntheticOffline = !options.allowPaidRequests && Boolean(options.fetchImpl || options.claudeTransportFor) && /synthetic/i.test(secret);
   if (!isSyntheticOffline) {
     if (family === "gpt" && !isOpenAiApiKeyFormat(secret)) {
       throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not an allowed OpenAI Platform API key format`);

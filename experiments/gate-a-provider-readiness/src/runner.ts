@@ -1,7 +1,8 @@
 import { execSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createEvent } from "@civ/shared";
 import {
   createJsonFileCitizenSessionStore,
@@ -21,6 +22,9 @@ export type SourceProvenance = {
 export function resolveSourceProvenance(): SourceProvenance {
   try {
     const topLevel = execSync("git rev-parse --show-toplevel", { encoding: "utf8" }).trim();
+    // Bind the reported Git tree to the code being executed, not a caller-owned package name.
+    const moduleRoot = realpathSync(fileURLToPath(new URL("../../../", import.meta.url)));
+    if (realpathSync(topLevel) !== moduleRoot) throw new Error("Foreign working tree");
     const pkgPath = join(topLevel, "package.json");
     if (!existsSync(pkgPath)) throw new Error("Not inside minecraft-ai-civilization repo");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
@@ -49,7 +53,7 @@ export function resolveSourceProvenance(): SourceProvenance {
     // git unavailable or not a repository — report unverifiable identity below
   }
 
-  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA)) {
+  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA) && !/^0{40}$/.test(process.env.SOURCE_SHA)) {
     return {
       sourceSha: process.env.SOURCE_SHA,
       isGitVerified: false,
@@ -59,7 +63,7 @@ export function resolveSourceProvenance(): SourceProvenance {
   }
 
   return {
-    sourceSha: "0000000000000000000000000000000000000000",
+    sourceSha: "unknown",
     isGitVerified: false,
     dirty: false,
     provenance: "unknown",
