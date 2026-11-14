@@ -14,7 +14,10 @@ afterEach(async () => {
 });
 function options() {
   return {
-    runId: "r14-offline", assignments: OFFLINE_2V2_ASSIGNMENTS.map(a => ({ ...a })),
+    // Explicit Minecraft-valid test roster; legacy OFFLINE_2V2 display labels are not silently rebound.
+    runId: "r14-offline", assignments: OFFLINE_2V2_ASSIGNMENTS.map(a => ({
+      ...a, citizenName: ({ "gpt-a": "GPT_A", "gpt-b": "GPT_B", "claude-a": "Claude_A", "claude-b": "Claude_B" } as Record<string,string>)[a.citizenId]!,
+    })),
     gate: PaidRequestGate.denyAll(), store: createInMemoryCitizenSessionStore(),
     fetchImpl: createScriptedOpenAiFetch(() => ({})).fetchImpl,
     claudeTransportFor: () => createScriptedClaudeTransport(() => ({})),
