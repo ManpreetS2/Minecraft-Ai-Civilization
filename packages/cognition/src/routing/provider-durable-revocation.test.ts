@@ -612,6 +612,48 @@ describe("Mission 2 / S8: Durable emergency revocation across process restarts",
     }
   });
 
+  it("Requirement 4g: XP2 - Restoring a citizen under a changed citizenName is refused as an identity violation", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const store = createJsonFileCitizenSessionStore(sessionFile);
+    const runId = "xp2-name-continuity-run";
+
+    // 1. First run creates citizen 'gpt-a' with name 'GPT_A'
+    const initialAssignments = [
+      { ...OFFLINE_2V2_ASSIGNMENTS[0]!, citizenName: "GPT_A" },
+      OFFLINE_2V2_ASSIGNMENTS[2]!,
+    ];
+
+    const reg1 = new CitizenProviderRegistry({
+      runId,
+      assignments: initialAssignments,
+      store,
+      experiment: { maxConcurrency: 2, maxRequestsPerRun: 10, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: createScriptedOpenAiFetch(() => ({ goal: "gather_wood" })).fetchImpl,
+      claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+    });
+    reg1.closeAll();
+
+    // 2. Restart under different spelling 'GPT-A' (same citizenId 'gpt-a') must be refused
+    const driftedAssignments = [
+      { ...OFFLINE_2V2_ASSIGNMENTS[0]!, citizenName: "GPT-A" },
+      OFFLINE_2V2_ASSIGNMENTS[2]!,
+    ];
+
+    expect(() => new CitizenProviderRegistry({
+      runId: "xp2-drift-run-2",
+      assignments: driftedAssignments,
+      store: createJsonFileCitizenSessionStore(sessionFile),
+      experiment: { maxConcurrency: 2, maxRequestsPerRun: 10, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: createScriptedOpenAiFetch(() => ({ goal: "gather_wood" })).fetchImpl,
+      claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+    })).toThrow(/citizen gpt-a was named 'GPT_A'; refusing to continue as 'GPT-A'/);
+  });
+
   it("Requirement 5: Valid new authorization requires explicit owner action with new approval reference", async () => {
     const dir = tmp();
     const oldSessionFile = join(dir, "old-sessions.json");

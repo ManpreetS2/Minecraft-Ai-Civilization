@@ -436,8 +436,17 @@ export class CitizenProviderRegistry {
       }
       seen.add(assignment.citizenId);
       const prior = options.store?.load(assignment.citizenId);
-      if (prior && (prior.family !== assignment.family || prior.model !== assignment.model)) {
-        // A silent family change would invalidate the experiment. Changing a model must be a new run.
+      if (
+        prior &&
+        (prior.family !== assignment.family ||
+          prior.model !== assignment.model ||
+          (prior.citizenName && prior.citizenName !== assignment.citizenName))
+      ) {
+        if (prior.citizenName && prior.citizenName !== assignment.citizenName) {
+          throw new Error(
+            `citizen ${assignment.citizenId} was named '${prior.citizenName}'; refusing to continue as '${assignment.citizenName}'`,
+          );
+        }
         throw new Error(
           `citizen ${assignment.citizenId} was ${prior.family}/${prior.model}; refusing to continue as ${assignment.family}/${assignment.model}`,
         );
@@ -510,8 +519,17 @@ export class CitizenProviderRegistry {
 
     const restored = options.assignments.map((assignment) => {
       const prior = options.store?.load(assignment.citizenId);
-      if (prior && (prior.family !== assignment.family || prior.model !== assignment.model)) {
-        // A silent family change would invalidate the experiment. Changing a model must be a new run.
+      if (
+        prior &&
+        (prior.family !== assignment.family ||
+          prior.model !== assignment.model ||
+          (prior.citizenName && prior.citizenName !== assignment.citizenName))
+      ) {
+        if (prior.citizenName && prior.citizenName !== assignment.citizenName) {
+          throw new Error(
+            `citizen ${assignment.citizenId} was named '${prior.citizenName}'; refusing to continue as '${assignment.citizenName}'`,
+          );
+        }
         throw new Error(
           `citizen ${assignment.citizenId} was ${prior.family}/${prior.model}; refusing to continue as ${assignment.family}/${assignment.model}`,
         );

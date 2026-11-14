@@ -30,7 +30,7 @@ Before owner authorization can be considered or scheduled, all of the following 
   - Four-citizen (2v2) deterministic rehearsal passes 100% (9/9 phases).
   - Preflight CLI fails closed (`pnpm provider:preflight` exits with code 1).
 - [ ] **Exact Git Source Baseline:**
-  - Base Commit: `2e201113f86a749691094e082a6d25a0af7a9910` (PR #171)
+  - Base Commit: `b6c6f3efc33ab06215e0450ccbb0ce5d1548876e` (PR #171)
   - Integration Head: Exact signed commit of PR #171.
 
 ---
@@ -165,15 +165,15 @@ Each decision is recorded in the immutable `events` table:
 - `payload`:
   ```json
   {
-    "provider": "openai-responses",
-    "model": "gpt-4o-mini-2024-07-18",
-    "promptTokens": 1600,
-    "completionTokens": 120,
-    "costUsd": 0.001075,
     "goal": "gather_food",
-    "priority": 0.8
+    "reason": "Replenish hunger",
+    "provider": "openai-responses",
+    "transport": "live"
   }
   ```
+
+> [!NOTE]
+> Detailed per-call token counts (`promptTokens`, `completionTokens`), latency, and cost estimates are durably recorded in `DecisionEvidence` (`registry.evidenceLog()`) and in `citizen-sessions.json` under citizen `account`. The simulation event store records high-level causal decision intent (`goal`, `reason`, `provider`, `transport`) for simulation replay without bloating the event stream with transport-level token accounting.
 
 ---
 
