@@ -206,7 +206,11 @@ export class PaidRequestGate {
         return;
       }
       if (state) this.taken = Math.max(this.taken, state.requestsTaken);
-      const revocation = state?.revocation ?? envelope?.revocation;
+      const revocation =
+        state?.revocation ??
+        (envelope?.revocation && revocationBlocks(this.approval, envelope.revocation)
+          ? envelope.revocation
+          : undefined);
       if (revocation !== undefined) {
         if (!validRevocation(revocation)) throw new Error("Malformed owner revocation");
         this.revocationRecord = { ...revocation };
@@ -215,7 +219,10 @@ export class PaidRequestGate {
         if (!this.signal.aborted) this.abortController.abort(new Error(revocation.reason));
         return;
       }
-      if (envelope?.closedReason?.includes("revok")) {
+      if (
+        envelope?.closedReason?.includes("revok") &&
+        (!envelope.revocation || revocationBlocks(this.approval, envelope.revocation))
+      ) {
         this.block(envelope.closedReason);
         return;
       }
@@ -444,5 +451,18 @@ export function validRevocation(value: unknown): value is BudgetRevocationRecord
     !!r.runId.trim() &&
     typeof r.ownerApprovalReference === "string" &&
     !!r.ownerApprovalReference.trim()
+  );
+}
+
+/** Recovery requires BOTH a new run and an independently supplied new approval reference. */
+export function revocationBlocks(
+  approval: Pick<PaidRequestApproval, "runId" | "ownerApprovalReference"> | undefined,
+  record: BudgetRevocationRecord,
+): boolean {
+  return (
+    !approval ||
+    !validRevocation(record) ||
+    approval.runId === record.runId ||
+    approval.ownerApprovalReference === record.ownerApprovalReference
   );
 }

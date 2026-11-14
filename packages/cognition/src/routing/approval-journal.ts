@@ -93,7 +93,21 @@ export function approvalJournal(
   return {
     exists: () => existsSync(file),
     transaction: locked,
-    read: (approval: PaidRequestApproval) => read()[approvalKey(approval)],
+    read: (approval: PaidRequestApproval) => {
+      const all = read();
+      const key = approvalKey(approval);
+      for (const [other, state] of Object.entries(all)) {
+        if (
+          other !== key &&
+          state.revocation &&
+          (state.runId === approval.runId ||
+            state.ownerApprovalReference === approval.ownerApprovalReference)
+        ) {
+          throw new Error("A revoked run or approval cannot be reused");
+        }
+      }
+      return all[key];
+    },
     claim: (approval: PaidRequestApproval) =>
       mutate(approval, (all) => {
         const key = approvalKey(approval);

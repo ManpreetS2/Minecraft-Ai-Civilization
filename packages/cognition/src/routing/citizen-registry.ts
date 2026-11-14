@@ -14,7 +14,7 @@ import {
   type CitizenBudgetLimits,
 } from "./citizen-budget.js";
 import { ClaudeMessagesProvider, type ClaudeEffort, type ClaudeMessagesTransport } from "./claude-messages.js";
-import { PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat, type BudgetRevocationRecord, type PaidRequestGateSessionStore } from "./paid-request-gate.js";
+import { revocationBlocks, PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat, type BudgetRevocationRecord, type PaidRequestGateSessionStore } from "./paid-request-gate.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -198,9 +198,9 @@ export function createJsonFileCitizenSessionStore(filePath: string): CitizenSess
       const current = read();
       const mergedEnvelope = { ...envelope, approvalJournalRequired: current.envelope?.approvalJournalRequired || journal.exists() || envelope.approvalJournalRequired };
       // CRITICAL S8 DEFENSE: Never allow an in-flight or subsequent save to overwrite an existing revocation on disk
-      if (current.envelope?.revocation) {
+      if (current.envelope?.revocation && (!envelope.revocation || envelope.revocation.runId !== envelope.lastRunId || envelope.revocation.ownerApprovalReference !== envelope.activeApprovalReference)) {
         mergedEnvelope.revocation = current.envelope.revocation;
-        if (!mergedEnvelope.closedReason?.includes("revok")) {
+        if (!mergedEnvelope.closedReason?.includes("revok") && current.envelope.lastRunId === envelope.lastRunId && (!envelope.activeApprovalReference || current.envelope.activeApprovalReference === envelope.activeApprovalReference)) {
           mergedEnvelope.closedReason = current.envelope.closedReason ?? `paid request approval was revoked: ${current.envelope.revocation.reason}`;
         }
       }
@@ -405,6 +405,9 @@ export class CitizenProviderRegistry {
   private readonly evidence: DecisionEvidence[] = [];
   private seq = 0;
 
+  /** Exact authority shared with the runtime manager. */
+  get ownerGate(): PaidRequestGate | undefined { return this.paidGate; }
+
   constructor(private readonly options: CitizenRegistryOptions) {
     if (typeof options.runId !== "string" || !options.runId.trim()) {
       throw new Error("CitizenProviderRegistry: runId must be a non-empty string");
@@ -489,13 +492,19 @@ export class CitizenProviderRegistry {
 
     const storedEnvelope = options.store?.loadEnvelope?.();
 
+    const recoveringOwnerStop = !!storedEnvelope?.revocation && !!approvalRef && !!this.paidGate &&
+      !revocationBlocks({runId:options.runId,ownerApprovalReference:approvalRef},storedEnvelope.revocation) &&
+      this.paidGate.refusal() === undefined;
+    const isPriorOwnerClosure = (reason: string | undefined) => recoveringOwnerStop &&
+      reason === `paid request approval was revoked: ${storedEnvelope!.revocation!.reason}`;
+
     if (storedEnvelope) {
-      if (storedEnvelope.revocation) {
+      if (storedEnvelope.revocation && !recoveringOwnerStop) {
         const reason = storedEnvelope.revocation.reason || storedEnvelope.closedReason || "owner emergency stop";
         const fullReason = `paid request approval was revoked: ${reason}`;
         this.gate.close(fullReason);
 
-      } else if (storedEnvelope.closedReason) {
+      } else if (storedEnvelope.closedReason && !isPriorOwnerClosure(storedEnvelope.closedReason)) {
         this.gate.close(storedEnvelope.closedReason);
       } else if (
         (storedEnvelope.activeApprovalReference || approvalRef) &&
@@ -584,7 +593,7 @@ export class CitizenProviderRegistry {
         const closure: unknown = prior.experimentClosedReason;
         if (closure !== undefined) {
           if (typeof closure !== "string" || !closure.trim()) throw new Error("stored budget closure is malformed");
-          this.gate.close(closure);
+          if (!isPriorOwnerClosure(closure)) this.gate.close(closure);
         }
         prior.account.unverifiedHoldUsd += prior.account.reservedUsd;
         prior.account.reservedUsd = 0;
@@ -635,7 +644,7 @@ export class CitizenProviderRegistry {
             spendUsd: snap.spendUsd,
             heldUsd: snap.heldUsd,
             requestsUsed: snap.requestsUsed,
-            closedReason: snap.closedReason ?? currentEnv?.closedReason,
+            closedReason: snap.closedReason ?? (isPriorOwnerClosure(currentEnv?.closedReason) ? undefined : currentEnv?.closedReason),
             revocation: currentEnv?.revocation,
             activeApprovalReference: approvalRef ?? currentEnv?.activeApprovalReference,
             lastRunId: options.runId,
