@@ -19,6 +19,8 @@ export type ClaudeSdkTransportOptions = {
   timeoutMs: number;
   /** Replaced by tests. Production uses the platform fetch. */
   fetchImpl?: typeof fetch;
+  /** Runtime-owned run identity. Mismatches against gate approval fail closed before any send. */
+  runId?: string;
 };
 
 export type AttemptState = {
@@ -44,7 +46,7 @@ export function createClaudeSdkTransport(options: ClaudeSdkTransportOptions): Cl
     ownsGate: true,
     async create(request: ClaudeMessagesRequest, { signal }): Promise<ClaudeMessagesResponse> {
       // take() records the denial. It cannot claim an attempt here, because refusal() just said it would refuse.
-      const preflight = environmentRefusal() ?? (options.gate.refusal() ? options.gate.take() : undefined);
+      const preflight = environmentRefusal() ?? (options.gate.refusal(options.runId) ? options.gate.take(options.runId) : undefined);
       if (preflight) throw new ClaudeTransportError({ outcome: "not_sent", safeMessage: `Claude request not sent: ${preflight}` });
 
       const attempt: AttemptState = { sent: false };
@@ -112,7 +114,9 @@ export function guardedFetch(options: ClaudeSdkTransportOptions, attempt: Attemp
         ? "the request was not for the Claude Messages endpoint"
         : headers.get("authorization") !== `Bearer ${options.apiKey}` || headers.has("x-api-key")
           ? "the request was not authenticated with the configured API key alone"
-          : options.gate.take();
+          : !options.fetchImpl && !options.gate.persistenceReady
+            ? "Durable authorization store required for paid requests"
+            : options.gate.take(options.runId);
     if (refusal) {
       attempt.refusal = refusal;
       throw new Error(refusal);
@@ -179,7 +183,7 @@ function retryAfterMs(headers: Headers | undefined): number | undefined {
  * Builds the registry's `claudeTransportFor`. Passing it to a registry is not enough to spend: the registry also needs
  * `allowPaidRequests`, and the gate must approve each attempt.
  */
-export function liveClaudeTransportFactory(gate: PaidRequestGate, fetchImpl?: typeof fetch) {
+export function liveClaudeTransportFactory(gate: PaidRequestGate, fetchImpl?: typeof fetch, runId?: string) {
   return (assignment: CitizenAssignment, apiKey: string): ClaudeMessagesTransport =>
-    createClaudeSdkTransport({ apiKey, gate, timeoutMs: assignment.timeoutMs, fetchImpl });
+    createClaudeSdkTransport({ apiKey, gate, timeoutMs: assignment.timeoutMs, fetchImpl, runId });
 }

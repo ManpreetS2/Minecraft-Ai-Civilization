@@ -59,7 +59,11 @@ export {
   isOpenAiApiKeyFormat,
   PAID_RUN_APPROVAL_ENV,
   PaidRequestGate,
+  type BudgetEnvelopeRecord,
+  type BudgetRevocationRecord,
   type PaidRequestApproval,
+  type PaidRequestGateOptions,
+  type PaidRequestGateSessionStore,
   type PaidRequestGateSnapshot,
 } from "./paid-request-gate.js";
 export { ClaudeResponseError, ClaudeTransportError, type ClaudeTransportOutcome } from "./claude-messages.js";

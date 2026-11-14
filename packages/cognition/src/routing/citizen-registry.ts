@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { approvalJournal } from "./approval-journal.js";
 import { CloudBudgetGate } from "../cloud-budget.js";
 import { hasCloudModelPrice, isAllowedClaudeModel, isAllowedOpenAiModel } from "../cloud-prices.js";
 import { HeuristicProvider } from "../heuristic.js";
@@ -13,7 +14,7 @@ import {
   type CitizenBudgetLimits,
 } from "./citizen-budget.js";
 import { ClaudeMessagesProvider, type ClaudeEffort, type ClaudeMessagesTransport } from "./claude-messages.js";
-import { PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat } from "./paid-request-gate.js";
+import { revocationBlocks, PaidRequestGate, type PaidRequestApproval, isOpenAiApiKeyFormat, isClaudeApiKeyFormat, type BudgetRevocationRecord, type PaidRequestGateSessionStore } from "./paid-request-gate.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -105,11 +106,14 @@ export type BudgetEnvelopeRecord = {
   heldUsd: number;
   requestsUsed: number;
   closedReason?: string;
+  revocation?: BudgetRevocationRecord;
+  activeApprovalReference?: string;
+  approvalJournalRequired?: boolean;
   lastRunId: string;
   updatedAt: string;
 };
 
-export type CitizenSessionStore = {
+export type CitizenSessionStore = PaidRequestGateSessionStore & {
   load(citizenId: string): CitizenSessionRecord | undefined;
   save(record: CitizenSessionRecord): void;
   loadEnvelope?(): BudgetEnvelopeRecord | undefined;
@@ -120,6 +124,7 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
   const records = new Map<string, string>();
   let envelope: BudgetEnvelopeRecord | undefined;
   return {
+    durable: false,
     load: (citizenId) => {
       const raw = records.get(citizenId);
       return raw === undefined ? undefined : (JSON.parse(raw) as CitizenSessionRecord);
@@ -129,7 +134,15 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
     },
     loadEnvelope: () => (envelope ? { ...envelope } : undefined),
     saveEnvelope: (env) => {
-      envelope = { ...env };
+      if (envelope?.revocation) {
+        envelope = {
+          ...env,
+          revocation: envelope.revocation,
+          closedReason: env.closedReason?.includes("revok") ? env.closedReason : envelope.closedReason,
+        };
+      } else {
+        envelope = { ...env };
+      }
     },
   };
 }
@@ -138,16 +151,39 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
 export function createJsonFileCitizenSessionStore(filePath: string): CitizenSessionStore {
   const read = (): { records: Record<string, CitizenSessionRecord>; envelope?: BudgetEnvelopeRecord } => {
     if (!existsSync(filePath)) return { records: {} };
-    const raw = readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const envelope = parsed.__envelope__ as BudgetEnvelopeRecord | undefined;
-    const records = { ...parsed } as Record<string, CitizenSessionRecord>;
-    delete (records as Record<string, unknown>).__envelope__;
-    return { records, envelope };
+    try {
+      const raw = readFileSync(filePath, "utf8");
+      if (!raw.trim()) {
+        throw new Error(`Persisted session store at '${filePath}' is empty`);
+      }
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Malformed session store");
+      const envelope = parsed.__envelope__ as BudgetEnvelopeRecord | undefined;
+      const records = { ...parsed } as Record<string, CitizenSessionRecord>;
+      delete (records as Record<string, unknown>).__envelope__;
+      return { records, envelope };
+    } catch (err) {
+      throw new Error(`Failed to read persisted session store at '${filePath}': ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
+  const journal=approvalJournal(`${filePath}.approvals.json`, (approval) => {
+    const all: Record<string,unknown> = existsSync(filePath) ? JSON.parse(readFileSync(filePath,"utf8")) : {
+      __envelope__:{schemaVersion:1,spendAllowanceUsd:0,maxRequests:approval.maxRequests,
+        spendUsd:0,heldUsd:0,requestsUsed:0,lastRunId:approval.runId,updatedAt:new Date().toISOString()}
+    };
+    if (!all.__envelope__ || typeof all.__envelope__ !== "object" || Array.isArray(all.__envelope__)) throw new Error("Missing accounting envelope");
+    all.__envelope__={...all.__envelope__,approvalJournalRequired:true};
+    const temp=`${filePath}.marker.tmp`;writeFileSync(temp,JSON.stringify(all),{mode:0o600});renameSync(temp,filePath);
+  });
   return {
+    durable: true,
+    hasPriorRecords: () => Object.keys(read().records).length > 0 || journal.exists(),
+    hasApprovalJournal: journal.exists,
+    readApproval: journal.read,
+    claimApproval: journal.claim,
+    persistRevocation: journal.revoke,
     load: (citizenId) => read().records[citizenId],
-    save: (record) => {
+    save: (record) => journal.transaction(() => {
       mkdirSync(dirname(filePath), { recursive: true });
       const current = read();
       const all: Record<string, unknown> = { ...current.records, [record.citizenId]: record };
@@ -155,16 +191,24 @@ export function createJsonFileCitizenSessionStore(filePath: string): CitizenSess
       const temp = `${filePath}.tmp`;
       writeFileSync(temp, JSON.stringify(all, null, 2));
       renameSync(temp, filePath);
-    },
+    }),
     loadEnvelope: () => read().envelope,
-    saveEnvelope: (envelope) => {
+    saveEnvelope: (envelope) => journal.transaction(() => {
       mkdirSync(dirname(filePath), { recursive: true });
       const current = read();
-      const all: Record<string, unknown> = { ...current.records, __envelope__: envelope };
+      const mergedEnvelope = { ...envelope, approvalJournalRequired: current.envelope?.approvalJournalRequired || journal.exists() || envelope.approvalJournalRequired };
+      // CRITICAL S8 DEFENSE: Never allow an in-flight or subsequent save to overwrite an existing revocation on disk
+      if (current.envelope?.revocation && (!envelope.revocation || envelope.revocation.runId !== envelope.lastRunId || envelope.revocation.ownerApprovalReference !== envelope.activeApprovalReference)) {
+        mergedEnvelope.revocation = current.envelope.revocation;
+        if (!mergedEnvelope.closedReason?.includes("revok") && current.envelope.lastRunId === envelope.lastRunId && (!envelope.activeApprovalReference || current.envelope.activeApprovalReference === envelope.activeApprovalReference)) {
+          mergedEnvelope.closedReason = current.envelope.closedReason ?? `paid request approval was revoked: ${current.envelope.revocation.reason}`;
+        }
+      }
+      const all: Record<string, unknown> = { ...current.records, __envelope__: mergedEnvelope };
       const temp = `${filePath}.tmp`;
       writeFileSync(temp, JSON.stringify(all, null, 2));
       renameSync(temp, filePath);
-    },
+    }),
   };
 }
 
@@ -307,9 +351,21 @@ export class CitizenCognitionSession implements CognitionProvider {
       const usedPrimary = decidedBy === this.provider.name;
       this.lastDecidedByValue = decidedBy;
       record({ outcome: usedPrimary ? "decided" : "fallback", decidedBy, goal: decision.goal }, usedPrimary);
-      decisionBindings.set(decision, Object.freeze({ runId: this.hooks.runId(), citizenId: this.citizenId,
-        correlationId, sessionId: this.sessionId, provider: decidedBy,
-        model: usedPrimary ? this.assignment.model : null, family: usedPrimary ? this.family : null }));
+      if ("runId" in (decision as Record<string, unknown>)) {
+        delete (decision as Record<string, unknown>).runId;
+      }
+      if ("run_id" in (decision as Record<string, unknown>)) {
+        delete (decision as Record<string, unknown>).run_id;
+      }
+      decisionBindings.set(decision, Object.freeze({
+        runId: this.hooks.runId(),
+        citizenId: this.citizenId,
+        correlationId,
+        sessionId: this.sessionId,
+        provider: decidedBy,
+        model: usedPrimary ? this.assignment.model : null,
+        family: usedPrimary ? this.family : null,
+      }));
       this.hooks.decided(this);
       return decision;
     } finally {
@@ -349,13 +405,44 @@ export class CitizenProviderRegistry {
   private readonly evidence: DecisionEvidence[] = [];
   private seq = 0;
 
-  /** Exact approval authority used by every provider in this registry. */
+  /** Exact authority shared with the runtime manager. */
   get ownerGate(): PaidRequestGate | undefined { return this.paidGate; }
 
   constructor(private readonly options: CitizenRegistryOptions) {
+    if (typeof options.runId !== "string" || !options.runId.trim()) {
+      throw new Error("CitizenProviderRegistry: runId must be a non-empty string");
+    }
+    if (options.approval) {
+      if (typeof options.approval.runId !== "string" || !options.approval.runId.trim()) {
+        throw new Error("CitizenProviderRegistry: approval names no run");
+      }
+      if (options.approval.runId !== options.runId) {
+        throw new Error(
+          `CitizenProviderRegistry: approval runId '${options.approval.runId}' does not match registry runId '${options.runId}'`,
+        );
+      }
+    }
+    if (options.gate) {
+      const gateRunId = options.gate.snapshot.runId;
+      if (gateRunId !== undefined && gateRunId !== options.runId) {
+        throw new Error(
+          `CitizenProviderRegistry: gate approval runId '${gateRunId}' does not match registry runId '${options.runId}'`,
+        );
+      }
+    }
+    if (options.allowPaidRequests && (!options.store?.durable || !options.store.claimApproval || !options.store.persistRevocation)) {
+      throw new Error("Paid mode requires a durable file-backed authorization store");
+    }
     this.paidGate =
       options.gate ??
-      (options.approval ? PaidRequestGate.fromApproval(options.approval) : undefined);
+      (options.approval ? PaidRequestGate.fromApproval(options.approval, { store: options.store, now: options.now, expectedRunId: options.runId }) : options.allowPaidRequests ? PaidRequestGate.denyAll() : undefined);
+
+    if (this.paidGate) {
+      this.paidGate.setExpectedRunId(options.runId);
+      if (options.store) {
+        this.paidGate.setStore(options.store);
+      }
+    }
 
     const seen = new Set<string>();
     for (const assignment of options.assignments) {
@@ -364,8 +451,17 @@ export class CitizenProviderRegistry {
       }
       seen.add(assignment.citizenId);
       const prior = options.store?.load(assignment.citizenId);
-      if (prior && (prior.family !== assignment.family || prior.model !== assignment.model)) {
-        // A silent family change would invalidate the experiment. Changing a model must be a new run.
+      if (
+        prior &&
+        (prior.family !== assignment.family ||
+          prior.model !== assignment.model ||
+          (prior.citizenName && prior.citizenName !== assignment.citizenName))
+      ) {
+        if (prior.citizenName && prior.citizenName !== assignment.citizenName) {
+          throw new Error(
+            `citizen ${assignment.citizenId} was named '${prior.citizenName}'; refusing to continue as '${assignment.citizenName}'`,
+          );
+        }
         throw new Error(
           `citizen ${assignment.citizenId} was ${prior.family}/${prior.model}; refusing to continue as ${assignment.family}/${assignment.model}`,
         );
@@ -391,15 +487,69 @@ export class CitizenProviderRegistry {
     const ids = options.ids ?? (() => crypto.randomUUID());
     const now = options.now ?? (() => new Date());
 
+    const approvalRef = options.approval?.ownerApprovalReference ?? this.paidGate?.snapshot.ownerApprovalReference;
+    const isRebootApproved = options.approval?.rebootApproved ?? this.paidGate?.rebootApproved ?? false;
+
     const storedEnvelope = options.store?.loadEnvelope?.();
-    if (storedEnvelope?.closedReason) {
-      this.gate.close(storedEnvelope.closedReason);
+
+    const recoveringOwnerStop = !!storedEnvelope?.revocation && !!approvalRef && !!this.paidGate &&
+      !revocationBlocks({runId:options.runId,ownerApprovalReference:approvalRef},storedEnvelope.revocation) &&
+      this.paidGate.refusal() === undefined;
+    const isPriorOwnerClosure = (reason: string | undefined) => recoveringOwnerStop &&
+      reason === `paid request approval was revoked: ${storedEnvelope!.revocation!.reason}`;
+
+    if (storedEnvelope) {
+      if (storedEnvelope.revocation && !recoveringOwnerStop) {
+        const reason = storedEnvelope.revocation.reason || storedEnvelope.closedReason || "owner emergency stop";
+        const fullReason = `paid request approval was revoked: ${reason}`;
+        this.gate.close(fullReason);
+
+      } else if (storedEnvelope.closedReason && !isPriorOwnerClosure(storedEnvelope.closedReason)) {
+        this.gate.close(storedEnvelope.closedReason);
+      } else if (
+        (storedEnvelope.activeApprovalReference || approvalRef) &&
+        (storedEnvelope.requestsUsed > 0 || storedEnvelope.spendUsd > 0) &&
+        (storedEnvelope.lastRunId === options.runId || (approvalRef && storedEnvelope.activeApprovalReference === approvalRef)) &&
+        !isRebootApproved
+      ) {
+        // DEFENSE: Prior dispatched run found without clean closure or fresh explicit reboot authorization.
+        const ref = approvalRef ?? storedEnvelope.activeApprovalReference;
+        const reason = `cannot resume prior dispatched run '${options.runId}' with unproven prior approval '${ref}'; reboot requires fresh explicit owner approval`;
+        this.gate.close(reason);
+
+      } else if (
+        storedEnvelope.activeApprovalReference &&
+        approvalRef &&
+        storedEnvelope.activeApprovalReference === approvalRef &&
+        storedEnvelope.lastRunId === options.runId &&
+        !isRebootApproved
+      ) {
+        const reason = `cannot reuse active approval '${approvalRef}' for run '${options.runId}'; reboot requires fresh explicit owner approval`;
+        this.gate.close(reason);
+
+      }
     }
+
+    if (this.paidGate?.signal.aborted) {
+      const state=this.paidGate.snapshot;
+      this.gate.close(state.blockedFor ?? `paid request approval was revoked: ${state.revokedFor}`);
+    }
+
+    const bootBlocked = this.paidGate?.signal.aborted === true || (this.gate.snapshot.closedReason !== undefined && !isRebootApproved);
 
     const restored = options.assignments.map((assignment) => {
       const prior = options.store?.load(assignment.citizenId);
-      if (prior && (prior.family !== assignment.family || prior.model !== assignment.model)) {
-        // A silent family change would invalidate the experiment. Changing a model must be a new run.
+      if (
+        prior &&
+        (prior.family !== assignment.family ||
+          prior.model !== assignment.model ||
+          (prior.citizenName && prior.citizenName !== assignment.citizenName))
+      ) {
+        if (prior.citizenName && prior.citizenName !== assignment.citizenName) {
+          throw new Error(
+            `citizen ${assignment.citizenId} was named '${prior.citizenName}'; refusing to continue as '${assignment.citizenName}'`,
+          );
+        }
         throw new Error(
           `citizen ${assignment.citizenId} was ${prior.family}/${prior.model}; refusing to continue as ${assignment.family}/${assignment.model}`,
         );
@@ -443,7 +593,7 @@ export class CitizenProviderRegistry {
         const closure: unknown = prior.experimentClosedReason;
         if (closure !== undefined) {
           if (typeof closure !== "string" || !closure.trim()) throw new Error("stored budget closure is malformed");
-          this.gate.close(closure);
+          if (!isPriorOwnerClosure(closure)) this.gate.close(closure);
         }
         prior.account.unverifiedHoldUsd += prior.account.reservedUsd;
         prior.account.reservedUsd = 0;
@@ -476,10 +626,17 @@ export class CitizenProviderRegistry {
       });
       records.push(record);
       const persist = (): boolean => {
+        if (bootBlocked) return false;
         if (!options.store) return true;
         try {
           options.store.save(record());
           const snap = this.gate.snapshot;
+          let currentEnv: BudgetEnvelopeRecord | undefined;
+          try {
+            currentEnv = options.store.loadEnvelope?.();
+          } catch {
+            // Read error
+          }
           options.store.saveEnvelope?.({
             schemaVersion: 1,
             spendAllowanceUsd: snap.spendAllowanceUsd,
@@ -487,7 +644,9 @@ export class CitizenProviderRegistry {
             spendUsd: snap.spendUsd,
             heldUsd: snap.heldUsd,
             requestsUsed: snap.requestsUsed,
-            closedReason: snap.closedReason,
+            closedReason: snap.closedReason ?? (isPriorOwnerClosure(currentEnv?.closedReason) ? undefined : currentEnv?.closedReason),
+            revocation: currentEnv?.revocation,
+            activeApprovalReference: approvalRef ?? currentEnv?.activeApprovalReference,
             lastRunId: options.runId,
             updatedAt: now().toISOString(),
           });
@@ -534,6 +693,18 @@ export class CitizenProviderRegistry {
       this.sessions.set(assignment.citizenId, session);
       this.accounts.set(assignment.citizenId, account);
       persist();
+    }
+
+    if (this.paidGate) {
+      this.paidGate.onRevoke((reason) => {
+        const fullReason=`paid request approval was revoked: ${reason}`;
+        this.gate.close(fullReason);
+        // The owner gate alone writes the authoritative revocation record. Do not replay or timestamp it here.
+        for (const write of records) {
+          try { options.store?.save({...write(),experimentClosedReason:fullReason}); }
+          catch { /* Gate still aborts and reports failed durability. */ }
+        }
+      });
     }
   }
 
@@ -638,6 +809,7 @@ function buildProvider(
     apiKey,
     budget,
     gate: explicitGate,
+    runId: options.runId,
   };
   if (assignment.family === "gpt") {
     return new OpenAiResponsesProvider({

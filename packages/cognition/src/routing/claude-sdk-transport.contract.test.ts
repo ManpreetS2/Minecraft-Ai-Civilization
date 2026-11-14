@@ -1,3 +1,4 @@
+import { createDurableTestSessionStore } from "../testing/durable-session-fixture.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +7,7 @@ import { CloudBudgetGate } from "../cloud-budget.js";
 import { estimateCloudCostUsd } from "../cloud-prices.js";
 import { CloudDecisionLedger } from "../decision-record.js";
 import type { CognitionPrompt } from "../schema.js";
-import { CitizenProviderRegistry, createInMemoryCitizenSessionStore, type CitizenAssignment } from "./citizen-registry.js";
+import { CitizenProviderRegistry, type CitizenAssignment } from "./citizen-registry.js";
 import { CLAUDE_DECISION_SCHEMA, ClaudeMessagesProvider, ClaudeResponseError, ClaudeTransportError } from "./claude-messages.js";
 import { createClaudeSdkTransport, guardedFetch, liveClaudeTransportFactory } from "./claude-sdk-transport.js";
 import { isClaudeApiKeyFormat, PAID_RUN_APPROVAL_ENV, PaidRequestGate, type PaidRequestApproval } from "./paid-request-gate.js";
@@ -71,7 +72,7 @@ const approval = (over: Partial<PaidRequestApproval> = {}): PaidRequestApproval 
   expiresAt: expiry(),
   ...over,
 });
-const approvedGate = (over: Partial<PaidRequestApproval> = {}) => PaidRequestGate.fromApproval(approval(over), { env: { [PAID_RUN_APPROVAL_ENV]: RUN } });
+const approvedGate = (over: Partial<PaidRequestApproval> = {}) => PaidRequestGate.fromApproval(approval(over), { env: { [PAID_RUN_APPROVAL_ENV]: RUN }, store:createDurableTestSessionStore() });
 
 function live(
   respond?: Parameters<typeof simulator>[0],
@@ -523,13 +524,16 @@ describe("timeouts, cancellation and late replies", () => {
     let release!: (response: Response) => void;
     const reply = new Promise<Response>((resolve) => (release = resolve));
     const sim = simulator(() => reply);
+    const gate=approvedGate();
     const registry = new CitizenProviderRegistry({
       runId: RUN,
+      gate,
+      store:createDurableTestSessionStore(),
       assignments: [assignment()],
       experiment: { maxConcurrency: 1, maxRequestsPerRun: 5, spendAllowanceUsd: 1 },
       resolveSecret: () => API_KEY,
       allowPaidRequests: true,
-      claudeTransportFor: lateTransport(sim.fetchImpl),
+      claudeTransportFor: lateTransport(sim.fetchImpl,gate),
     });
     const session = registry.providerFor("claude-a");
     const pending = session.decide(prompt);
@@ -541,9 +545,8 @@ describe("timeouts, cancellation and late replies", () => {
 });
 
 /** Ignores the abort signal, like a reply already on its way when the cancel happens. */
-function lateTransport(fetchImpl: typeof fetch) {
+function lateTransport(fetchImpl: typeof fetch, gate: PaidRequestGate) {
   return (_assignment: CitizenAssignment, apiKey: string) => {
-    const gate = approvedGate();
     return createClaudeSdkTransport({
       apiKey,
       gate,
@@ -701,16 +704,18 @@ describe("nothing private or secret reaches an error, ledger or evidence record"
   });
 
   it("evidence and session records through a registry hold neither", async () => {
-    const store = createInMemoryCitizenSessionStore();
+    const store = createDurableTestSessionStore();
     const sim = simulator(() => apiError(400, "invalid_request_error", {}, `echo PRIVATE-MEMORY-TEXT ${API_KEY}`));
+    const gate=approvedGate();
     const registry = new CitizenProviderRegistry({
       runId: RUN,
+      gate,
       assignments: [assignment()],
       experiment: { maxConcurrency: 1, maxRequestsPerRun: 5, spendAllowanceUsd: 1 },
       resolveSecret: () => API_KEY,
       allowPaidRequests: true,
       store,
-      claudeTransportFor: liveClaudeTransportFactory(approvedGate(), sim.fetchImpl),
+      claudeTransportFor: liveClaudeTransportFactory(gate, sim.fetchImpl),
     });
     await expect(registry.providerFor("claude-a").decide(prompt)).rejects.toThrow();
     expect(JSON.stringify(registry.evidenceLog())).not.toMatch(SECRETS);
@@ -722,6 +727,8 @@ describe("nothing private or secret reaches an error, ledger or evidence record"
 describe("through the citizen registry", () => {
   const options = (sim: ReturnType<typeof simulator>, gate = approvedGate()) => ({
     runId: RUN,
+    gate,
+    store:createDurableTestSessionStore(),
     experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1 },
     resolveSecret: (ref: { env: string }) => `sk-ant-api03-contract-${ref.env}`,
     allowPaidRequests: true,
@@ -770,7 +777,7 @@ describe("through the citizen registry", () => {
 
   it("a reservation that cannot be saved is refused before the SDK sends anything", async () => {
     const sim = simulator();
-    const store = createInMemoryCitizenSessionStore();
+    const store = createDurableTestSessionStore();
     const registry = new CitizenProviderRegistry({ ...options(sim), assignments: two, store });
     vi.spyOn(store, "save").mockImplementation(() => {
       throw new Error("disk full");
@@ -781,7 +788,7 @@ describe("through the citizen registry", () => {
 
   it("one citizen's unknown usage closes the budget for all, and a restart keeps it closed", async () => {
     const sim = simulator(() => ok(message({ usage: null })));
-    const store = createInMemoryCitizenSessionStore();
+    const store = createDurableTestSessionStore();
     const first = new CitizenProviderRegistry({ ...options(sim), assignments: two, store });
     await expect(first.providerFor("claude-a").decide(prompt)).rejects.toThrow(/missing token usage/);
     await expect(first.providerFor("claude-b").decide({ ...prompt, citizenName: "Claude-B" })).rejects.toThrow(/missing token usage/);

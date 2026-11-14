@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import {
   AgentManager,
@@ -6,7 +9,6 @@ import {
 } from "@civ/agent-core";
 import {
   CitizenProviderRegistry,
-  createInMemoryCitizenSessionStore,
   createJsonFileCitizenSessionStore,
   type CitizenAssignment,
   type CitizenSessionStore,
@@ -83,6 +85,7 @@ export class GateAOfflineHarness {
   readonly store: CivilizationStore;
   readonly registry: CitizenProviderRegistry;
   readonly manager: AgentManager;
+  private disposableSessionDir?: string;
   readonly evidenceLog: DecisionEvidence[] = [];
   private readonly bodies = new Map<string, { body: MinecraftBody; observation: BodyObservation }>();
 
@@ -96,6 +99,15 @@ export class GateAOfflineHarness {
     this.openaiTransport = new SimulatedOpenAiTransport();
     this.claudeTransport = new SimulatedClaudeTransport();
 
+    if (options.sessionStore) {
+      this.sessionStore = options.sessionStore;
+    } else if (options.sessionStorePath) {
+      this.sessionStore = createJsonFileCitizenSessionStore(options.sessionStorePath);
+    } else {
+      this.disposableSessionDir=mkdtempSync(join(tmpdir(),"provider-offline-session-"));
+      this.sessionStore = createJsonFileCitizenSessionStore(join(this.disposableSessionDir,"sessions.json"));
+    }
+
     this.gate = PaidRequestGate.fromApproval(
       {
         ownerApprovalReference: "gate-a-test-owner-approval",
@@ -108,16 +120,9 @@ export class GateAOfflineHarness {
           [PAID_RUN_APPROVAL_ENV]: this.runId,
           ...(options.envOverrides ?? {}),
         },
+        store: this.sessionStore,
       },
     );
-
-    if (options.sessionStore) {
-      this.sessionStore = options.sessionStore;
-    } else if (options.sessionStorePath) {
-      this.sessionStore = createJsonFileCitizenSessionStore(options.sessionStorePath);
-    } else {
-      this.sessionStore = createInMemoryCitizenSessionStore();
-    }
 
     this.store = new CivilizationStore(options.databasePath ?? ":memory:");
 
@@ -181,6 +186,7 @@ export class GateAOfflineHarness {
           gate: this.gate,
           timeoutMs: assignment.timeoutMs,
           fetchImpl: this.claudeTransport.fetchImpl,
+          runId: this.runId,
         }),
       store: this.sessionStore,
       onEvidence: (entry) => {
@@ -326,5 +332,6 @@ export class GateAOfflineHarness {
     if (this.store.isOpen()) {
       this.store.close();
     }
+    if (this.disposableSessionDir) rmSync(this.disposableSessionDir,{recursive:true,force:true});
   }
 }

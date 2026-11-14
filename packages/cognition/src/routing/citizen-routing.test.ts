@@ -1,3 +1,4 @@
+import { createDurableTestSessionStore } from "../testing/durable-session-fixture.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -535,13 +536,15 @@ describe("identity across membership changes, death and restart", () => {
     expect(next.openai.calls.map((c) => c.body).join()).not.toContain("PRIOR-RUN-SECRET");
   });
 
-  it("restart refuses a silent change of model or family", () => {
+  it("restart refuses a silent change of model, family, or citizenName (XP2)", () => {
     const store = createInMemoryCitizenSessionStore();
     offlineRegistry({ store });
     const changedFamily = OFFLINE_2V2_ASSIGNMENTS.map((a) => (a.citizenId === "gpt-a" ? { ...assignment("claude-a"), citizenId: "gpt-a" } : a));
     expect(() => offlineRegistry({ store, assignments: changedFamily })).toThrow(/refusing to continue/);
     const changedModel = OFFLINE_2V2_ASSIGNMENTS.map((a) => (a.citizenId === "gpt-a" ? { ...a, model: "gpt-4o" } : a));
     expect(() => offlineRegistry({ store, assignments: changedModel })).toThrow(/refusing to continue/);
+    const changedName = OFFLINE_2V2_ASSIGNMENTS.map((a) => (a.citizenId === "gpt-a" ? { ...a, citizenName: "GPT-A-Drifted" } : a));
+    expect(() => offlineRegistry({ store, assignments: changedName })).toThrow(/refusing to continue/);
   });
 
   it("persisted state holds no prompts, replies or credentials", async () => {
@@ -862,6 +865,7 @@ describe("assignment preflight fails closed", () => {
       () =>
         new CitizenProviderRegistry({
           runId: "r",
+          store:createDurableTestSessionStore(),
           assignments: [assignment("claude-a")],
           experiment: { maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 1 },
           resolveSecret: () => "sk-ant-api03-test-key-not-for-live",

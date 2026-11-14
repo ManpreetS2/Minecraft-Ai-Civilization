@@ -37,6 +37,8 @@ export type OpenAiResponsesConfig = {
   fetchImpl?: FetchLike;
   /** Optional owner approval gate for unified emergency stop and spending control. */
   gate?: PaidRequestGate;
+  /** Runtime-owned run identity. Mismatches against gate approval fail closed before any send. */
+  runId?: string;
   /** Optional run/trigger label for records. */
   defaultTrigger?: string;
 };
@@ -227,8 +229,9 @@ export class OpenAiResponsesProvider implements CognitionProvider {
         attempt += 1;
         let attemptSent = false;
         try {
+          if (this.config.gate && !this.config.fetchImpl && !this.config.gate.persistenceReady) throw new Error("Durable authorization store required for paid requests");
           if (this.config.gate) {
-            const refusal = this.config.gate.take();
+            const refusal = this.config.gate.take(this.config.runId);
             if (refusal) {
               throw new Error(`OpenAI request not sent: ${refusal}`);
             }
@@ -248,6 +251,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             settlement,
           );
           const usage = settlement.usage!;
+          if (this.config.gate?.isRevoked()) throw new Error("Decision cancelled after owner revoke");
           const decision = this.parseDecision(payload);
           const requestId = typeof payload.id === "string" ? payload.id : undefined;
           const latencyMs = Date.now() - startedMs;
@@ -315,7 +319,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           // The retry is charged only once it is about to go out, so a cancellation during the wait costs nothing.
           if (controller.signal.aborted || this.closed) giveUp("OpenAI request cancelled", new Error("OpenAI request cancelled"));
           if (this.config.gate) {
-            const gateRefusal = this.config.gate.refusal();
+            const gateRefusal = this.config.gate.refusal(this.config.runId);
             if (gateRefusal) {
               giveUp(`OpenAI retry not sent: ${gateRefusal}`, new Error(`OpenAI retry not sent: ${gateRefusal}`));
             }

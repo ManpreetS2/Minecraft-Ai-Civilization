@@ -30,10 +30,18 @@ Before owner authorization can be considered or scheduled, all of the following 
   - Four-citizen (2v2) deterministic rehearsal passes 100% (9/9 phases).
   - Preflight CLI fails closed (`pnpm provider:preflight` exits with code 1).
 - [ ] **Exact Git Source Baseline:**
-  - Base Commit: `2e201113f86a749691094e082a6d25a0af7a9910` (PR #171)
+  - Implementation lineage base: `4361194b4eb520b7a68aba38b567d0d53e34d9ba` (PR #171). Exact tested repair SHA and independent verdict are recorded on issue #191; this template does not grant approval.
   - Integration Head: Exact signed commit of PR #171.
 
 ---
+
+### Owner stop and recovery contract
+
+`manager.stop()` invalidates the current run's approval. That run or approval reference cannot dispatch again, including with `rebootApproved`. A genuinely new run **and** independently authorized new approval reference may reuse the durable session store without deleting it. Old revocations remain in the authorization journal; citizen identity, cumulative request/spend accounting and unresolved holds remain binding. A new approval does not reset the cumulative budget or clear an accounting/persistence failure.
+
+`stopCitizen()` cancels and suspends only the selected citizen; it does not revoke the shared approval. A full owner emergency stop remains global. Manager and registry must use the same gate object; distinct objects are refused even if their approval fields match. An ordinary authorized crash restart of an unrevoked run requires `rebootApproved` and retains the original request ceiling.
+
+Malformed state and missing history fail closed. The store is not a hostile-host boundary: deleting both accounting and authorization history cannot be distinguished from fresh provisioning. A stranded authorization lock requires owner recovery. These contracts have offline coverage; neither this template nor authored green tests grant independent approval or authorize a live launch.
 
 ## 2. Proposed Trial Scope: 1v1 Controlled Infrastructure Scope
 
@@ -165,15 +173,15 @@ Each decision is recorded in the immutable `events` table:
 - `payload`:
   ```json
   {
-    "provider": "openai-responses",
-    "model": "gpt-4o-mini-2024-07-18",
-    "promptTokens": 1600,
-    "completionTokens": 120,
-    "costUsd": 0.001075,
     "goal": "gather_food",
-    "priority": 0.8
+    "reason": "Replenish hunger",
+    "provider": "openai-responses",
+    "transport": "live"
   }
   ```
+
+> [!NOTE]
+> Detailed per-call token counts (`promptTokens`, `completionTokens`), latency, and cost estimates are durably recorded in `DecisionEvidence` (`registry.evidenceLog()`) and in `citizen-sessions.json` under citizen `account`. The simulation event store records high-level causal decision intent (`goal`, `reason`, `provider`, `transport`) for simulation replay without bloating the event stream with transport-level token accounting.
 
 ---
 
@@ -188,7 +196,7 @@ If and when all prerequisites (including Windows Paper smoke and combined runtim
 - **Authorized Spend Ceiling:** $1.00 USD (or lower)
 - **Authorized Request Ceiling:** 20 requests
 - **Approved Citizens:** gpt-a (gpt-4o-mini-2024-07-18), claude-a (claude-haiku-5-5)
-- **Prerequisites Verified:** Solo Windows Paper Smoke PASSED, PR #180 shared revoke PASSED
+- **Prerequisites required before approval (not verified by this template):** Owner-authorized solo Windows Paper smoke PASS and independently reviewed shared revoke PASS
 - **Owner Signature:** `<OWNER_SIGNATURE>`
 ```
 

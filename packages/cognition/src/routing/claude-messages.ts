@@ -111,6 +111,8 @@ export type ClaudeMessagesConfig = {
   ledger?: CloudDecisionLedger;
   /** Optional owner approval gate for unified emergency stop and spending control. */
   gate?: PaidRequestGate;
+  /** Runtime-owned run identity. Mismatches against gate approval fail closed before any send. */
+  runId?: string;
 };
 
 /**
@@ -259,8 +261,8 @@ export class ClaudeMessagesProvider implements CognitionProvider {
         try {
           if (this.config.gate) {
             const refusal = this.config.transport.ownsGate
-              ? (this.config.gate.refusal() ? this.config.gate.take() : undefined)
-              : this.config.gate.take();
+              ? (this.config.gate.refusal(this.config.runId) ? this.config.gate.take(this.config.runId) : undefined)
+              : this.config.gate.take(this.config.runId);
             if (refusal) {
               throw new ClaudeTransportError({
                 outcome: "not_sent",
@@ -276,6 +278,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           const response = await this.sendOnce(request, controller.signal, admission.reservationId, settlement);
           settlement.billedStatus = 200;
           this.settleBilledResponse(admission.reservationId, response, settlement);
+          if (this.config.gate?.isRevoked()) throw new Error("Decision cancelled after owner revoke");
           const decision = this.parseDecision(response);
           this.push(prompt, startedAt, startedMs, settlement, {
             ok: true,
@@ -306,7 +309,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           // The retry is charged only once it is about to go out, so a cancellation during the wait costs nothing.
           if (controller.signal.aborted || this.closed) giveUp("Claude request cancelled", new Error("Claude request cancelled"));
           if (this.config.gate) {
-            const gateRefusal = this.config.gate.refusal();
+            const gateRefusal = this.config.gate.refusal(this.config.runId);
             if (gateRefusal) {
               giveUp(`Claude retry not sent: ${gateRefusal}`, new ClaudeTransportError({
                 outcome: "not_sent",
