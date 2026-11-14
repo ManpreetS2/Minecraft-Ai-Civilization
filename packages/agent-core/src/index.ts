@@ -160,3 +160,5 @@ export { ExperimentEvidenceJournal, type ExperimentAttempt, type ExperimentObser
 export { bindActionEvidence, type ActionEvidenceBegin, type ActionEvidenceObservation, type ActionEvidenceSink } from "./action-evidence.js";
 
 export { assertLiveRuntimeLaunchAllowed, openOfflineRuntimeStore, RuntimeLaunchRefusedError } from "./runtime-launch-policy.js";
+
+export { ownerControlledRouter } from "./owner-controlled-router.js";

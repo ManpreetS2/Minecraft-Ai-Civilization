@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { offlineRegistry, OFFLINE_2V2_ASSIGNMENTS, createInMemoryCitizenSessionStore, type CitizenAssignment, type CitizenSessionStore, type ScriptedReply } from "@civ/cognition/routing";
+import { PaidRequestGate, PAID_RUN_APPROVAL_ENV, offlineRegistry, OFFLINE_2V2_ASSIGNMENTS, createInMemoryCitizenSessionStore, type CitizenAssignment, type CitizenSessionStore, type ScriptedReply } from "@civ/cognition/routing";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
 import { createEvent, loadConfig, ok, type BodyObservation } from "@civ/shared";
 import { applyCommunityConfig } from "./community-config.js";
@@ -33,12 +33,13 @@ class RoutedWorld {
   readonly citizens = new Map<string, ReturnType<AgentManager["list"]>[number]>();
 
   constructor(script: (citizen: string) => ScriptedReply = () => ({}), extraCitizens: string[] = [],
-    options: { assignments?: readonly CitizenAssignment[]; databasePath?: string; sessionStore?: CitizenSessionStore } = {}) {
+    options: { ownerGate?: PaidRequestGate; assignments?: readonly CitizenAssignment[]; databasePath?: string; sessionStore?: CitizenSessionStore } = {}) {
     this.store = new CivilizationStore(options.databasePath ?? ":memory:");
     const assignments = options.assignments ?? OFFLINE_2V2_ASSIGNMENTS;
     const assigned = new Set(assignments.map((a) => a.citizenId));
     const communities = COMMUNITIES.map((c) => ({ ...c, memberIds: c.memberIds.filter((id) => assigned.has(id)) }));
     const config = loadConfig({
+      SIM_RUN_ID: options.ownerGate?.snapshot.runId ?? "owner-test",
       DEMO_PROFILE: "none",
       LLM_PROVIDER: "none",
       LLM_ENABLED: "true",
@@ -53,8 +54,8 @@ class RoutedWorld {
       if (!this.store.getCitizen(id)) this.store.upsertCitizen({ id, name, minecraftUsername: name, createdAt: SEEDED, status: "online" });
     }
     applyCommunityConfig(this.store, config);
-    this.fixture = offlineRegistry({ script, assignments, store: options.sessionStore });
-    this.manager = new AgentManager(config, this.store, { cognitionRouter: this.fixture.registry });
+    this.fixture = offlineRegistry({ script, assignments, store: options.sessionStore, ...(options.ownerGate ? { gate: options.ownerGate, runId: "owner-test" } : {}) });
+    this.manager = new AgentManager(config, this.store, { cognitionRouter: this.fixture.registry, ownerGate: options.ownerGate });
     const registry = (this.manager as unknown as { citizens: Map<string, unknown> }).citizens;
     for (const [id, name] of roster) {
       const body = {
@@ -344,5 +345,32 @@ describe("T3 1v1 and restart routing acceptance (body/planner mocked)", () => {
     expect(w.fixture.registry.providerFor("gpt-a")).toBe(session);
     expect(session.family).toBe("gpt");
     expect(w.store.getMemories("gpt-a").map((m) => m.content)).toContain("own experience survives");
+  });
+});
+
+
+describe("manager owner gate boundary", () => {
+  const gate = () => PaidRequestGate.fromApproval({ ownerApprovalReference: "offline-test", runId: "owner-test",
+    maxRequests: 20, expiresAt: new Date(Date.now()+60_000).toISOString() }, { env: { [PAID_RUN_APPROVAL_ENV]: "owner-test" } });
+  it.each(["gpt-a", "claude-a"])("external revoke rejects late %s and stops later ticks", async (id) => {
+    const g=gate();const w=world(() => ({ delayMs: 80 }), [], { ownerGate:g });
+    await w.tickOnly(id);g.revoke("owner emergency");
+    await vi.waitFor(() => expect(w.manager.pendingOps()).toBe(0));
+    expect((w.citizens.get(id) as unknown as {pendingLlm?: unknown})?.pendingLlm).toBeUndefined();
+    const before=w.sent(id);await w.tickOnly(id);expect(w.sent(id)).toBe(before);
+  });
+  it("stopCitizen revokes shared approval and remains stopped", async () => {
+    const g=gate();const w=world(() => ({}), [], {ownerGate:g});
+    const before=w.sent("claude-a");
+    expect(w.manager.stopCitizen("gpt-a").ok).toBe(true);
+    expect(g.signal.aborted).toBe(true);
+    await w.tickOnly("claude-a");expect(w.sent("claude-a")).toBe(before);
+  });
+  it("rejects mismatched manager run before opening runtime resources", () => {
+    expect(() => new AgentManager(loadConfig({ SIM_RUN_ID: "foreign" }), undefined, {ownerGate:gate()})).toThrow(/same explicit run ID/);
+  });
+  it("stop revokes before draining", async () => {
+    const g=gate();const w=world(() => ({}), [], {ownerGate:g});
+    const stopped=w.manager.stop();expect(g.signal.aborted).toBe(true);await stopped;
   });
 });

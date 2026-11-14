@@ -1,5 +1,5 @@
 /** Community-owned container contents: observed (not global stock), readable only by owner and grantees. Offline. */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -198,6 +198,7 @@ describe("concurrent chest observers", () => {
   it("lets exactly one of two database connections win the same token", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chest-race-"));
     const path = join(dir, "chest.sqlite");
+    const children = new Set<ChildProcess>();
     try {
       const seed = new CivilizationStore(path);
       seed.upsertCommunity("north", "North", audit);
@@ -213,7 +214,8 @@ describe("concurrent chest observers", () => {
       const entry = join(process.cwd(), "packages/agent-core/src/chest-observation-race-main.ts");
       const run = (citizenId: string) =>
         new Promise<{ ok: boolean; revision: number | null }>((resolve, reject) => {
-          const child = spawn(process.execPath, [tsx, entry, path, citizenId, "0"], { stdio: ["ignore", "pipe", "pipe"] });
+          const child = spawn(process.execPath, [tsx, entry, path, citizenId, "0"], { stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 });
+          children.add(child);
           let stdout = "";
           let stderr = "";
           child.stdout.setEncoding("utf8");
@@ -226,6 +228,7 @@ describe("concurrent chest observers", () => {
           });
           child.on("error", reject);
           child.on("close", (code) => {
+            children.delete(child);
             if (code !== 0) {
               reject(new Error(`chest race child ${citizenId} exited ${code}: ${stderr}`));
               return;
@@ -241,9 +244,15 @@ describe("concurrent chest observers", () => {
       expect(after?.revision).toBe(1);
       check.close();
     } finally {
+      await Promise.all([...children].map((child) => new Promise<void>((resolve) => {
+        child.once("close", () => resolve());
+        child.kill("SIGKILL");
+      })));
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  // Two fresh TypeScript processes must import the runtime before racing SQLite.
+  // The 5s unit default measured startup, not CAS correctness; child lifetime remains bounded.
+  }, 30_000);
 });
 
 describe("chest observation revision survives SQLite reopen", () => {
