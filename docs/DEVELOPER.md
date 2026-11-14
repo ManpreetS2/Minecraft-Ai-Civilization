@@ -16,7 +16,11 @@ cd server
 start.bat
 ```
 
-`pnpm sim:start` will start Paper itself when port 25565 is closed and `AUTO_START_PAPER=true`.
+`pnpm sim:start` currently **refuses live execution**. It throws `RuntimeLaunchRefusedError` (`RUNTIME_FILESYSTEM_CONTAINMENT_UNAVAILABLE`) before loading `.env`, starting Paper, opening RCON, or opening SQLite. `AUTO_START_PAPER=true` cannot bypass that guard.
+
+The same containment check blocks live World-Lab (`pnpm world-lab:one-citizen -- --live`) and construction `--live` entrypoints. A future live launch needs resolved filesystem containment ([Issue #20](https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/issues/20)), independent verification, and owner authorization. Do not delete or weaken `assertLiveRuntimeLaunchAllowed()`.
+
+`start.bat` still starts Paper by itself. That is not a civilization / citizen launch.
 
 Do not upgrade this server to Minecraft 26.x until we choose to.
 
@@ -57,13 +61,14 @@ Commands: `help`, `state`, `players`, `inventory`, `say`, `goto`, `follow`, `sto
 pnpm sim:start
 ```
 
-Expected console:
+Expected console **today** (every OS, including Windows):
 
 ```
-Simulation ready
-Minecraft server: 127.0.0.1:25565
-Dashboard: http://127.0.0.1:3000
+RuntimeLaunchRefusedError: Live launch disabled: filesystem containment for world, SQLite filename opens and sidecars is not established
+  code: 'RUNTIME_FILESYSTEM_CONTAINMENT_UNAVAILABLE'
 ```
+
+Exit status is non-zero. Offline tests that inject an already-open disposable store or use `:memory:` are unaffected. Do not treat this refusal as a Mac toolchain failure.
 
 ## Spawn protection
 
@@ -83,7 +88,7 @@ or set `spawn-protection=0` in `server/server.properties` and restart Paper.
 
 Civilization worlds suppress **natural monster spawning only**. Do not switch difficulty to Peaceful — hunger must remain.
 
-In `server.properties`: `spawn-monsters=false` (restart Paper). Bukkit monster spawn-limits/ticks are 0. `pnpm sim:start` applies colony mode over RCON: keeps difficulty non-peaceful, restores `doMobSpawning true` so animals/villagers can spawn, and purges existing hostiles once. Combat skills still work for summoned/scripted hostiles.
+In `server.properties`: `spawn-monsters=false` (restart Paper). Bukkit monster spawn-limits/ticks are 0. Colony-mode RCON from `pnpm sim:start` is **not reachable today** because live launch refuses first. Historical code would keep difficulty non-peaceful, restore `doMobSpawning true` so animals/villagers can spawn, and purge existing hostiles once — only after containment, independent verification, and owner authorization.
 
 ## Paper RCON (one-shot)
 

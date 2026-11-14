@@ -83,7 +83,7 @@ start.bat
 java -Xms4G -Xmx4G -jar paper.jar --nogui
 ```
 
-`pnpm sim:start` from the repo root will also start Paper if port 25565 is closed and `AUTO_START_PAPER=true`.
+`pnpm sim:start` from the repo root currently **does not start Paper**. It refuses with `RUNTIME_FILESYSTEM_CONTAINMENT_UNAVAILABLE` before `AUTO_START_PAPER` is consulted. Setting `AUTO_START_PAPER=true` cannot bypass that guard. Use `start.bat` only when you intend to run Paper by itself, which is not a civilization launch and still requires owner authorization for any live world work.
 
 ## Stop safely
 
@@ -125,6 +125,8 @@ pnpm atlas
 pnpm sim:start
 ```
 
+`pnpm sim:start` currently exits with `RUNTIME_FILESYSTEM_CONTAINMENT_UNAVAILABLE` and does not connect bots. `pnpm atlas` is a separate legacy CLI; it is not an approved live 1v1/2v2 launch.
+
 ## Recreate after cloning this repository
 
 1. Install Java 21 and Node.js 22+.
@@ -133,7 +135,7 @@ pnpm sim:start
 4. Copy `server.properties.example` → `server.properties`.
 5. Run `start.bat` once, accept the EULA in `eula.txt`, run `start.bat` again.
 6. From the repo root: `copy .env.example .env` then `pnpm install`.
-7. Connect the Java client to `127.0.0.1:25565`.
-8. Run `pnpm sim:start`.
+7. Connect the Java client to `127.0.0.1:25565` only if an owner-authorized Paper process is already running.
+8. Do **not** expect `pnpm sim:start` to launch the civilization. It currently refuses live execution (`RUNTIME_FILESYSTEM_CONTAINMENT_UNAVAILABLE`). Live World-Lab and construction `--live` paths have the same requirement. Future live launch needs Issue #20 containment, independent verification, and owner authorization.
 
 Your existing local world on this development PC is intentionally not in git. Do not delete `server/world/` on a machine that already has a world you care about.

@@ -73,6 +73,8 @@ A review is **not** a merge. Keep proposals unmerged until an independent review
 
 The historic `pnpm atlas` and `pnpm sim:start` scripts are **legacy** local flows. No approved 1v1 or 2v2 public demo has been live verified. Starting Paper, connecting to the actual world, modifying persistent data and using paid GPT/Claude provider APIs require separate owner approval and carefully bounded setup. Normal offline unit tests should not need Minecraft or real keys.
 
+**Current launch safety (Issue #195 / #20):** On the reviewed integration tip (`integration/windows-v1` @ `fdbb205`), `pnpm sim:start` **refuses** with `RUNTIME_FILESYSTEM_CONTAINMENT_UNAVAILABLE` before `.env` load, Paper, RCON, or SQLite. `AUTO_START_PAPER=true` cannot bypass `assertLiveRuntimeLaunchAllowed()`. Live World-Lab (`world-lab:one-citizen --live`) and construction `--live` entrypoints call the same guard. Do not weaken it. A future live launch requires (1) a reviewed OS containment / immutable protected-root design, (2) independent QA, and (3) owner authorization. Policy write-up on integration: [`docs/T3_SQLITE_RUNTIME_LAUNCH.md`](https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/blob/integration/windows-v1/docs/T3_SQLITE_RUNTIME_LAUNCH.md). Windows remains the Paper execution platform; macOS is for development. Do not merge Windows-only APIs into Mac checkouts just to hide platform differences.
+
 The older local guide describes Paper 1.21.11 build 132; the proposed demo uses Paper 1.21.6 build #48 **only after compatibility/parity checks**. Do not overwrite an existing local world or replace a Jar based on a documentation example.
 
 ## 6. Resume order
