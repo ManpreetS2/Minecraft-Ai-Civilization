@@ -349,6 +349,9 @@ export class CitizenProviderRegistry {
   private readonly evidence: DecisionEvidence[] = [];
   private seq = 0;
 
+  /** Exact approval authority used by every provider in this registry. */
+  get ownerGate(): PaidRequestGate | undefined { return this.paidGate; }
+
   constructor(private readonly options: CitizenRegistryOptions) {
     this.paidGate =
       options.gate ??

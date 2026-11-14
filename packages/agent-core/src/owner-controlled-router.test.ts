@@ -45,6 +45,12 @@ describe("trusted owner runtime composition", () => {
     expect(() => ownerControlledRouter(o)).toThrow(/Persisted citizen name/);
     expect(o.resolveSecret).not.toHaveBeenCalled();expect(o.store.load("gpt-a")).toEqual(before);
   });
+  it("refuses a divergent manager authority before constructing bodies", () => {
+    const o=options();const hooks=ownerControlledRouter(o);const createBody=vi.fn();
+    expect(() => new AgentManager(loadConfig({SIM_RUN_ID:o.runId}), undefined,
+      {...hooks,ownerGate:PaidRequestGate.denyAll(),createBody})).toThrow(/same gate/);
+    expect(createBody).not.toHaveBeenCalled();hooks.cognitionRouter?.closeAll();
+  });
   it("rejects manager/registry run mismatch before body construction", () => {
     const o=options();const hooks=ownerControlledRouter(o);const createBody=vi.fn();
     expect(() => new AgentManager(loadConfig({SIM_RUN_ID:"foreign"}), undefined, {...hooks,createBody})).toThrow(/same explicit run ID/);

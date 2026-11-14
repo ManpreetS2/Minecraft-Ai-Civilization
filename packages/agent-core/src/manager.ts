@@ -65,6 +65,7 @@ import type { DirectiveMode, HumanDirective } from "./directive-parse.js";
 
 /** One provider per citizen. Structural, so a registry from @civ/cognition/routing satisfies it directly. */
 export type CitizenCognitionRouter = {
+  readonly ownerGate?: PaidRequestGate;
   providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
   closeAll(): void;
 };
@@ -160,7 +161,11 @@ export class AgentManager {
 
   constructor(config: AppConfig, store?: CivilizationStore, hooks?: AgentManagerHooks) {
     this.config = { ...config };
-    this.hooks = { ...hooks };
+    const routerGate = hooks?.cognitionRouter?.ownerGate;
+    if (hooks?.ownerGate && hooks.cognitionRouter && routerGate !== hooks.ownerGate) {
+      throw new Error("Manager and registry must use the same gate object");
+    }
+    this.hooks = { ...hooks, ownerGate: hooks?.ownerGate ?? routerGate };
     if (this.hooks.cognitionRunId !== undefined && this.hooks.cognitionRunId !== this.config.SIM_RUN_ID) {
       throw new Error("Registry and manager require the same explicit run ID");
     }
@@ -1086,13 +1091,6 @@ export class AgentManager {
       this.citizens.get(nameOrId) ??
       [...this.citizens.values()].find((c) => c.record.name.toLowerCase() === nameOrId.toLowerCase());
     if (!citizen) return { ok: false as const, reason: "Citizen not found", status: 404 };
-    let revokeFailed = false;
-    if (this.hooks.ownerGate) {
-      this.ownerStopped = true;
-      try { this.hooks.ownerGate.revoke("owner-stop-citizen"); }
-      catch { revokeFailed = true; }
-      for (const member of this.citizens.values()) this.cancelCognition(member.record.id, "owner-stop");
-    }
     cancelCitizenWork(citizen);
     this.cancelCognition(citizen.record.id, "owner-stop");
     citizen.body.stopPathfinding();
@@ -1100,9 +1098,8 @@ export class AgentManager {
     this.runtime.releaseCitizen(citizen.record.id);
     this.directives.cancelForCitizen(citizen.record.id, "stopped by human");
     citizen.record.currentTask = undefined;
-    citizen.record.reason = "stopped by human; replanning";
+    citizen.record.reason = "stopped by human; inference suspended until explicit lifecycle resume";
     this.writeCitizen(citizen.record);
-    if (revokeFailed) return { ok: false as const, reason: "Owner revocation failed; inference stopped", status: 503 };
     return { ok: true as const, citizenId: citizen.record.id };
   }
 

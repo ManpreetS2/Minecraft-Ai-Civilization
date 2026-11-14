@@ -234,6 +234,18 @@ describe("AgentManager routes each citizen to its own session", () => {
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeDefined();
   });
 
+  it("a citizen stop leaves the shared approval and other three citizens available", async () => {
+    const gate=PaidRequestGate.fromApproval({runId:"owner-test",ownerApprovalReference:"citizen-stop-only",
+      maxRequests:20,expiresAt:"2099-01-01T00:00:00.000Z"},{env:{CIV_APPROVE_PAID_RUN:"owner-test"}});
+    const w=world(() => ({}),[],{ownerGate:gate});
+    expect(w.manager.stopCitizen("claude-b").ok).toBe(true);
+    expect(gate.signal.aborted).toBe(false);
+    for(const id of ["gpt-a","gpt-b","claude-a"]) {
+      await w.tick(id);expect(w.citizens.get(id)!.pendingLlm).toBeDefined();
+    }
+    await w.tick("claude-b");expect(w.citizens.get("claude-b")!.pendingLlm).toBeUndefined();
+  });
+
   it("shutdown closes every session", async () => {
     const w = world();
     await w.tick("gpt-a");
@@ -366,21 +378,22 @@ describe("manager owner gate boundary", () => {
     expect((w.citizens.get(id) as unknown as {pendingLlm?: unknown})?.pendingLlm).toBeUndefined();
     const before=w.sent(id);await w.tickOnly(id);expect(w.sent(id)).toBe(before);
   });
-  it("stopCitizen revokes shared approval and remains stopped", async () => {
+  it("stopCitizen suspends its citizen without revoking shared approval", async () => {
     const g=gate();const w=world(() => ({}), [], {ownerGate:g});
     const before=w.sent("claude-a");
     expect(w.manager.stopCitizen("gpt-a").ok).toBe(true);
-    expect(g.signal.aborted).toBe(true);
-    await w.tickOnly("claude-a");expect(w.sent("claude-a")).toBe(before);
+    expect(g.signal.aborted).toBe(false);
+    await w.tick("claude-a");expect(w.sent("claude-a")).not.toBe(before);
   });
   it("rejects mismatched manager run before opening runtime resources", () => {
     expect(() => new AgentManager(loadConfig({ SIM_RUN_ID: "foreign" }), undefined, {ownerGate:gate()})).toThrow(/same explicit run ID/);
   });
-  it("stops inference even when provider revocation persistence throws", async () => {
+  it("citizen stop does not invoke global revocation; full stop still fails closed on a throw", async () => {
     const g=gate();const w=world(() => ({}), [], {ownerGate:g});
-    vi.spyOn(g,"revoke").mockImplementation(() => { throw new Error("offline persistence failure"); });
-    expect(w.manager.stopCitizen("gpt-a")).toMatchObject({ok:false,status:503});
-    const before=w.sent("claude-a");await w.tickOnly("claude-a");expect(w.sent("claude-a")).toBe(before);
+    const revoke=vi.spyOn(g,"revoke").mockImplementation(() => { throw new Error("offline persistence failure"); });
+    expect(w.manager.stopCitizen("gpt-a")).toMatchObject({ok:true});
+    expect(revoke).not.toHaveBeenCalled();
+    const before=w.sent("claude-a");await w.tick("claude-a");expect(w.sent("claude-a")).not.toBe(before);
     await expect(w.manager.stop()).rejects.toThrow(/runtime stopped/);
   });
   it("stop revokes before draining", async () => {
