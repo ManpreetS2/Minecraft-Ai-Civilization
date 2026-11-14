@@ -263,6 +263,7 @@ describe("Two-Citizen Offline End-to-End Rehearsal (Mission 3)", () => {
     // RUN 1: Accumulate spend and requests
     const h1 = createHarness({
       runId: "rehearsal-run-001",
+      ownerApprovalReference: "synthetic-approval-rehearsal-run-001",
       sessionStore,
       maxRequestsPerRun: 10,
     });
@@ -290,6 +291,7 @@ describe("Two-Citizen Offline End-to-End Rehearsal (Mission 3)", () => {
     // RUN 2: Restart under a completely NEW run ID with same persistent session store
     const h2 = createHarness({
       runId: "rehearsal-run-002-restart",
+      ownerApprovalReference: "synthetic-approval-rehearsal-run-002-restart",
       sessionStore: createJsonFileCitizenSessionStore(sessionPath),
       maxRequestsPerRun: 10,
     });

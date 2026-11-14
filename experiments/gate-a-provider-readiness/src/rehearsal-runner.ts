@@ -388,6 +388,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
       // Run 1
       const h1 = new GateAOfflineHarness({
         runId: "rehearsal-run-001",
+        ownerApprovalReference: "synthetic-approval-rehearsal-run-001",
         sessionStore,
         maxRequestsPerRun: 10,
       });
@@ -407,6 +408,7 @@ export async function runTwoCitizenOfflineRehearsal(): Promise<RehearsalReceipt>
       // Run 2 (Restart with different runId)
       const h2 = new GateAOfflineHarness({
         runId: "rehearsal-run-002-restart",
+        ownerApprovalReference: "synthetic-approval-rehearsal-run-002-restart",
         sessionStore: createJsonFileCitizenSessionStore(sessionPath),
         maxRequestsPerRun: 10,
       });

@@ -60,6 +60,8 @@ export const DEFAULT_1V1_ASSIGNMENTS: readonly CitizenAssignment[] = [
 ];
 
 export type HarnessOptions = {
+  /** Explicit synthetic approval for an offline scenario; never authorizes a real transport. */
+  ownerApprovalReference?: string;
   runId?: string;
   assignments?: readonly CitizenAssignment[];
   databasePath?: string;
@@ -110,7 +112,7 @@ export class GateAOfflineHarness {
 
     this.gate = PaidRequestGate.fromApproval(
       {
-        ownerApprovalReference: "gate-a-test-owner-approval",
+        ownerApprovalReference: options.ownerApprovalReference ?? "gate-a-test-owner-approval",
         runId: this.runId,
         maxRequests: options.maxRequestsPerRun ?? 100,
         expiresAt: new Date(Date.now() + 86_400_000).toISOString(),

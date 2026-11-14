@@ -439,6 +439,7 @@ export async function runFourCitizenOfflineRehearsal(): Promise<RehearsalReceipt
       // Run 1: 4 citizens spend
       const h1 = new GateAOfflineHarness({
         runId: "rehearsal-4c-run-001",
+        ownerApprovalReference: "synthetic-approval-rehearsal-4c-run-001",
         assignments: OFFLINE_2V2_ASSIGNMENTS,
         sessionStore,
         maxRequestsPerRun: 20,
@@ -468,6 +469,7 @@ export async function runFourCitizenOfflineRehearsal(): Promise<RehearsalReceipt
       // Run 2: Restart under a new runId
       const h2 = new GateAOfflineHarness({
         runId: "rehearsal-4c-run-002-restart",
+        ownerApprovalReference: "synthetic-approval-rehearsal-4c-run-002-restart",
         assignments: OFFLINE_2V2_ASSIGNMENTS,
         sessionStore: createJsonFileCitizenSessionStore(sessionPath),
         maxRequestsPerRun: 20,
@@ -490,11 +492,14 @@ export async function runFourCitizenOfflineRehearsal(): Promise<RehearsalReceipt
       delete rawStore["gpt-b"];
       const tamperedPath = join(dir, "tampered-sessions.json");
       writeFileSync(tamperedPath, JSON.stringify(rawStore));
+      // Preserve valid authorization history so the negative control isolates the missing citizen account.
+      writeFileSync(`${tamperedPath}.approvals.json`, readFileSync(`${sessionPath}.approvals.json`), { mode: 0o600 });
 
       let tamperRefused = false;
       try {
         const hTampered = new GateAOfflineHarness({
           runId: "rehearsal-4c-tamper-check",
+          ownerApprovalReference: "synthetic-approval-rehearsal-4c-tamper-check",
           assignments: OFFLINE_2V2_ASSIGNMENTS,
           sessionStore: createJsonFileCitizenSessionStore(tamperedPath),
         });
