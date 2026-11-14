@@ -3,13 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CloudBudgetGate } from "../cloud-budget.js";
 import { CloudDecisionLedger } from "../decision-record.js";
 import type { CognitionPrompt } from "../schema.js";
-import {
-} from "./citizen-registry.js";
 import { ClaudeMessagesProvider } from "./claude-messages.js";
 import { createClaudeSdkTransport } from "./claude-sdk-transport.js";
 import {
   OFFLINE_2V2_ASSIGNMENTS,
-  offlineRegistry,
+  offlineRegistry as scriptedRegistry,
 } from "./offline-fixture.js";
 import {
   PAID_RUN_APPROVAL_ENV,
@@ -32,6 +30,11 @@ import {
  * 7. Restart after partial budget reservation
  * 8. 4 concurrent citizens sharing capped owner approval
  */
+
+// Paid-path fixtures explicitly provision durable storage; the public fixture never fills in a missing store.
+const offlineRegistry = (options: Parameters<typeof scriptedRegistry>[0] = {}) => scriptedRegistry({
+  ...options, store: options.store ?? createDurableTestSessionStore(),
+});
 
 const RUN = "adversarial-gate-run";
 const NAME = {

@@ -238,7 +238,7 @@ export class PaidRequestGate {
         this.block("Prior active approval: reboot requires fresh explicit owner approval");
       }
     } catch {
-      this.block("Failed to validate persisted authorization state");
+      this.block("failed to validate persisted authorization state");
     }
   }
 
