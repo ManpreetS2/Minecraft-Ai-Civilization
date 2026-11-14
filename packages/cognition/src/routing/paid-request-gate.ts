@@ -15,6 +15,8 @@ export type PaidRequestApproval = {
   maxRequests: number;
   /** ISO timestamp. An approval without an expiry would outlive the decision that granted it. */
   expiresAt: string;
+  /** Explicit owner reauthorization to resume a previously active run across process reboot. */
+  rebootApproved?: boolean;
 };
 
 export type BudgetRevocationRecord = {
@@ -33,6 +35,7 @@ export type BudgetEnvelopeRecord = {
   requestsUsed: number;
   closedReason?: string;
   revocation?: BudgetRevocationRecord;
+  activeApprovalReference?: string;
   lastRunId: string;
   updatedAt: string;
 };
@@ -51,6 +54,8 @@ export type PaidRequestGateSnapshot = {
   maxRequests: number;
   denied: number;
   revokedFor?: string;
+  revocationPersisted?: boolean;
+  durable?: boolean;
 };
 
 export type PaidRequestGateOptions = {
@@ -65,6 +70,7 @@ export class PaidRequestGate {
   private taken = 0;
   private denied = 0;
   private revokedFor: string | undefined;
+  private revocationPersisted?: boolean;
   private readonly abortController = new AbortController();
   private store?: PaidRequestGateSessionStore;
   private readonly revokeListeners: Array<(reason: string, approval?: PaidRequestApproval) => void> = [];
@@ -151,6 +157,7 @@ export class PaidRequestGate {
           ) {
             const reason = envelope.revocation.reason || "prior emergency revocation";
             this.revokedFor = reason;
+            this.revocationPersisted = true;
             if (!this.abortController.signal.aborted) {
               this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
             }
@@ -159,14 +166,38 @@ export class PaidRequestGate {
           if (envelope.lastRunId === approval.runId) {
             const reason = envelope.closedReason;
             this.revokedFor = reason;
+            this.revocationPersisted = true;
             if (!this.abortController.signal.aborted) {
               this.abortController.abort(new Error(reason));
             }
+          }
+        } else if (
+          (envelope.requestsUsed > 0 || envelope.spendUsd > 0) &&
+          (envelope.lastRunId === approval.runId || envelope.activeApprovalReference === approval.ownerApprovalReference) &&
+          !approval.rebootApproved
+        ) {
+          const reason = `cannot resume prior dispatched run '${approval.runId}' with unproven prior approval '${approval.ownerApprovalReference}'; reboot requires fresh explicit owner approval`;
+          this.revokedFor = reason;
+          this.revocationPersisted = false;
+          if (!this.abortController.signal.aborted) {
+            this.abortController.abort(new Error(reason));
+          }
+        } else if (
+          envelope.activeApprovalReference === approval.ownerApprovalReference &&
+          envelope.lastRunId === approval.runId &&
+          !approval.rebootApproved
+        ) {
+          const reason = `cannot reuse active approval '${approval.ownerApprovalReference}' for run '${approval.runId}'; reboot requires fresh explicit owner approval`;
+          this.revokedFor = reason;
+          this.revocationPersisted = false;
+          if (!this.abortController.signal.aborted) {
+            this.abortController.abort(new Error(reason));
           }
         }
       }
     } catch {
       this.revokedFor = "failed to read persisted session store during revocation check";
+      this.revocationPersisted = false;
       if (!this.abortController.signal.aborted) {
         this.abortController.abort(new Error(this.revokedFor));
       }
@@ -215,8 +246,8 @@ export class PaidRequestGate {
     return this.abortController.signal;
   }
 
-  /** Permanent for this gate. Use it when a run is stopped or something looks wrong. */
-  revoke(reason: string): void {
+  /** Permanent for this gate. Use it when a run is stopped or something looks wrong. Returns whether revocation was durably persisted. */
+  revoke(reason: string): { persisted: boolean } {
     this.revokedFor ??= reason;
     if (!this.abortController.signal.aborted) {
       this.abortController.abort(new Error(`paid request approval was revoked: ${reason}`));
@@ -230,6 +261,7 @@ export class PaidRequestGate {
       }
     }
     // 2. Synchronously persist to store if attached
+    let persisted = false;
     if (this.store) {
       try {
         const existing = this.store.loadEnvelope?.() ?? {
@@ -252,12 +284,19 @@ export class PaidRequestGate {
             ownerApprovalReference: this.approval?.ownerApprovalReference,
             runId: this.approval?.runId,
           },
+          activeApprovalReference: this.approval?.ownerApprovalReference ?? existing.activeApprovalReference,
           updatedAt: this.now().toISOString(),
         });
+        persisted = true;
       } catch {
-        // Crash during revocation fails closed
+        // Disk / storage failure during revocation: in-memory cancelled, but durable persistence failed
+        persisted = false;
       }
+    } else {
+      persisted = false;
     }
+    this.revocationPersisted = persisted;
+    return { persisted };
   }
 
   isRevoked(): boolean {
@@ -274,6 +313,8 @@ export class PaidRequestGate {
       maxRequests: this.approval?.maxRequests ?? 0,
       denied: this.denied,
       revokedFor: this.revokedFor,
+      revocationPersisted: this.revokedFor ? (this.revocationPersisted ?? false) : undefined,
+      durable: this.revokedFor ? (this.revocationPersisted ?? false) : undefined,
     };
   }
 }

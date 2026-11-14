@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -197,55 +197,419 @@ describe("Mission 2 / S8: Durable emergency revocation across process restarts",
     }
   });
 
-  it("Requirement 4: Crash / exception during revocation fails closed", async () => {
+  it("Requirement 4: Deterministic 8-step negative test: failed persistence across restart guarantees zero new provider sends", async () => {
     const dir = tmp();
     const sessionFile = join(dir, "sessions.json");
-    const runId = "s8-crash-run-3";
-
-    const baseStore = createJsonFileCitizenSessionStore(sessionFile);
-    // Faulty store that throws when saveEnvelope is called during revocation
-    const failingStore = {
-      ...baseStore,
-      saveEnvelope: () => {
-        throw new Error("Disk I/O failure or crash during envelope write");
-      },
-    };
+    const runId = "s8-step8-fail-persist-run";
 
     const approval: PaidRequestApproval = {
-      ownerApprovalReference: "AUTH-S8-003",
+      ownerApprovalReference: "AUTH-S8-004-STEP8",
       runId,
       maxRequests: 20,
       expiresAt: new Date(Date.now() + 600_000).toISOString(),
     };
 
-    const gate = PaidRequestGate.fromApproval(approval, {
-      env: { [PAID_RUN_APPROVAL_ENV]: runId },
-      store: failingStore,
-    });
+    let failWrites = false;
+    const baseStore = createJsonFileCitizenSessionStore(sessionFile);
+    const interceptingStore: typeof baseStore = {
+      load: (id) => baseStore.load(id),
+      save: (record) => {
+        if (failWrites) throw new Error("Disk write forced to fail during revocation");
+        baseStore.save(record);
+      },
+      loadEnvelope: () => baseStore.loadEnvelope?.(),
+      saveEnvelope: (env) => {
+        if (failWrites) throw new Error("Disk write forced to fail during revocation");
+        baseStore.saveEnvelope?.(env);
+      },
+    };
 
     const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+    const claude = createScriptedClaudeTransport(() => ({ goal: "mine_stone" }));
+
+    // Step 1: Persist a currently authorized session
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+      store: interceptingStore,
+    });
+
     const registry = new CitizenProviderRegistry({
       runId,
       assignments: OFFLINE_2V2_ASSIGNMENTS,
       gate,
-      store: failingStore,
+      store: interceptingStore,
       experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
       resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
       allowPaidRequests: true,
       fetchImpl: openai.fetchImpl,
-      claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+      claudeTransportFor: () => claude,
     });
 
-    // Revocation encounters the store crash
-    gate.revoke("crash test stop");
+    // Step 2: Start GPT and Claude with fake transports (dispatch initial call)
+    await registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+    expect(openai.calls.length).toBe(1);
 
-    // Must still fail closed in memory
+    // Verify envelope on disk recorded the active approval and initial dispatch
+    const preRevoke = JSON.parse(readFileSync(sessionFile, "utf8"));
+    expect(preRevoke.__envelope__.requestsUsed).toBe(1);
+    expect(preRevoke.__envelope__.activeApprovalReference).toBe("AUTH-S8-004-STEP8");
+    expect(preRevoke.__envelope__.revocation).toBeUndefined();
+
+    // Step 3: Trigger owner revoke & Step 4: Force all revocation persistence writes to fail
+    failWrites = true;
+    const revokeResult = gate.revoke("emergency supervisor shutdown");
+
+    // Mission 2 honest failure semantics: persistence failure is truthfully recorded
+    expect(revokeResult.persisted).toBe(false);
+    expect(gate.snapshot.revocationPersisted).toBe(false);
+    expect(gate.snapshot.durable).toBe(false);
     expect(gate.isRevoked()).toBe(true);
     expect(gate.signal.aborted).toBe(true);
     expect(registry.accounting().experiment.closed).toBe(true);
 
+    // Immediate in-memory ticks are cancelled
     await expect(registry.providerFor("gpt-a").decide(promptFor("GPT-A"))).rejects.toThrow();
+
+    // Step 5: Destroy the old registry and gate
+    registry.closeAll();
+
+    // Step 6: Reopen the original store (where disk write failed, so revocation record is absent)
+    failWrites = false; // Restore normal disk access
+    const diskContent = JSON.parse(readFileSync(sessionFile, "utf8"));
+    expect(diskContent.__envelope__.revocation).toBeUndefined();
+    expect(diskContent.__envelope__.requestsUsed).toBe(1);
+
+    const freshStore = createJsonFileCitizenSessionStore(sessionFile);
+
+    // Step 7: Recreate the same run with the same approval (simulating fresh process reboot)
+    const freshGate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+      store: freshStore,
+    });
+
+    // Defensible reboot authorization protocol: fresh process gate detects unclosed prior session
+    // and refuses reuse of approval reference without claiming durable revocation was previously saved.
+    expect(freshGate.isRevoked()).toBe(true);
+    expect(freshGate.snapshot.revocationPersisted).toBe(false);
+    expect(freshGate.snapshot.durable).toBe(false);
+    expect(freshGate.refusal()).toContain("reboot requires fresh explicit owner approval");
+
+    const freshOpenAi = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+    const freshClaude = createScriptedClaudeTransport(() => ({ goal: "mine_stone" }));
+
+    const freshRegistry = new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate: freshGate,
+      store: freshStore,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: freshOpenAi.fetchImpl,
+      claudeTransportFor: () => freshClaude,
+    });
+
+    expect(freshRegistry.accounting().experiment.closed).toBe(true);
+
+    // Step 8: Attempt dispatch -> Expected safety requirement: ZERO new provider sends
+    await expect(freshRegistry.providerFor("gpt-a").decide(promptFor("GPT-A"))).rejects.toThrow();
+    await expect(freshRegistry.providerFor("claude-a").decide(promptFor("Claude-A"))).rejects.toThrow();
+
+    expect(freshOpenAi.calls.length).toBe(0);
+    expect(freshClaude.calls.length).toBe(0);
+
+    freshRegistry.closeAll();
+  });
+
+  it("Requirement 4b: Negative control: corrupt or malformed store file fails closed across restart with zero sends", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const runId = "s8-corrupt-file-run";
+
+    // Write malformed JSON directly to disk
+    writeFileSync(sessionFile, "{\n  \"__envelope__\": {\n    \"schemaVersion\": 1,\n    corrupt_unparseable_json");
+
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-S8-CORRUPT",
+      runId,
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+
+    const store = createJsonFileCitizenSessionStore(sessionFile);
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+      store,
+    });
+
+    const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+    const claude = createScriptedClaudeTransport(() => ({ goal: "mine_stone" }));
+
+    // Fails closed upon gate revocation check and registry construction throws rather than dispatching
+    expect(gate.isRevoked()).toBe(true);
+    expect(gate.snapshot.revocationPersisted).toBe(false);
+    expect(gate.snapshot.durable).toBe(false);
+
+    expect(() => new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate,
+      store,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: openai.fetchImpl,
+      claudeTransportFor: () => claude,
+    })).toThrow();
+
     expect(openai.calls.length).toBe(0);
+    expect(claude.calls.length).toBe(0);
+  });
+
+  it("Requirement 4c: Negative control: partially written / truncated store file fails closed across restart with zero sends", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const runId = "s8-truncated-file-run";
+
+    // Write truncated JSON simulating unexpected crash mid-write
+    writeFileSync(sessionFile, "{\"__envelope__\": {\"schemaVersion\": 1, \"spendAllowanceUsd\": 1.0, \"requestsUsed\": 2, ");
+
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-S8-TRUNCATED",
+      runId,
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+
+    const store = createJsonFileCitizenSessionStore(sessionFile);
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+      store,
+    });
+
+    const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+    const claude = createScriptedClaudeTransport(() => ({ goal: "mine_stone" }));
+
+    expect(gate.isRevoked()).toBe(true);
+    expect(gate.snapshot.revocationPersisted).toBe(false);
+    expect(gate.snapshot.durable).toBe(false);
+
+    expect(() => new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate,
+      store,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: openai.fetchImpl,
+      claudeTransportFor: () => claude,
+    })).toThrow();
+
+    expect(openai.calls.length).toBe(0);
+    expect(claude.calls.length).toBe(0);
+  });
+
+  it("Requirement 4d: Negative control: unreadable store during check fails closed with zero sends", async () => {
+    const runId = "s8-unreadable-store-run";
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-S8-UNREADABLE",
+      runId,
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+
+    const faultyStore = {
+      load: () => {
+        throw new Error("EACCES: permission denied");
+      },
+      save: () => {
+        throw new Error("EACCES: permission denied");
+      },
+      loadEnvelope: () => {
+        throw new Error("EACCES: permission denied");
+      },
+      saveEnvelope: () => {
+        throw new Error("EACCES: permission denied");
+      },
+    };
+
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+      store: faultyStore,
+    });
+
+    const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+    const claude = createScriptedClaudeTransport(() => ({ goal: "mine_stone" }));
+
+    expect(gate.isRevoked()).toBe(true);
+    expect(gate.snapshot.revocationPersisted).toBe(false);
+    expect(gate.snapshot.durable).toBe(false);
+
+    expect(() => new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate,
+      store: faultyStore,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: openai.fetchImpl,
+      claudeTransportFor: () => claude,
+    })).toThrow();
+
+    expect(openai.calls.length).toBe(0);
+    expect(claude.calls.length).toBe(0);
+  });
+
+  it("Requirement 4e: Concurrent accounting writes cannot overwrite or strip persisted revocation", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const runId = "s8-concurrent-overwrite-defense";
+
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-S8-CONCURRENT",
+      runId,
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+
+    const store = createJsonFileCitizenSessionStore(sessionFile);
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+      store,
+    });
+
+    // 1. Initial revocation succeeds and persists to disk
+    const revokeResult = gate.revoke("tripwire emergency stop");
+    expect(revokeResult.persisted).toBe(true);
+    expect(gate.snapshot.revocationPersisted).toBe(true);
+    expect(gate.snapshot.durable).toBe(true);
+
+    const persisted1 = JSON.parse(readFileSync(sessionFile, "utf8"));
+    expect(persisted1.__envelope__.revocation).toBeDefined();
+    expect(persisted1.__envelope__.revocation.reason).toBe("tripwire emergency stop");
+
+    // 2. Simulate concurrent or in-flight write attempting to save an envelope without revocation
+    store.saveEnvelope?.({
+      schemaVersion: 1,
+      spendAllowanceUsd: 1.0,
+      maxRequests: 20,
+      spendUsd: 0.05,
+      heldUsd: 0,
+      requestsUsed: 1,
+      closedReason: "standard closure lacking revocation",
+      lastRunId: runId,
+      updatedAt: new Date().toISOString(),
+    });
+
+    // 3. The revocation on disk MUST be preserved and NOT stripped
+    const persisted2 = JSON.parse(readFileSync(sessionFile, "utf8"));
+    expect(persisted2.__envelope__.revocation).toBeDefined();
+    expect(persisted2.__envelope__.revocation.reason).toBe("tripwire emergency stop");
+    expect(persisted2.__envelope__.closedReason).toContain("paid request approval was revoked");
+  });
+
+  it("Requirement 4f: Defensible reboot protocol: reauthorization permits dispatch only when explicit rebootApproved is set on unrevoked store", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const runId = "s8-reboot-protocol-run";
+
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-S8-REBOOT",
+      runId,
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+
+    // Phase 1: Run dispatches one request and is stopped normally without revocation
+    {
+      const store = createJsonFileCitizenSessionStore(sessionFile);
+      const gate = PaidRequestGate.fromApproval(approval, {
+        env: { [PAID_RUN_APPROVAL_ENV]: runId },
+        store,
+      });
+
+      const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+      const registry = new CitizenProviderRegistry({
+        runId,
+        assignments: OFFLINE_2V2_ASSIGNMENTS,
+        gate,
+        store,
+        experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+        resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+        allowPaidRequests: true,
+        fetchImpl: openai.fetchImpl,
+        claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+      });
+
+      await registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+      expect(openai.calls.length).toBe(1);
+      registry.closeAll();
+    }
+
+    // Phase 2: Fresh reboot without rebootApproved: true is strictly denied
+    {
+      const store = createJsonFileCitizenSessionStore(sessionFile);
+      const gate = PaidRequestGate.fromApproval(approval, {
+        env: { [PAID_RUN_APPROVAL_ENV]: runId },
+        store,
+      });
+      expect(gate.isRevoked()).toBe(true);
+      expect(gate.refusal()).toContain("reboot requires fresh explicit owner approval");
+    }
+
+    // Phase 3: Owner explicitly supplies reauthorization via rebootApproved: true
+    {
+      const store = createJsonFileCitizenSessionStore(sessionFile);
+      const rebootApproval: PaidRequestApproval = {
+        ...approval,
+        rebootApproved: true,
+      };
+      const gate = PaidRequestGate.fromApproval(rebootApproval, {
+        env: { [PAID_RUN_APPROVAL_ENV]: runId },
+        store,
+      });
+      expect(gate.isRevoked()).toBe(false);
+      expect(gate.refusal()).toBeUndefined();
+      expect(gate.snapshot.approved).toBe(true);
+
+      const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+      const registry = new CitizenProviderRegistry({
+        runId,
+        assignments: OFFLINE_2V2_ASSIGNMENTS,
+        gate,
+        approval: rebootApproval,
+        store,
+        experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+        resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+        allowPaidRequests: true,
+        fetchImpl: openai.fetchImpl,
+        claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+      });
+
+      await registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+      expect(openai.calls.length).toBe(1);
+
+      // Now emergency revoke this active reboot
+      gate.revoke("owner audit revocation");
+      registry.closeAll();
+    }
+
+    // Phase 4: Once durably revoked on disk, even rebootApproved: true cannot bypass revocation
+    {
+      const store = createJsonFileCitizenSessionStore(sessionFile);
+      const rebootApproval: PaidRequestApproval = {
+        ...approval,
+        rebootApproved: true,
+      };
+      const gate = PaidRequestGate.fromApproval(rebootApproval, {
+        env: { [PAID_RUN_APPROVAL_ENV]: runId },
+        store,
+      });
+      expect(gate.isRevoked()).toBe(true);
+      expect(gate.refusal()).toContain("paid request approval was revoked");
+    }
   });
 
   it("Requirement 5: Valid new authorization requires explicit owner action with new approval reference", async () => {

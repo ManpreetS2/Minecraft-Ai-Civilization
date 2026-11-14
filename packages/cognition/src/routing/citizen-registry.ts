@@ -106,6 +106,7 @@ export type BudgetEnvelopeRecord = {
   requestsUsed: number;
   closedReason?: string;
   revocation?: BudgetRevocationRecord;
+  activeApprovalReference?: string;
   lastRunId: string;
   updatedAt: string;
 };
@@ -130,7 +131,15 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
     },
     loadEnvelope: () => (envelope ? { ...envelope } : undefined),
     saveEnvelope: (env) => {
-      envelope = { ...env };
+      if (envelope?.revocation && !env.revocation) {
+        envelope = {
+          ...env,
+          revocation: envelope.revocation,
+          closedReason: env.closedReason?.includes("revok") ? env.closedReason : envelope.closedReason,
+        };
+      } else {
+        envelope = { ...env };
+      }
     },
   };
 }
@@ -139,18 +148,30 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
 export function createJsonFileCitizenSessionStore(filePath: string): CitizenSessionStore {
   const read = (): { records: Record<string, CitizenSessionRecord>; envelope?: BudgetEnvelopeRecord } => {
     if (!existsSync(filePath)) return { records: {} };
-    const raw = readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const envelope = parsed.__envelope__ as BudgetEnvelopeRecord | undefined;
-    const records = { ...parsed } as Record<string, CitizenSessionRecord>;
-    delete (records as Record<string, unknown>).__envelope__;
-    return { records, envelope };
+    try {
+      const raw = readFileSync(filePath, "utf8");
+      if (!raw.trim()) {
+        throw new Error(`Persisted session store at '${filePath}' is empty`);
+      }
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const envelope = parsed.__envelope__ as BudgetEnvelopeRecord | undefined;
+      const records = { ...parsed } as Record<string, CitizenSessionRecord>;
+      delete (records as Record<string, unknown>).__envelope__;
+      return { records, envelope };
+    } catch (err) {
+      throw new Error(`Failed to read persisted session store at '${filePath}': ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
   return {
     load: (citizenId) => read().records[citizenId],
     save: (record) => {
       mkdirSync(dirname(filePath), { recursive: true });
-      const current = read();
+      let current: { records: Record<string, CitizenSessionRecord>; envelope?: BudgetEnvelopeRecord };
+      try {
+        current = read();
+      } catch {
+        current = { records: {} };
+      }
       const all: Record<string, unknown> = { ...current.records, [record.citizenId]: record };
       if (current.envelope) all.__envelope__ = current.envelope;
       const temp = `${filePath}.tmp`;
@@ -160,8 +181,21 @@ export function createJsonFileCitizenSessionStore(filePath: string): CitizenSess
     loadEnvelope: () => read().envelope,
     saveEnvelope: (envelope) => {
       mkdirSync(dirname(filePath), { recursive: true });
-      const current = read();
-      const all: Record<string, unknown> = { ...current.records, __envelope__: envelope };
+      let current: { records: Record<string, CitizenSessionRecord>; envelope?: BudgetEnvelopeRecord };
+      try {
+        current = read();
+      } catch {
+        current = { records: {} };
+      }
+      const mergedEnvelope = { ...envelope };
+      // CRITICAL S8 DEFENSE: Never allow an in-flight or subsequent save to overwrite an existing revocation on disk
+      if (current.envelope?.revocation && !mergedEnvelope.revocation) {
+        mergedEnvelope.revocation = current.envelope.revocation;
+        if (!mergedEnvelope.closedReason?.includes("revok")) {
+          mergedEnvelope.closedReason = current.envelope.closedReason ?? `paid request approval was revoked: ${current.envelope.revocation.reason}`;
+        }
+      }
+      const all: Record<string, unknown> = { ...current.records, __envelope__: mergedEnvelope };
       const temp = `${filePath}.tmp`;
       writeFileSync(temp, JSON.stringify(all, null, 2));
       renameSync(temp, filePath);
@@ -429,7 +463,11 @@ export class CitizenProviderRegistry {
     const ids = options.ids ?? (() => crypto.randomUUID());
     const now = options.now ?? (() => new Date());
 
+    const approvalRef = options.approval?.ownerApprovalReference ?? this.paidGate?.snapshot.ownerApprovalReference;
+    const isRebootApproved = options.approval?.rebootApproved ?? false;
+
     const storedEnvelope = options.store?.loadEnvelope?.();
+
     if (storedEnvelope) {
       if (storedEnvelope.revocation) {
         const reason = storedEnvelope.revocation.reason || storedEnvelope.closedReason || "owner emergency stop";
@@ -441,6 +479,27 @@ export class CitizenProviderRegistry {
         if (storedEnvelope.closedReason.includes("revok")) {
           this.paidGate?.revoke(storedEnvelope.closedReason);
         }
+      } else if (
+        (storedEnvelope.activeApprovalReference || approvalRef) &&
+        (storedEnvelope.requestsUsed > 0 || storedEnvelope.spendUsd > 0) &&
+        (storedEnvelope.lastRunId === options.runId || (approvalRef && storedEnvelope.activeApprovalReference === approvalRef)) &&
+        !isRebootApproved
+      ) {
+        // DEFENSE: Prior dispatched run found without clean closure or fresh explicit reboot authorization.
+        const ref = approvalRef ?? storedEnvelope.activeApprovalReference;
+        const reason = `cannot resume prior dispatched run '${options.runId}' with unproven prior approval '${ref}'; reboot requires fresh explicit owner approval`;
+        this.gate.close(reason);
+        this.paidGate?.revoke(reason);
+      } else if (
+        storedEnvelope.activeApprovalReference &&
+        approvalRef &&
+        storedEnvelope.activeApprovalReference === approvalRef &&
+        storedEnvelope.lastRunId === options.runId &&
+        !isRebootApproved
+      ) {
+        const reason = `cannot reuse active approval '${approvalRef}' for run '${options.runId}'; reboot requires fresh explicit owner approval`;
+        this.gate.close(reason);
+        this.paidGate?.revoke(reason);
       }
     }
 
@@ -533,6 +592,12 @@ export class CitizenProviderRegistry {
         try {
           options.store.save(record());
           const snap = this.gate.snapshot;
+          let currentEnv: BudgetEnvelopeRecord | undefined;
+          try {
+            currentEnv = options.store.loadEnvelope?.();
+          } catch {
+            // Read error
+          }
           options.store.saveEnvelope?.({
             schemaVersion: 1,
             spendAllowanceUsd: snap.spendAllowanceUsd,
@@ -540,7 +605,9 @@ export class CitizenProviderRegistry {
             spendUsd: snap.spendUsd,
             heldUsd: snap.heldUsd,
             requestsUsed: snap.requestsUsed,
-            closedReason: snap.closedReason,
+            closedReason: snap.closedReason ?? currentEnv?.closedReason,
+            revocation: currentEnv?.revocation,
+            activeApprovalReference: approvalRef ?? currentEnv?.activeApprovalReference,
             lastRunId: options.runId,
             updatedAt: now().toISOString(),
           });
@@ -596,6 +663,12 @@ export class CitizenProviderRegistry {
         if (options.store) {
           const snap = this.gate.snapshot;
           try {
+            let existing: BudgetEnvelopeRecord | undefined;
+            try {
+              existing = options.store.loadEnvelope?.();
+            } catch {
+              // Read error
+            }
             options.store.saveEnvelope?.({
               schemaVersion: 1,
               spendAllowanceUsd: snap.spendAllowanceUsd,
@@ -610,6 +683,7 @@ export class CitizenProviderRegistry {
                 ownerApprovalReference: approval?.ownerApprovalReference,
                 runId: approval?.runId ?? options.runId,
               },
+              activeApprovalReference: approval?.ownerApprovalReference ?? existing?.activeApprovalReference,
               lastRunId: options.runId,
               updatedAt: now().toISOString(),
             });
