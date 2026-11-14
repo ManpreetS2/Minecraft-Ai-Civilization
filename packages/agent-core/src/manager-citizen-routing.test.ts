@@ -243,7 +243,8 @@ describe("AgentManager routes each citizen to its own session", () => {
     for(const id of ["gpt-a","gpt-b","claude-a"]) {
       await w.tick(id);expect(w.citizens.get(id)!.pendingLlm).toBeDefined();
     }
-    await w.tick("claude-b");expect(w.citizens.get("claude-b")!.pendingLlm).toBeUndefined();
+    const stopped=w.citizens.get("claude-b")!;const priorTick=stopped.lastLlmAt;
+    await w.tick("claude-b");expect(stopped.pendingLlm).toBeUndefined();expect(stopped.lastLlmAt).toBe(priorTick);
   });
 
   it("shutdown closes every session", async () => {

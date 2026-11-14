@@ -154,6 +154,7 @@ export class AgentManager {
   private lastTickMs = 0;
   private runId = "";
   private ownerStopped = false;
+  private readonly stoppedCitizens = new Set<string>();
   private readonly loop = new EventLoopMonitor();
   private readonly runtime = new SettlementRuntime();
   private readonly directives: DirectiveBoard;
@@ -529,7 +530,7 @@ export class AgentManager {
     sharedNeeds: SettlementNeed[],
     sharedWorkRole?: WorkRole,
   ): Promise<void> {
-    if (!this.ops.canAcceptWork() || this.ownerStopped || this.hooks.ownerGate?.signal.aborted) return;
+    if (!this.ops.canAcceptWork() || this.ownerStopped || this.stoppedCitizens.has(citizen.record.id) || this.hooks.ownerGate?.signal.aborted) return;
     // SEC-001: with communities configured, the shared settlement row and work split derived from it stay out of this tick.
     seedCommunitiesOnce(this.store, this.config);
     const { scoped, settlement } = scopeSettlementForCitizen(this.store, citizen.record.id, sharedSettlement);
@@ -774,7 +775,7 @@ export class AgentManager {
       );
     }
 
-    if (!this.ops.canAcceptWork() || this.ownerStopped || this.hooks.ownerGate?.signal.aborted) return;
+    if (!this.ops.canAcceptWork() || this.ownerStopped || this.stoppedCitizens.has(citizen.record.id) || this.hooks.ownerGate?.signal.aborted) return;
 
     const ctx = bodyContext(citizen.body, undefined, this.events, citizen.record.id);
     if (!ctx) return;
@@ -1091,6 +1092,7 @@ export class AgentManager {
       this.citizens.get(nameOrId) ??
       [...this.citizens.values()].find((c) => c.record.name.toLowerCase() === nameOrId.toLowerCase());
     if (!citizen) return { ok: false as const, reason: "Citizen not found", status: 404 };
+    this.stoppedCitizens.add(citizen.record.id);
     cancelCitizenWork(citizen);
     this.cancelCognition(citizen.record.id, "owner-stop");
     citizen.body.stopPathfinding();
@@ -1098,7 +1100,7 @@ export class AgentManager {
     this.runtime.releaseCitizen(citizen.record.id);
     this.directives.cancelForCitizen(citizen.record.id, "stopped by human");
     citizen.record.currentTask = undefined;
-    citizen.record.reason = "stopped by human; inference suspended until explicit lifecycle resume";
+    citizen.record.reason = "stopped by human for this run";
     this.writeCitizen(citizen.record);
     return { ok: true as const, citizenId: citizen.record.id };
   }
