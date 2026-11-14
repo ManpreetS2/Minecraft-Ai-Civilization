@@ -182,6 +182,7 @@ export class GateAOfflineHarness {
           gate: this.gate,
           timeoutMs: assignment.timeoutMs,
           fetchImpl: this.claudeTransport.fetchImpl,
+          runId: this.runId,
         }),
       store: this.sessionStore,
       onEvidence: (entry) => {

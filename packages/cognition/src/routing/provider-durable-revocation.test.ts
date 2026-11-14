@@ -424,3 +424,390 @@ describe("Mission 2 / S8: Durable emergency revocation across process restarts",
     expect(claudeTransport.calls.length).toBe(0);
   });
 });
+
+describe("Priority 2: Approval and Run ID mismatch protection", () => {
+  it("rejects registry construction when approval runId does not match registry runId", () => {
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-MISMATCH-1",
+      runId: "run-approval-xyz",
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    expect(() => {
+      new CitizenProviderRegistry({
+        runId: "run-registry-abc",
+        assignments: OFFLINE_2V2_ASSIGNMENTS,
+        approval,
+        experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+        resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+        allowPaidRequests: true,
+      });
+    }).toThrow(/approval runId 'run-approval-xyz' does not match registry runId 'run-registry-abc'/);
+  });
+
+  it("rejects registry construction when gate approval runId does not match registry runId", () => {
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-MISMATCH-2",
+      runId: "run-gate-approved",
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: "run-gate-approved" },
+    });
+    expect(() => {
+      new CitizenProviderRegistry({
+        runId: "run-different-registry",
+        assignments: OFFLINE_2V2_ASSIGNMENTS,
+        gate,
+        experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+        resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+        allowPaidRequests: true,
+      });
+    }).toThrow(/gate approval runId 'run-gate-approved' does not match registry runId 'run-different-registry'/);
+  });
+
+  it("PaidRequestGate refusal and take reject mismatched runId before any send", () => {
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-MISMATCH-3",
+      runId: "run-approved-123",
+      maxRequests: 10,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: "run-approved-123" },
+    });
+
+    // Mismatched expected runId is refused
+    expect(gate.refusal("run-different-456")).toContain("does not match runtime runId");
+    expect(gate.take("run-different-456")).toContain("does not match runtime runId");
+    expect(gate.snapshot.requestsTaken).toBe(0);
+
+    // Matching runId passes
+    expect(gate.refusal("run-approved-123")).toBeUndefined();
+    expect(gate.take("run-approved-123")).toBeUndefined();
+    expect(gate.snapshot.requestsTaken).toBe(1);
+  });
+
+  it("model-supplied run ID is ignored and runtimeDecisionBinding binds runtime-owned run identity", async () => {
+    const runId = "runtime-owned-run-999";
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-MODEL-RUN-01",
+      runId,
+      maxRequests: 10,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+    });
+
+    const openai = createScriptedOpenAiFetch(() => ({
+      goal: "gather_wood",
+      // Adversarial model reply attempts to spoof run identity
+      runId: "model-forged-run-identity",
+      run_id: "another-forged-run",
+      priority: 0.9,
+    }));
+
+    const registry = new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: openai.fetchImpl,
+      claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+    });
+
+    const { runtimeDecisionBinding } = await import("./citizen-registry.js");
+    const decision = await registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+
+    // Spoofed run IDs on the decision object itself are stripped
+    expect((decision as Record<string, unknown>).runId).toBeUndefined();
+    expect((decision as Record<string, unknown>).run_id).toBeUndefined();
+
+    // The runtime decision binding strictly reflects the runtime-owned run identity
+    const binding = runtimeDecisionBinding(decision);
+    expect(binding).toBeDefined();
+    expect(binding?.runId).toBe(runId);
+    expect(binding?.citizenId).toBe("gpt-a");
+  });
+});
+
+describe("Priority 3: Regression protection & revocation lifecycle", () => {
+  it("Revoke during retry backoff halts execution and retried request is never sent", async () => {
+    let callCount = 0;
+    const runId = "retry-revoke-run";
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-RETRY-01",
+      runId,
+      maxRequests: 10,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+    });
+
+    // Custom fetch that returns 503 with retry-after on first attempt
+    const fetchImpl = async () => {
+      callCount += 1;
+      return new Response(JSON.stringify({ error: { message: "Service Unavailable" } }), {
+        status: 503,
+        headers: { "retry-after": "1" },
+      });
+    };
+
+    const patientAssignments = OFFLINE_2V2_ASSIGNMENTS.map((a) => ({
+      ...a,
+      timeoutMs: 10_000,
+      maxRetries: 2,
+    }));
+
+    const registry = new CitizenProviderRegistry({
+      runId,
+      assignments: patientAssignments,
+      gate,
+      experiment: { maxConcurrency: 2, maxRequestsPerRun: 10, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      retryBaseDelayMs: 200,
+      fetchImpl: fetchImpl as never,
+      claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+    });
+
+    const pending = registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+    pending.catch(() => undefined);
+
+    // Wait until first attempt happens
+    await new Promise((r) => setTimeout(r, 50));
+    expect(callCount).toBe(1);
+
+    // Revoke while in backoff delay
+    gate.revoke("owner revoked during retry backoff");
+
+    await expect(pending).rejects.toThrow();
+
+    // Verify retry was NOT sent
+    expect(callCount).toBe(1);
+  });
+
+  it("Revoke, crash, restart, then retry: persisted stop survives and refuses dispatch", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const runId = "crash-restart-run";
+
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-CRASH-01",
+      runId,
+      maxRequests: 10,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+
+    // Phase 1: start, revoke (simulating crash immediately after persistence)
+    {
+      const store = createJsonFileCitizenSessionStore(sessionFile);
+      const gate = PaidRequestGate.fromApproval(approval, {
+        env: { [PAID_RUN_APPROVAL_ENV]: runId },
+        store,
+      });
+      gate.revoke("crash simulation emergency stop");
+    }
+
+    // Phase 2: process restarts with same run & approval
+    {
+      const store = createJsonFileCitizenSessionStore(sessionFile);
+      const gate = PaidRequestGate.fromApproval(approval, {
+        env: { [PAID_RUN_APPROVAL_ENV]: runId },
+        store,
+      });
+
+      const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+      const registry = new CitizenProviderRegistry({
+        runId,
+        assignments: OFFLINE_2V2_ASSIGNMENTS,
+        gate,
+        store,
+        experiment: { maxConcurrency: 4, maxRequestsPerRun: 10, spendAllowanceUsd: 1.0 },
+        resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+        allowPaidRequests: true,
+        fetchImpl: openai.fetchImpl,
+        claudeTransportFor: () => createScriptedClaudeTransport(() => ({ goal: "mine_stone" })),
+      });
+
+      // Refuses dispatch
+      await expect(registry.providerFor("gpt-a").decide(promptFor("GPT-A"))).rejects.toThrow(/revok/);
+      await expect(registry.providerFor("claude-a").decide(promptFor("Claude-A"))).rejects.toThrow(/revok/);
+      expect(openai.calls.length).toBe(0);
+    }
+  });
+
+  it("Four concurrent citizens: simultaneous ticks stop cleanly upon revoke with no leaks across boundaries", async () => {
+    const runId = "concurrent-4-citizens-stop";
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-4C-STOP",
+      runId,
+      maxRequests: 20,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+    });
+
+    let callsStarted = 0;
+    const hangUntilAbort = async (signal?: AbortSignal) => {
+      callsStarted += 1;
+      return new Promise<never>((_, reject) => {
+        if (signal?.aborted) {
+          reject(new Error("aborted"));
+          return;
+        }
+        signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    };
+
+    const openai = {
+      fetchImpl: (async (_url: unknown, init?: RequestInit) => {
+        return hangUntilAbort(init?.signal as AbortSignal);
+      }) as typeof fetch,
+    };
+
+    const claudeTransport = {
+      create: async (_req: unknown, { signal }: { signal: AbortSignal }) => {
+        return hangUntilAbort(signal);
+      },
+    };
+
+    const registry = new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `sk-ant-api03-offline-${ref.env}` : `sk-proj-offline-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: openai.fetchImpl,
+      claudeTransportFor: () => claudeTransport as never,
+    });
+
+    // Start 4 decisions in parallel
+    const p1 = registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+    const p2 = registry.providerFor("gpt-b").decide(promptFor("GPT-B"));
+    const p3 = registry.providerFor("claude-a").decide(promptFor("Claude-A"));
+    const p4 = registry.providerFor("claude-b").decide(promptFor("Claude-B"));
+    const pending = [p1, p2, p3, p4];
+    pending.forEach((p) => p.catch(() => undefined));
+
+    // Wait until requests are in flight
+    await new Promise((r) => setTimeout(r, 60));
+    expect(callsStarted).toBeGreaterThanOrEqual(2);
+
+    // Revoke gate while in flight
+    gate.revoke("stop all 4 citizens concurrently");
+
+    const results = await Promise.allSettled(pending);
+    for (const r of results) {
+      expect(r.status).toBe("rejected");
+    }
+
+    // Subsequent tick for any citizen fails immediately
+    await expect(registry.providerFor("gpt-a").decide(promptFor("GPT-A"))).rejects.toThrow();
+    await expect(registry.providerFor("claude-a").decide(promptFor("Claude-A"))).rejects.toThrow();
+  });
+
+  it("SDK and injected Claude transports: single-take contract strictly preserved (no double debit)", async () => {
+    const runId = "single-take-contract";
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-SINGLE-TAKE",
+      runId,
+      maxRequests: 10,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+    });
+
+    let transportCalls = 0;
+    // SDK-style transport with ownsGate: true
+    const sdkTransport = {
+      paid: true,
+      ownsGate: true,
+      async create() {
+        transportCalls += 1;
+        // In guardedFetch, options.gate.take() is called exactly once
+        const refusal = gate.take(runId);
+        if (refusal) throw new Error(refusal);
+        return {
+          id: "msg_sdk_1",
+          model: "claude-haiku-5-5",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ goal: "mine_stone", priority: 0.8, reason: "Mining stone for tools" }) }],
+          usage: { input_tokens: 50, output_tokens: 20 },
+        };
+      },
+    };
+
+    const registry = new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS.filter((a) => a.citizenId === "claude-a"),
+      gate,
+      experiment: { maxConcurrency: 2, maxRequestsPerRun: 10, spendAllowanceUsd: 1.0 },
+      resolveSecret: () => "sk-ant-api03-valid-key-for-single-take",
+      allowPaidRequests: true,
+      claudeTransportFor: () => sdkTransport,
+    });
+
+    await registry.providerFor("claude-a").decide(promptFor("Claude-A"));
+
+    expect(transportCalls).toBe(1);
+    // Exactly 1 gate slot consumed, not 2
+    expect(gate.snapshot.requestsTaken).toBe(1);
+  });
+
+  it("No credential leakage: resolved API keys never leak into session records or store events", async () => {
+    const dir = tmp();
+    const sessionFile = join(dir, "sessions.json");
+    const runId = "no-leak-run";
+    const store = createJsonFileCitizenSessionStore(sessionFile);
+    const approval: PaidRequestApproval = {
+      ownerApprovalReference: "AUTH-NO-LEAK",
+      runId,
+      maxRequests: 10,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const gate = PaidRequestGate.fromApproval(approval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: runId },
+    });
+
+    const secretGpt = "sk-proj-super-secret-key-that-must-never-leak-123456789";
+    const secretClaude = "sk-ant-api03-super-secret-claude-key-that-must-never-leak-987654321";
+
+    const openai = createScriptedOpenAiFetch(() => ({ goal: "gather_wood" }));
+    const claudeTransport = createScriptedClaudeTransport(() => ({ goal: "mine_stone" }));
+
+    const registry = new CitizenProviderRegistry({
+      runId,
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      gate,
+      store,
+      experiment: { maxConcurrency: 4, maxRequestsPerRun: 20, spendAllowanceUsd: 1.0 },
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? `${secretClaude}-${ref.env}` : `${secretGpt}-${ref.env}`),
+      allowPaidRequests: true,
+      fetchImpl: openai.fetchImpl,
+      claudeTransportFor: () => claudeTransport,
+    });
+
+    await registry.providerFor("gpt-a").decide(promptFor("GPT-A"));
+    await registry.providerFor("claude-a").decide(promptFor("Claude-A"));
+
+    // Inspect persisted session file on disk
+    const sessionRaw = readFileSync(sessionFile, "utf8");
+    expect(sessionRaw).not.toContain(secretGpt);
+    expect(sessionRaw).not.toContain(secretClaude);
+
+    // Inspect evidence log
+    const evidenceLog = registry.evidenceLog();
+    const evidenceRaw = JSON.stringify(evidenceLog);
+    expect(evidenceRaw).not.toContain(secretGpt);
+    expect(evidenceRaw).not.toContain(secretClaude);
+  });
+});

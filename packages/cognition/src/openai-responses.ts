@@ -37,6 +37,8 @@ export type OpenAiResponsesConfig = {
   fetchImpl?: FetchLike;
   /** Optional owner approval gate for unified emergency stop and spending control. */
   gate?: PaidRequestGate;
+  /** Runtime-owned run identity. Mismatches against gate approval fail closed before any send. */
+  runId?: string;
   /** Optional run/trigger label for records. */
   defaultTrigger?: string;
 };
@@ -228,7 +230,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
         let attemptSent = false;
         try {
           if (this.config.gate) {
-            const refusal = this.config.gate.take();
+            const refusal = this.config.gate.take(this.config.runId);
             if (refusal) {
               throw new Error(`OpenAI request not sent: ${refusal}`);
             }
@@ -315,7 +317,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           // The retry is charged only once it is about to go out, so a cancellation during the wait costs nothing.
           if (controller.signal.aborted || this.closed) giveUp("OpenAI request cancelled", new Error("OpenAI request cancelled"));
           if (this.config.gate) {
-            const gateRefusal = this.config.gate.refusal();
+            const gateRefusal = this.config.gate.refusal(this.config.runId);
             if (gateRefusal) {
               giveUp(`OpenAI retry not sent: ${gateRefusal}`, new Error(`OpenAI retry not sent: ${gateRefusal}`));
             }

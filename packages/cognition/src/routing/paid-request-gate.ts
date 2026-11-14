@@ -46,6 +46,7 @@ export type PaidRequestGateSnapshot = {
   approved: boolean;
   ownerApprovalReference?: string;
   runId?: string;
+  expectedRunId?: string;
   requestsTaken: number;
   maxRequests: number;
   denied: number;
@@ -57,6 +58,7 @@ export type PaidRequestGateOptions = {
   now?: () => Date;
   store?: PaidRequestGateSessionStore;
   onRevoke?: (reason: string, approval?: PaidRequestApproval) => void;
+  expectedRunId?: string;
 };
 
 export class PaidRequestGate {
@@ -66,6 +68,7 @@ export class PaidRequestGate {
   private readonly abortController = new AbortController();
   private store?: PaidRequestGateSessionStore;
   private readonly revokeListeners: Array<(reason: string, approval?: PaidRequestApproval) => void> = [];
+  private expectedRunId?: string;
 
   private constructor(
     private readonly approval: PaidRequestApproval | undefined,
@@ -74,12 +77,26 @@ export class PaidRequestGate {
     options: PaidRequestGateOptions = {},
   ) {
     this.store = options.store;
+    this.expectedRunId = options.expectedRunId;
+    if (this.expectedRunId && this.approval && this.approval.runId !== this.expectedRunId) {
+      this.revoke(`approval runId '${this.approval.runId}' does not match expected runId '${this.expectedRunId}'`);
+    }
     if (options.onRevoke) {
       this.revokeListeners.push(options.onRevoke);
     }
     if (this.store && this.approval) {
       this.checkStoreRevocation(this.approval);
     }
+  }
+
+  setExpectedRunId(runId: string): void {
+    if (typeof runId !== "string" || !runId.trim()) {
+      throw new Error("runId must be a non-empty string");
+    }
+    if (this.approval && this.approval.runId !== runId) {
+      this.revoke(`approval runId '${this.approval.runId}' does not match runtime runId '${runId}'`);
+    }
+    this.expectedRunId = runId;
   }
 
   /** The default. Every request is refused. */
@@ -157,7 +174,7 @@ export class PaidRequestGate {
   }
 
   /** Why a request may not be sent now, or undefined. Takes nothing. */
-  refusal(): string | undefined {
+  refusal(expectedRunId?: string): string | undefined {
     const approval = this.approval;
     if (!approval) return "paid requests are not approved";
     if (this.revokedFor) return `paid request approval was revoked: ${this.revokedFor}`;
@@ -165,6 +182,10 @@ export class PaidRequestGate {
       return "no owner approval reference was supplied";
     }
     if (typeof approval.runId !== "string" || !approval.runId.trim()) return "the approval names no run";
+    const targetRun = expectedRunId ?? this.expectedRunId;
+    if (targetRun !== undefined && approval.runId !== targetRun) {
+      return `approval runId '${approval.runId}' does not match runtime runId '${targetRun}'`;
+    }
     if (this.env[PAID_RUN_APPROVAL_ENV] !== approval.runId) {
       return `${PAID_RUN_APPROVAL_ENV} does not name this run`;
     }
@@ -179,8 +200,8 @@ export class PaidRequestGate {
   }
 
   /** Claims one attempt, immediately before sending. Returns why it was refused, or undefined. */
-  take(): string | undefined {
-    const refusal = this.refusal();
+  take(expectedRunId?: string): string | undefined {
+    const refusal = this.refusal(expectedRunId);
     if (refusal) {
       this.denied += 1;
       return refusal;
@@ -248,6 +269,7 @@ export class PaidRequestGate {
       approved: this.refusal() === undefined,
       ownerApprovalReference: this.approval?.ownerApprovalReference,
       runId: this.approval?.runId,
+      expectedRunId: this.expectedRunId,
       requestsTaken: this.taken,
       maxRequests: this.approval?.maxRequests ?? 0,
       denied: this.denied,

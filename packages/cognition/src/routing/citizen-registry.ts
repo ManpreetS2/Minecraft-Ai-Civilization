@@ -308,6 +308,12 @@ export class CitizenCognitionSession implements CognitionProvider {
       const usedPrimary = decidedBy === this.provider.name;
       this.lastDecidedByValue = decidedBy;
       record({ outcome: usedPrimary ? "decided" : "fallback", decidedBy, goal: decision.goal }, usedPrimary);
+      if ("runId" in (decision as Record<string, unknown>)) {
+        delete (decision as Record<string, unknown>).runId;
+      }
+      if ("run_id" in (decision as Record<string, unknown>)) {
+        delete (decision as Record<string, unknown>).run_id;
+      }
       decisionBindings.set(decision, Object.freeze({
         runId: this.hooks.runId(),
         citizenId: this.citizenId,
@@ -357,12 +363,36 @@ export class CitizenProviderRegistry {
   private seq = 0;
 
   constructor(private readonly options: CitizenRegistryOptions) {
+    if (typeof options.runId !== "string" || !options.runId.trim()) {
+      throw new Error("CitizenProviderRegistry: runId must be a non-empty string");
+    }
+    if (options.approval) {
+      if (typeof options.approval.runId !== "string" || !options.approval.runId.trim()) {
+        throw new Error("CitizenProviderRegistry: approval names no run");
+      }
+      if (options.approval.runId !== options.runId) {
+        throw new Error(
+          `CitizenProviderRegistry: approval runId '${options.approval.runId}' does not match registry runId '${options.runId}'`,
+        );
+      }
+    }
+    if (options.gate) {
+      const gateRunId = options.gate.snapshot.runId;
+      if (gateRunId !== undefined && gateRunId !== options.runId) {
+        throw new Error(
+          `CitizenProviderRegistry: gate approval runId '${gateRunId}' does not match registry runId '${options.runId}'`,
+        );
+      }
+    }
     this.paidGate =
       options.gate ??
-      (options.approval ? PaidRequestGate.fromApproval(options.approval, { store: options.store, now: options.now }) : undefined);
+      (options.approval ? PaidRequestGate.fromApproval(options.approval, { store: options.store, now: options.now, expectedRunId: options.runId }) : undefined);
 
-    if (this.paidGate && options.store) {
-      this.paidGate.setStore(options.store);
+    if (this.paidGate) {
+      this.paidGate.setExpectedRunId(options.runId);
+      if (options.store) {
+        this.paidGate.setStore(options.store);
+      }
     }
 
     const seen = new Set<string>();
@@ -698,6 +728,7 @@ function buildProvider(
     apiKey,
     budget,
     gate: explicitGate,
+    runId: options.runId,
   };
   if (assignment.family === "gpt") {
     return new OpenAiResponsesProvider({
