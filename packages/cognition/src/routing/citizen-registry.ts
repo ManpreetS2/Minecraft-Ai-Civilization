@@ -511,7 +511,6 @@ export class CitizenProviderRegistry {
           correlationId: ids,
           runId: () => options.runId,
           now,
-          runId: () => options.runId,
           decided: () => {
             decisions += 1;
             persist();
