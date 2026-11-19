@@ -131,7 +131,7 @@ describe("Mission 018M autonomous survival cycles", () => {
       assignedNeeds: [],
       lastOutcome: last,
     });
-    expect(improved.action).toBe("gatherFood");
+    expect(improved).toMatchObject({ action: "huntAnimal", item: "cow" });
     expect(improved.reason).toMatch(/animals/i);
   });
 

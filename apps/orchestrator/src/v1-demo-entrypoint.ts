@@ -1,7 +1,7 @@
 /**
  * Explicit V1 demo roster entrypoint (Mac offline composition only).
  *
- * Prints a validated 1 / 2 / 4 citizen composition. Does not start Paper, open
+ * Runs a validated 1 / 2 / 4 citizen offline composition. Does not start Paper, open
  * paid transports, or bypass assertLiveRuntimeLaunchAllowed.
  *
  * Usage:
@@ -47,7 +47,7 @@ function parseArgs(argv: string[]): {
       continue;
     }
     if (arg === "--execution") {
-      executionKind = argv[++i] ?? executionKind;
+      executionKind = argv[++i] ?? "";
       continue;
     }
     if (arg === "--live" || arg === "--allow-live-launch") {
@@ -74,13 +74,14 @@ function parseArgs(argv: string[]): {
   return { mode, executionKind, forbidden };
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const { mode, executionKind, forbidden } = parseArgs(process.argv.slice(2));
 
   const composed = composeV1DemoRoster({
     mode,
     executionKind,
     forbiddenLaunchOverrides: forbidden,
+    configuredSimCitizenCount: process.env.SIM_CITIZEN_COUNT === undefined ? undefined : Number(process.env.SIM_CITIZEN_COUNT),
   });
   if (!composed.ok) {
     console.error("V1 demo roster refused:");
@@ -102,8 +103,12 @@ function main(): void {
       console.log(`Launch guard intact (future live trial not started): ${message}`);
     }
   } else {
-    console.log("Offline simulation mode: no Paper start, no paid API calls.");
+    const { runV1OfflineDemo } = await import("./v1-offline-demo.js");
+    console.log(JSON.stringify(await runV1OfflineDemo(composed.composition), null, 2));
   }
 }
 
-main();
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

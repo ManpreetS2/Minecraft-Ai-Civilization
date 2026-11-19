@@ -162,3 +162,5 @@ export { bindActionEvidence, type ActionEvidenceBegin, type ActionEvidenceObserv
 export { assertLiveRuntimeLaunchAllowed, openOfflineRuntimeStore, RuntimeLaunchRefusedError } from "./runtime-launch-policy.js";
 
 export { ownerControlledRouter } from "./owner-controlled-router.js";
+
+export { applyV1DemoCommunityConfig } from "./community-config.js";

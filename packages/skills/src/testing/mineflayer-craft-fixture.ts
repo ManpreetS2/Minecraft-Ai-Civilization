@@ -221,6 +221,16 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     return undefined;
   };
 
+  function spawnDrop(name: string, count: number, position: Vec3) {
+    const id = shared.nextEntityId++;
+    const entry: DroppedItem = { id, name: "item", position, item: { name, count } };
+    dropped.push(entry);
+    shared.entities[String(id)] = {
+      id, name: "item", type: "other", objectType: "Item", position,
+      getDroppedItem: () => ({ ...entry.item }),
+    };
+  }
+
   const windowStub = { type: "minecraft:crafting", id: 1 } as { type: string; id: number };
   const bot = {
     entity: { position: new Vec3(options.start?.x ?? 0.5, options.start?.y ?? FEET_Y, options.start?.z ?? 0.5), eyeHeight: 1.62, onGround: true },
@@ -318,23 +328,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         // the drop falls to the ground: find the first solid cell below
         let y = block.position.y;
         while (blockNameAt(block.position.x, y - 1, block.position.z) === "air") y -= 1;
-        const entityId = shared.nextEntityId++;
-        const dropCount = name === "sweet_berry_bush" ? 2 : 1;
-        const entry: DroppedItem = {
-          id: entityId,
-          name: "item",
-          position: new Vec3(block.position.x + 0.5, y + 0.25, block.position.z + 0.5),
-          item: { name: drop, count: dropCount },
-        };
-        dropped.push(entry);
-        bot.entities[String(entityId)] = {
-          id: entityId,
-          name: "item",
-          type: "other",
-          objectType: "Item",
-          position: entry.position,
-          getDroppedItem: () => ({ name: drop, count: entry.item.count }),
-        };
+        const count = name === "sweet_berry_bush" ? 2 : 1;
+        spawnDrop(drop, count, new Vec3(block.position.x + 0.5, y + 0.25, block.position.z + 0.5));
       }
     },
     async placeBlock(reference: ReturnType<typeof blockObject>, face: Vec3) {
@@ -461,6 +456,10 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     world,
     dropped,
     items,
+    spawnDrop,
+    pickupNearby,
+    addItem,
+    removeItem,
     /** Count items by name in the REAL inventory (never counts ground drops). */
     count: (name: string) => items.filter((stack) => stack.name === name).reduce((sum, stack) => sum + stack.count, 0),
     totalItems: () => items.reduce((sum, stack) => sum + stack.count, 0),

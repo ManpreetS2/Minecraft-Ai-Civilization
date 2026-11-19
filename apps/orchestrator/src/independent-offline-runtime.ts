@@ -4,6 +4,9 @@ import {
   createScriptedClaudeTransport,
   createScriptedOpenAiFetch,
   parseCitizenAssignments,
+  PAID_RUN_APPROVAL_ENV,
+  PaidRequestGate,
+  type PaidRequestApproval,
   type CitizenRegistryOptions,
   type CitizenSessionStore,
   type ScriptedReply,
@@ -37,6 +40,8 @@ export function createIndependentOfflineRuntime(args: {
   /** Scripted model reply for a citizen. Data only: it cannot name a URL or a transport. */
   script: (citizenId: string) => ScriptedReply;
   createBody: NonNullable<AgentManagerHooks["createBody"]>;
+  /** Optional disposable authorization for exercising the gate with scripted transports. */
+  simulatedApproval?: PaidRequestApproval;
 }) {
   // Checked first, before any other argument is read, so a refused call resolves no secret and creates no body.
   for (const key of FORBIDDEN_INJECTIONS) {
@@ -52,7 +57,7 @@ export function createIndependentOfflineRuntime(args: {
   const assignments = parseCitizenAssignments(args.assignmentsJson);
   if (!config.SIM_RUN_ID?.trim()) throw new Error("Independent runtime needs an explicit stable run ID");
   if (!config.LLM_ENABLED || config.DEMO_PROFILE !== "none") throw new Error("Independent runtime needs enabled cognition and demo profile none");
-  if (![2, 4].includes(assignments.length) || config.SIM_CITIZEN_COUNT !== assignments.length) throw new Error("Independent roster must contain exactly two or four citizens matching configured count");
+  if (![1, 2, 4].includes(assignments.length) || config.SIM_CITIZEN_COUNT !== assignments.length) throw new Error("Independent roster must contain exactly one, two, or four citizens matching configured count");
   const ids = new Set<string>();
   const names = new Set<string>();
   for (const a of assignments) {
@@ -67,7 +72,7 @@ export function createIndependentOfflineRuntime(args: {
       );
     }
   }
-  if (assignments.filter((a) => a.family === "gpt").length !== assignments.length / 2) throw new Error("Independent experiment needs equal GPT and Claude citizen counts");
+  if (assignments.length > 1 && assignments.filter((a) => a.family === "gpt").length !== assignments.length / 2) throw new Error("Independent experiment needs equal GPT and Claude citizen counts");
   // Membership comes from the authenticated directory already seeded by the operator, never from model family.
   const communities = new Map<string, number>();
   for (const a of assignments) {
@@ -75,7 +80,7 @@ export function createIndependentOfflineRuntime(args: {
     if (!community) throw new Error("Independent citizen has no authenticated community membership");
     communities.set(community, (communities.get(community) ?? 0) + 1);
   }
-  if (communities.size !== 2 || [...communities.values()].some((n) => n !== assignments.length / 2)) throw new Error("Independent experiment needs two equally sized starting communities");
+  if (assignments.length > 1 && (communities.size !== 2 || [...communities.values()].some((n) => n !== assignments.length / 2))) throw new Error("Independent experiment needs two equally sized starting communities");
 
   // Bind scripted GPT replies by unique credential identity. Shared env names or shared resolved values would
   // otherwise let the later map entry steal another citizen's script.
@@ -109,6 +114,7 @@ export function createIndependentOfflineRuntime(args: {
     return args.script(citizenId);
   });
   const claude = new Map<string, ReturnType<typeof createScriptedClaudeTransport>>();
+  const usedBodies = new WeakSet<object>();
   const createBody: NonNullable<AgentManagerHooks["createBody"]> = (options) => {
     const body = args.createBody(options);
     if (body == null) {
@@ -117,6 +123,8 @@ export function createIndependentOfflineRuntime(args: {
     if (body instanceof MinecraftBody) {
       throw new Error("Offline runtime refuses MinecraftBody; supply an in-process offline body");
     }
+    if (usedBodies.has(body)) throw new Error("Offline runtime refuses sharing a body between citizens");
+    usedBodies.add(body);
     return body;
   };
   const registry = new CitizenProviderRegistry({
@@ -132,6 +140,11 @@ export function createIndependentOfflineRuntime(args: {
       return transport;
     },
     allowPaidRequests: false,
+    gate: args.simulatedApproval && PaidRequestGate.fromApproval(args.simulatedApproval, {
+      env: { [PAID_RUN_APPROVAL_ENV]: config.SIM_RUN_ID },
+      expectedRunId: config.SIM_RUN_ID,
+      store: args.sessionStore,
+    }),
   });
   try {
     const manager = new AgentManager(config, store, {

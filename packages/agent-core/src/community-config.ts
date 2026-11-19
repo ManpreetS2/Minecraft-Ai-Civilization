@@ -1,4 +1,4 @@
-import { parseCommunityConfig, type AppConfig, type CommunityConfigEntry } from "@civ/shared";
+import { parseCommunityConfig, type AppConfig, type CommunityConfigEntry, type V1DemoCitizen } from "@civ/shared";
 import type { CivilizationStore, CommunityAudit } from "./store.js";
 
 /**
@@ -50,6 +50,18 @@ export function applyCommunityConfig(
     }
   }
   return { communitiesTouched: entries.length, membersAdded, membersRemoved };
+}
+
+/** Seed the validated operator roster into the same audited directory used by the runtime. */
+export function applyV1DemoCommunityConfig(store: CivilizationStore, roster: readonly V1DemoCitizen[]): void {
+  const members = new Map<string, string[]>();
+  for (const { communityId, citizenId } of roster) {
+    const existing = members.get(communityId);
+    if (existing) existing.push(citizenId);
+    else members.set(communityId, [citizenId]);
+  }
+  const entries = [...members].map(([id, memberIds]) => ({ id, memberIds }));
+  applyCommunityConfig(store, { COMMUNITIES_JSON: JSON.stringify(entries) });
 }
 
 const seeded = new WeakMap<CivilizationStore, string>();
