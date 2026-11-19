@@ -56,12 +56,12 @@ export const COVERAGE: readonly CoverageRow[] = [
   },
   {
     file: "packages/skills/src/furnace.ts",
-    calls: 6,
-    reachedFrom: "executePlan craftItem (smelt step)",
+    calls: 8,
+    reachedFrom: "executePlan smeltItem and crafting smelt steps",
     cancellation:
-      "signal checked before each furnace mutation; polling wait wakes on abort; takeOutput that already completed is reported as a real result",
+      "normal mutations check abort and action currency; polling wakes on abort; cancellation also attempts to recover remaining input and fuel before close; verified output already taken is reported",
     verdict: "protected",
-    finding: "AUD-F1 fixed",
+    finding: "AUD-F1 normal mutations stop on abort; cancellation recovery is best effort and remains subject to the action boundary",
   },
   {
     file: "packages/skills/src/world.ts",

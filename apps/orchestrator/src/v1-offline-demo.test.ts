@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
+import { communityPhysicalState } from "@civ/agent-core";
 import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "@civ/cognition/routing";
 import { composeV1DemoRoster, createEvent } from "@civ/shared";
 import { createV1OfflineDemo } from "./v1-offline-demo.js";
@@ -207,7 +208,12 @@ describe("V1 offline runtime", () => {
         },
         close: () => undefined,
       }));
-      Object.assign(fixture.bot, { openFurnace });
+      Object.assign(fixture.bot, { openFurnace, game: { dimension: "minecraft:overworld" } });
+      await step();
+      expect(openFurnace).not.toHaveBeenCalled();
+      expect(fixture.count("beef")).toBe(1);
+      const physical = communityPhysicalState(demo.store).forCitizen(citizen.record.id);
+      expect(physical.registerAsset("furnace", "overworld", { x: 3, y: 64, z: 3 })).toBe(true);
       await step();
       expect(citizen.lastPlan?.action).toBe("smeltItem");
       expect(openFurnace).toHaveBeenCalledOnce();

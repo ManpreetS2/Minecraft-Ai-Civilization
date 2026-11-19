@@ -18,11 +18,11 @@ export function emptyWorkstations(): KnownWorkstations {
   return { craftingTables: [], chests: [], furnaces: [] };
 }
 
-export function blockNameAt(ctx: SkillContext, pos: Vec3): string | undefined {
+export function blockNameAt(ctx: Pick<SkillContext, "bot">, pos: Vec3): string | undefined {
   return ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name;
 }
 
-export function verifyWorkstation(ctx: SkillContext, pos: Vec3, kind: WorkstationKind): boolean {
+export function verifyWorkstation(ctx: Pick<SkillContext, "bot">, pos: Vec3, kind: WorkstationKind): boolean {
   const name = blockNameAt(ctx, pos);
   if (!name) return false;
   if (kind === "chest") return name === "chest" || name === "trapped_chest" || name === "barrel";
@@ -98,8 +98,12 @@ export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | 
   return undefined;
 }
 
+export function knownScopedFurnace(ctx: Pick<SkillContext, "bot" | "citizenId">, store: CivilizationStore): Vec3 | undefined {
+  return scopedKnownWorkstation(ctx, store, "furnace");
+}
+
 /** Ownership/grants authorize metadata; checking a remote block alone does not prove the citizen learned its location. */
-function scopedKnownWorkstation(ctx: SkillContext, store: CivilizationStore, kind: WorkstationKind): Vec3 | undefined {
+function scopedKnownWorkstation(ctx: Pick<SkillContext, "bot" | "citizenId">, store: CivilizationStore, kind: WorkstationKind): Vec3 | undefined {
   const citizenId = ctx.citizenId;
   const rawDimension = ctx.bot.game?.dimension;
   if (!citizenId || !store.getCitizen(citizenId) || !store.getCommunityDirectory().communityOf(citizenId) || typeof rawDimension !== "string" || !rawDimension.trim()) return undefined;

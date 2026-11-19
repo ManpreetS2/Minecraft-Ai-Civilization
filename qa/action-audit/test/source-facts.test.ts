@@ -94,7 +94,10 @@ describe("facts about the audited tree", () => {
     const combat = read("packages/skills/src/combat.ts");
     const hunt = combat.slice(combat.indexOf("export async function huntAnimal"));
     expect(hunt).toContain("hunt cancelled before the next attack");
-    expect(hunt).toMatch(/ctx\.signal\?\.aborted/);
+    const current = combat.slice(combat.indexOf("function huntActionCurrent"), combat.indexOf("export async function huntAnimal"));
+    expect(current).toMatch(/!ctx\.signal\?\.aborted/);
+    expect(current).toContain("ctx.isActionCurrent?.() !== false");
+    expect(hunt).toMatch(/if \(!huntActionCurrent\(ctx\)\) \{[^}]*hunt cancelled before the next attack[^}]*\}\s*ctx\.bot\.attack/);
   });
 
   it("deposit and withdraw check the signal immediately before the chest transfer", () => {

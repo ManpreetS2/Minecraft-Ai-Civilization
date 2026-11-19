@@ -52,6 +52,7 @@ import {
 import { listDiscoveredSites, visibleShoresFromWorld } from "./discovered-sites.js";
 import { bindActionEvidence, type ActionEvidenceSink } from "./action-evidence.js";
 import { actionBoundaryFor } from "./action-boundary.js";
+import { emptyWorkstations, knownScopedFurnace } from "./workstations.js";
 import { bodyContext, completeVerifiedTransfer, completionMemoryForTask, executePlan } from "./executor.js";
 import { deriveSettlementInventory, type SettlementInventoryView } from "./inventory-view.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
@@ -696,10 +697,18 @@ export class AgentManager {
     }
 
     const claimedHome = this.store.getCitizenHome(citizen.record.id);
+    const bot = scoped ? citizen.body.getBot() : undefined;
+    const furnace = bot ? knownScopedFurnace({ bot, citizenId: citizen.record.id }, this.store) : undefined;
+    const planningSettlement = scoped
+      ? {
+          ...settlement,
+          workstations: { ...(settlement.workstations ?? emptyWorkstations()), furnaces: furnace ? [furnace] : [] },
+        }
+      : settlement;
     const plan = planCitizen({
       citizenId: citizen.record.id,
       observation,
-      settlement,
+      settlement: planningSettlement,
       assignedNeeds,
       workRole,
       llmGoal: llmDecision?.goal,
