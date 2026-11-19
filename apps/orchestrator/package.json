@@ -24,6 +24,7 @@
     "mechanics:two-probe": "tsx src/live-two-probe-test.ts",
     "rcon": "tsx src/rcon-once.ts",
     "world-lab:one-citizen": "tsx src/world-lab-one-citizen.ts",
+    "v1:demo": "tsx src/v1-demo-entrypoint.ts",
     "construction:prepare-006a": "tsx src/prepare-construction-006a.ts",
     "construction:staged-006a": "tsx src/construction-staged-experiment.ts",
     "construction:stage1-006b": "tsx src/construction-stage1-live.ts",

@@ -5,6 +5,7 @@ export * from "./bulletin.js";
 export * from "./colony-world.js";
 export * from "./config.js";
 export * from "./demo-profile.js";
+export * from "./v1-demo-roster.js";
 export * from "./entity-target.js";
 export * from "./directive-board.js";
 export * from "./directives.js";
