@@ -10,6 +10,8 @@ import {
   type PaidRequestApproval,
 } from "./paid-request-gate.js";
 
+import { resolveSourceProvenance, type SourceProvenance } from "./source-provenance.js";
+
 const fallbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
   z.object({ kind: z.literal("heuristic") }).strict(),
@@ -173,10 +175,7 @@ export type ProviderPreflightOptions = {
   fakeLive?: boolean;
 };
 
-export type ProviderPreflightReport = {
-  sourceSha?: string;
-  provenance?: string;
-  isGitVerified?: boolean;
+export type ProviderPreflightReport = SourceProvenance & {
   ready: boolean;
   verdict: "READY" | "BLOCKED" | "NOT_APPROVED" | "NOT_READY";
   environment: "offline_simulated";
@@ -447,6 +446,7 @@ export function validateProviderReadinessPreflight(
   const ready = !isFakeLive && problems.length === 0 && gateApproved;
 
   return {
+    ...resolveSourceProvenance(),
     ready,
     verdict,
     environment: "offline_simulated",
@@ -482,6 +482,7 @@ export function formatProviderPreflightReport(report: ProviderPreflightReport): 
     " Provider Readiness Offline Preflight Assessment",
     ` Verdict:     ${report.verdict} (${report.ready ? "READY FOR TRIAL" : "NOT READY"})`,
     ` Environment: ${report.environment} (Offline verification)`,
+    ` Source:      ${report.sourceSha} (${report.provenance})`,
     "==================================================================",
     "",
     `> Notice: ${report.disclaimer}`,

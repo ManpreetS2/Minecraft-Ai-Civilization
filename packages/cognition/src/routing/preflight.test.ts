@@ -1,6 +1,8 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CognitionPrompt } from "../schema.js";
 import { createInMemoryCitizenSessionStore, createJsonFileCitizenSessionStore } from "./citizen-registry.js";
@@ -28,6 +30,51 @@ afterEach(() => {
   vi.unstubAllGlobals();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   expect(networkGuard).not.toHaveBeenCalled();
+});
+
+describe("preflight source provenance", () => {
+  const root = fileURLToPath(new URL("../../../../", import.meta.url));
+
+  it("serializes the executing checkout identity in fake-live CLI output", () => {
+    const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    const dirty = Boolean(execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).trim());
+    const run = spawnSync(process.execPath, ["--import", "tsx", "scripts/provider-preflight.ts", "--fake-live", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, SOURCE_SHA: "", GIT_DIR: join(root, "unrelated.git") },
+    });
+
+    expect(run.status, run.stderr).toBe(1);
+    const report = JSON.parse(run.stdout);
+    expect(report).toMatchObject({
+      sourceSha: sha,
+      provenance: dirty ? "git_dirty" : "git_verified",
+      isGitVerified: !dirty,
+      dirty,
+      environment: "offline_simulated",
+      dryRun: true,
+      syntheticFixtures: true,
+      ready: false,
+    });
+    expect(formatProviderPreflightReport(report)).toContain(`Source:      ${sha} (${report.provenance})`);
+  });
+
+  it("reports unknown when Git is unavailable and SOURCE_SHA is invalid", () => {
+    const run = spawnSync(process.execPath, ["--import", "tsx", "scripts/provider-preflight.ts", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, PATH: "", SOURCE_SHA: "0".repeat(40) },
+    });
+
+    expect(run.status, run.stderr).toBe(1);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      sourceSha: "unknown",
+      provenance: "unknown",
+      isGitVerified: false,
+      environment: "offline_simulated",
+      ready: false,
+    });
+  });
 });
 
 describe("assignment configuration", () => {

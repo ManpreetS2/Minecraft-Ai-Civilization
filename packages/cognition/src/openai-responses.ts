@@ -35,6 +35,8 @@ export type OpenAiResponsesConfig = {
   budget: CloudBudget;
   ledger?: CloudDecisionLedger;
   fetchImpl?: FetchLike;
+  /** Permits synthetic credentials only when using an explicitly supplied offline test transport. */
+  allowOfflineTestCredential?: boolean;
   /** Optional owner approval gate for unified emergency stop and spending control. */
   gate?: PaidRequestGate;
   /** Runtime-owned run identity. Mismatches against gate approval fail closed before any send. */
@@ -491,12 +493,14 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 export function assertOpenAiConfig(
-  config: Pick<OpenAiResponsesConfig, "apiKey" | "model" | "baseUrl" | "customEndpointHost"> & { fetchImpl?: FetchLike },
+  config: Pick<OpenAiResponsesConfig, "apiKey" | "model" | "baseUrl" | "customEndpointHost" | "fetchImpl" | "allowOfflineTestCredential">,
 ): void {
   if (!config.apiKey || !config.apiKey.trim()) {
     throw new Error("OPENAI_API_KEY is required when cloud OpenAI cognition is enabled");
   }
-  const isSyntheticOffline = Boolean(config.fetchImpl) && config.apiKey.startsWith("synthetic-");
+  const isSyntheticOffline = config.allowOfflineTestCredential === true &&
+    typeof config.fetchImpl === "function" && config.fetchImpl !== fetch &&
+    config.apiKey.startsWith("synthetic-");
   if (!isSyntheticOffline && !isOpenAiApiKeyFormat(config.apiKey)) {
     throw new Error("OPENAI_API_KEY must be a valid OpenAI Platform API key format (sk-...)");
   }

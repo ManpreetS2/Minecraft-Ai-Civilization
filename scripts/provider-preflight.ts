@@ -54,7 +54,7 @@ Options:
   --help            Show this help message
 
 Exit codes:
-  0: Configuration is complete, valid, and authorized for trial
+  0: Offline configuration checks passed
   1: Configuration is unapproved (safe default) or blocked by validation errors
   2: Command-line or argument error
 `);

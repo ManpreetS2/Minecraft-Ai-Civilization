@@ -96,6 +96,27 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["synthetic-abcdef", "sess-oauth-token", "sk-ant-api03-wrong-family", "sk-ab"])(
+    "refuses %s with an injected fetch by default",
+    (apiKey) => {
+      const fetchImpl = vi.fn(async () => jsonResponse(200, okResponse()));
+      expect(() => provider(fetchImpl, { apiKey })).toThrow(/API key format/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows the explicit synthetic fixture only with a mock transport", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, okResponse()));
+    const fixture = { apiKey: "synthetic-offline-credential", allowOfflineTestCredential: true };
+    expect(() => provider(fetchImpl, { ...fixture, fetchImpl: undefined })).toThrow(/API key format/);
+    expect(() => provider(fetchImpl, { ...fixture, fetchImpl: fetch })).toThrow(/API key format/);
+    expect(() => provider(fetchImpl, { ...fixture, apiKey: "sess-oauth-token" })).toThrow(/API key format/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    await expect(provider(fetchImpl, fixture).decide(prompt)).resolves.toMatchObject({ goal: "gather_food" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("3. malformed JSON fails closed", async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse(200, { id: "resp_bad", output_text: "not-json", usage: { input_tokens: 1, output_tokens: 1 } }),

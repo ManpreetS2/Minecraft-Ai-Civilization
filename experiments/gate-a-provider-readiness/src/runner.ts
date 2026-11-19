@@ -1,8 +1,7 @@
-import { execSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolveSourceProvenance, type SourceProvenance } from "../../../packages/cognition/src/routing/source-provenance.js";
 import { createEvent } from "@civ/shared";
 import {
   createJsonFileCitizenSessionStore,
@@ -12,63 +11,7 @@ import {
   DEFAULT_1V1_ASSIGNMENTS,
 } from "./provider-harness.js";
 
-export type SourceProvenance = {
-  sourceSha: string;
-  isGitVerified: boolean;
-  dirty: boolean;
-  provenance: "git_verified" | "git_dirty" | "env_override_unverified" | "unknown";
-};
-
-export function resolveSourceProvenance(): SourceProvenance {
-  try {
-    const topLevel = execSync("git rev-parse --show-toplevel", { encoding: "utf8" }).trim();
-    // Bind the reported Git tree to the code being executed, not a caller-owned package name.
-    const moduleRoot = realpathSync(fileURLToPath(new URL("../../../", import.meta.url)));
-    if (realpathSync(topLevel) !== moduleRoot) throw new Error("Foreign working tree");
-    const pkgPath = join(topLevel, "package.json");
-    if (!existsSync(pkgPath)) throw new Error("Not inside minecraft-ai-civilization repo");
-    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-    if (pkg.name !== "minecraft-ai-civilization") throw new Error("Foreign git repo");
-    const gitSha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
-    if (/^[0-9a-f]{40}$/.test(gitSha)) {
-      const statusOutput = execSync("git status --porcelain", { encoding: "utf8" }).trim();
-      const dirty = statusOutput.length > 0;
-      if (process.env.SOURCE_SHA && process.env.SOURCE_SHA !== gitSha) {
-        // Disclose that SOURCE_SHA is an unverified override
-        return {
-          sourceSha: gitSha,
-          isGitVerified: false,
-          dirty,
-          provenance: "env_override_unverified",
-        };
-      }
-      return {
-        sourceSha: gitSha,
-        isGitVerified: !dirty,
-        dirty,
-        provenance: dirty ? "git_dirty" : "git_verified",
-      };
-    }
-  } catch {
-    // git unavailable or not a repository — report unverifiable identity below
-  }
-
-  if (process.env.SOURCE_SHA && /^[0-9a-f]{40}$/.test(process.env.SOURCE_SHA) && !/^0{40}$/.test(process.env.SOURCE_SHA)) {
-    return {
-      sourceSha: process.env.SOURCE_SHA,
-      isGitVerified: false,
-      dirty: false,
-      provenance: "env_override_unverified",
-    };
-  }
-
-  return {
-    sourceSha: "unknown",
-    isGitVerified: false,
-    dirty: false,
-    provenance: "unknown",
-  };
-}
+export { resolveSourceProvenance, type SourceProvenance };
 
 export function resolveSourceSha(): string {
   return resolveSourceProvenance().sourceSha;

@@ -818,6 +818,7 @@ function buildProvider(
       effort: assignment.effort as "low" | "medium" | "high" | undefined,
       baseUrl: "https://api.openai.com/v1",
       fetchImpl: options.fetchImpl,
+      allowOfflineTestCredential: !options.allowPaidRequests && Boolean(options.fetchImpl),
       retryBaseDelayMs: options.retryBaseDelayMs,
       gate: explicitGate ?? (options.allowPaidRequests ? PaidRequestGate.denyAll() : undefined),
     });
