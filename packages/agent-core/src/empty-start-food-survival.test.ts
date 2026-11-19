@@ -366,8 +366,8 @@ describe("empty-start food survival wiring", () => {
     expect(planned.item).toBe("pig");
   });
 
-  it("planner can select smeltItem when raw food + fuel are held", () => {
-    const planned = planCitizen({
+  it("planner selects smeltItem only when raw food, accepted fuel, and a known furnace exist", () => {
+    const withoutFurnace = planCitizen({
       citizenId: "citizen_atlas",
       observation: obs({
         food: 10,
@@ -379,8 +379,29 @@ describe("empty-start food survival wiring", () => {
       settlement: emptySettlement(),
       assignedNeeds: [],
     });
+    expect(withoutFurnace.action).not.toBe("smeltItem");
+
+    const settlement = emptySettlement();
+    settlement.workstations = {
+      craftingTables: [],
+      chests: [],
+      furnaces: [{ x: 3, y: 64, z: 3 }],
+    };
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: obs({
+        food: 10,
+        inventory: [
+          { name: "beef", count: 1 },
+          { name: "coal", count: 1 },
+        ],
+      }),
+      settlement,
+      assignedNeeds: [],
+    });
     expect(planned.action).toBe("smeltItem");
     expect(planned.item).toBe("beef");
+    expect(planned.target).toEqual({ x: 3, y: 64, z: 3 });
   });
 
   it("llm cannot silently execute huntAnimal via cognition map (internal only)", async () => {

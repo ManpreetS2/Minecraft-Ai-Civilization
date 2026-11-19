@@ -27,6 +27,7 @@ import {
   flee,
   harvestCrop,
   huntAnimal,
+  HUNT_FOOD_DROPS,
   mineBlock,
   mineKnownOre,
   fishAtShore,
@@ -157,21 +158,58 @@ const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 type HuntableAnimal = "cow" | "pig" | "chicken" | "sheep";
 const HUNTABLE_ANIMALS: ReadonlySet<string> = new Set(["cow", "pig", "chicken", "sheep"]);
 
-/** Raw → cooked furnace products used by the smeltItem executor path. */
-const COOK_OUTPUT: Record<string, string> = {
-  beef: "cooked_beef",
-  porkchop: "cooked_porkchop",
-  chicken: "cooked_chicken",
-  mutton: "cooked_mutton",
-  cod: "cooked_cod",
-  salmon: "cooked_salmon",
-  potato: "baked_potato",
-};
+/**
+ * Raw → cooked furnace products used by the smeltItem executor path.
+ * Map lookups never resolve inherited Object.prototype keys (constructor / __proto__).
+ */
+const COOK_OUTPUT = new Map<string, string>([
+  ["beef", "cooked_beef"],
+  ["porkchop", "cooked_porkchop"],
+  ["chicken", "cooked_chicken"],
+  ["mutton", "cooked_mutton"],
+  ["cod", "cooked_cod"],
+  ["salmon", "cooked_salmon"],
+  ["potato", "baked_potato"],
+]);
 
 function asHuntableAnimal(name: string | undefined): HuntableAnimal | undefined {
-  if (!name) return undefined;
+  if (typeof name !== "string" || !name) return undefined;
   const lower = name.toLowerCase();
   return HUNTABLE_ANIMALS.has(lower) ? (lower as HuntableAnimal) : undefined;
+}
+
+function countNamedItems(ctx: SkillContext, names: readonly string[]): number {
+  const wanted = new Set(names);
+  return ctx.bot.inventory.items().reduce((sum, item) => (wanted.has(item.name) ? sum + item.count : sum), 0);
+}
+
+/**
+ * Hunt success requires an increase in that animal's food product, not pickup of unrelated dropped food (B4).
+ */
+function finalizeHuntFoodGather(
+  ctx: SkillContext,
+  prey: HuntableAnimal,
+  productBefore: number,
+  attempt: ActionResult,
+): ActionResult {
+  const productAfter = countNamedItems(ctx, HUNT_FOOD_DROPS[prey]);
+  const productGained = productAfter - productBefore;
+  if (productGained > 0) {
+    const data: FoodGatherSuccess = {
+      acquired: true,
+      foodGained: productGained,
+      foodCount: countInventoryFood(ctx),
+      source: `hunt:${prey}`,
+    };
+    return { success: true, data, durationMs: attempt.durationMs };
+  }
+  if (!attempt.success) return attempt;
+  return fail(
+    "FOOD_NOT_ACQUIRED",
+    `Hunt of ${prey} completed but no ${HUNT_FOOD_DROPS[prey].join("/")} was acquired — refusing to credit unrelated drops`,
+    attempt.durationMs,
+    true,
+  );
 }
 
 function claimedBed(store: CivilizationStore, citizenId: string | undefined): Vec3 | undefined {
@@ -598,11 +636,26 @@ async function executeOwnedPlan(
       break;
     }
     case "huntAnimal": {
-      const prey =
-        asHuntableAnimal(plan.item) ??
-        asHuntableAnimal(
-          ctx.body.nearbyEntities(24).find((entity) => asHuntableAnimal(entity.name))?.name,
-        );
+      // Explicit invalid plan.item must be refused — never silently substituted with a different animal (B3).
+      if (plan.item !== undefined) {
+        const requested = asHuntableAnimal(plan.item);
+        if (!requested) {
+          result = fail(
+            "INVALID_ARGUMENT",
+            `huntAnimal item must be cow/pig/chicken/sheep; refused ${JSON.stringify(plan.item)}`,
+            0,
+            false,
+          );
+          break;
+        }
+        const productBefore = countNamedItems(ctx, HUNT_FOOD_DROPS[requested]);
+        const hunted = await huntAnimal(ctx, requested);
+        result = finalizeHuntFoodGather(ctx, requested, productBefore, hunted);
+        break;
+      }
+      const prey = asHuntableAnimal(
+        ctx.body.nearbyEntities(24).find((entity) => asHuntableAnimal(entity.name))?.name,
+      );
       if (!prey) {
         result = fail(
           "ENTITY_NOT_FOUND",
@@ -612,14 +665,38 @@ async function executeOwnedPlan(
         );
         break;
       }
-      const foodBefore = countInventoryFood(ctx);
+      const productBefore = countNamedItems(ctx, HUNT_FOOD_DROPS[prey]);
       const hunted = await huntAnimal(ctx, prey);
-      result = finalizeFoodGather(ctx, foodBefore, hunted, `hunt:${prey}`);
+      result = finalizeHuntFoodGather(ctx, prey, productBefore, hunted);
       break;
     }
     case "smeltItem": {
-      const inputName = plan.item ?? ctx.bot.inventory.items().find((item) => COOK_OUTPUT[item.name])?.name;
-      const outputName = inputName ? COOK_OUTPUT[inputName] : undefined;
+      if (plan.item !== undefined) {
+        if (typeof plan.item !== "string" || !COOK_OUTPUT.has(plan.item)) {
+          result = fail(
+            "INVALID_ARGUMENT",
+            `smeltItem item must be a cookable raw food; refused ${typeof plan.item === "string" ? JSON.stringify(plan.item) : typeof plan.item}`,
+            0,
+            false,
+          );
+          break;
+        }
+      }
+      const count = plan.count ?? 1;
+      if (!Number.isInteger(count) || count < 1 || count > 64) {
+        result = fail(
+          "INVALID_ARGUMENT",
+          "smeltItem count must be a bounded positive integer (1-64)",
+          0,
+          false,
+        );
+        break;
+      }
+      const inputName =
+        typeof plan.item === "string" && COOK_OUTPUT.has(plan.item)
+          ? plan.item
+          : ctx.bot.inventory.items().find((item) => COOK_OUTPUT.has(item.name))?.name;
+      const outputName = inputName ? COOK_OUTPUT.get(inputName) : undefined;
       if (!inputName || !outputName) {
         result = fail(
           "MISSING_INGREDIENT",
@@ -629,7 +706,18 @@ async function executeOwnedPlan(
         );
         break;
       }
-      result = await smeltItem(ctx, inputName, outputName, plan.count ?? 1, plan.target);
+      result = await smeltItem(ctx, inputName, outputName, count, plan.target);
+      if (
+        result.success &&
+        result.data &&
+        typeof result.data === "object" &&
+        "position" in result.data &&
+        result.data.position &&
+        !store.hasCommunities()
+      ) {
+        const position = result.data.position as Vec3;
+        rememberWorkstation(store, "furnace", position);
+      }
       break;
     }
     case "blocked":
@@ -1045,8 +1133,9 @@ async function gatherFood(ctx: SkillContext, store: CivilizationStore, events: E
   if (animal) {
     const prey = asHuntableAnimal(animal.name);
     if (prey) {
+      const productBefore = countNamedItems(ctx, HUNT_FOOD_DROPS[prey]);
       const hunted = await huntAnimal(ctx, prey);
-      return finalizeFoodGather(ctx, foodBefore, hunted, `hunt:${prey}`);
+      return finalizeHuntFoodGather(ctx, prey, productBefore, hunted);
     }
     // Mooshroom (or other food-mob without huntAnimal support): keep prior attack path.
     const attacked = await attack(ctx, animal.id);

@@ -20,11 +20,15 @@ import {
   foodSearchBackoffReason,
   foodSearchHasAlternateOpportunity,
   homeSleepBackoffReason,
+  huntBackoffReason,
+  shouldBackoffCooking,
   shouldBackoffFoodSearch,
   shouldBackoffHomeSleepRoute,
+  shouldBackoffHunting,
 } from "./failure-backoff.js";
 import { plannedTaskForConstructionProject, type BuildStructureProject } from "./build-structure.js";
 import { enforceModelOriginatedPlan, resolveModelGoalForPlanner } from "./goal-dispatch.js";
+import { isSmeltFuelItem } from "@civ/skills";
 
 /**
  * Why a model proposal did or did not become the selected action.
@@ -150,9 +154,10 @@ export function planCitizen(input: PlannerInput): PlannedTask {
   if ((obs.food ?? 20) <= 7 && heldFood > 0) {
     return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is in inventory", 0.95);
   }
-  // Optional cook step when raw food + fuel are held and hunger is not yet critical enough to force eat.
-  if ((obs.food ?? 20) <= 14 && heldFood > 0) {
-    const cook = planCookHeldRaw(obs);
+  // Optional cook step when raw food + accepted fuel + a known furnace exist.
+  // Repeated WORKSTATION_UNAVAILABLE / MISSING_FUEL / SMELT_FAILED must back off (R2).
+  if ((obs.food ?? 20) <= 14 && heldFood > 0 && !shouldBackoffCooking(input.lastOutcome)) {
+    const cook = planCookHeldRaw(obs, settlement);
     if (cook) return cook;
   }
   if ((obs.food ?? 20) <= 8 && heldFood === 0) {
@@ -161,6 +166,39 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     );
     if (stored) {
       return task("survive", "withdraw_food", "withdrawItems", "reflex", "Hunger is low; food is in shared storage", 0.94);
+    }
+    // Repeated hunt/gather attack failures with prey still visible must change strategy (E3).
+    if (shouldBackoffHunting(input.lastOutcome)) {
+      const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
+      const shore = input.visibleShores?.[0]?.stand;
+      const farm = nearestReachableSite(obs.position, input.knownSites ?? [], "farm");
+      if (hasRod && shore) {
+        const planned = task(
+          "survive",
+          "fish_shore",
+          "fishShore",
+          "reflex",
+          `${huntBackoffReason(input.lastOutcome!)}; try fishing`,
+          0.9,
+          "gatherer",
+        );
+        planned.target = shore;
+        return planned;
+      }
+      if (farm) {
+        const planned = task(
+          "survive",
+          "work_farm",
+          "workFarmPlot",
+          "reflex",
+          `${huntBackoffReason(input.lastOutcome!)}; try a discovered farm`,
+          0.89,
+          "gatherer",
+        );
+        planned.target = farm.origin;
+        return planned;
+      }
+      return task("idle", "observe", "observeNearby", "reflex", huntBackoffReason(input.lastOutcome!), 0.4);
     }
     // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
     if (shouldBackoffFoodSearch(input.lastOutcome)) {
@@ -951,52 +989,53 @@ function codeIsBlockedWork(code: string | undefined): boolean {
   );
 }
 
-/** Raw foods that `smeltItem` can cook when fuel is held. Output names match furnace products. */
-const COOKABLE_RAW: Record<string, string> = {
-  beef: "cooked_beef",
-  porkchop: "cooked_porkchop",
-  chicken: "cooked_chicken",
-  mutton: "cooked_mutton",
-  cod: "cooked_cod",
-  salmon: "cooked_salmon",
-  potato: "baked_potato",
-};
-
-const SMELT_FUEL_ITEMS = new Set([
-  "coal",
-  "charcoal",
-  "stick",
-  "oak_planks",
-  "spruce_planks",
-  "birch_planks",
-  "jungle_planks",
-  "acacia_planks",
-  "dark_oak_planks",
-  "mangrove_planks",
-  "cherry_planks",
-  "bamboo_planks",
+/**
+ * Raw foods that `smeltItem` can cook when fuel is held.
+ * Map avoids inherited Object.prototype keys (constructor / __proto__) resolving as cookable.
+ */
+const COOKABLE_RAW = new Map<string, string>([
+  ["beef", "cooked_beef"],
+  ["porkchop", "cooked_porkchop"],
+  ["chicken", "cooked_chicken"],
+  ["mutton", "cooked_mutton"],
+  ["cod", "cooked_cod"],
+  ["salmon", "cooked_salmon"],
+  ["potato", "baked_potato"],
 ]);
 
-/** Prefer cooking raw food when fuel is already carried; refuses silently when either is missing. */
-function planCookHeldRaw(obs: BodyObservation): PlannedTask | undefined {
-  const hasFuel = obs.inventory.some((item) => SMELT_FUEL_ITEMS.has(item.name) && item.count > 0);
+function knownUsableFurnace(settlement: SettlementState): Vec3 | undefined {
+  const furnace = settlement.workstations?.furnaces?.[0];
+  if (!furnace) return undefined;
+  if (![furnace.x, furnace.y, furnace.z].every((value) => Number.isFinite(value))) return undefined;
+  return { x: Math.floor(furnace.x), y: Math.floor(furnace.y), z: Math.floor(furnace.z) };
+}
+
+/**
+ * Prefer cooking raw food when fuel the furnace skill accepts is carried AND a furnace is already known.
+ * Without a known furnace, empty-start citizens eat raw / gather / shelter instead of looping smeltItem.
+ */
+function planCookHeldRaw(obs: BodyObservation, settlement: SettlementState): PlannedTask | undefined {
+  const furnace = knownUsableFurnace(settlement);
+  if (!furnace) return undefined;
+  const hasFuel = obs.inventory.some((item) => item.count > 0 && isSmeltFuelItem(item.name));
   if (!hasFuel) return undefined;
   const hasCooked = obs.inventory.some(
     (item) => item.count > 0 && (item.name.startsWith("cooked_") || item.name === "baked_potato"),
   );
   if (hasCooked) return undefined;
-  const raw = obs.inventory.find((item) => item.count > 0 && COOKABLE_RAW[item.name]);
+  const raw = obs.inventory.find((item) => item.count > 0 && COOKABLE_RAW.has(item.name));
   if (!raw) return undefined;
   const planned = task(
     "survive",
     "smelt_item",
     "smeltItem",
     "reflex",
-    `Held ${raw.name} and fuel — cook before hunger becomes critical`,
+    `Held ${raw.name} and fuel with a known furnace — cook before hunger becomes critical`,
     0.88,
     "gatherer",
   );
   planned.item = raw.name;
+  planned.target = furnace;
   return planned;
 }
 

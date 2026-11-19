@@ -9,7 +9,31 @@ import { lookAtPosition } from "./look.js";
 import { cancelledResult, openWindowBounded, waitForSignal, WindowOpenError } from "./window-open.js";
 
 const FURNACES = ["furnace", "smoker", "blast_furnace"];
-const FUELS = ["lava_bucket", "coal_block", "blaze_rod", "coal", "charcoal", "dried_kelp_block", "oak_planks", "spruce_planks", "birch_planks", "stick"];
+/** Fuels preferredFuel / smeltItem accept. Kept in sync with planner cook eligibility. */
+export const SMELT_FUEL_ITEMS = [
+  "lava_bucket",
+  "coal_block",
+  "blaze_rod",
+  "coal",
+  "charcoal",
+  "dried_kelp_block",
+  "oak_planks",
+  "spruce_planks",
+  "birch_planks",
+  "jungle_planks",
+  "acacia_planks",
+  "dark_oak_planks",
+  "mangrove_planks",
+  "cherry_planks",
+  "bamboo_planks",
+  "stick",
+] as const;
+
+const FUELS: readonly string[] = SMELT_FUEL_ITEMS;
+
+export function isSmeltFuelItem(name: string): boolean {
+  return (FUELS as readonly string[]).includes(name);
+}
 
 /** Vanilla smelts completed by one unit of fuel. Game table, not a copied routine. */
 export function smeltsPerFuelUnit(name: string): number {
@@ -51,17 +75,43 @@ function itemType(ctx: SkillContext, name: string): number | undefined {
   return ctx.bot.registry.itemsByName[name]?.id ?? ctx.bot.inventory.items().find((item) => item.name === name)?.type;
 }
 
+async function recoverFurnaceContents(furnace: FurnaceWindow): Promise<void> {
+  try {
+    if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
+  } catch {
+    // Best-effort recovery; cancellation must still close the window.
+  }
+  try {
+    if (furnace.fuelItem() && furnace.takeFuel) await furnace.takeFuel();
+  } catch {
+    // Best-effort recovery.
+  }
+}
+
+function actionStillCurrent(ctx: SkillContext): boolean {
+  return !ctx.signal?.aborted && ctx.isActionCurrent?.() !== false;
+}
+
 export async function smeltItem(
   ctx: SkillContext,
   input: string,
   output: string,
   count = 1,
   preferred?: Vec3,
-): Promise<ActionResult<{ input: string; output: string; produced: number; workstation: string }>> {
+): Promise<ActionResult<{ input: string; output: string; produced: number; workstation: string; position: Vec3 }>> {
   const started = Date.now();
+  if (!actionStillCurrent(ctx)) {
+    return cancelledResult(started, "smelting cancelled; action is no longer current");
+  }
+  if (!Number.isInteger(count) || count < 1 || count > 64) {
+    return fail("INVALID_ARGUMENT", "smelt count must be a bounded positive integer (1-64)", Date.now() - started, false);
+  }
   const knowledge = minecraftKnowledge();
   const inName = knowledge.normalizeItemName(input) || input;
   const outName = knowledge.normalizeItemName(output) || output;
+  if (typeof inName !== "string" || typeof outName !== "string") {
+    return fail("INVALID_ARGUMENT", "smelt item names must be strings", Date.now() - started, false);
+  }
   if (countItem(ctx, inName) < count) {
     return fail("MISSING_INGREDIENT", `Need ${count} ${inName}`, Date.now() - started, true, { item: inName });
   }
@@ -75,14 +125,19 @@ export async function smeltItem(
   if (!found.success) {
     return fail("WORKSTATION_UNAVAILABLE", "No furnace/smoker reachable", Date.now() - started, true);
   }
+  const workstationPosition = {
+    x: Math.floor(found.data.position.x),
+    y: Math.floor(found.data.position.y),
+    z: Math.floor(found.data.position.z),
+  };
   const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, found.data.position, {
     timeoutMs: ctx.timeoutMs ?? 12_000,
     signal: ctx.signal,
   });
   if (!move.success) return move;
-  if (ctx.signal?.aborted) return cancelledResult(started, "smelting cancelled");
+  if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled");
   const block = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
+    new Vec3Class(workstationPosition.x, workstationPosition.y, workstationPosition.z),
   );
   if (!block || !FURNACES.includes(block.name)) {
     return fail("WORKSTATION_UNAVAILABLE", `Expected furnace, found ${block?.name ?? "none"}`, Date.now() - started, true);
@@ -96,19 +151,21 @@ export async function smeltItem(
   }
   let furnace: FurnaceWindow | undefined;
   try {
-    if (ctx.signal?.aborted) return cancelledResult(started, "smelting cancelled before the furnace opened");
+    if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled before the furnace opened");
     furnace = await openWindowBounded(
       ctx,
       () => Promise.resolve(ctx.bot.openFurnace(block) as unknown as FurnaceWindow),
       started,
     );
-    if (ctx.signal?.aborted) {
+    if (!actionStillCurrent(ctx)) {
+      await recoverFurnaceContents(furnace);
       furnace.close();
       return cancelledResult(started, "smelting cancelled before loading the furnace");
     }
     await furnace.putInput(inType, null, count);
     if (!furnace.fuelItem()) {
-      if (ctx.signal?.aborted) {
+      if (!actionStillCurrent(ctx)) {
+        await recoverFurnaceContents(furnace);
         furnace.close();
         return cancelledResult(started, "smelting cancelled before adding fuel");
       }
@@ -117,7 +174,8 @@ export async function smeltItem(
     }
     const deadline = Date.now() + Math.min(ctx.timeoutMs ?? 30_000, 25_000);
     while (Date.now() < deadline) {
-      if (ctx.signal?.aborted) {
+      if (!actionStillCurrent(ctx)) {
+        await recoverFurnaceContents(furnace);
         furnace.close();
         return cancelledResult(started, "smelting cancelled while waiting for output");
       }
@@ -125,32 +183,42 @@ export async function smeltItem(
       if (out && out.count >= 1) break;
       await waitForSignal(ctx.signal, 400);
     }
-    if (ctx.signal?.aborted) {
+    if (!actionStillCurrent(ctx)) {
+      await recoverFurnaceContents(furnace);
       furnace.close();
       return cancelledResult(started, "smelting cancelled before taking output");
     }
     const produced = furnace.outputItem();
     if (!produced || produced.count < 1) {
+      await recoverFurnaceContents(furnace);
       furnace.close();
       return fail("SMELT_FAILED", `${inName} did not produce ${outName} in time`, Date.now() - started, true);
     }
     await furnace.takeOutput();
     // The ingot is already in the inventory. Do not start another furnace click after cancellation:
     // the packet guard would refuse it and the catch below would hide a smelt that actually finished.
-    if (ctx.signal?.aborted) {
+    if (!actionStillCurrent(ctx)) {
+      await recoverFurnaceContents(furnace);
       furnace.close();
       const taken = countItem(ctx, outName) - before;
       if (taken >= 1) {
-        return ok({ input: inName, output: outName, produced: taken, workstation: block.name }, Date.now() - started);
+        return ok(
+          { input: inName, output: outName, produced: taken, workstation: block.name, position: workstationPosition },
+          Date.now() - started,
+        );
       }
       return cancelledResult(started, "smelting cancelled after the output was taken");
     }
     if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
-    if (ctx.signal?.aborted) {
+    if (!actionStillCurrent(ctx)) {
+      await recoverFurnaceContents(furnace);
       furnace.close();
       const taken = countItem(ctx, outName) - before;
       if (taken >= 1) {
-        return ok({ input: inName, output: outName, produced: taken, workstation: block.name }, Date.now() - started);
+        return ok(
+          { input: inName, output: outName, produced: taken, workstation: block.name, position: workstationPosition },
+          Date.now() - started,
+        );
       }
       return cancelledResult(started, "smelting cancelled before recovering fuel");
     }
@@ -158,24 +226,31 @@ export async function smeltItem(
     furnace.close();
   } catch (error) {
     try {
+      if (furnace) await recoverFurnaceContents(furnace);
       furnace?.close();
     } catch {
       // ignore
     }
     const taken = countItem(ctx, outName) - before;
     if (taken >= 1) {
-      return ok({ input: inName, output: outName, produced: taken, workstation: block.name }, Date.now() - started);
+      return ok(
+        { input: inName, output: outName, produced: taken, workstation: block.name, position: workstationPosition },
+        Date.now() - started,
+      );
     }
-    if (ctx.signal?.aborted) return cancelledResult(started, "smelting cancelled");
+    if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled");
     if (error instanceof WindowOpenError) {
       return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
     }
     return fail("SMELT_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
   }
-  if (ctx.signal?.aborted) {
+  if (!actionStillCurrent(ctx)) {
     const taken = countItem(ctx, outName) - before;
     if (taken >= 1) {
-      return ok({ input: inName, output: outName, produced: taken, workstation: block.name }, Date.now() - started);
+      return ok(
+        { input: inName, output: outName, produced: taken, workstation: block.name, position: workstationPosition },
+        Date.now() - started,
+      );
     }
     return cancelledResult(started, "smelting cancelled");
   }
@@ -184,5 +259,8 @@ export async function smeltItem(
   if (gained < 1) {
     return fail("VERIFY_FAILED", `Smelt finished but ${outName} inventory did not increase`, Date.now() - started, true);
   }
-  return ok({ input: inName, output: outName, produced: gained, workstation: block.name }, Date.now() - started);
+  return ok(
+    { input: inName, output: outName, produced: gained, workstation: block.name, position: workstationPosition },
+    Date.now() - started,
+  );
 }

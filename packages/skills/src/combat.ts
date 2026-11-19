@@ -221,11 +221,26 @@ export async function fleeCreeper(ctx: SkillContext): Promise<ActionResult<{ dis
   return ok({ distanceBefore: before, distanceAfter: after }, Date.now() - started);
 }
 
+/** Food drops attributed to a successful hunt. Leather/wool/feathers are not food acquisition. */
+export const HUNT_FOOD_DROPS: Record<"cow" | "pig" | "chicken" | "sheep", readonly string[]> = {
+  cow: ["beef"],
+  pig: ["porkchop"],
+  chicken: ["chicken"],
+  sheep: ["mutton"],
+};
+
+function huntActionCurrent(ctx: SkillContext): boolean {
+  return !ctx.signal?.aborted && ctx.isActionCurrent?.() !== false;
+}
+
 export async function huntAnimal(
   ctx: SkillContext,
   type: "cow" | "pig" | "chicken" | "sheep",
 ): Promise<ActionResult<{ target: string; collected: number; killed: boolean }>> {
   const started = Date.now();
+  if (!huntActionCurrent(ctx)) {
+    return cancelledResult(started, "hunt cancelled; action is no longer current");
+  }
   if (!isAttackAllowed(type, "animal")) {
     return fail("INVALID_ARGUMENT", `${type} is not a huntable animal`, Date.now() - started, false);
   }
@@ -241,7 +256,7 @@ export async function huntAnimal(
     const live = ctx.bot.entities[target.id];
     const presence = classifyEntityPresence(ctx.bot.entities, live ?? target);
     if (presence !== "PRESENT") break;
-    if (ctx.signal?.aborted) {
+    if (!huntActionCurrent(ctx)) {
       ctx.body.clearTrackedEntity();
       return cancelledResult(started, "hunt cancelled");
     }
@@ -252,14 +267,14 @@ export async function huntAnimal(
     if (here && here.distanceTo(pos) > 3) {
       await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 2.4);
       if (classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target) !== "PRESENT") break;
-      if (ctx.signal?.aborted) {
+      if (!huntActionCurrent(ctx)) {
         ctx.body.clearTrackedEntity();
         return cancelledResult(started, "hunt cancelled");
       }
     }
     try {
       await ctx.bot.lookAt(pos.offset(0, 0.6, 0), true);
-      if (ctx.signal?.aborted) {
+      if (!huntActionCurrent(ctx)) {
         ctx.body.clearTrackedEntity();
         return cancelledResult(started, "hunt cancelled before the next attack");
       }
@@ -279,10 +294,24 @@ export async function huntAnimal(
     return fail("ENTITY_ESCAPED", `${type} still present`, Date.now() - started, true);
   }
   ctx.body.clearTrackedEntity(endPresence === "TARGET_DEAD" ? "TARGET_DEAD" : "ENTITY_REMOVED");
+  if (!huntActionCurrent(ctx)) {
+    return cancelledResult(started, "hunt cancelled before collecting drops");
+  }
   await new Promise((resolve) => setTimeout(resolve, 1_200));
-  let picked = await pickupDroppedItem(ctx, undefined, 10);
+  if (!huntActionCurrent(ctx)) {
+    return cancelledResult(started, "hunt cancelled before collecting drops");
+  }
+  // Prefer the animal's food drop; fall back to any nearby drop so legacy pickups still occur,
+  // while finalizeHuntFoodGather refuses to credit unrelated food as hunt acquisition.
+  const expectedFood = HUNT_FOOD_DROPS[type][0];
+  let picked = expectedFood
+    ? await pickupDroppedItem(ctx, expectedFood, 10)
+    : await pickupDroppedItem(ctx, undefined, 10);
   if (!picked.success) {
     await new Promise((resolve) => setTimeout(resolve, 1_000));
+    if (!huntActionCurrent(ctx)) {
+      return cancelledResult(started, "hunt cancelled before collecting drops");
+    }
     picked = await pickupDroppedItem(ctx, undefined, 12);
   }
   const afterFood = ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);

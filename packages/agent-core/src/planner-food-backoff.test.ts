@@ -91,4 +91,74 @@ describe("planner food-search backoff (Day 2)", () => {
     expect(planned.item).toBe("cow");
     expect(planned.reason).toMatch(/animals/i);
   });
+
+  it("does not plan smeltItem without a known furnace, even with raw food and fuel", () => {
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: obs({
+        food: 10,
+        inventory: [
+          { name: "beef", count: 1 },
+          { name: "coal", count: 1 },
+        ],
+      }),
+      settlement: emptySettlement(),
+      assignedNeeds: [],
+    });
+    expect(planned.action).not.toBe("smeltItem");
+  });
+
+  it("plans smeltItem when a furnace is known and jungle_planks fuel is held", () => {
+    const settlement = emptySettlement();
+    settlement.workstations = {
+      craftingTables: [],
+      chests: [],
+      furnaces: [{ x: 3, y: 64, z: 3 }],
+    };
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: obs({
+        food: 10,
+        inventory: [
+          { name: "beef", count: 1 },
+          { name: "jungle_planks", count: 4 },
+        ],
+      }),
+      settlement,
+      assignedNeeds: [],
+    });
+    expect(planned.action).toBe("smeltItem");
+    expect(planned.item).toBe("beef");
+    expect(planned.target).toEqual({ x: 3, y: 64, z: 3 });
+  });
+
+  it("backs off smeltItem after repeated WORKSTATION_UNAVAILABLE even with a known furnace", () => {
+    const settlement = emptySettlement();
+    settlement.workstations = {
+      craftingTables: [],
+      chests: [],
+      furnaces: [{ x: 3, y: 64, z: 3 }],
+    };
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: obs({
+        food: 10,
+        inventory: [
+          { name: "beef", count: 1 },
+          { name: "coal", count: 1 },
+        ],
+      }),
+      settlement,
+      assignedNeeds: [],
+      lastOutcome: {
+        task: "smelt_item",
+        action: "smeltItem",
+        success: false,
+        code: "WORKSTATION_UNAVAILABLE",
+        streak: 3,
+        retryable: true,
+      },
+    });
+    expect(planned.action).not.toBe("smeltItem");
+  });
 });

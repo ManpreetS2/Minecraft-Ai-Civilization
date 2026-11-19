@@ -68,7 +68,7 @@ export { equipForBlock } from "./tools.js";
 export { openDoor, openFenceGate } from "./doors.js";
 export { classifySkill, type SkillStatus } from "./skill-result.js";
 export { climbLadder } from "./climb.js";
-export { attackHostile, fleeCreeper, huntAnimal, isAttackAllowed } from "./combat.js";
+export { attackHostile, fleeCreeper, huntAnimal, isAttackAllowed, HUNT_FOOD_DROPS } from "./combat.js";
 export {
   harvestCrop,
   harvestCropAt,
@@ -150,7 +150,14 @@ export {
   type FishQuotaRequest,
   type FishQuotaResult,
 } from "./fish-quota.js";
-export { smeltItem, preferredFuel, smeltsPerFuelUnit, fuelUnitsNeeded } from "./furnace.js";
+export {
+  smeltItem,
+  preferredFuel,
+  smeltsPerFuelUnit,
+  fuelUnitsNeeded,
+  SMELT_FUEL_ITEMS,
+  isSmeltFuelItem,
+} from "./furnace.js";
 export { tradeWithVillager } from "./trade.js";
 export {
   executeStructure,

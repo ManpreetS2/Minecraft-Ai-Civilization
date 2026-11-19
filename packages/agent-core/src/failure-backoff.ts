@@ -71,3 +71,58 @@ export function homeSleepBackoffReason(last: LastOutcome): string {
     ? `Home/sleep route blocked ${last.streak}× (${last.code}, obstacle=${obstacle}); not retrying the identical path`
     : `Home/sleep route blocked ${last.streak}× (${last.code}); not retrying the identical path`;
 }
+
+/** Cook failures that must not re-select smeltItem every tick (empty-start has no furnace yet). */
+export const COOK_FAILURE_CODES = new Set(["WORKSTATION_UNAVAILABLE", "MISSING_FUEL", "SMELT_FAILED"]);
+
+export function isCookTask(task?: string, action?: string): boolean {
+  return task === "smelt_item" || action === "smeltItem";
+}
+
+/**
+ * After repeated furnace failures, stop planning cook and let shelter/gather/eat proceed.
+ * Streak uses the same bound as other survival backoffs.
+ */
+export function shouldBackoffCooking(last: LastOutcome | undefined): boolean {
+  if (!last || last.success) return false;
+  if (!isCookTask(last.task, last.action)) return false;
+  if (!last.code || !COOK_FAILURE_CODES.has(last.code)) return false;
+  return last.streak >= FAILURE_BACKOFF_STREAK;
+}
+
+export function cookBackoffReason(last: LastOutcome): string {
+  return `Cooking failed ${last.streak}× (${last.code}); not retrying smelt without a usable furnace/fuel change`;
+}
+
+/** Hunt/gather attack failures that must not spin forever while the same animal remains in sight (E3). */
+export const HUNT_FAILURE_CODES = new Set([
+  "ENTITY_ESCAPED",
+  "ATTACK_FAILED",
+  "ENTITY_NOT_FOUND",
+  "FOOD_NOT_ACQUIRED",
+]);
+
+export function isHuntOrGatherFoodTask(task?: string, action?: string): boolean {
+  return (
+    task === "hunt_animal" ||
+    task === "acquire_food" ||
+    task === "gather_food" ||
+    action === "huntAnimal" ||
+    action === "gatherFood"
+  );
+}
+
+/**
+ * After repeated hunt/gather failures, stop re-selecting the same attack path every tick.
+ * Distinct from FOOD_NOT_FOUND land-search exhaustion (which may unlock hunt when animals appear).
+ */
+export function shouldBackoffHunting(last: LastOutcome | undefined): boolean {
+  if (!last || last.success) return false;
+  if (!isHuntOrGatherFoodTask(last.task, last.action)) return false;
+  if (!last.code || !HUNT_FAILURE_CODES.has(last.code)) return false;
+  return last.streak >= FAILURE_BACKOFF_STREAK;
+}
+
+export function huntBackoffReason(last: LastOutcome): string {
+  return `Hunt/gather failed ${last.streak}× (${last.code}); not re-attacking the same visible prey without a strategy change`;
+}

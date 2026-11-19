@@ -1,0 +1,41 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-food-survival-r18
+
+(node:46946) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ❯ packages/agent-core/src/autonomous-survival-cycle.test.ts (9 tests | 1 failed) 150ms
+   ✓ Mission 018M autonomous survival cycles > scenario 1 — food unavailable: attempt, bound retries, honest observe without inventing food 102ms
+   × Mission 018M autonomous survival cycles > scenario 2 — environment improves: animals appear after food-search backoff 30ms
+     → expected 'huntAnimal' to be 'gatherFood' // Object.is equality
+   ✓ Mission 018M autonomous survival cycles > scenario 3 — urgent hunger with held food outranks other work 6ms
+   ✓ Mission 018M autonomous survival cycles > scenario 4 — empty inventory then logs adapt the plan 4ms
+   ✓ Mission 018M autonomous survival cycles > scenario 5 — repeated unreachable seek_shelter backs off without false arrival 1ms
+   ✓ Mission 018M autonomous survival cycles > scenario 6 — nighttime safety without inventing a home 2ms
+   ✓ Mission 018M autonomous survival cycles > scenario 7 — unsupported model goal fails closed 1ms
+   ✓ Mission 018M autonomous survival cycles > scenario 8 — survival emergency outranks model proposal 0ms
+   ✓ Mission 018M autonomous survival cycles > prints a deterministic multi-cycle decision trace artifact 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  packages/agent-core/src/autonomous-survival-cycle.test.ts > Mission 018M autonomous survival cycles > scenario 2 — environment improves: animals appear after food-search backoff
+AssertionError: expected 'huntAnimal' to be 'gatherFood' // Object.is equality
+
+Expected: "gatherFood"
+Received: "huntAnimal"
+
+ ❯ packages/agent-core/src/autonomous-survival-cycle.test.ts:134:29
+    132|       lastOutcome: last,
+    133|     });
+    134|     expect(improved.action).toBe("gatherFood");
+       |                             ^
+    135|     expect(improved.reason).toMatch(/animals/i);
+    136|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  13:39:13
+   Duration  3.73s (transform 1.58s, setup 174ms, collect 2.28s, tests 150ms, environment 0ms, prepare 153ms)
+
