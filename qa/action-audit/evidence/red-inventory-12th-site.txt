@@ -1,0 +1,95 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-action-audit-repair
+
+(node:92237) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ qa/action-audit/test/remaining-gaps.test.ts (19 tests) 16540ms
+   ✓ AUD-X1 craft retry can run a second recipe while the first is still crafting > does not start a second craft when the first recipe times out  6929ms
+   ✓ AUD-X1 craft retry can run a second recipe while the first is still crafting > returns promptly on cancellation and does not let the in-flight craft mutate afterwards  7050ms
+   ✓ AUD-X1 craft retry can run a second recipe while the first is still crafting > crafts once when the recipe finishes and nobody cancels  687ms
+   ✓ sleep is bounded and honours cancellation > does not enter the bed after cancellation, and returns promptly  526ms
+   ✓ sleep is bounded and honours cancellation > settles when the server never confirms sleep  302ms
+(node:92897) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | qa/action-audit/test/defects.test.ts > AUD-F1 smeltItem keeps working after cancellation > characterisation: measured behaviour after abort
+AUD-F1 smelt: abort at t0; skill returned after 1 ms with success=false; mutations after abort: none
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-C1 chest transfer ignores cancellation after navigation > characterisation: the deposit still lands after the abort
+AUD-C1 deposit: abort during openContainer; result success=false; mutations after abort: none
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-C2 openContainer has no timeout, so a window that never opens hangs the skill forever > characterisation: still pending after abort and a generous wait
+AUD-C2 deposit: window never opens; settled after abort + 900 ms (ctx.timeoutMs=300): true
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-P1 placeBlock only checks the signal during navigation > characterisation: the block is placed after the abort
+AUD-P1 placeBlock: abort during equip (150 ms); result success=false; mutations after abort: equip@+90ms
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-P2 a cancelled placement is reported as BUILD_BLOCKED by executeStructure > characterisation: aborted before the first block
+AUD-P2 executeStructure(aborted): success=false code=CANCELLED
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-H1 huntAnimal never checks the signal > characterisation: attacks continue until the skill's own deadline
+AUD-H1 huntAnimal: abort at +500 ms; skill returned after 7 ms; attacks after abort: 0
+
+ ✓ qa/action-audit/test/defects.test.ts (22 tests) 8017ms
+   ✓ AUD-C2 openContainer has no timeout, so a window that never opens hangs the skill forever > characterisation: still pending after abort and a generous wait  966ms
+   ✓ AUD-C2 openContainer has no timeout, so a window that never opens hangs the skill forever > the skill settles within its own timeoutMs when the window never opens  903ms
+   ✓ AUD-H1 huntAnimal never checks the signal > characterisation: attacks continue until the skill's own deadline  510ms
+   ✓ AUD-H1 huntAnimal never checks the signal > no attack is issued after the signal aborts  503ms
+   ✓ successful actions and late resolutions > smelts when the furnace is not cancelled  306ms
+   ✓ successful actions and late resolutions > hunts successfully when the animal is removed by the attack  3412ms
+(node:93248) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ qa/action-audit/test/native-boundary.test.ts (11 tests) 4294ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-F1: no furnace operation after abort, and the call returns promptly  1031ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-C1: no chest mutation after abort  368ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-C2: a window that opens after the deadline is not used, and the next action can run  1008ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-P1: no block is placed after abort  406ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-H1: no attack after abort  1210ms
+ ✓ qa/action-audit/test/source-facts.test.ts (12 tests) 28ms
+stdout | qa/action-audit/test/coverage.test.ts > coverage table matches the source > summary (printed for the report)
+COVERAGE {"protected":{"files":14,"calls":61},"partial":{"files":3,"calls":21},"not-a-bot":{"files":1,"calls":1},"body-owned":{"files":1,"calls":4},"operator":{"files":8,"calls":19}} total_calls=106
+
+ ❯ qa/action-audit/test/coverage.test.ts (4 tests | 1 failed) 49ms
+   × coverage table matches the source > every mutating call site in production code is in the table, with the same count 37ms
+     → expected { …(27) } to deeply equal { …(27) }
+   ✓ coverage table matches the source > the table has no duplicate files and every defect row names a finding 1ms
+   ✓ coverage table matches the source > summary (printed for the report) 2ms
+   ✓ normalizes Windows audit keys and excludes test helpers without excluding production 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/action-audit/test/coverage.test.ts > coverage table matches the source > every mutating call site in production code is in the table, with the same count
+AssertionError: expected { …(27) } to deeply equal { …(27) }
+
+- Expected
++ Received
+
+@@ -18,11 +18,11 @@
+    "packages/skills/src/dig-abort.ts": 2,
+    "packages/skills/src/doors.ts": 1,
+    "packages/skills/src/farm.ts": 2,
+    "packages/skills/src/fish-quota.ts": 1,
+    "packages/skills/src/furnace.ts": 6,
+-   "packages/skills/src/inventory-service.ts": 11,
++   "packages/skills/src/inventory-service.ts": 12,
+    "packages/skills/src/inventory.ts": 6,
+    "packages/skills/src/library.ts": 1,
+    "packages/skills/src/mineflayer-fish-cycle.ts": 1,
+    "packages/skills/src/obtain.ts": 2,
+    "packages/skills/src/world.ts": 5,
+
+ ❯ qa/action-audit/test/coverage.test.ts:12:21
+     10|   it("every mutating call site in production code is in the table, wit…
+     11|     const table = Object.fromEntries(COVERAGE.map((row) => [row.file, …
+     12|     expect(scanned).toEqual(table);
+       |                     ^
+     13|   });
+     14| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 4 passed (5)
+      Tests  1 failed | 67 passed (68)
+   Start at  13:26:08
+   Duration  35.72s (transform 1.19s, setup 223ms, collect 3.16s, tests 28.93s, environment 1ms, prepare 559ms)
+

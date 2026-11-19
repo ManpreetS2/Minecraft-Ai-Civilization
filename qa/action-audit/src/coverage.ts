@@ -46,12 +46,13 @@ export const COVERAGE: readonly CoverageRow[] = [
   },
   {
     file: "packages/skills/src/inventory-service.ts",
-    calls: 11,
-    reachedFrom: "executePlan deposit/withdraw/share/craft; equip, toss",
+    calls: 12,
+    reachedFrom:
+      "executePlan deposit/withdraw/share/craft; equip, toss; pending-transfer observeContainerCounts",
     cancellation:
-      "depositItem/withdrawItem check the signal after the window opens and immediately before the transfer. openWindowBounded races the remaining timeout. dropItem, equip, unequip: no check; short",
+      "depositItem/withdrawItem check the signal after the window opens and immediately before the transfer. openWindowBounded races the remaining timeout. observeContainerCounts (12th site, added 721dac8) is read-only: distance/abort/isActionCurrent checked before open and after open returns; openWindowBounded closes late windows; WindowOpenError maps to CANCELLED/TIMEOUT (not VERIFY_FAILED); never deposit/withdraw. dropItem, equip, unequip: no check; short",
     verdict: "partial",
-    finding: "AUD-C1 and AUD-C2 fixed. dropItem/equip remain unguarded",
+    finding: "AUD-C1 and AUD-C2 fixed. dropItem/equip remain unguarded. observeContainerCounts guarded read-only open",
   },
   {
     file: "packages/skills/src/furnace.ts",

@@ -974,7 +974,17 @@ export async function observeContainerCounts(ctx: SkillContext, position: Vec3):
   if (!block || !["chest","barrel","trapped_chest"].includes(block.name)) return fail("CONTAINER_NOT_FOUND","container unavailable",0,true);
   try {
     const chest = await openWindowBounded(ctx,() => ctx.bot.openContainer(block),started);
+    if (ctx.signal?.aborted || ctx.isActionCurrent?.() === false) {
+      try { chest.close(); } catch { /* read-only cleanup */ }
+      return fail("CANCELLED", "observation cancelled after the chest opened", Date.now() - started, false);
+    }
     try { return ok({ contents:containerCounts(chest) },Date.now()-started); }
     finally { try { chest.close(); } catch { /* read remains valid */ } }
-  } catch { return fail("VERIFY_FAILED","container observation unavailable",Date.now()-started,true); }
+  } catch (error) {
+    // Match deposit/withdraw: cancellation/timeout from openWindowBounded must not look like a verify failure.
+    if (error instanceof WindowOpenError) {
+      return fail(error.code, error.message, Date.now() - started, error.code === "TIMEOUT");
+    }
+    return fail("VERIFY_FAILED","container observation unavailable",Date.now()-started,true);
+  }
 }
