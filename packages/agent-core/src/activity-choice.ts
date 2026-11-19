@@ -105,6 +105,17 @@ export function animalsNearby(obs: BodyObservation): boolean {
   return obs.nearby.some((entity) => ANIMALS.has(entity.name) && entity.distance < 16);
 }
 
+/** Nearest huntable animal type for `huntAnimal` (mooshroom is food-mob but not a huntAnimal arg). */
+export function nearestHuntableAnimal(
+  obs: BodyObservation,
+): "cow" | "pig" | "chicken" | "sheep" | undefined {
+  const huntable = new Set(["cow", "pig", "chicken", "sheep"]);
+  const hit = obs.nearby
+    .filter((entity) => huntable.has(entity.name) && entity.distance < 16)
+    .sort((a, b) => a.distance - b.distance)[0];
+  return hit?.name as "cow" | "pig" | "chicken" | "sheep" | undefined;
+}
+
 function storageGrantedToCitizen(store: CivilizationStore, citizenId: string | undefined, pos: Vec3): boolean {
   if (isTestFixtureChest(pos)) return false;
   if (citizenId) {

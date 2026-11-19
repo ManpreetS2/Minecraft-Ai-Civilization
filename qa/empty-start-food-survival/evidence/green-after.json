@@ -1,0 +1,11 @@
+{
+  "startingSha": "de8af2ed0d1d36b21fd154d0efa091459b0c8d73",
+  "branch": "agents/cursor-empty-start-food-survival",
+  "tests": {
+    "empty-start-food-survival": "13 passed",
+    "planner-food-backoff": "3 passed",
+    "related suites (goal-dispatch, executor-food, planner, eat-food)": "86 passed combined with empty-start"
+  },
+  "typecheck": "packages/agent-core tsc --noEmit exit 0",
+  "lint": "eslint on changed files exit 0"
+}

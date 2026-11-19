@@ -26,6 +26,7 @@ import {
   findBlock,
   flee,
   harvestCrop,
+  huntAnimal,
   mineBlock,
   mineKnownOre,
   fishAtShore,
@@ -33,6 +34,7 @@ import {
   obtainItem,
   placeBlock,
   returnToSettlement,
+  smeltItem,
   withdrawItems,
   workFarmPlot,
   type PlacementIntent,
@@ -152,6 +154,25 @@ import {
 } from "./workstations.js";
 
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
+type HuntableAnimal = "cow" | "pig" | "chicken" | "sheep";
+const HUNTABLE_ANIMALS: ReadonlySet<string> = new Set(["cow", "pig", "chicken", "sheep"]);
+
+/** Raw → cooked furnace products used by the smeltItem executor path. */
+const COOK_OUTPUT: Record<string, string> = {
+  beef: "cooked_beef",
+  porkchop: "cooked_porkchop",
+  chicken: "cooked_chicken",
+  mutton: "cooked_mutton",
+  cod: "cooked_cod",
+  salmon: "cooked_salmon",
+  potato: "baked_potato",
+};
+
+function asHuntableAnimal(name: string | undefined): HuntableAnimal | undefined {
+  if (!name) return undefined;
+  const lower = name.toLowerCase();
+  return HUNTABLE_ANIMALS.has(lower) ? (lower as HuntableAnimal) : undefined;
+}
 
 function claimedBed(store: CivilizationStore, citizenId: string | undefined): Vec3 | undefined {
   const home = resolveHomeSleepTarget(store, citizenId);
@@ -554,21 +575,15 @@ async function executeOwnedPlan(
         };
         break;
       }
+      // Empty-start survival: keep catch in inventory when no authorized chest exists.
+      // Never invent a chest or deposit into unauthorized storage.
       const storage = authorizedWorkStorage(store, ctx.citizenId);
-      if (!storage) {
-        result = fail(
-          "ACCESS_DENIED",
-          "BLOCKED: no authorized chest; test-fixture and unclaimed house chests are not settlement storage",
-          0,
-          false,
-        );
-        break;
-      }
       result = await fishAtShore(ctx, {
         searchOrigin: plan.target,
         casts: plan.count ?? 1,
-        destinationStorage: storage,
-        permittedStorage: storage,
+        ...(storage
+          ? { destinationStorage: storage, permittedStorage: storage }
+          : { depositCaught: false }),
         returnHome: claimedBed(store, ctx.citizenId),
       });
       if (result.success && ctx.citizenId) {
@@ -580,6 +595,41 @@ async function executeOwnedPlan(
           seenAt: new Date().toISOString(),
         });
       }
+      break;
+    }
+    case "huntAnimal": {
+      const prey =
+        asHuntableAnimal(plan.item) ??
+        asHuntableAnimal(
+          ctx.body.nearbyEntities(24).find((entity) => asHuntableAnimal(entity.name))?.name,
+        );
+      if (!prey) {
+        result = fail(
+          "ENTITY_NOT_FOUND",
+          "No huntable cow/pig/chicken/sheep observed — refusing to invent prey",
+          0,
+          true,
+        );
+        break;
+      }
+      const foodBefore = countInventoryFood(ctx);
+      const hunted = await huntAnimal(ctx, prey);
+      result = finalizeFoodGather(ctx, foodBefore, hunted, `hunt:${prey}`);
+      break;
+    }
+    case "smeltItem": {
+      const inputName = plan.item ?? ctx.bot.inventory.items().find((item) => COOK_OUTPUT[item.name])?.name;
+      const outputName = inputName ? COOK_OUTPUT[inputName] : undefined;
+      if (!inputName || !outputName) {
+        result = fail(
+          "MISSING_INGREDIENT",
+          "smeltItem requires a cookable raw item (beef/porkchop/chicken/mutton/cod/salmon/potato)",
+          0,
+          false,
+        );
+        break;
+      }
+      result = await smeltItem(ctx, inputName, outputName, plan.count ?? 1, plan.target);
       break;
     }
     case "blocked":
@@ -993,6 +1043,12 @@ async function gatherFood(ctx: SkillContext, store: CivilizationStore, events: E
 
   const animal = ctx.body.nearbyEntities(20).find((e) => FOOD_MOBS.has(e.name.toLowerCase()));
   if (animal) {
+    const prey = asHuntableAnimal(animal.name);
+    if (prey) {
+      const hunted = await huntAnimal(ctx, prey);
+      return finalizeFoodGather(ctx, foodBefore, hunted, `hunt:${prey}`);
+    }
+    // Mooshroom (or other food-mob without huntAnimal support): keep prior attack path.
     const attacked = await attack(ctx, animal.id);
     if (attacked.success) await collectItem(ctx, undefined, 10);
     return finalizeFoodGather(ctx, foodBefore, attacked, animal.name);
@@ -1012,6 +1068,7 @@ async function gatherFood(ctx: SkillContext, store: CivilizationStore, events: E
   }
 
   // Day 2: Atlas held a fishing_rod at the pond but gatherFood never tried fishing before FOOD_NOT_FOUND.
+  // Empty-start: fish into personal inventory when no authorized chest exists (depositCaught: false).
   const hasRod = ctx.bot.inventory.items().some((item) => item.name === "fishing_rod");
   const pos = ctx.body.position() ?? ctx.bot.entity?.position;
   if (hasRod && pos) {
@@ -1021,26 +1078,18 @@ async function gatherFood(ctx: SkillContext, store: CivilizationStore, events: E
       return { name: block.name, boundingBox: block.boundingBox };
     };
     const shores = visibleShoresFromWorld(pos, getBlock);
-    const storage = authorizedWorkStorage(store, ctx.citizenId);
-    if (shores.length > 0 && storage) {
+    if (shores.length > 0) {
       const shore = shores[0]!;
+      const storage = authorizedWorkStorage(store, ctx.citizenId);
       const fished = await fishAtShore(ctx, {
         searchOrigin: shore.stand,
         casts: 1,
-        destinationStorage: storage,
-        permittedStorage: storage,
+        ...(storage
+          ? { destinationStorage: storage, permittedStorage: storage }
+          : { depositCaught: false }),
         returnHome: claimedBed(store, ctx.citizenId),
       });
       return finalizeFoodGather(ctx, foodBefore, fished, "fish_shore");
-    }
-    if (shores.length > 0 && !storage) {
-      return fail(
-        "ACCESS_DENIED",
-        "Shore/water food is reachable with a rod, but no authorized chest exists to complete fishing — not inventing food",
-        0,
-        false,
-        { hasRod: true, shores: shores.length, workComplete: false },
-      );
     }
   }
 

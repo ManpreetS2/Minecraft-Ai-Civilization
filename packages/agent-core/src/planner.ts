@@ -5,6 +5,7 @@ import { intentToPlan, type DirectiveIntent, type DirectiveMode } from "./direct
 import {
   animalsNearby,
   chooseActivity,
+  nearestHuntableAnimal,
   plannedTaskFromOption,
   type ActivityChoiceInput,
   type DecisionTrace,
@@ -149,6 +150,11 @@ export function planCitizen(input: PlannerInput): PlannedTask {
   if ((obs.food ?? 20) <= 7 && heldFood > 0) {
     return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is in inventory", 0.95);
   }
+  // Optional cook step when raw food + fuel are held and hunger is not yet critical enough to force eat.
+  if ((obs.food ?? 20) <= 14 && heldFood > 0) {
+    const cook = planCookHeldRaw(obs);
+    if (cook) return cook;
+  }
   if ((obs.food ?? 20) <= 8 && heldFood === 0) {
     const stored = Object.entries(settlement.storageContents ?? {}).some(
       ([name, qty]) => FOOD_ITEM_NAMES.has(name) && Number(qty) > 0,
@@ -172,6 +178,20 @@ export function planCitizen(input: PlannerInput): PlannedTask {
         })
       ) {
         if (animals) {
+          const prey = nearestHuntableAnimal(obs);
+          if (prey) {
+            const planned = task(
+              "survive",
+              "hunt_animal",
+              "huntAnimal",
+              "reflex",
+              "Hunger low; prior land search exhausted, but food animals are now in sight",
+              0.93,
+              "gatherer",
+            );
+            planned.item = prey;
+            return planned;
+          }
           return task(
             "survive",
             "acquire_food",
@@ -861,6 +881,20 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
     const farm = nearestReachableSite(input.observation.position, input.knownSites ?? [], "farm");
     const animals = animalsNearby(input.observation);
     if (animals) {
+      const prey = nearestHuntableAnimal(input.observation);
+      if (prey) {
+        const planned = task(
+          "survive",
+          "hunt_animal",
+          "huntAnimal",
+          "planner",
+          "Prior food search exhausted; animals are now visible",
+          0.72,
+          "gatherer",
+        );
+        planned.item = prey;
+        return planned;
+      }
       return task(
         "survive",
         "acquire_food",
@@ -915,6 +949,55 @@ function codeIsBlockedWork(code: string | undefined): boolean {
     code === "CLAIM_CONFLICT" ||
     code === "HOME_MISSING"
   );
+}
+
+/** Raw foods that `smeltItem` can cook when fuel is held. Output names match furnace products. */
+const COOKABLE_RAW: Record<string, string> = {
+  beef: "cooked_beef",
+  porkchop: "cooked_porkchop",
+  chicken: "cooked_chicken",
+  mutton: "cooked_mutton",
+  cod: "cooked_cod",
+  salmon: "cooked_salmon",
+  potato: "baked_potato",
+};
+
+const SMELT_FUEL_ITEMS = new Set([
+  "coal",
+  "charcoal",
+  "stick",
+  "oak_planks",
+  "spruce_planks",
+  "birch_planks",
+  "jungle_planks",
+  "acacia_planks",
+  "dark_oak_planks",
+  "mangrove_planks",
+  "cherry_planks",
+  "bamboo_planks",
+]);
+
+/** Prefer cooking raw food when fuel is already carried; refuses silently when either is missing. */
+function planCookHeldRaw(obs: BodyObservation): PlannedTask | undefined {
+  const hasFuel = obs.inventory.some((item) => SMELT_FUEL_ITEMS.has(item.name) && item.count > 0);
+  if (!hasFuel) return undefined;
+  const hasCooked = obs.inventory.some(
+    (item) => item.count > 0 && (item.name.startsWith("cooked_") || item.name === "baked_potato"),
+  );
+  if (hasCooked) return undefined;
+  const raw = obs.inventory.find((item) => item.count > 0 && COOKABLE_RAW[item.name]);
+  if (!raw) return undefined;
+  const planned = task(
+    "survive",
+    "smelt_item",
+    "smeltItem",
+    "reflex",
+    `Held ${raw.name} and fuel — cook before hunger becomes critical`,
+    0.88,
+    "gatherer",
+  );
+  planned.item = raw.name;
+  return planned;
 }
 
 export function assignSettlementNeeds(

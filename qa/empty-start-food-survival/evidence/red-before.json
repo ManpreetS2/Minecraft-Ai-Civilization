@@ -1,0 +1,10 @@
+{
+  "sourceSha": "de8af2ed0d1d36b21fd154d0efa091459b0c8d73",
+  "note": "At frozen tip: huntAnimal/smeltItem were not in EXECUTOR_ACTIONS (UNSUPPORTED_ACTION); fishShore without authorized chest returned ACCESS_DENIED.",
+  "defects": [
+    "fishShore required authorizedWorkStorage",
+    "gatherFood fishing returned ACCESS_DENIED without chest",
+    "huntAnimal not allowlisted / not in executor switch",
+    "smeltItem not allowlisted / not in executor switch"
+  ]
+}

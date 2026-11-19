@@ -61,6 +61,16 @@ export const INTERNAL_PLANNER_ACTIONS = {
     action: "obtainItem",
     note: "Bootstrap / recipe chain; model uses craft_tools",
   },
+  hunt_animal: {
+    classification: "internal_planner" as const,
+    action: "huntAnimal",
+    note: "Empty-start hunting when food animals are observed; not a cognition goal",
+  },
+  smelt_item: {
+    classification: "internal_planner" as const,
+    action: "smeltItem",
+    note: "Cook held raw food at a furnace when fuel is available; not a cognition goal",
+  },
 } as const;
 
 export type InternalPlannerActionName = keyof typeof INTERNAL_PLANNER_ACTIONS;
@@ -94,6 +104,8 @@ export const EXECUTOR_ACTIONS = new Set([
   "obtainItem",
   "mineOre",
   "fishShore",
+  "huntAnimal",
+  "smeltItem",
   "blocked",
   "returnToSettlement",
 ]);

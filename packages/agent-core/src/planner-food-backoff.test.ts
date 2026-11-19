@@ -69,7 +69,7 @@ describe("planner food-search backoff (Day 2)", () => {
     expect(planned.reason).toMatch(/exhausted/i);
   });
 
-  it("retries gatherFood when animals become visible after food-search backoff", () => {
+  it("routes to huntAnimal when animals become visible after food-search backoff", () => {
     const planned = planCitizen({
       citizenId: "citizen_atlas",
       observation: obs({
@@ -87,7 +87,8 @@ describe("planner food-search backoff (Day 2)", () => {
         streak: 3,
       },
     });
-    expect(planned.action).toBe("gatherFood");
+    expect(planned.action).toBe("huntAnimal");
+    expect(planned.item).toBe("cow");
     expect(planned.reason).toMatch(/animals/i);
   });
 });
