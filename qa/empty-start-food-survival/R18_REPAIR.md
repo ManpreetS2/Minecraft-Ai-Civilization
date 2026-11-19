@@ -1,6 +1,7 @@
 # Food survival Round 18 repair (Cursor)
 
 **Parent:** `dfaaa4c1806bdc292b375468ca04b6f52b293e63`  
+**Head:** `b374eac9946524de5833b62bbdbe486b67ca65a2`  
 **Independent review:** `qa/c1-r17-food` @ `a7766734a57cd8ccfab5dbfa03386dd1e29e4f1f`  
 **Branch:** `agents/cursor-food-survival-r18`  
 **Tracking:** #51, #181
