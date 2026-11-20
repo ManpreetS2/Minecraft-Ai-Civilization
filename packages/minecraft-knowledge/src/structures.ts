@@ -780,7 +780,8 @@ function expandBoxShelter(blueprint: StructureBlueprint, include: Set<StructureF
       role: "crafting_table",
       category: "WORKSTATION_MATERIAL",
       feature: "crafting_table",
-      optional: true,
+      // Honor requiredFeatures (e.g. workshop_cabin_v1) — must not be skippable as "optional".
+      optional: !blueprint.requiredFeatures.includes("crafting_table"),
     });
   }
   if (include.has("furnace")) {
@@ -793,7 +794,7 @@ function expandBoxShelter(blueprint: StructureBlueprint, include: Set<StructureF
       role: "furnace",
       category: "FURNACE_MATERIAL",
       feature: "furnace",
-      optional: true,
+      optional: !blueprint.requiredFeatures.includes("furnace"),
     });
   }
   return blocks;
@@ -1243,17 +1244,17 @@ export function validateExpandedStructure(
   let wrong = 0;
   const failures: StructureValidationCode[] = [];
   for (const block of expanded.blocks) {
-    // Optional extras (lighting/chest/…) must not block COMPLETE when absent after an honest skip.
+    const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
+    const actual = getBlock(pos);
+    // Optional extras (lighting/chest/…): missing is allowed; matching counts as placed;
+    // a wrong non-air occupant is NOT counted as correctly placed (and does not satisfy the optional).
     if (block.optional) {
-      const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
-      const actual = getBlock(pos);
       if (blockMatchesPlan(block, actual, expanded.materials) || (block.skipIfSolid && actual && !isReplaceableName(actual))) {
         placed += 1;
       }
+      // Wrong optional materials are ignored for COMPLETE gating — structural checks below still apply.
       continue;
     }
-    const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
-    const actual = getBlock(pos);
     if (block.skipIfSolid && actual && !isReplaceableName(actual)) {
       placed += 1;
       continue;

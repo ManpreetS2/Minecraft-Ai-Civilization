@@ -5,8 +5,8 @@
     "blueprintId": "basic_shelter_v1",
     "status": "COMPLETED",
     "stage": "FINAL_VALIDATION",
-    "placed": 58,
-    "total": 46,
+    "placed": 45,
+    "total": 45,
     "site": {
       "x": 6,
       "y": 64,
@@ -308,6 +308,78 @@
       "action": "buildShelter",
       "success": true,
       "stage": "WALLS",
+      "placed": 16
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 17
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 18
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 19
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 20
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 21
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 22
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 23
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 24
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 25
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 26
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 27
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
       "placed": 28
     },
     {
@@ -319,170 +391,98 @@
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "DOOR_ACCESS",
       "placed": 30
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 31
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 32
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 33
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 34
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 35
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 36
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 37
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 38
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 39
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 40
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "WALLS",
+      "stage": "ROOF",
       "placed": 41
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "DOOR_ACCESS",
+      "stage": "ROOF",
       "placed": 42
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "ROOF",
+      "stage": "INTERIOR",
       "placed": 43
     },
     {
       "action": "buildShelter",
       "success": true,
-      "stage": "ROOF",
-      "placed": 45
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 46
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 47
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 48
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 49
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 50
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 51
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 52
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 53
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 54
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "ROOF",
-      "placed": 55
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
-      "stage": "INTERIOR",
-      "placed": 56
-    },
-    {
-      "action": "buildShelter",
-      "success": true,
       "stage": "WORKSTATIONS",
-      "placed": 57
+      "placed": 44
     },
     {
       "action": "buildShelter",
       "success": true,
       "stage": "FINAL_VALIDATION",
-      "placed": 58
+      "placed": 45
     }
   ],
   "ticks": 48

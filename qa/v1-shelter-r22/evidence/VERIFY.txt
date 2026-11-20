@@ -1,0 +1,6 @@
+shelter-r22-hardening: 15/15 PASS
+complete+progress+validation+conservation regress: 75/75 PASS
+tsc agent-core/skills/minecraft-knowledge: PASS
+eslint touched: PASS
+pnpm test: 2810 pass / 2 flake (v1-demo 5s timeout under load) / 8/8 alone
+COMPLETE accounting: placed=45 total=45 observedSatisfied=58 worldPlacements=47

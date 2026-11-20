@@ -177,6 +177,9 @@ export {
   scanRecognizedStructures,
   knownFromSession,
   revalidateSession,
+  recountSessionProgress,
+  countRequiredPlaceable,
+  isRequiredPlaceable,
   type BuildSession,
   type BuildAdvance,
 } from "./blueprint-build.js";

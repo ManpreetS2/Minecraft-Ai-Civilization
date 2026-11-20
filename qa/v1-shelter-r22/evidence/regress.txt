@@ -1,0 +1,38 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-v1-autonomous-shelter
+
+(node:19043) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomous-shelter-complete.test.ts (4 tests) 101745ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > obtainItem crafts torch from observable coal ore + stick (no gifted torch)  5272ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > empty inventory + trees + coal ore → verified COMPLETE shelter  34364ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > no coal ore: drops optional lighting without endless ITEM_NOT_FOUND retries and can still COMPLETE  27893ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > interrupt mid-build then resume reaches COMPLETE without zeroing placements  34197ms
+(node:23300) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/shelter-r22-hardening.test.ts (15 tests) 36062ms
+   ✓ R22 coal vs charcoal identity > obtainItem(torch) with coal ore crafts torch without inventing charcoal  1315ms
+   ✓ R22 empty-start COMPLETE still truthful after accounting fix > COMPLETE reports placed <= total on the required-placeable set  34528ms
+(node:24819) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomous-shelter-progress.test.ts (11 tests) 32862ms
+   ✓ autonomous shelter progress (offline pipeline) > empty inventory + observable trees → gather/craft through pipeline → verified placements  15282ms
+   ✓ autonomous shelter progress (offline pipeline) > failed crafting surfaces failure instead of inventing materials  683ms
+   ✓ autonomous shelter progress (offline pipeline) > construction interrupted midway resumes without restarting from zero placements  15090ms
+   ✓ autonomous shelter progress (offline pipeline) > two citizens: second cannot steal the first's claimed construction site  424ms
+   ✓ autonomous shelter progress (offline pipeline) > obtainItem respects plan.count for construction procurement bites  1217ms
+(node:28759) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/shared-drop-conservation.test.ts (2 tests) 134ms
+(node:28798) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-production-path.test.ts (15 tests) 185ms
+ ✓ packages/minecraft-knowledge/src/build-preflight.test.ts (10 tests) 36ms
+ ✓ packages/minecraft-knowledge/src/construction-blueprint-rules.test.ts (11 tests) 69ms
+ ✓ packages/minecraft-knowledge/src/structures.test.ts (7 tests) 22ms
+
+ Test Files  8 passed (8)
+      Tests  75 passed (75)
+   Start at  13:05:04
+   Duration  184.26s (transform 2.15s, setup 316ms, collect 6.07s, tests 171.12s, environment 2ms, prepare 1.42s)
+

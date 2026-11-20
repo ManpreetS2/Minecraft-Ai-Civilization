@@ -269,6 +269,7 @@ function dropOptionalBuildExtra(session: BuildSession, missingItem: string): boo
   const blueprint = getBlueprint(session.blueprintId);
   if (blueprint) {
     const expanded = expandBlueprint(blueprint, session.materials, session.facing, session.extras);
+    // Keep total on the required-placeable set (same definition as createBuildSession / recountSessionProgress).
     session.total = expanded.blocks.filter((block) => !block.skipIfSolid && !block.impliedBySibling).length;
   }
   return true;

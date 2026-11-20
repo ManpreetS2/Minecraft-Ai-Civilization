@@ -1,0 +1,14 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-v1-autonomous-shelter
+
+(node:15833) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/shelter-r22-hardening.test.ts (15 tests) 36576ms
+   ✓ R22 coal vs charcoal identity > obtainItem(torch) with coal ore crafts torch without inventing charcoal  1358ms
+   ✓ R22 empty-start COMPLETE still truthful after accounting fix > COMPLETE reports placed <= total on the required-placeable set  34765ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+   Start at  13:03:59
+   Duration  52.04s (transform 7.45s, setup 551ms, collect 12.61s, tests 36.58s, environment 0ms, prepare 668ms)
+

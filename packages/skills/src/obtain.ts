@@ -67,8 +67,7 @@ export function prerequisiteChain(item: string): string[] {
 function collectBlocks(item: string): string[] {
   if (item.endsWith("_log") || item === "oak_log" || item === "any_log") return [...LOG_BLOCK_NAMES];
   if (item === "cobblestone" || item === "stone") return STONE;
-  // Charcoal is a furnace product; survival lighting gathers coal ore (drops coal) instead of inventing charcoal.
-  if (item === "coal" || item === "charcoal") return ["coal_ore", "deepslate_coal_ore"];
+  if (item === "coal") return ["coal_ore", "deepslate_coal_ore"];
   if (item === "raw_iron" || item === "iron_ore") return ["iron_ore", "deepslate_iron_ore"];
   if (item === "raw_gold" || item === "gold_ore") return ["gold_ore", "deepslate_gold_ore"];
   return [item];
@@ -81,7 +80,6 @@ function isGatherable(item: string): boolean {
     item === "cobblestone" ||
     item === "stone" ||
     item === "coal" ||
-    item === "charcoal" ||
     item === "raw_iron" ||
     item === "iron_ore" ||
     item === "wheat"
@@ -114,15 +112,6 @@ export async function obtainItem(
   if (inventoryCount(ctx, name) >= amount) {
     return ok({ item: name, count: inventoryCount(ctx, name) }, Date.now() - started);
   }
-  // Torch recipes accept coal or charcoal. Prefer gatherable coal ore over furnace-only charcoal.
-  if (name === "torch" && lightingFuelCount(ctx) < 1) {
-    const coal = await obtainItem(ctx, "coal", 1, depth + 1, nextStack);
-    if (!coal.success) return coal;
-  }
-  if (name === "charcoal" && inventoryCount(ctx, "coal") >= amount) {
-    // Coal substitutes for charcoal when the caller only needed lighting fuel.
-    return ok({ item: "coal", count: inventoryCount(ctx, "coal") }, Date.now() - started);
-  }
   if (ctx.signal?.aborted) {
     return fail("CANCELLED", "obtainItem cancelled for this citizen", Date.now() - started, false, {
       item: name,
@@ -130,6 +119,21 @@ export async function obtainItem(
       inventoryPreserved: true,
       workComplete: false,
     });
+  }
+  // Torch recipes accept coal or charcoal. Prefer gatherable coal ore; never report coal as charcoal.
+  if (name === "torch" && lightingFuelCount(ctx) < 1) {
+    const coal = await obtainItem(ctx, "coal", 1, depth + 1, nextStack);
+    if (!coal.success) return coal;
+  }
+  // Charcoal is a furnace product — coal in inventory is not charcoal identity.
+  if (name === "charcoal") {
+    return fail(
+      "UNKNOWN_RECIPE",
+      "charcoal requires furnace smelting of logs; coal is a distinct item",
+      Date.now() - started,
+      false,
+      { item: "charcoal", heldCoal: inventoryCount(ctx, "coal") },
+    );
   }
 
   for (let guard = 0; guard < 20; guard += 1) {
@@ -188,10 +192,39 @@ export async function obtainItem(
       );
     }
     if (step.kind === "gather") {
-      // analyzeObtain often asks for charcoal first; mine coal ore (drops coal) so torch can craft.
-      const gatherItem = step.item === "charcoal" ? "coal" : step.item;
-      const beforeFuel = lightingFuelCount(ctx);
-      const collected = await collectResource(ctx, collectBlocks(gatherItem), Math.max(1, step.count), 64);
+      // Torch-only: analyzeObtain may ask for charcoal first; gather coal instead so the coal torch recipe can craft.
+      // Direct obtainItem("charcoal") never reaches here (failed above) — identity stays honest.
+      if (step.item === "charcoal" && name === "torch") {
+        const beforeCoal = inventoryCount(ctx, "coal");
+        const collected = await collectResource(ctx, collectBlocks("coal"), Math.max(1, step.count), 64);
+        if (!collected.success) {
+          if (ctx.signal?.aborted || collected.code === "INTERRUPTED" || collected.code === "CANCELLED") {
+            return fail("CANCELLED", "obtainItem cancelled for this citizen", Date.now() - started, false, {
+              item: name,
+              count: inventoryCount(ctx, name),
+              inventoryPreserved: true,
+              workComplete: false,
+            });
+          }
+          return collected;
+        }
+        if (inventoryCount(ctx, "coal") <= beforeCoal) {
+          return fail("ITEM_NOT_FOUND", "No coal ore reachable for torch fuel", Date.now() - started, true, {
+            item: "coal",
+          });
+        }
+        continue;
+      }
+      if (step.item === "charcoal") {
+        return fail(
+          "UNKNOWN_RECIPE",
+          "charcoal requires furnace smelting of logs; cannot gather charcoal as a block",
+          Date.now() - started,
+          false,
+          { item: "charcoal" },
+        );
+      }
+      const collected = await collectResource(ctx, collectBlocks(step.item), Math.max(1, step.count), 64);
       if (!collected.success) {
         if (ctx.signal?.aborted || collected.code === "INTERRUPTED" || collected.code === "CANCELLED") {
           return fail("CANCELLED", "obtainItem cancelled for this citizen", Date.now() - started, false, {
@@ -202,11 +235,6 @@ export async function obtainItem(
           });
         }
         return collected;
-      }
-      if (step.item === "charcoal" && lightingFuelCount(ctx) <= beforeFuel && inventoryCount(ctx, "charcoal") < step.count) {
-        return fail("ITEM_NOT_FOUND", "No coal ore reachable for lighting fuel", Date.now() - started, true, {
-          item: "coal",
-        });
       }
       continue;
     }

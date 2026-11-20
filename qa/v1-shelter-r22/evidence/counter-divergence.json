@@ -1,0 +1,8 @@
+{
+  "all": 58,
+  "legacyRevalidateTotal_noSkip": 46,
+  "requiredPlaceable_total": 45,
+  "impliedSiblings": 1,
+  "skipIfSolidFoundation": 12,
+  "explanation": "Old revalidate counted skipIfSolid into placed while total excluded them (and inconsistently included implied in total). Evidence placed=58 was all-cells; total=46 was noSkip; worldPlacements≈47 includes door upper half from fixture."
+}

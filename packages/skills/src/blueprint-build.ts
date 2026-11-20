@@ -51,10 +51,63 @@ export type BuildSession = {
   extras: Array<"chest" | "lighting" | "crafting_table" | "bed" | "furnace">;
   stage: BuildStage;
   status: "IN_PROGRESS" | "BLOCKED" | "COMPLETE" | "ABANDONED";
+  /**
+   * Required placeable progress: cells the builder must place (excludes skipIfSolid foundation
+   * and impliedBySibling halves such as door upper). `placed` and `total` always use this set.
+   */
   placed: number;
   total: number;
+  /**
+   * World-observed satisfied plan cells including foundation skipIfSolid and implied siblings.
+   * Historical / diagnostic only — never compared against `total` and never clamped into `placed`.
+   */
+  observedSatisfied?: number;
   failures: StructureValidationCode[];
 };
+
+/** Required placeable plan cells (matches createBuildSession total). */
+export function countRequiredPlaceable(expanded: ExpandedBlueprint): number {
+  return expanded.blocks.filter((block) => !block.skipIfSolid && !block.impliedBySibling).length;
+}
+
+export function isRequiredPlaceable(block: PlannedBlock): boolean {
+  return !block.skipIfSolid && !block.impliedBySibling;
+}
+
+/** Recount required vs observed progress from the world. Does not clamp placed to total. */
+export function recountSessionProgress(
+  ctx: SkillContext,
+  session: BuildSession,
+): { placed: number; total: number; observedSatisfied: number; firstIncomplete?: BuildStage } {
+  const expanded = expandedFromSession(session);
+  const total = countRequiredPlaceable(expanded);
+  let placed = 0;
+  let observedSatisfied = 0;
+  let firstIncomplete: BuildStage | undefined;
+  if (!session.origin) {
+    return { placed: 0, total, observedSatisfied: 0 };
+  }
+  for (const stage of expanded.blueprint.stages) {
+    if (stage === "SITE_SELECTION" || stage === "SITE_CLEARING" || stage === "FINAL_VALIDATION") continue;
+    const blocks = blocksForStage(expanded, stage);
+    if (blocks.length === 0) continue;
+    const incomplete = blocks.some((block) => {
+      const pos = worldPosition(session.origin!, block.dx, block.dy, block.dz, expanded.blueprint.footprint, session.facing);
+      const actual = blockName(ctx, pos);
+      const okBlock = blockMatchesPlan(block, actual, session.materials);
+      const skipSolidOk = Boolean(block.skipIfSolid && actual && !isReplaceableName(actual));
+      if (okBlock || skipSolidOk) {
+        observedSatisfied += 1;
+        if (isRequiredPlaceable(block) && okBlock) placed += 1;
+        return false;
+      }
+      if (block.optional) return false;
+      return true;
+    });
+    if (incomplete && !firstIncomplete) firstIncomplete = stage;
+  }
+  return { placed, total, observedSatisfied, firstIncomplete };
+}
 
 export type BuildAdvance = {
   session: BuildSession;
@@ -132,7 +185,8 @@ export function createBuildSession(args: {
     stage: args.origin ? "SITE_CLEARING" : "SITE_SELECTION",
     status: "IN_PROGRESS",
     placed: 0,
-    total: expanded.blocks.filter((block) => !block.skipIfSolid && !block.impliedBySibling).length,
+    total: countRequiredPlaceable(expanded),
+    observedSatisfied: 0,
     failures: [],
   };
 }
@@ -144,31 +198,14 @@ export function expandedFromSession(session: BuildSession): ExpandedBlueprint {
 
 export function revalidateSession(ctx: SkillContext, session: BuildSession): BuildSession {
   if (!session.origin) return session;
-  const expanded = expandedFromSession(session);
-  let placed = 0;
-  let firstIncomplete: BuildStage | undefined;
-  for (const stage of expanded.blueprint.stages) {
-    if (stage === "SITE_SELECTION" || stage === "SITE_CLEARING" || stage === "FINAL_VALIDATION") continue;
-    const blocks = blocksForStage(expanded, stage);
-    if (blocks.length === 0) continue;
-    const incomplete = blocks.some((block) => {
-      const pos = worldPosition(session.origin!, block.dx, block.dy, block.dz, expanded.blueprint.footprint, session.facing);
-      const actual = blockName(ctx, pos);
-      const okBlock = blockMatchesPlan(block, actual, session.materials);
-      if (okBlock || (block.skipIfSolid && actual && !isReplaceableName(actual))) {
-        placed += 1;
-        return false;
-      }
-      if (block.optional) return false;
-      return true;
-    });
-    if (incomplete && !firstIncomplete) firstIncomplete = stage;
-  }
-  session.placed = placed;
-  session.total = expanded.blocks.filter((block) => !block.skipIfSolid).length;
-  if (firstIncomplete) {
-    if (session.stage === "FINAL_VALIDATION" || stageOrder(session.stage) > stageOrder(firstIncomplete)) {
-      session.stage = firstIncomplete;
+  const progress = recountSessionProgress(ctx, session);
+  // Truthful accounting: placed/total share the required-placeable set; observedSatisfied is separate.
+  session.placed = progress.placed;
+  session.total = progress.total;
+  session.observedSatisfied = progress.observedSatisfied;
+  if (progress.firstIncomplete) {
+    if (session.stage === "FINAL_VALIDATION" || stageOrder(session.stage) > stageOrder(progress.firstIncomplete)) {
+      session.stage = progress.firstIncomplete;
     }
     session.status = "IN_PROGRESS";
   }
@@ -464,7 +501,11 @@ export async function advanceBlueprintBuild(
       });
     }
     placedThisCall += 1;
-    session.placed += 1;
+    // Recount from world — do not blindly +=1 (door uppers / skipIfSolid must not inflate required placed).
+    const progress = recountSessionProgress(ctx, session);
+    session.placed = progress.placed;
+    session.total = progress.total;
+    session.observedSatisfied = progress.observedSatisfied;
     session.status = "IN_PROGRESS";
   }
   return ok({ session, stage: session.stage, placedThisCall }, Date.now() - started);
