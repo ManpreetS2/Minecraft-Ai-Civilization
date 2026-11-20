@@ -72,22 +72,11 @@ export function homeSleepBackoffReason(last: LastOutcome): string {
     : `Home/sleep route blocked ${last.streak}× (${last.code}); not retrying the identical path`;
 }
 
-/** Cook failures that must not re-select smeltItem every tick (empty-start has no furnace yet). */
-export const COOK_FAILURE_CODES = new Set(["WORKSTATION_UNAVAILABLE", "MISSING_FUEL", "SMELT_FAILED", "MISSING_INGREDIENT", "VERIFY_FAILED", "TIMEOUT"]);
-
-export function isCookTask(task?: string, action?: string): boolean {
-  return task === "smelt_item" || action === "smeltItem";
-}
-
-/**
- * After repeated furnace failures, stop planning cook and let shelter/gather/eat proceed.
- * Streak uses the same bound as other survival backoffs.
- */
+/** Older saved outcomes lack condition keys but their recorded cook streak is still useful. */
 export function shouldBackoffCooking(last: LastOutcome | undefined): boolean {
-  if (!last || last.success) return false;
-  if (!isCookTask(last.task, last.action)) return false;
-  if (!last.code || !COOK_FAILURE_CODES.has(last.code)) return false;
-  return last.streak >= FAILURE_BACKOFF_STREAK;
+  return Boolean(last && !last.success && (last.task === "smelt_item" || last.action === "smeltItem") &&
+    last.code && !["CANCELLED", "INTERRUPTED", "CURFEW_STOP", "NOT_SLEEP_TIME"].includes(last.code) &&
+    last.streak >= FAILURE_BACKOFF_STREAK);
 }
 
 export type CookingFailure = {

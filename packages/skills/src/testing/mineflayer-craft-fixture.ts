@@ -85,7 +85,7 @@ export function buildPrismarineRecipe(source: EnumRecipe): PrismarineRecipe {
 
 type Cell = string; // block name
 type FixtureItem = { name: string; type: number; count: number; slot: number; metadata: null };
-export type DroppedItem = { id: number; name: string; position: Vec3; item: { name: string; count: number } };
+export type DroppedItem = { preyId?: number; id: number; name: string; position: Vec3; item: { name: string; count: number } };
 
 export type SharedCraftWorld = {
   blocks: Map<string, Cell>;
@@ -221,9 +221,9 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     return undefined;
   };
 
-  function spawnDrop(name: string, count: number, position: Vec3) {
+  function spawnDrop(name: string, count: number, position: Vec3, preyId?: number) {
     const id = shared.nextEntityId++;
-    const entry: DroppedItem = { id, name: "item", position, item: { name, count } };
+    const entry = { preyId, id, name: "item", position, item: { name, count } };
     dropped.push(entry);
     shared.entities[String(id)] = {
       id, name: "item", type: "other", objectType: "Item", position,
@@ -390,8 +390,9 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     },
   };
 
-  function pickupNearby(): void {
+  function pickupNearby(onlyId?: number): void {
     for (const entry of [...dropped]) {
+      if (onlyId !== undefined && entry.id !== onlyId) continue;
       const dx = entry.position.x - bot.entity.position.x;
       const dz = entry.position.z - bot.entity.position.z;
       const dy = entry.position.y - bot.entity.position.y;
@@ -405,6 +406,16 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       delete bot.entities[String(entry.id)];
     }
   }
+
+  const collectHuntDrop: NonNullable<SkillContext["body"]["collectHuntDrop"]> = async (request) => {
+    if (request.signal?.aborted || !request.isActionCurrent()) return 0;
+    const drop = dropped.find((entry) => entry.preyId === request.preyId &&
+      entry.item.name === request.item && !request.previousEntityIds.has(entry.id));
+    if (!drop) return 0;
+    const before = drop.item.count;
+    pickupNearby(drop.id);
+    return before - drop.item.count;
+  };
 
   function moveWithin(target: { x: number; y: number; z: number }, range: number): { x: number; y: number; z: number } {
     const pos = bot.entity.position;
@@ -457,6 +468,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     dropped,
     items,
     spawnDrop,
+    collectHuntDrop,
     pickupNearby,
     addItem,
     removeItem,

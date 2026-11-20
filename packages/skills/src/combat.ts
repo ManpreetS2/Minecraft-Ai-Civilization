@@ -1,8 +1,7 @@
 import { fail, ok, HOSTILE_MOB_NAMES, classifyEntityPresence, entityGoneMessage, type ActionResult } from "@civ/shared";
 import type { SkillContext } from "./context.js";
 import { flee, moveTo } from "./movement.js";
-import { pickupDroppedItem } from "./inventory-service.js";
-import { equipItem } from "./inventory-service.js";
+import { countItem, equipItem, pickupDroppedItem } from "./inventory-service.js";
 import { cancelledResult, waitForSignal } from "./window-open.js";
 
 const WEAPONS = [
@@ -248,7 +247,10 @@ export async function huntAnimal(
   if (!target?.position) {
     return fail("ENTITY_NOT_FOUND", `No ${type} nearby`, Date.now() - started, true);
   }
-  const beforeFood = ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  const item = HUNT_FOOD_DROPS[type][0]!;
+  const beforeFood = countItem(ctx, item);
+  let attacked = false;
+  let previousEntityIds: Set<number> | undefined;
   await equipWeapon(ctx);
   ctx.body.trackEntity(target, "hunt");
   const deadline = Date.now() + (ctx.timeoutMs ?? 16_000);
@@ -274,11 +276,13 @@ export async function huntAnimal(
     }
     try {
       await ctx.bot.lookAt(pos.offset(0, 0.6, 0), true);
+      previousEntityIds ??= new Set(Object.keys(ctx.bot.entities).map(Number));
       if (!huntActionCurrent(ctx)) {
         ctx.body.clearTrackedEntity();
         return cancelledResult(started, "hunt cancelled before the next attack");
       }
       ctx.bot.attack(live);
+      attacked = true;
     } catch (error) {
       const gone = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target);
       if (gone !== "PRESENT") break;
@@ -297,23 +301,18 @@ export async function huntAnimal(
   if (!huntActionCurrent(ctx)) {
     return cancelledResult(started, "hunt cancelled before collecting drops");
   }
-  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  // The stock transport does not provide reliable animal-to-drop provenance.
+  // A name match, proximity, or inventory delta alone cannot justify taking loot.
+  if (!attacked || !previousEntityIds || !ctx.body.collectHuntDrop) {
+    return fail("FOOD_NOT_ACQUIRED", "No verified drop provenance for this hunt", Date.now() - started, true);
+  }
+  const observed = await ctx.body.collectHuntDrop({ preyId: target.id, item, previousEntityIds, signal: ctx.signal, isActionCurrent: () => huntActionCurrent(ctx) });
   if (!huntActionCurrent(ctx)) {
-    return cancelledResult(started, "hunt cancelled before collecting drops");
+    return cancelledResult(started, "hunt cancelled while collecting the attributed drop");
   }
-  // Prefer the animal's food drop; fall back to any nearby drop so legacy pickups still occur,
-  // while finalizeHuntFoodGather refuses to credit unrelated food as hunt acquisition.
-  const expectedFood = HUNT_FOOD_DROPS[type][0];
-  let picked = expectedFood
-    ? await pickupDroppedItem(ctx, expectedFood, 10)
-    : await pickupDroppedItem(ctx, undefined, 10);
-  if (!picked.success) {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    if (!huntActionCurrent(ctx)) {
-      return cancelledResult(started, "hunt cancelled before collecting drops");
-    }
-    picked = await pickupDroppedItem(ctx, undefined, 12);
+  const collected = Math.min(observed, countItem(ctx, item) - beforeFood);
+  if (!Number.isSafeInteger(collected) || collected <= 0) {
+    return fail("FOOD_NOT_ACQUIRED", "No attributed food drop entered inventory", Date.now() - started, true);
   }
-  const afterFood = ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
-  return ok({ target: type, collected: Math.max(0, afterFood - beforeFood), killed: true }, Date.now() - started);
+  return ok({ target: type, collected, killed: true }, Date.now() - started);
 }

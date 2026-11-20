@@ -4,7 +4,16 @@ import type { EventBus } from "@civ/shared";
 import type { ItemReservationBook } from "./inventory-reservations.js";
 
 export type SkillContext = {
-  body: MinecraftBody;
+  body: MinecraftBody & {
+    /** Trusted body capability. Collect only independently attributed drops from this attack. */
+    collectHuntDrop?: (request: {
+      preyId: number;
+      item: string;
+      previousEntityIds: ReadonlySet<number>;
+      isActionCurrent: () => boolean;
+      signal?: AbortSignal;
+    }) => Promise<number>;
+  };
   bot: Bot;
   signal?: AbortSignal;
   /** Executor generation ownership; observations may outlive this permission. */

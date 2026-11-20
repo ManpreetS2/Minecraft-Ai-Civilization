@@ -27,7 +27,6 @@ import {
   flee,
   harvestCrop,
   huntAnimal,
-  HUNT_FOOD_DROPS,
   mineBlock,
   mineKnownOre,
   fishAtShore,
@@ -150,11 +149,12 @@ import {
   forgetWorkstation,
   knownChest,
   knownCraftingTable,
+  knownScopedFurnaces,
+  sameBlock,
   rememberWorkstation,
   verifyWorkstation,
 } from "./workstations.js";
 
-const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 type HuntableAnimal = "cow" | "pig" | "chicken" | "sheep";
 const HUNTABLE_ANIMALS: ReadonlySet<string> = new Set(["cow", "pig", "chicken", "sheep"]);
 
@@ -178,38 +178,32 @@ function asHuntableAnimal(name: string | undefined): HuntableAnimal | undefined 
   return HUNTABLE_ANIMALS.has(lower) ? (lower as HuntableAnimal) : undefined;
 }
 
-function countNamedItems(ctx: SkillContext, names: readonly string[]): number {
-  const wanted = new Set(names);
-  return ctx.bot.inventory.items().reduce((sum, item) => (wanted.has(item.name) ? sum + item.count : sum), 0);
-}
-
-/**
- * Hunt success requires an increase in that animal's food product, not pickup of unrelated dropped food (B4).
- */
 function finalizeHuntFoodGather(
   ctx: SkillContext,
   prey: HuntableAnimal,
-  productBefore: number,
-  attempt: ActionResult,
+  attempt: Awaited<ReturnType<typeof huntAnimal>>,
 ): ActionResult {
-  const productAfter = countNamedItems(ctx, HUNT_FOOD_DROPS[prey]);
-  const productGained = productAfter - productBefore;
-  if (productGained > 0) {
-    const data: FoodGatherSuccess = {
-      acquired: true,
-      foodGained: productGained,
-      foodCount: countInventoryFood(ctx),
-      source: `hunt:${prey}`,
-    };
-    return { success: true, data, durationMs: attempt.durationMs };
-  }
   if (!attempt.success) return attempt;
-  return fail(
-    "FOOD_NOT_ACQUIRED",
-    `Hunt of ${prey} completed but no ${HUNT_FOOD_DROPS[prey].join("/")} was acquired — refusing to credit unrelated drops`,
-    attempt.durationMs,
-    true,
-  );
+  return ok({
+    acquired: true,
+    foodGained: attempt.data.collected,
+    foodCount: countInventoryFood(ctx),
+    source: `hunt:${prey}`,
+  } satisfies FoodGatherSuccess, attempt.durationMs);
+}
+
+/** Legacy homes have anchors, not a surveyed perimeter. Community furnaces require an asset grant. */
+function mayUseFurnace(ctx: SkillContext, store: CivilizationStore, position: Vec3): boolean {
+  if (store.hasCommunities()) return knownScopedFurnaces(ctx, store).some((cell) => sameBlock(cell, position));
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "") ?? "overworld";
+  for (const citizen of store.getCitizens()) {
+    const home = store.getCitizenHome(citizen.id);
+    if (!home || home.status === "left" || home.dimension !== dimension ||
+      (ctx.citizenId && home.members.includes(ctx.citizenId))) continue;
+    const anchors = [home.origin, home.entrance, home.bed, home.personalChest, home.householdChest];
+    if (anchors.some((anchor) => anchor && sameBlock(anchor, position))) return false;
+  }
+  return true;
 }
 
 function claimedBed(store: CivilizationStore, citizenId: string | undefined): Vec3 | undefined {
@@ -292,6 +286,9 @@ function abandonedObservation(ctx: SkillContext, events: EventBus, action: strin
     kind: "AbandonedActionObservation", action, reconciliation: "PENDING",
     observedResult: result, authoritativeStorageUpdated: false,
   }, ctx.citizenId));
+  if (action === "smeltItem" && !result.success && result.details) {
+    return fail("CANCELLED", result.error, result.durationMs, false, result.details);
+  }
   return fail("CANCELLED", "Action ownership ended; observed effects require reconciliation", result.durationMs, false);
 }
 export async function executePlan(
@@ -648,9 +645,9 @@ async function executeOwnedPlan(
           );
           break;
         }
-        const productBefore = countNamedItems(ctx, HUNT_FOOD_DROPS[requested]);
+
         const hunted = await huntAnimal(ctx, requested);
-        result = finalizeHuntFoodGather(ctx, requested, productBefore, hunted);
+        result = finalizeHuntFoodGather(ctx, requested, hunted);
         break;
       }
       const prey = asHuntableAnimal(
@@ -665,9 +662,9 @@ async function executeOwnedPlan(
         );
         break;
       }
-      const productBefore = countNamedItems(ctx, HUNT_FOOD_DROPS[prey]);
+
       const hunted = await huntAnimal(ctx, prey);
-      result = finalizeHuntFoodGather(ctx, prey, productBefore, hunted);
+      result = finalizeHuntFoodGather(ctx, prey, hunted);
       break;
     }
     case "smeltItem": {
@@ -706,7 +703,16 @@ async function executeOwnedPlan(
         );
         break;
       }
-      result = await smeltItem(ctx, inputName, outputName, count, plan.target);
+      const target = plan.target ?? (store.hasCommunities() ? knownScopedFurnaces(ctx, store)[0] : undefined);
+      if (store.hasCommunities() && !target) {
+        result = fail("ACCESS_DENIED", "No authorized furnace for this citizen", 0, false);
+        break;
+      }
+      result = await smeltItem(ctx, inputName, outputName, count, target, (position) => mayUseFurnace(ctx, store, position));
+      if (!result.success && result.code === "WORKSTATION_UNAVAILABLE" && result.details?.staleFurnace &&
+        !store.hasCommunities() && executionIsCurrent(ctx)) {
+        forgetWorkstation(store, "furnace", result.details.staleFurnace as Vec3);
+      }
       if (
         result.success &&
         result.data &&
@@ -1129,18 +1135,11 @@ async function gatherFood(ctx: SkillContext, store: CivilizationStore, events: E
     return finalizeFoodGather(ctx, foodBefore, mined, "leaves");
   }
 
-  const animal = ctx.body.nearbyEntities(20).find((e) => FOOD_MOBS.has(e.name.toLowerCase()));
-  if (animal) {
-    const prey = asHuntableAnimal(animal.name);
-    if (prey) {
-      const productBefore = countNamedItems(ctx, HUNT_FOOD_DROPS[prey]);
-      const hunted = await huntAnimal(ctx, prey);
-      return finalizeHuntFoodGather(ctx, prey, productBefore, hunted);
-    }
-    // Mooshroom (or other food-mob without huntAnimal support): keep prior attack path.
-    const attacked = await attack(ctx, animal.id);
-    if (attacked.success) await collectItem(ctx, undefined, 10);
-    return finalizeFoodGather(ctx, foodBefore, attacked, animal.name);
+  const prey = asHuntableAnimal(
+    ctx.body.nearbyEntities(20).find((entity) => asHuntableAnimal(entity.name))?.name,
+  );
+  if (prey) {
+    return finalizeHuntFoodGather(ctx, prey, await huntAnimal(ctx, prey));
   }
 
   const wheat = ctx.bot.inventory.items().filter((i) => i.name === "wheat").reduce((s, i) => s + i.count, 0);
