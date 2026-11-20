@@ -826,6 +826,7 @@ async function ensureAndBuild(
   events: EventBus,
   runtime: SettlementRuntime,
 ): Promise<ActionResult> {
+  const needsNewProject = !runtime.project || runtime.project.status === "FAILED";
   if (store.hasCommunities()) {
     const prior = runtime.project;
     if (!ctx.citizenId || (prior && (
@@ -852,7 +853,7 @@ async function ensureAndBuild(
   if ((store.hasCommunities() || settlement.shelterComplete) && runtime.project?.status === "COMPLETED") {
     return seekSafety(ctx, store);
   }
-  if (!runtime.project || runtime.project.status === "FAILED") {
+  if (needsNewProject) {
     const created = runtime.ensureShelterProject();
     emitProjectCreated(events, created, ctx.citizenId);
     runtime.reservations.reserve(ctx.citizenId ?? "settlement", "construction", "oak_planks", 40, 10 * 60_000);

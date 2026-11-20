@@ -718,7 +718,7 @@ export class AgentManager {
       workRole,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
-      projectStatus: ownedProject?.status,
+      projectStatus: scoped && ownedProject?.type !== "STARTER_SHELTER" ? undefined : ownedProject?.status,
       constructionProject: ownedProject,
       lastOutcome: citizen.lastOutcome,
       home: claimedHome
