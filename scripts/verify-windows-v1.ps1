@@ -1,0 +1,200 @@
+#Requires -Version 7.4
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [ValidatePattern('^[0-9a-f]{40}$')]
+    [string] $ExpectedSha,
+    [switch] $FullWorkspace,
+    [switch] $EvidenceBundles
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+if (-not $IsWindows) {
+    [Console]::Error.WriteLine('Native Windows is required. Offline Windows checks: NOT_RUN.')
+    exit 2
+}
+
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$temp = [IO.Path]::GetTempPath()
+foreach ($path in @($root, $temp)) {
+    if ($path -notmatch '^[A-Za-z]:\\') { throw "Use a local NTFS drive for $path" }
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path))
+    if ($drive.DriveType -notin @([IO.DriveType]::Fixed, [IO.DriveType]::Removable) -or $drive.DriveFormat -ne 'NTFS') {
+        throw "Local NTFS is required for the checkout and temporary fixtures: $path"
+    }
+}
+
+$runId = [guid]::NewGuid().ToString('N').Substring(0, 12)
+$evidence = Join-Path $temp "civ-v1-win-$runId"
+New-Item -ItemType Directory -Path $evidence | Out-Null
+$steps = [System.Collections.Generic.List[object]]::new()
+$report = [ordered]@{
+    expectedSha = $ExpectedSha
+    windowsVersion = [Environment]::OSVersion.VersionString
+    osArchitecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    powershell = $PSVersionTable.PSVersion.ToString()
+    mode = 'offline_simulated'
+    physicalMinecraft = 'NOT_PROVEN'
+    appContainer = 'NOT_RUN'
+    shortNameCoverage = 'NOT_PROVEN_BY_THIS_RUNNER'
+    status = 'INCOMPLETE'
+    steps = $steps
+}
+$savedEnvironment = @{}
+
+function Set-RunEnvironment([string] $Name, [AllowNull()] $Value) {
+    if (-not $savedEnvironment.ContainsKey($Name)) {
+        $savedEnvironment[$Name] = [Environment]::GetEnvironmentVariable($Name, 'Process')
+    }
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+}
+
+function Invoke-LoggedStep([string] $Name, [string] $Program, [string[]] $Arguments) {
+    $logName = "$Name.log"
+    Write-Host "Running $Name"
+    & $Program @Arguments 2>&1 | Tee-Object -LiteralPath (Join-Path $evidence $logName) | Out-Host
+    $code = $LASTEXITCODE
+    $steps.Add([ordered]@{ name = $Name; command = @($Program) + $Arguments; exitCode = $code; log = $logName })
+    if ($code -ne 0) { throw "$Name exited $code. See $logName." }
+}
+
+function Invoke-Vitest([string] $Name, [string[]] $Selection) {
+    $jsonName = "$Name.vitest.json"
+    $reportPath = Join-Path $evidence $jsonName
+    $arguments = @('exec', 'vitest', 'run') + $Selection + @(
+        '--maxWorkers=2', '--testTimeout=60000', '--hookTimeout=60000',
+        '--reporter=default', '--reporter=json', "--outputFile.json=$reportPath"
+    )
+    Invoke-LoggedStep $Name $pnpm $arguments
+    $counts = Get-Content -Raw -LiteralPath $reportPath | ConvertFrom-Json
+    if ($counts.numPassedTests -lt 1 -or $counts.numFailedTests -ne 0) {
+        throw "$Name did not report a nonempty successful test run."
+    }
+    $steps[$steps.Count - 1].testReport = $jsonName
+    $steps[$steps.Count - 1].passed = $counts.numPassedTests
+    $steps[$steps.Count - 1].skipped = $counts.numPendingTests + $counts.numTodoTests
+}
+
+$exitCode = 1
+Push-Location $root
+try {
+    Get-ChildItem Env: | Where-Object {
+        $_.Name -match '^(OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_API_KEY$|KEY_|CIV_APPROVE_|GIT_|NODE_OPTIONS$|SIM_CITIZEN_COUNT$)'
+    } | ForEach-Object { Set-RunEnvironment $_.Name $null }
+    Set-RunEnvironment 'LLM_PROVIDER' 'none'
+    Set-RunEnvironment 'CLOUD_LLM_ENABLED' 'false'
+    Set-RunEnvironment 'AUTO_START_PAPER' 'false'
+
+    $git = (Get-Command git.exe -CommandType Application).Source
+    $node = (Get-Command node.exe -CommandType Application).Source
+    $pnpm = (Get-Command pnpm.cmd -CommandType Application).Source
+    $head = & $git rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSha) {
+        throw "Checkout HEAD must equal the exact published source $ExpectedSha. Actual: $head"
+    }
+    $report.sourceSha = $head
+    $dirty = & $git status --porcelain --untracked-files=normal
+    if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Use a clean disposable checkout of the requested SHA.' }
+    foreach ($file in @('.env', 'apps/orchestrator/.env')) {
+        if (Test-Path -LiteralPath $file) { throw "Use a disposable checkout without $file." }
+    }
+
+    $nodeInfo = & $node -p 'JSON.stringify({platform:process.platform,arch:process.arch,node:process.version,abi:process.versions.modules})'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not query the Node executable.' }
+    $report.node = $nodeInfo | ConvertFrom-Json
+    if ($report.node.platform -ne 'win32' -or $report.node.node -ne 'v22.17.1') {
+        throw 'Use native Windows Node 22.17.1, matching the repository CI.'
+    }
+    $report.pnpm = & $pnpm --version
+    if ($LASTEXITCODE -ne 0 -or $report.pnpm -ne '10.16.0') {
+        throw 'Use pnpm 10.16.0, matching Offline Acceptance Verification.'
+    }
+
+    Invoke-LoggedStep 'install' $pnpm @('install', '--frozen-lockfile')
+    Invoke-LoggedStep 'native-sqlite' $pnpm @(
+        '--filter', '@civ/agent-core', 'exec', 'node', '-e',
+        "const Database = require('better-sqlite3'); const db = new Database(':memory:'); console.log(db.prepare('select sqlite_version() as version').get()); db.close()"
+    )
+
+    Invoke-Vitest 'filesystem-and-launch-refusal' @(
+        'apps/orchestrator/src/construction-path-isolation.test.ts',
+        'apps/orchestrator/src/construction-experiment-guard.test.ts',
+        'apps/orchestrator/src/construction-live-boundaries.test.ts',
+        'apps/orchestrator/src/off13-qa39-regressions.test.ts',
+        'apps/orchestrator/src/runtime-sqlite-launch.test.ts'
+    )
+    Invoke-Vitest 'offline-runtime-and-authorization' @(
+        'v1-demo-entrypoint', 'v1-offline-demo', 'independent-offline-runtime',
+        'planner-food-backoff', 'approval-journal', 'owner-stop-recovery', 'provider-durable-revocation'
+    )
+    Invoke-Vitest 'v1-suites' @('--config', 'tools/vitest.config.ts')
+    Invoke-Vitest 'food-security' @('--config', 'qa/c1-r17-food/vitest.config.ts')
+    Invoke-Vitest 'action-audit' @('--config', 'qa/action-audit/vitest.config.ts')
+    Invoke-LoggedStep 'action-audit-types' $pnpm @('exec', 'tsc', '-p', 'qa/action-audit/tsconfig.json')
+
+    $rosters = [ordered]@{ one_citizen = 'gpt'; one_v_one = 'claude,gpt'; two_v_two = 'claude,claude,gpt,gpt' }
+    foreach ($mode in $rosters.Keys) {
+        Invoke-LoggedStep "demo-$mode" $pnpm @('--filter', '@civ/orchestrator', 'v1:demo', '--', '--mode', $mode)
+        $output = Get-Content -Raw -LiteralPath (Join-Path $evidence "demo-$mode.log")
+        $start = $output.IndexOf("`n{")
+        if ($start -lt 0) { throw "Missing JSON receipt for $mode." }
+        $receipt = $output.Substring($start + 1) | ConvertFrom-Json
+        $families = ($receipt.citizens.family | Sort-Object) -join ','
+        if ($receipt.mode -ne $mode -or $receipt.environment -ne 'offline_simulated' -or
+            $receipt.physicalMinecraft -ne 'NOT_PROVEN' -or $null -eq $receipt.actualPaidRequests -or
+            $receipt.actualPaidRequests -ne 0 -or $families -ne $rosters[$mode]) {
+            throw "Unexpected roster, receipt label or paid request count for $mode."
+        }
+        $uniqueIds = @($receipt.citizens.citizenId | Sort-Object -Unique)
+        $uniqueNames = @($receipt.citizens.username | Sort-Object -Unique)
+        if ($uniqueIds.Count -ne $receipt.citizens.Count -or $uniqueNames.Count -ne $receipt.citizens.Count) {
+            throw "Repeated citizen identity or username in $mode."
+        }
+        foreach ($citizen in $receipt.citizens) {
+            if ($null -eq $citizen.initial.inventoryCount -or $citizen.initial.inventoryCount -ne 0 -or
+                $citizen.berryPickupEvents -lt 1 -or $citizen.hunger -le $citizen.initial.hunger -or
+                $citizen.scriptedRequests -lt 1) {
+                throw "Missing observed food, hunger or mock-provider evidence for $mode."
+            }
+        }
+        $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $evidence "demo-$mode.json") -Encoding utf8
+    }
+
+    Invoke-LoggedStep 'typecheck' $pnpm @('typecheck')
+    Invoke-LoggedStep 'typecheck-tools' $pnpm @('typecheck:tools')
+    Invoke-LoggedStep 'lint' $pnpm @('lint')
+
+    if ($EvidenceBundles) {
+        $bundleRoot = "artifacts/v1/windows-$runId"
+        Invoke-LoggedStep 'bundle-2' $pnpm @('v1:offline', '2', "$bundleRoot/scenario-2")
+        Invoke-LoggedStep 'bundle-4' $pnpm @('v1:offline', '4', "$bundleRoot/scenario-4")
+        Invoke-LoggedStep 'verify-bundles' $pnpm @(
+            'exec', 'tsx', 'tools/ci/verify-offline-acceptance.ts',
+            '--scenario2', "$bundleRoot/scenario-2", '--scenario4', "$bundleRoot/scenario-4",
+            '--sha', $head, '--output', $bundleRoot
+        )
+        $report.bundleDirectory = $bundleRoot
+    }
+    if ($FullWorkspace) {
+        Invoke-Vitest 'full-workspace' @()
+    }
+
+    $report.status = if (@($steps | Where-Object { $_.skipped -gt 0 }).Count) {
+        'OFFLINE_CHECKS_COMPLETED_WITH_SKIPS'
+    } else { 'OFFLINE_CHECKS_COMPLETED' }
+    $exitCode = 0
+} catch {
+    $report.status = 'FAILED_OR_BLOCKED'
+    $report.failure = $_.Exception.Message
+    [Console]::Error.WriteLine($report.failure)
+} finally {
+    $report.exitCode = $exitCode
+    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $evidence 'summary.json') -Encoding utf8
+    Write-Host "Evidence: $evidence"
+    foreach ($name in $savedEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process')
+    }
+    Pop-Location
+}
+exit $exitCode
