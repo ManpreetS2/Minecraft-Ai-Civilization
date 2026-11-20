@@ -1,0 +1,18 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-v1-autonomous-shelter
+
+(node:56261) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/planner.test.ts (49 tests) 386ms
+(node:56670) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-production-path.test.ts (15 tests) 504ms
+(node:56781) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/build-structure.test.ts (3 tests) 45ms
+
+ Test Files  3 passed (3)
+      Tests  67 passed (67)
+   Start at  19:40:31
+   Duration  14.37s (transform 3.71s, setup 386ms, collect 8.83s, tests 934ms, environment 1ms, prepare 860ms)
+

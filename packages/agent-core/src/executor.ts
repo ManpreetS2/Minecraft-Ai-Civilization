@@ -563,9 +563,14 @@ async function executeOwnedPlan(
     case "shareItem":
       result = await shareFoodNearby(ctx, events);
       break;
-    case "obtainItem":
-      result = await obtainItem(ctx, plan.item ?? plan.goal ?? "wooden_pickaxe");
+    case "obtainItem": {
+      const amount =
+        typeof plan.count === "number" && Number.isInteger(plan.count) && plan.count >= 1 && plan.count <= 64
+          ? plan.count
+          : 1;
+      result = await obtainItem(ctx, plan.item ?? plan.goal ?? "wooden_pickaxe", amount);
       break;
+    }
     case "mineOre": {
       if (!plan.item || !plan.target) {
         result = {

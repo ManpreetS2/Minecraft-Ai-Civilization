@@ -1,0 +1,87 @@
+{
+  "placed": 1,
+  "digs": 7,
+  "crafts": [
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "stick",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "crafting_table",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "wooden_pickaxe",
+      "crafts": 1,
+      "withTable": true
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    }
+  ],
+  "worldPlacements": 2,
+  "inventory": {
+    "oak_planks": 10,
+    "stick": 2,
+    "wooden_pickaxe": 1
+  },
+  "project": {
+    "blueprintId": "basic_shelter_v1",
+    "status": "READY_TO_BUILD",
+    "stage": "FLOOR",
+    "placed": 1,
+    "site": {
+      "x": 8,
+      "y": 64,
+      "z": 10
+    }
+  },
+  "shelterComplete": false,
+  "trace": [
+    {
+      "action": "mineBlock",
+      "success": true,
+      "placed": 0
+    },
+    {
+      "action": "obtainItem",
+      "success": true,
+      "placed": 0
+    },
+    {
+      "action": "buildShelter",
+      "success": false,
+      "code": "ITEM_NOT_FOUND",
+      "placed": 0
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "placed": 1
+    }
+  ]
+}

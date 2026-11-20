@@ -1,0 +1,6 @@
+focused shelter: 11/11 PASS
+related planner/build/construction: 67/67 PASS
+tsc agent-core: PASS
+eslint touched files: PASS
+workspace pnpm test: 2792 pass / 1 skip / 1 flake (QA88 deposit_personal 5s timeout under load)
+QA88 re-run alone: 4/4 PASS

@@ -472,8 +472,22 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     return task("settlement", "build_shelter", "buildShelter", "planner", "Assigned to the starter shelter", 0.72, "builder");
   }
 
-  if (!shelterReady && settlement.wood >= 16) {
-    return task("settlement", "build_shelter", "buildShelter", "planner", "Enough wood to start the shelter", 0.62, "builder");
+  // Personal carried wood counts for shelter start (logs credit as ×4 planks). Settlement stockpile is not required.
+  const personalWoodEquivalent =
+    count(obs, LOG_ITEMS) * 4 +
+    count(obs, ["oak_planks", "spruce_planks", "birch_planks", "jungle_planks", "acacia_planks", "dark_oak_planks"]);
+  if (!shelterReady && (settlement.wood >= 16 || personalWoodEquivalent >= 12)) {
+    return task(
+      "settlement",
+      "build_shelter",
+      "buildShelter",
+      "planner",
+      personalWoodEquivalent >= 12
+        ? "Carried wood is enough to start the basic shelter"
+        : "Enough wood to start the shelter",
+      0.62,
+      "builder",
+    );
   }
   if (!hasAny(obs, TOOL_AXES) && hasAny(obs, LOG_ITEMS)) {
     const planned = task("bootstrap", "obtain_item", "obtainItem", "planner", "Craft an axe for faster gathering", 0.6, "crafter");
