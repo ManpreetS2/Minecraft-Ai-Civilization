@@ -22,6 +22,7 @@ import {
   homeSleepBackoffReason,
   huntBackoffReason,
   shouldBackoffCooking,
+  type CookingFailure,
   shouldBackoffFoodSearch,
   shouldBackoffHomeSleepRoute,
   shouldBackoffHunting,
@@ -54,6 +55,7 @@ export type PlannedTask = {
   item?: string;
   target?: { x: number; y: number; z: number };
   count?: number;
+  cookingConditions?: string;
   blocked?: { code: string; missing: string };
   trace?: DecisionTrace;
   /** Present when an LLM proposal influenced this tick (accepted, overridden, or rejected). */
@@ -77,6 +79,7 @@ export type LastOutcome = {
   skillStatus?: string;
   collected?: number;
   unresolved?: UnresolvedBlock[];
+  cookingFailures?: CookingFailure[];
 };
 
 export type PlannerInput = {
@@ -156,8 +159,8 @@ export function planCitizen(input: PlannerInput): PlannedTask {
   }
   // Optional cook step when raw food + accepted fuel + a known furnace exist.
   // Repeated WORKSTATION_UNAVAILABLE / MISSING_FUEL / SMELT_FAILED must back off (R2).
-  if ((obs.food ?? 20) <= 14 && heldFood > 0 && !shouldBackoffCooking(input.lastOutcome)) {
-    const cook = planCookHeldRaw(obs, settlement);
+  if ((obs.food ?? 20) <= 14 && heldFood > 0) {
+    const cook = planCookHeldRaw(obs, settlement, input.lastOutcome);
     if (cook) return cook;
   }
   if ((obs.food ?? 20) <= 8 && heldFood === 0) {
@@ -1003,40 +1006,43 @@ const COOKABLE_RAW = new Map<string, string>([
   ["potato", "baked_potato"],
 ]);
 
-function knownUsableFurnace(settlement: SettlementState): Vec3 | undefined {
-  const furnace = settlement.workstations?.furnaces?.[0];
-  if (!furnace) return undefined;
-  if (![furnace.x, furnace.y, furnace.z].every((value) => Number.isFinite(value))) return undefined;
-  return { x: Math.floor(furnace.x), y: Math.floor(furnace.y), z: Math.floor(furnace.z) };
-}
+/** Cook only with observed raw food, suitable fuel and a known furnace. */
+function planCookHeldRaw(obs: BodyObservation, settlement: SettlementState, last?: LastOutcome): PlannedTask | undefined {
+  // Old saved outcomes lack condition keys. Preserve their existing one-turn backoff.
+  if (!last?.cookingFailures?.length && shouldBackoffCooking(last)) return undefined;
 
-/**
- * Prefer cooking raw food when fuel the furnace skill accepts is carried AND a furnace is already known.
- * Without a known furnace, empty-start citizens eat raw / gather / shelter instead of looping smeltItem.
- */
-function planCookHeldRaw(obs: BodyObservation, settlement: SettlementState): PlannedTask | undefined {
-  const furnace = knownUsableFurnace(settlement);
-  if (!furnace) return undefined;
-  const hasFuel = obs.inventory.some((item) => item.count > 0 && isSmeltFuelItem(item.name));
-  if (!hasFuel) return undefined;
-  const hasCooked = obs.inventory.some(
-    (item) => item.count > 0 && (item.name.startsWith("cooked_") || item.name === "baked_potato"),
-  );
-  if (hasCooked) return undefined;
-  const raw = obs.inventory.find((item) => item.count > 0 && COOKABLE_RAW.has(item.name));
+  const counts = new Map<string, number>();
+  for (const { name, count } of obs.inventory) {
+    if (count > 0) counts.set(name, (counts.get(name) ?? 0) + count);
+  }
+  const items = [...counts].sort(([a], [b]) => a.localeCompare(b));
+  const fuel = items.filter(([name]) => isSmeltFuelItem(name));
+  if (!fuel.length) return undefined;
+  if ([...counts.keys()].some((name) => name.startsWith("cooked_") || name === "baked_potato")) return undefined;
+  const raw = items.find(([name]) => COOKABLE_RAW.has(name));
   if (!raw) return undefined;
-  const planned = task(
-    "survive",
-    "smelt_item",
-    "smeltItem",
-    "reflex",
-    `Held ${raw.name} and fuel with a known furnace — cook before hunger becomes critical`,
-    0.88,
-    "gatherer",
-  );
-  planned.item = raw.name;
-  planned.target = furnace;
-  return planned;
+
+  const now = Date.now();
+  for (const furnace of settlement.workstations?.furnaces ?? []) {
+    if (![furnace.x, furnace.y, furnace.z].every(Number.isFinite)) continue;
+    const target = { x: Math.floor(furnace.x), y: Math.floor(furnace.y), z: Math.floor(furnace.z) };
+    const conditions = JSON.stringify([obs.dimension, target.x, target.y, target.z, raw, fuel]);
+    if (last?.cookingFailures?.some((failure) => failure.conditions === conditions && failure.retryAfter > now)) continue;
+    const planned = task(
+      "survive",
+      "smelt_item",
+      "smeltItem",
+      "reflex",
+      `Held ${raw[0]} and fuel with a known furnace — cook before hunger becomes critical`,
+      0.88,
+      "gatherer",
+    );
+    planned.item = raw[0];
+    planned.target = target;
+    planned.cookingConditions = conditions;
+    return planned;
+  }
+  return undefined;
 }
 
 export function assignSettlementNeeds(

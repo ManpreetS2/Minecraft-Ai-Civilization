@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
-import type { BodyObservation, SettlementState } from "@civ/shared";
-import { planCitizen } from "./planner.js";
+import { describe, expect, it, vi } from "vitest";
+import { fail, ok, type BodyObservation, type SettlementState } from "@civ/shared";
+import { planCitizen, type LastOutcome } from "./planner.js";
+import { lastOutcomeFrom } from "./task-recovery.js";
 
 const emptySettlement = (): SettlementState => ({
   id: "settlement_first",
@@ -161,4 +162,63 @@ describe("planner food-search backoff (Day 2)", () => {
     });
     expect(planned.action).not.toBe("smeltItem");
   });
+});
+
+it("keeps cooking backed off after successful observations with unchanged inputs", () => {
+  const input = {
+    citizenId: "citizen_atlas",
+    observation: obs({ food: 10, inventory: [{ name: "beef", count: 1 }, { name: "coal", count: 1 }] }),
+    settlement: {
+      ...emptySettlement(),
+      needs: [],
+      workstations: { craftingTables: [], chests: [], furnaces: [{ x: 3, y: 64, z: 3 }] },
+    } satisfies SettlementState,
+    assignedNeeds: [],
+  };
+  let lastOutcome: LastOutcome | undefined;
+  const actions: string[] = [];
+  for (let tick = 0; tick < 7; tick++) {
+    const plan = planCitizen({ ...input, lastOutcome });
+    actions.push(plan.action);
+    const result = plan.action === "smeltItem" ? fail("SMELT_FAILED", "no output", 0, true) : ok({}, 0);
+    lastOutcome = lastOutcomeFrom(plan, result, lastOutcome);
+  }
+  expect(actions.slice(0, 4)).toEqual(["smeltItem", "smeltItem", "smeltItem", "observeNearby"]);
+  expect(actions.slice(4)).not.toContain("smeltItem");
+
+  // The failure survives the same serialization used by the per-citizen outcome store.
+  const savedOutcome = JSON.parse(JSON.stringify(lastOutcome)) as LastOutcome;
+  const otherFurnace = { x: 6, y: 64, z: 3 };
+  expect(planCitizen({
+    ...input, lastOutcome: savedOutcome,
+    settlement: {
+      ...input.settlement,
+      workstations: {
+        ...input.settlement.workstations,
+        furnaces: [...input.settlement.workstations.furnaces, otherFurnace],
+      },
+    },
+  })).toMatchObject({ action: "smeltItem", target: otherFurnace });
+
+  const withInventory = (inventory: BodyObservation["inventory"]) => planCitizen({
+    ...input, lastOutcome: savedOutcome, observation: { ...input.observation, inventory },
+  });
+  expect(withInventory([{ name: "coal", count: 1 }, { name: "beef", count: 1 }, { name: "cobblestone", count: 1 }]).action).not.toBe("smeltItem");
+  expect(withInventory([{ name: "coal", count: 2 }, { name: "beef", count: 1 }]).action).toBe("smeltItem");
+  expect(withInventory([{ name: "coal", count: 1 }, { name: "cod", count: 1 }]).action).toBe("smeltItem");
+
+  // A second citizen has its own outcome, so it can use the same furnace independently.
+  expect(planCitizen({ ...input, citizenId: "citizen_maya" }).action).toBe("smeltItem");
+
+  const now = vi.spyOn(Date, "now").mockReturnValue(savedOutcome.cookingFailures![0]!.retryAfter);
+  try {
+    const retry = planCitizen({ ...input, lastOutcome: savedOutcome });
+    expect(retry.action).toBe("smeltItem");
+    const cancelled = lastOutcomeFrom(retry, fail("CANCELLED", "owner stopped", 0, false), savedOutcome);
+    expect(cancelled.cookingFailures).toEqual(savedOutcome.cookingFailures);
+    const cooked = lastOutcomeFrom(retry, ok({ produced: 1 }, 0), savedOutcome);
+    expect(cooked.cookingFailures).toBeUndefined();
+  } finally {
+    now.mockRestore();
+  }
 });

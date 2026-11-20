@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { SkillContext } from "@civ/skills";
 import { CivilizationStore } from "./store.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { knownChest, knownCraftingTable, rememberWorkstation, forgetWorkstation } from "./workstations.js";
+import { knownChest, knownCraftingTable, knownScopedFurnaces, rememberWorkstation, forgetWorkstation } from "./workstations.js";
 const stores: CivilizationStore[] = [];
 const dirs: string[] = [];
 afterEach(() => { for (const s of stores.splice(0)) if (s.isOpen()) s.close(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -19,7 +19,7 @@ function setup(path = ":memory:") {
   return s;
 }
 function context(id?: string, name = "crafting_table", dimension: string | null = "overworld") {
-  const blockAt = vi.fn(() => ({ name }));
+  const blockAt = vi.fn((_position: { x: number }) => ({ name }));
   return { ctx: { citizenId: id, bot: { game: { dimension: dimension ?? undefined }, blockAt } } as unknown as SkillContext, blockAt };
 }
 describe("community workstation metadata is perspective-limited", () => {
@@ -47,6 +47,27 @@ describe("community workstation metadata is perspective-limited", () => {
     expect(knownCraftingTable(context("citizen_atlas", "crafting_table", "the_nether").ctx, s)).toBeUndefined();
     expect(knownCraftingTable(context("citizen_atlas", "crafting_table", null).ctx, s)).toBeUndefined();
     expect(owner.accessibleAssets()).toHaveLength(1); // A read is not an ownership deletion.
+  });
+  it("returns alternate furnaces only when verified and accessible in the current dimension", () => {
+    const s = setup();
+    const north = communityPhysicalState(s).forCitizen("citizen_atlas");
+    const south = communityPhysicalState(s).forCitizen("citizen_theo");
+    const alternate = { ...pos, x: 16 };
+    const foreign = { ...pos, x: 18 };
+    const otherDimension = { ...pos, x: 20 };
+    const missing = { ...pos, x: 22 };
+    north.registerAsset("furnace", "overworld", pos);
+    north.registerAsset("furnace", "overworld", alternate);
+    north.registerAsset("furnace", "the_nether", otherDimension);
+    north.registerAsset("furnace", "overworld", missing);
+    south.registerAsset("furnace", "overworld", foreign);
+    const atlas = context("citizen_atlas", "furnace");
+    atlas.blockAt.mockImplementation((position?: { x: number }) => ({ name: position?.x === missing.x ? "air" : "furnace" }));
+    expect(knownScopedFurnaces(atlas.ctx, s)).toEqual(expect.arrayContaining([pos, alternate]));
+    expect(knownScopedFurnaces(atlas.ctx, s)).toHaveLength(2);
+    expect(knownScopedFurnaces(context("citizen_maya", "furnace").ctx, s)).toEqual([]);
+    north.grantAsset(physicalBlockKey("overworld", alternate), "citizen_maya");
+    expect(knownScopedFurnaces(context("citizen_maya", "furnace").ctx, s)).toEqual([alternate]);
   });
   it("returns only personally owned or explicitly granted chests", () => {
     const s = setup(); const owner = communityPhysicalState(s).forCitizen("citizen_atlas");

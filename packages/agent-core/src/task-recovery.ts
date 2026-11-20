@@ -1,3 +1,4 @@
+import { nextCookingFailures } from "./failure-backoff.js";
 import { classifySkill, type SkillStatus } from "@civ/skills";
 import { fail, ok, type ActionResult } from "@civ/shared";
 import { isTestControlIdentity } from "./available-homes.js";
@@ -180,6 +181,7 @@ export function lastOutcomeFrom(plan: PlannedTask, result: ActionResult, previou
     skillStatus: classified,
     collected: collectedCount(result),
     unresolved: mergeUnresolved(previous?.unresolved, plan, result, complete),
+    cookingFailures: nextCookingFailures(plan, complete, code, previous),
   };
 }
 

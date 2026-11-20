@@ -1,4 +1,4 @@
-import type { LastOutcome } from "./planner.js";
+import type { LastOutcome, PlannedTask } from "./planner.js";
 
 /** Matches task-recovery RETRYABLE_FAILURE_LIMIT without requiring that WIP module at commit time. */
 export const FAILURE_BACKOFF_STREAK = 3;
@@ -73,7 +73,7 @@ export function homeSleepBackoffReason(last: LastOutcome): string {
 }
 
 /** Cook failures that must not re-select smeltItem every tick (empty-start has no furnace yet). */
-export const COOK_FAILURE_CODES = new Set(["WORKSTATION_UNAVAILABLE", "MISSING_FUEL", "SMELT_FAILED"]);
+export const COOK_FAILURE_CODES = new Set(["WORKSTATION_UNAVAILABLE", "MISSING_FUEL", "SMELT_FAILED", "MISSING_INGREDIENT", "VERIFY_FAILED", "TIMEOUT"]);
 
 export function isCookTask(task?: string, action?: string): boolean {
   return task === "smelt_item" || action === "smeltItem";
@@ -90,8 +90,28 @@ export function shouldBackoffCooking(last: LastOutcome | undefined): boolean {
   return last.streak >= FAILURE_BACKOFF_STREAK;
 }
 
-export function cookBackoffReason(last: LastOutcome): string {
-  return `Cooking failed ${last.streak}× (${last.code}); not retrying smelt without a usable furnace/fuel change`;
+export type CookingFailure = {
+  conditions: string;
+  attempts: number;
+  retryAfter: number;
+};
+
+export const COOK_RETRY_DELAY_MS = 60_000;
+const MAX_COOK_FAILURES = 16;
+
+export function nextCookingFailures(
+  plan: PlannedTask, complete: boolean, code: string | undefined, previous: LastOutcome | undefined,
+): CookingFailure[] | undefined {
+  const failures = previous?.cookingFailures;
+  const conditions = plan.cookingConditions;
+  if (plan.action !== "smeltItem" || !conditions) return failures;
+  const remaining = (failures ?? []).filter((failure) => failure.conditions !== conditions);
+  if (complete) return remaining.length ? remaining : undefined;
+  if (!code || !COOK_FAILURE_CODES.has(code)) return failures;
+  const prior = failures?.find((failure) => failure.conditions === conditions);
+  const attempts = Math.min((prior?.attempts ?? 0) + 1, FAILURE_BACKOFF_STREAK);
+  const retryAfter = attempts === FAILURE_BACKOFF_STREAK ? Date.now() + COOK_RETRY_DELAY_MS : 0;
+  return [...remaining, { conditions, attempts, retryAfter }].slice(-MAX_COOK_FAILURES);
 }
 
 /** Hunt/gather attack failures that must not spin forever while the same animal remains in sight (E3). */

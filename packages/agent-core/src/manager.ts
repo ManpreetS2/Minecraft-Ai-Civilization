@@ -52,7 +52,7 @@ import {
 import { listDiscoveredSites, visibleShoresFromWorld } from "./discovered-sites.js";
 import { bindActionEvidence, type ActionEvidenceSink } from "./action-evidence.js";
 import { actionBoundaryFor } from "./action-boundary.js";
-import { emptyWorkstations, knownScopedFurnace } from "./workstations.js";
+import { emptyWorkstations, knownScopedFurnaces } from "./workstations.js";
 import { bodyContext, completeVerifiedTransfer, completionMemoryForTask, executePlan } from "./executor.js";
 import { deriveSettlementInventory, type SettlementInventoryView } from "./inventory-view.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
@@ -698,11 +698,11 @@ export class AgentManager {
 
     const claimedHome = this.store.getCitizenHome(citizen.record.id);
     const bot = scoped ? citizen.body.getBot() : undefined;
-    const furnace = bot ? knownScopedFurnace({ bot, citizenId: citizen.record.id }, this.store) : undefined;
+    const furnaces = bot ? knownScopedFurnaces({ bot, citizenId: citizen.record.id }, this.store) : [];
     const planningSettlement = scoped
       ? {
           ...settlement,
-          workstations: { ...(settlement.workstations ?? emptyWorkstations()), furnaces: furnace ? [furnace] : [] },
+          workstations: { ...(settlement.workstations ?? emptyWorkstations()), furnaces },
         }
       : settlement;
     const plan = planCitizen({
@@ -860,6 +860,7 @@ export class AgentManager {
           workComplete: false,
           skillStatus: "FAILED",
           unresolved: citizen.lastOutcome?.unresolved,
+          cookingFailures: citizen.lastOutcome?.cookingFailures,
         };
         persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome);
         this.emitIfLive(

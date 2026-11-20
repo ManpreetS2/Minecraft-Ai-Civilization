@@ -98,12 +98,16 @@ export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | 
   return undefined;
 }
 
-export function knownScopedFurnace(ctx: Pick<SkillContext, "bot" | "citizenId">, store: CivilizationStore): Vec3 | undefined {
-  return scopedKnownWorkstation(ctx, store, "furnace");
+export function knownScopedFurnaces(ctx: Pick<SkillContext, "bot" | "citizenId">, store: CivilizationStore): Vec3[] {
+  return [...scopedKnownWorkstations(ctx, store, "furnace")];
 }
 
 /** Ownership/grants authorize metadata; checking a remote block alone does not prove the citizen learned its location. */
 function scopedKnownWorkstation(ctx: Pick<SkillContext, "bot" | "citizenId">, store: CivilizationStore, kind: WorkstationKind): Vec3 | undefined {
+  return scopedKnownWorkstations(ctx, store, kind).next().value;
+}
+
+function* scopedKnownWorkstations(ctx: Pick<SkillContext, "bot" | "citizenId">, store: CivilizationStore, kind: WorkstationKind): Generator<Vec3, undefined> {
   const citizenId = ctx.citizenId;
   const rawDimension = ctx.bot.game?.dimension;
   if (!citizenId || !store.getCitizen(citizenId) || !store.getCommunityDirectory().communityOf(citizenId) || typeof rawDimension !== "string" || !rawDimension.trim()) return undefined;
@@ -112,7 +116,7 @@ function scopedKnownWorkstation(ctx: Pick<SkillContext, "bot" | "citizenId">, st
   for (const asset of assets) {
     if (asset.kind !== kind || asset.key !== physicalBlockKey(dimension, asset.position)) continue;
     if (kind === "chest" && !usableSettlementChest(store, asset.position)) continue;
-    if (verifyWorkstation(ctx, asset.position, kind)) return asset.position;
+    if (verifyWorkstation(ctx, asset.position, kind)) yield asset.position;
   }
   // Missing blocks do not authorize a reader to delete someone else's ownership or original legacy rows.
   return undefined;
