@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import { createNavigationBackend, setNavigationBackend } from "@civ/minecraft-adapter";
 import { smeltItem, type SkillContext } from "@civ/skills";
-import { createMineflayerCraftFixture } from "../../skills/src/testing/mineflayer-craft-fixture.js";
+import { createMineflayerCraftFixture } from "@civ/skills/testing";
 import { EventBus } from "@civ/shared";
 import { CivilizationStore } from "./store.js";
 import { executePlan } from "./executor.js";
