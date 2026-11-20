@@ -91,20 +91,18 @@ export function recountSessionProgress(
     if (stage === "SITE_SELECTION" || stage === "SITE_CLEARING" || stage === "FINAL_VALIDATION") continue;
     const blocks = blocksForStage(expanded, stage);
     if (blocks.length === 0) continue;
-    const incomplete = blocks.some((block) => {
-      const pos = worldPosition(session.origin!, block.dx, block.dy, block.dz, expanded.blueprint.footprint, session.facing);
+    for (const block of blocks) {
+      const pos = worldPosition(session.origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, session.facing);
       const actual = blockName(ctx, pos);
       const okBlock = blockMatchesPlan(block, actual, session.materials);
       const skipSolidOk = Boolean(block.skipIfSolid && actual && !isReplaceableName(actual));
       if (okBlock || skipSolidOk) {
         observedSatisfied += 1;
         if (isRequiredPlaceable(block) && okBlock) placed += 1;
-        return false;
+      } else if (!block.optional) {
+        firstIncomplete ??= stage;
       }
-      if (block.optional) return false;
-      return true;
-    });
-    if (incomplete && !firstIncomplete) firstIncomplete = stage;
+    }
   }
   return { placed, total, observedSatisfied, firstIncomplete };
 }

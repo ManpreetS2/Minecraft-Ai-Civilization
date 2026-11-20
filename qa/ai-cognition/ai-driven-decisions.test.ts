@@ -53,8 +53,8 @@ describe("AI-driven citizen decisions and model goal steering", () => {
     try {
       demo.world.blocks.delete("3,64,3");
 
-      let currentGoal = "build_shelter";
-      let currentReason = "Prepare starter shelter before night";
+      let currentGoal = "gather_wood";
+      let currentReason = "Harvest logs for the settlement";
       demo.args.script = () => ({ goal: currentGoal, reason: currentReason });
 
       await demo.manager.start(undefined, { deferTicks: true });
@@ -68,22 +68,11 @@ describe("AI-driven citizen decisions and model goal steering", () => {
         await vi.waitFor(() => expect(demo.manager.pendingOps()).toBe(0), { timeout: 5000 });
       };
 
-      // --- B1: Supported shelter goal ---
-      await step(true);  // Tick 1: triggers cognition -> returns build_shelter
-      await step(false); // Tick 2: dispatches plan -> buildShelter
-      expect(citizen.lastPlan!.source).toBe("llm");
-      expect(citizen.lastPlan!.action).toBe("buildShelter");
-      expect(citizen.lastPlan!.goal).toBe("build_shelter");
-      expect(citizen.lastPlan!.modelProvenance).toMatchObject({
-        kind: "accepted",
-        goal: "build_shelter",
-      });
-
       // --- B2: Supported resource gathering goal ---
       currentGoal = "gather_wood";
       currentReason = "Harvest logs for the settlement";
-      await step(true);  // Tick 3: triggers cognition -> returns gather_wood
-      await step(false); // Tick 4: dispatches plan -> mineBlock
+      await step(true);
+      await step(false);
       expect(citizen.lastPlan!.source).toBe("llm");
       expect(citizen.lastPlan!.action).toBe("mineBlock");
       expect(citizen.lastPlan!.goal).toBe("gather_wood");
@@ -97,8 +86,8 @@ describe("AI-driven citizen decisions and model goal steering", () => {
       citizen.lastOutcome = undefined;
       currentGoal = "rest";
       currentReason = "Take a break";
-      await step(true);  // Tick 5: triggers cognition -> returns rest
-      await step(false); // Tick 6: dispatches plan -> deferCapability
+      await step(true);
+      await step(false);
       expect(citizen.lastPlan!.source).toBe("llm");
       expect(citizen.lastPlan!.action).toBe("deferCapability");
       expect(citizen.lastPlan!.modelProvenance).toMatchObject({
@@ -114,6 +103,21 @@ describe("AI-driven citizen decisions and model goal steering", () => {
       expect(unmapped.unsupported).toBe(true);
       expect(unmapped.action).toBe("deferCapability");
       expect(unmapped.task).toBe("unsupported_goal");
+
+      // Start the shelter last. Round 22 deliberately gives an active owned shelter
+      // precedence on following ticks; Scenario C covers that behavior.
+      currentGoal = "build_shelter";
+      currentReason = "Prepare starter shelter before night";
+      await step(true);
+      await step(false);
+      expect(citizen.lastPlan!.source).toBe("llm");
+      expect(citizen.lastPlan!.action).toBe("buildShelter");
+      expect(citizen.lastPlan!.goal).toBe("build_shelter");
+      expect(citizen.lastPlan!.modelProvenance).toMatchObject({
+        kind: "accepted",
+        goal: "build_shelter",
+      });
+
     } finally {
       await demo.close();
     }

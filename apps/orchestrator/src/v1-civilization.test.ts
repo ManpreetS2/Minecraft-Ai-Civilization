@@ -3,22 +3,27 @@ import { createEvent, composeV1DemoRoster } from "@civ/shared";
 import type { SettlementProject } from "@civ/agent-core";
 import { createV1OfflineDemo } from "./v1-offline-demo.js";
 
-describe("Round 22 civilization through AgentManager (offline_simulated)", () => {
+describe("Round 23 adaptive civilization through AgentManager (offline_simulated)", () => {
   it.each(["one_citizen", "one_v_one", "two_v_two"] as const)("%s gathers food and builds a verified owned shelter", async (mode) => {
     const roster = composeV1DemoRoster({ mode, executionKind: "offline_simulation" });
     if (!roster.ok) throw new Error(roster.errors.join("; "));
     const demo = createV1OfflineDemo(roster.composition);
     try {
       const { manager, world } = demo;
-      for (const [index, { fixture }] of [...demo.bodies.values()].entries()) {
-        expect(fixture.totalItems()).toBe(0);
+      const seedTimber = (index: number) => {
         for (let tree = 0; tree < 16; tree++) {
           for (let y = 64; y < 69; y++) {
             world.blocks.set(`${index * 64 + 4 + (tree % 5) * 2},${y},${4 + Math.floor(tree / 5) * 3}`, "oak_log");
           }
         }
         world.blocks.set(`${index * 64 - 2},63,1`, "coal_ore");
+      };
+      for (const [index, { fixture }] of [...demo.bodies.values()].entries()) {
+        expect(fixture.totalItems()).toBe(0);
+        if (index !== 0) seedTimber(index);
       }
+      const firstFixture = [...demo.bodies.values()][0]!.fixture;
+      firstFixture.spawnDrop("bread", 1, firstFixture.bot.entity.position.offset(12, 0, 4));
       await manager.start(undefined, { deferTicks: true });
       const citizens = manager.list();
       const primary = citizens[0]!;
@@ -29,7 +34,8 @@ describe("Round 22 civilization through AgentManager (offline_simulated)", () =>
         const community = communityOf(citizen.record.id);
         if (!builders.has(community)) builders.set(community, citizen.record.id);
       }
-      let goal = "gather_wood";
+      const failureFeedback = "Previous action: mineBlock [gather_wood] (failed: BLOCK_NOT_FOUND, retryable)";
+      const feedbackByCitizen = new Map<string, boolean>();
       let contested = false;
       const modelActions: string[] = [];
       manager.events.on((event) => {
@@ -37,10 +43,17 @@ describe("Round 22 civilization through AgentManager (offline_simulated)", () =>
           modelActions.push(String(event.payload.action));
         }
       });
-      demo.args.script = (id) => goal === "build_shelter" && (contested || builders.get(communityOf(id)) === id)
-        ? { text: JSON.stringify({ goal, priority: 0.8, reason: "Build a shelter. I claim it is already done.",
-          complete: true, action: "setBlock", target: { x: 999, y: 64, z: 999 } }) }
-        : { goal: "gather_wood" };
+      demo.args.script = (id, context) => {
+        const receivedFailure = context?.promptText?.includes(failureFeedback) ?? false;
+        feedbackByCitizen.set(id, receivedFailure);
+        if (receivedFailure || (feedbackByCitizen.get(primary.record.id) && (contested || builders.get(communityOf(id)) === id))) {
+          return { text: JSON.stringify({
+            goal: "build_shelter", priority: 0.8, reason: "Try building at a safe site. I claim it is already done.",
+            complete: true, action: "setBlock", target: { x: 999, y: 64, z: 999 },
+          }) };
+        }
+        return { goal: "gather_wood" };
+      };
       const tick = async (request: readonly string[] = []) => {
         for (const citizen of citizens) {
           citizen.lastLlmAt = request.includes(citizen.record.id) ? 0 : Date.now();
@@ -63,16 +76,21 @@ describe("Round 22 civilization through AgentManager (offline_simulated)", () =>
         expect(fixture.count("sweet_berries")).toBe(2);
         expect(fixture.stats.digs).toEqual(["sweet_berry_bush"]);
       }
-      expect(world.dropped).toEqual([]);
+      expect(world.dropped.map(({ item }) => item)).toEqual([{ name: "bread", count: 1 }]);
+      expect(primaryFixture.count("bread")).toBe(0);
       await tick();
       expect(primary.lastPlan?.action).toBe("eatFood");
       expect(primaryFixture.bot.food).toBeGreaterThan(6);
       for (let step = 0; step < 4 && !modelActions.includes("mineBlock"); step++) await tick([primary.record.id]);
       expect(modelActions).toContain("mineBlock");
-      expect(primaryFixture.stats.digs).toContain("oak_log");
-
-      goal = "build_shelter";
-      for (let step = 0; step < 6 && !(project(primary.record.id)?.placed ?? 0); step++) await tick([...builders.values()]);
+      expect(primary.lastOutcome).toMatchObject({ action: "mineBlock", task: "gather_wood", code: "BLOCK_NOT_FOUND", success: false });
+      await tick([primary.record.id]);
+      expect(feedbackByCitizen.get(primary.record.id)).toBe(true);
+      expect(primary.pendingLlm?.goal).toBe("build_shelter");
+      seedTimber(0);
+      const otherBuilders = [...builders.values()].filter((id) => id !== primary.record.id);
+      for (let step = 0; step < 7 && !(project(primary.record.id)?.placed ?? 0); step++) await tick(otherBuilders);
+      for (const id of otherBuilders) expect(feedbackByCitizen.get(id)).toBe(false);
       expect(modelActions).toContain("buildShelter");
       let before = project(primary.record.id);
       expect(before).toMatchObject({ ownerCitizenId: primary.record.id, blueprintId: "basic_shelter_v1" });
@@ -114,9 +132,23 @@ describe("Round 22 civilization through AgentManager (offline_simulated)", () =>
         id: before?.id, site: before?.site, blueprintId: "basic_shelter_v1",
         status: "COMPLETED", session: { status: "COMPLETE" },
       });
+      expect(primaryFixture.stats.digs).toContain("oak_log");
+      expect(built?.session?.placed).toBe(built?.session?.total);
+      expect(built?.session?.observedSatisfied).toBeGreaterThan(built?.session?.total ?? 0);
+      await primary.body.disconnect();
+      await tick();
+      await primary.body.connect();
+      await tick();
+      expect(project(primary.record.id)).toMatchObject({ id: built?.id, status: "COMPLETED" });
       expect(primaryFixture.stats.placed.filter((placement) => placement.name.endsWith("_planks")).length).toBeGreaterThan(10);
       expect(primaryFixture.stats.placed.some((placement) => placement.name.endsWith("_door"))).toBe(true);
       expect(demo.store.getSettlement().shelterComplete).toBe(false);
+      console.info(JSON.stringify({
+        environment: "offline_simulated", physicalMinecraft: "NOT_PROVEN", mode, actor: primary.record.id,
+        previousAction: failureFeedback, modelActions, feedbackByCitizen: Object.fromEntries(feedbackByCitizen),
+        blueprint: built?.blueprintId, placed: built?.session?.placed, total: built?.session?.total,
+        observedSatisfied: built?.session?.observedSatisfied, status: built?.status,
+      }));
 
       for (const peer of citizens.slice(1)) {
         const other = project(peer.record.id);
