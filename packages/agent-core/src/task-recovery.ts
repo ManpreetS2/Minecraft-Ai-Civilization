@@ -181,7 +181,7 @@ export function lastOutcomeFrom(plan: PlannedTask, result: ActionResult, previou
     skillStatus: classified,
     collected: collectedCount(result),
     unresolved: mergeUnresolved(previous?.unresolved, plan, result, complete),
-    cookingFailures: nextCookingFailures(plan, complete, code, previous),
+    cookingFailures: nextCookingFailures(plan, complete, code !== undefined && !STREAK_NEUTRAL_CODES.has(code), previous),
   };
 }
 

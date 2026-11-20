@@ -164,7 +164,7 @@ describe("planner food-search backoff (Day 2)", () => {
   });
 });
 
-it("keeps cooking backed off after successful observations with unchanged inputs", () => {
+it.each(["SMELT_FAILED", "PATH_BLOCKED"] as const)("keeps cooking backed off after %s and successful observations with unchanged inputs", (code) => {
   const input = {
     citizenId: "citizen_atlas",
     observation: obs({ food: 10, inventory: [{ name: "beef", count: 1 }, { name: "coal", count: 1 }] }),
@@ -180,10 +180,11 @@ it("keeps cooking backed off after successful observations with unchanged inputs
   for (let tick = 0; tick < 7; tick++) {
     const plan = planCitizen({ ...input, lastOutcome });
     actions.push(plan.action);
-    const result = plan.action === "smeltItem" ? fail("SMELT_FAILED", "no output", 0, true) : ok({}, 0);
+    const result = plan.action === "smeltItem" ? fail(code, "fixture cooking failure", 0, true) : ok({}, 0);
     lastOutcome = lastOutcomeFrom(plan, result, lastOutcome);
   }
-  expect(actions.slice(0, 4)).toEqual(["smeltItem", "smeltItem", "smeltItem", "observeNearby"]);
+  const alternative = code === "SMELT_FAILED" ? "observeNearby" : "mineBlock";
+  expect(actions.slice(0, 4)).toEqual(["smeltItem", "smeltItem", "smeltItem", alternative]);
   expect(actions.slice(4)).not.toContain("smeltItem");
 
   // The failure survives the same serialization used by the per-citizen outcome store.

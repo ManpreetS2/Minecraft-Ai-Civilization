@@ -100,14 +100,14 @@ export const COOK_RETRY_DELAY_MS = 60_000;
 const MAX_COOK_FAILURES = 16;
 
 export function nextCookingFailures(
-  plan: PlannedTask, complete: boolean, code: string | undefined, previous: LastOutcome | undefined,
+  plan: PlannedTask, complete: boolean, failed: boolean, previous: LastOutcome | undefined,
 ): CookingFailure[] | undefined {
   const failures = previous?.cookingFailures;
   const conditions = plan.cookingConditions;
   if (plan.action !== "smeltItem" || !conditions) return failures;
   const remaining = (failures ?? []).filter((failure) => failure.conditions !== conditions);
   if (complete) return remaining.length ? remaining : undefined;
-  if (!code || !COOK_FAILURE_CODES.has(code)) return failures;
+  if (!failed) return failures;
   const prior = failures?.find((failure) => failure.conditions === conditions);
   const attempts = Math.min((prior?.attempts ?? 0) + 1, FAILURE_BACKOFF_STREAK);
   const retryAfter = attempts === FAILURE_BACKOFF_STREAK ? Date.now() + COOK_RETRY_DELAY_MS : 0;
