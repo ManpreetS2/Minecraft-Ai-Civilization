@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-v1-autonomous-shelter
+
+(node:14531) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomous-shelter-complete.test.ts (4 tests) 102186ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > obtainItem crafts torch from observable coal ore + stick (no gifted torch)  5284ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > empty inventory + trees + coal ore → verified COMPLETE shelter  34245ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > no coal ore: drops optional lighting without endless ITEM_NOT_FOUND retries and can still COMPLETE  27853ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > interrupt mid-build then resume reaches COMPLETE without zeroing placements  34783ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  12:36:56
+   Duration  105.98s (transform 1.85s, setup 124ms, collect 2.87s, tests 102.19s, environment 0ms, prepare 123ms)
+

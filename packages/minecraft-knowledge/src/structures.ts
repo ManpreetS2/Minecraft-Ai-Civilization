@@ -1243,7 +1243,15 @@ export function validateExpandedStructure(
   let wrong = 0;
   const failures: StructureValidationCode[] = [];
   for (const block of expanded.blocks) {
-    if (block.optional && block.skipIfSolid) continue;
+    // Optional extras (lighting/chest/…) must not block COMPLETE when absent after an honest skip.
+    if (block.optional) {
+      const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
+      const actual = getBlock(pos);
+      if (blockMatchesPlan(block, actual, expanded.materials) || (block.skipIfSolid && actual && !isReplaceableName(actual))) {
+        placed += 1;
+      }
+      continue;
+    }
     const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
     const actual = getBlock(pos);
     if (block.skipIfSolid && actual && !isReplaceableName(actual)) {

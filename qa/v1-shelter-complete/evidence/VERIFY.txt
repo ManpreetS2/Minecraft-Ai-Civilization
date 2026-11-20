@@ -1,0 +1,6 @@
+autonomous-shelter-complete.test.ts: 4/4 PASS
+autonomous-shelter-progress.test.ts + construction/structures regress: 44/44 PASS
+tsc agent-core/skills/minecraft-knowledge: PASS
+eslint touched files: PASS
+empty-start COMPLETE with coal: shelterComplete=true, extras chest+lighting, coal digs=6
+no-coal recovery: lighting dropped, COMPLETE with chest only

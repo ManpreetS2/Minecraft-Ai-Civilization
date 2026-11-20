@@ -116,13 +116,57 @@ export async function buildShelter(
   }
 
   const liveValidate = session.stage === "FINAL_VALIDATION";
-  const result = await advanceBlueprintBuild(ctx, session, {
+  let result = await advanceBlueprintBuild(ctx, session, {
     maxPlacements: 1,
     known,
     liveValidate,
     forceNew: false,
   });
   session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
+
+  // Missing door/chest/torch: procure once via the real obtain pipeline (no gifted stock).
+  if (!result.success && result.code === "ITEM_NOT_FOUND") {
+    const missing = typeof result.details?.item === "string" ? result.details.item : undefined;
+    if (missing) {
+      const want = missing.endsWith("_door") ? 1 : missing === "torch" ? 4 : 1;
+      const procured = await obtainItem(ctx, missing, want);
+      if (procured.success) {
+        result = await advanceBlueprintBuild(ctx, session, {
+          maxPlacements: 1,
+          known,
+          liveValidate: session.stage === "FINAL_VALIDATION",
+          forceNew: false,
+        });
+        session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
+      } else if (dropOptionalBuildExtra(session, missing)) {
+        // Optional lighting/chest unavailable — drop the extra and continue required stages (no endless retry).
+        runtime.project = transitionProject(project, { type: "materials_missing" });
+        result = await advanceBlueprintBuild(ctx, session, {
+          maxPlacements: 1,
+          known,
+          liveValidate: session.stage === "FINAL_VALIDATION",
+          forceNew: false,
+        });
+        session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
+        if (!result.success && result.code === "ITEM_NOT_FOUND") {
+          persistProject(store, runtime, ctx.citizenId);
+          return {
+            success: false,
+            code: procured.code ?? "ITEM_NOT_FOUND",
+            error: procured.error ?? `Need ${missing} to continue shelter; optional extras already dropped`,
+            durationMs: procured.durationMs,
+            retryable: false,
+            details: { item: missing, optionalDropped: true, session },
+          };
+        }
+      } else {
+        runtime.project = transitionProject(project, { type: "materials_missing" });
+        runtime.project.session = session;
+        persistProject(store, runtime, ctx.citizenId);
+        return procured;
+      }
+    }
+  }
 
   const current = runtime.project ?? project;
   current.session = session;
@@ -181,6 +225,25 @@ export async function buildShelter(
   persistProject(store, runtime, ctx.citizenId);
   events.emit(createEvent("ConstructionProgress", { placed: session.placed, total: session.total, stage: session.stage }, ctx.citizenId));
   return result;
+}
+
+/** Drop optional lighting/chest extras when their materials cannot be obtained. Returns true if extras changed. */
+function dropOptionalBuildExtra(session: BuildSession, missingItem: string): boolean {
+  const before = session.extras?.length ?? 0;
+  if (missingItem === "torch" || missingItem === "wall_torch" || missingItem === "soul_torch") {
+    session.extras = (session.extras ?? []).filter((feature) => feature !== "lighting");
+  } else if (missingItem === "chest" || missingItem === "barrel" || missingItem === "trapped_chest") {
+    session.extras = (session.extras ?? []).filter((feature) => feature !== "chest");
+  } else {
+    return false;
+  }
+  if ((session.extras?.length ?? 0) === before) return false;
+  const blueprint = getBlueprint(session.blueprintId);
+  if (blueprint) {
+    const expanded = expandBlueprint(blueprint, session.materials, session.facing, session.extras);
+    session.total = expanded.blocks.filter((block) => !block.skipIfSolid && !block.impliedBySibling).length;
+  }
+  return true;
 }
 
 function completeShelter(

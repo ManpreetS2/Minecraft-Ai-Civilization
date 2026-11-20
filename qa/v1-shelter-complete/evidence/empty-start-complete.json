@@ -1,0 +1,489 @@
+{
+  "complete": true,
+  "shelterComplete": true,
+  "project": {
+    "blueprintId": "basic_shelter_v1",
+    "status": "COMPLETED",
+    "stage": "FINAL_VALIDATION",
+    "placed": 58,
+    "total": 46,
+    "site": {
+      "x": 6,
+      "y": 64,
+      "z": 11
+    },
+    "extras": [
+      "chest",
+      "lighting"
+    ]
+  },
+  "digs": {
+    "logs": 19,
+    "coal": 6
+  },
+  "crafts": [
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "wooden_pickaxe",
+      "crafts": 1,
+      "withTable": true
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_door",
+      "crafts": 1,
+      "withTable": true
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "torch",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "oak_planks",
+      "crafts": 1,
+      "withTable": false
+    },
+    {
+      "result": "chest",
+      "crafts": 1,
+      "withTable": true
+    }
+  ],
+  "worldPlacements": 47,
+  "samplePlacements": [
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 6,
+        "y": 64,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 6,
+        "y": 64,
+        "z": 12
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 6,
+        "y": 64,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 7,
+        "y": 64,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 7,
+        "y": 64,
+        "z": 12
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 7,
+        "y": 64,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 8,
+        "y": 64,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 8,
+        "y": 64,
+        "z": 12
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 8,
+        "y": 64,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 9,
+        "y": 64,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 9,
+        "y": 64,
+        "z": 12
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 9,
+        "y": 64,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 6,
+        "y": 65,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 6,
+        "y": 65,
+        "z": 12
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 6,
+        "y": 65,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 7,
+        "y": 65,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 7,
+        "y": 65,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 8,
+        "y": 65,
+        "z": 13
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 9,
+        "y": 65,
+        "z": 11
+      }
+    },
+    {
+      "name": "oak_planks",
+      "position": {
+        "x": 9,
+        "y": 65,
+        "z": 12
+      }
+    }
+  ],
+  "inventory": {
+    "oak_planks": 3,
+    "stick": 1,
+    "wooden_pickaxe": 1,
+    "oak_door": 2,
+    "coal": 3,
+    "torch": 3
+  },
+  "siteBlocks": {
+    "door": "oak_planks",
+    "doorUpper": "oak_planks"
+  },
+  "traceTail": [
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 28
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 29
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 30
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 31
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 32
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 33
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 34
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 35
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 36
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 37
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 38
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 39
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 40
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WALLS",
+      "placed": 41
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "DOOR_ACCESS",
+      "placed": 42
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 43
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 45
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 46
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 47
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 48
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 49
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 50
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 51
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 52
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 53
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 54
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "ROOF",
+      "placed": 55
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "INTERIOR",
+      "placed": 56
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "WORKSTATIONS",
+      "placed": 57
+    },
+    {
+      "action": "buildShelter",
+      "success": true,
+      "stage": "FINAL_VALIDATION",
+      "placed": 58
+    }
+  ],
+  "ticks": 48
+}

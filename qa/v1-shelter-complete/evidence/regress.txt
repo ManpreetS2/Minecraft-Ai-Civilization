@@ -1,0 +1,23 @@
+
+ RUN  v3.2.7 /Users/manpreetsingh/.t3/worktrees/Minecraft-Ai-Civilization/t3-v1-autonomous-shelter
+
+(node:23953) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomous-shelter-progress.test.ts (11 tests) 33685ms
+   ✓ planner recognizes shelter need and personal wood > selects buildShelter when NEED_HOUSING is assigned and shelter is incomplete  466ms
+   ✓ autonomous shelter progress (offline pipeline) > empty inventory + observable trees → gather/craft through pipeline → verified placements  15638ms
+   ✓ autonomous shelter progress (offline pipeline) > failed crafting surfaces failure instead of inventing materials  704ms
+   ✓ autonomous shelter progress (offline pipeline) > construction interrupted midway resumes without restarting from zero placements  15133ms
+   ✓ autonomous shelter progress (offline pipeline) > two citizens: second cannot steal the first's claimed construction site  424ms
+   ✓ autonomous shelter progress (offline pipeline) > obtainItem respects plan.count for construction procurement bites  1218ms
+(node:25911) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-production-path.test.ts (15 tests) 210ms
+ ✓ packages/minecraft-knowledge/src/structures.test.ts (7 tests) 26ms
+ ✓ packages/minecraft-knowledge/src/construction-blueprint-rules.test.ts (11 tests) 41ms
+
+ Test Files  4 passed (4)
+      Tests  44 passed (44)
+   Start at  12:38:57
+   Duration  51.32s (transform 6.61s, setup 412ms, collect 11.70s, tests 33.96s, environment 1ms, prepare 1.20s)
+

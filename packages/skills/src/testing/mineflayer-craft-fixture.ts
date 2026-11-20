@@ -105,6 +105,8 @@ export type CraftFixtureOptions = {
   inventory?: Array<{ name: string; count: number }>;
   /** Trees as `{x, z, height, log}` trunks standing on the ground (ground top is y=63, feet at y=64). */
   trees?: Array<{ x: number; z: number; height: number; log?: string }>;
+  /** Observable ore / terrain cells (e.g. coal_ore for torch lighting). */
+  ores?: Array<{ x: number; y: number; z: number; block: string }>;
   /** Pre-existing crafting table positions. */
   craftingTables?: Array<{ x: number; y: number; z: number }>;
   /** Make `bot.craft` reject (to prove failures are surfaced, not invented). */
@@ -131,6 +133,9 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
   };
   for (const tree of options.trees ?? []) {
     for (let h = 0; h < tree.height; h += 1) world.set(key(tree.x, FEET_Y + h, tree.z), tree.log ?? "oak_log");
+  }
+  for (const ore of options.ores ?? []) {
+    world.set(key(ore.x, ore.y, ore.z), ore.block);
   }
   for (const table of options.craftingTables ?? []) world.set(key(table.x, table.y, table.z), "crafting_table");
 
@@ -209,6 +214,10 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         if (!meta?.harvestTools) return true;
         return heldItemType != null && Boolean(meta.harvestTools[String(heldItemType)]);
       },
+      getProperties() {
+        if (name.endsWith("_door")) return { open: true, half: "lower", facing: "south" };
+        return {};
+      },
     };
   }
 
@@ -217,6 +226,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     if (blockName === "stone") return "cobblestone";
     // These fixture bushes are mature (age 3), with a deterministic legal minimum drop.
     if (blockName === "sweet_berry_bush") return "sweet_berries";
+    if (blockName === "coal_ore" || blockName === "deepslate_coal_ore") return "coal";
     if (blockName.endsWith("_log") || blockName === "cobblestone") return blockName;
     return undefined;
   };
@@ -305,9 +315,23 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     async lookAt() {},
     async activateBlock(block: { name: string }) {
       stats.activateBlockCalls += 1;
-      if (block.name !== "crafting_table") return;
+      if (block.name === "crafting_table") {
+        stats.windowOpens += 1;
+        bot.currentWindow = windowStub;
+        return;
+      }
+      // Doors/chests: activate succeeds without opening a crafting window.
+    },
+    async openContainer(_block: { name: string }) {
       stats.windowOpens += 1;
-      bot.currentWindow = windowStub;
+      const container = {
+        containerItems: () => [],
+        close: () => {
+          bot.currentWindow = null;
+        },
+      };
+      bot.currentWindow = { type: "minecraft:generic_9x3", id: 2 } as typeof windowStub;
+      return container;
     },
     async closeWindow() {
       bot.currentWindow = null;
@@ -339,8 +363,16 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       if (blockNameAt(dest.x, dest.y, dest.z) !== "air") throw new Error("target cell is not empty");
       const here = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
       if (here.distanceTo(new Vec3(dest.x + 0.5, dest.y + 0.5, dest.z + 0.5)) > 6) throw new Error("placement out of reach");
+      // Doors: Mineflayer places lower+upper halves from one item — fixture mirrors that.
+      if (held.name.endsWith("_door") && blockNameAt(dest.x, dest.y + 1, dest.z) !== "air") {
+        throw new Error("door upper cell is not empty");
+      }
       world.set(key(dest.x, dest.y, dest.z), held.name);
       stats.placed.push({ name: held.name, position: { x: dest.x, y: dest.y, z: dest.z } });
+      if (held.name.endsWith("_door")) {
+        world.set(key(dest.x, dest.y + 1, dest.z), held.name);
+        stats.placed.push({ name: held.name, position: { x: dest.x, y: dest.y + 1, z: dest.z } });
+      }
       removeItem(held.type, 1);
     },
     recipesAll(itemType: number, _metadata: number | null, craftingTable: unknown): PrismarineRecipe[] {
