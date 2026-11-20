@@ -234,15 +234,13 @@ describe("AUD-X3 a door toggle can happen after cancellation", () => {
     bot.blocks.set("3,64,3", { name: "oak_door" });
     let open = false;
     let toggles = 0;
-    const block = () => ({
-      name: "oak_door",
-      position: { x: 3, y: 64, z: 3 },
-      getProperties: () => ({ open }),
-    });
-    bot.blockAt = ((pos: { x: number; y: number; z: number }) => {
-      if (Math.floor(pos.x) === 3 && Math.floor(pos.y) === 64 && Math.floor(pos.z) === 3) return block();
-      return { name: "air", position: pos, boundingBox: "empty" };
-    }) as typeof bot.blockAt;
+    const blockAt = bot.blockAt.bind(bot);
+    bot.blockAt = (pos) => {
+      const block = blockAt(pos);
+      return block?.name === "oak_door"
+        ? { ...block, getProperties: () => ({ open }) }
+        : block;
+    };
     const abort = new AbortController();
     (bot as unknown as { activateBlock: () => Promise<void> }).activateBlock = async () => {
       toggles += 1;
