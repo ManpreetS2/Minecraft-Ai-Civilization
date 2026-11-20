@@ -83,8 +83,7 @@ type LoadedSlot = { type: number; name: string; count: number };
 
 function isOwnRemainder(slot: Slot, loaded: LoadedSlot | undefined): boolean {
   // Minecraft may leave a bucket in the fuel slot after consuming lava.
-  const matches = (slot.type === loaded?.type && slot.name === loaded?.name) ||
-    (loaded?.name === "lava_bucket" && slot.name === "bucket");
+  const matches = slot.type === loaded?.type || (loaded?.name === "lava_bucket" && slot.name === "bucket");
   return loaded !== undefined && matches && Number.isSafeInteger(slot.count) && slot.count > 0 && slot.count <= loaded.count;
 }
 
