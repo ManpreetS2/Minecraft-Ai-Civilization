@@ -1,5 +1,5 @@
 import { sanitizePromptText } from "@civ/shared";
-import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
+import type { CognitionPrompt, CognitionProvider, HighLevelDecision, LastActionFeedback } from "./schema.js";
 import { extractJson, validateDecision } from "./schema.js";
 
 export class OllamaProvider implements CognitionProvider {
@@ -52,7 +52,29 @@ export class OllamaProvider implements CognitionProvider {
 /** Room for 5 retrieved memories, 8 persistent facts and a few human suggestions, so one group cannot displace another. */
 const MAX_PROMPT_MEMORIES = 16;
 
+function sanitizePromptToken(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64);
+}
+
+function formatLastAction(feedback?: LastActionFeedback): string {
+  if (!feedback || typeof feedback.action !== "string") return "";
+  const action = sanitizePromptToken(feedback.action);
+  if (!action) return "";
+  const task = feedback.task ? sanitizePromptToken(feedback.task) : undefined;
+  const taskPart = task && task !== action ? ` [${task}]` : "";
+  if (feedback.success) {
+    return `Previous action: ${action}${taskPart} (succeeded)`;
+  }
+  const code = feedback.code ? sanitizePromptToken(feedback.code) : undefined;
+  const retryableStr = feedback.retryable !== undefined
+    ? feedback.retryable ? ", retryable" : ", not retryable"
+    : "";
+  const codeStr = code ? `: ${code}` : "";
+  return `Previous action: ${action}${taskPart} (failed${codeStr}${retryableStr})`;
+}
+
 export function formatPrompt(prompt: CognitionPrompt): string {
+  const lastAction = prompt.lastAction ?? prompt.lastOutcome;
   return [
     `Citizen: ${prompt.citizenName}`,
     prompt.sharedObjective ? `Shared objective: ${prompt.sharedObjective}` : "",
@@ -60,6 +82,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
+    formatLastAction(lastAction),
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
     prompt.bulletin ?? "",

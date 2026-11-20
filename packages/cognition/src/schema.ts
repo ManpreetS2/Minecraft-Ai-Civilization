@@ -46,6 +46,23 @@ export const CognitionDecisionSchema = z.object({
 
 export type CognitionDecision = z.infer<typeof CognitionDecisionSchema>;
 
+/**
+ * Bounded summary of the citizen's own previous action for adaptive cognition.
+ * Never exposes raw exception stacks, other citizens' data, credentials, or instructions.
+ */
+export type LastActionFeedback = {
+  /** The action attempted (e.g. "mineBlock", "buildShelter"). */
+  action: string;
+  /** High-level task name if different from action (e.g. "gather_wood"). */
+  task?: string;
+  /** Whether the physical execution succeeded. */
+  success: boolean;
+  /** Stable failure code if the action failed (e.g. "BLOCK_NOT_FOUND"). */
+  code?: string;
+  /** Whether retrying under current conditions is appropriate. */
+  retryable?: boolean;
+};
+
 export type CognitionPrompt = {
   citizenName: string;
   health?: number;
@@ -64,6 +81,10 @@ export type CognitionPrompt = {
   sharedObjective?: string;
   /** SEC-001: neutral description of the optional communication field (community mode only). */
   communicationGuide?: string;
+  /** Bounded outcome of the citizen's own previous physical action for adaptive decision-making. */
+  lastAction?: LastActionFeedback;
+  /** Optional alias for lastAction. */
+  lastOutcome?: LastActionFeedback;
 };
 
 export type CognitionProvider = {

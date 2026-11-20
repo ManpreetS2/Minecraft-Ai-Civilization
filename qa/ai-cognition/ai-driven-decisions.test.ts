@@ -303,6 +303,8 @@ describe("AI-driven citizen decisions and model goal steering", () => {
       const step = async (triggerCognition = false) => {
         if (triggerCognition) {
           for (const c of manager.list()) c.lastLlmAt = 0;
+        } else {
+          for (const c of manager.list()) c.lastLlmAt = Date.now();
         }
         await manager["tick"]();
         await vi.waitFor(() => expect(manager.pendingOps()).toBe(0), { timeout: 5000 });

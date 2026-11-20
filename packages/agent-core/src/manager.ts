@@ -1,6 +1,6 @@
 import { runtimeDecisionBinding, type PaidRequestGate } from "@civ/cognition/routing";
 import { MinecraftBody, VALID_USERNAME, activePathCount, lastPathDurationMs, pathMetrics } from "@civ/minecraft-adapter";
-import { createCognition, isDecisionStale, type CognitionProvider, type CognitionPrompt, type DecisionAssumptions, type HighLevelDecision } from "@civ/cognition";
+import { createCognition, isDecisionStale, type CognitionProvider, type CognitionPrompt, type DecisionAssumptions, type HighLevelDecision, type LastActionFeedback } from "@civ/cognition";
 import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
 import {
@@ -616,12 +616,23 @@ export class AgentManager {
       });
       const persistentFacts = persistentFactsForCognition(this.store, citizen.record.id);
       const cognition = this.cognitionFor(citizen.record.id);
+      const lastActionFeedback: LastActionFeedback | undefined = citizen.lastOutcome
+        ? {
+            action: citizen.lastOutcome.action,
+            task: citizen.lastOutcome.task,
+            success: Boolean(citizen.lastOutcome.success),
+            code: citizen.lastOutcome.code ? String(citizen.lastOutcome.code) : undefined,
+            retryable: citizen.lastOutcome.retryable !== undefined ? Boolean(citizen.lastOutcome.retryable) : undefined,
+          }
+        : undefined;
       const prompt: CognitionPrompt = {
         citizenName: citizen.record.name,
         health: observation.health,
         hunger: observation.food,
         occupation: citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
+        lastAction: lastActionFeedback,
+        lastOutcome: lastActionFeedback,
         settlementNeeds: settlement.needs,
         memories: [
           ...suggestions.map((item) => `Human suggestion: ${item.rawText}`),

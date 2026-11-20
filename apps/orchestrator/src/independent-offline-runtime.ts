@@ -31,6 +31,12 @@ import type { AppConfig } from "@civ/shared";
  */
 const FORBIDDEN_INJECTIONS = ["fetchImpl", "claudeTransportFor", "allowPaidRequests", "transport"] as const;
 
+export type ScriptedReplyContext = {
+  promptText?: string;
+  body?: Record<string, unknown>;
+  request?: unknown;
+};
+
 export function createIndependentOfflineRuntime(args: {
   config: AppConfig;
   assignmentsJson: string;
@@ -38,7 +44,7 @@ export function createIndependentOfflineRuntime(args: {
   sessionStore: CitizenSessionStore;
   resolveSecret: CitizenRegistryOptions["resolveSecret"];
   /** Scripted model reply for a citizen. Data only: it cannot name a URL or a transport. */
-  script: (citizenId: string) => ScriptedReply;
+  script: (citizenId: string, context?: ScriptedReplyContext) => ScriptedReply;
   createBody: NonNullable<AgentManagerHooks["createBody"]>;
   /** Optional disposable authorization for exercising the gate with scripted transports. */
   simulatedApproval?: PaidRequestApproval;
@@ -108,10 +114,13 @@ export function createIndependentOfflineRuntime(args: {
     }
     return secret;
   };
-  const openai = createScriptedOpenAiFetch((apiKey) => {
+  const openai = createScriptedOpenAiFetch((apiKey, body) => {
     const citizenId = citizenByKey.get(apiKey);
     if (!citizenId) throw new Error("Offline scripted GPT transport saw an unknown API key");
-    return args.script(citizenId);
+    const input = Array.isArray(body.input) ? (body.input as Array<{ role?: string; content?: unknown }>) : [];
+    const userMsg = input.find((m) => m && m.role === "user");
+    const promptText = typeof userMsg?.content === "string" ? userMsg.content : undefined;
+    return args.script(citizenId, { promptText, body });
   });
   const claude = new Map<string, ReturnType<typeof createScriptedClaudeTransport>>();
   const usedBodies = new WeakSet<object>();
@@ -135,7 +144,11 @@ export function createIndependentOfflineRuntime(args: {
     resolveSecret,
     fetchImpl: openai.fetchImpl,
     claudeTransportFor: (assignment) => {
-      const transport = createScriptedClaudeTransport(() => args.script(assignment.citizenId));
+      const transport = createScriptedClaudeTransport((request) => {
+        const msg = request.messages?.[0];
+        const promptText = typeof msg?.content === "string" ? msg.content : undefined;
+        return args.script(assignment.citizenId, { promptText, request });
+      });
       claude.set(assignment.citizenId, transport);
       return transport;
     },

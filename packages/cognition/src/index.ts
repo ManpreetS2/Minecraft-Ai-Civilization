@@ -103,6 +103,7 @@ export {
   type CognitionProvider,
   type CommunicationIntent,
   type HighLevelDecision,
+  type LastActionFeedback,
 } from "./schema.js";
 export { GOALS, GOAL_ALIASES, GOAL_SET, type Goal } from "./goals.js";
 export { resolveCognitionConfig, type CognitionConfig, type CloudCognitionConfig } from "./config.js";
