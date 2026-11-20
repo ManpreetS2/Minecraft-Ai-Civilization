@@ -6,6 +6,7 @@
  */
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import {
+  BASIC_SHELTER_ID,
   WORKSHOP_CABIN_ID,
   getBlueprint,
   preflightBuildStructure,
@@ -31,7 +32,6 @@ import type { SettlementRuntime } from "./settlement-runtime.js";
 
 export type BuildStructureProject = SettlementProject & {
   type: "STARTER_SHELTER" | "STRUCTURE_BUILD";
-  ownerCitizenId?: string;
   cancelled?: boolean;
   preflightBlockers?: string[];
   remainingResources?: Record<string, number>;
@@ -257,6 +257,13 @@ export function plannedTaskForConstructionProject(
   if (project.ownerCitizenId && project.ownerCitizenId !== citizenId) return undefined;
   if (project.cancelled) return undefined;
   if (project.status === "COMPLETED" || project.status === "FAILED") return undefined;
+
+  if (project.type === "STARTER_SHELTER" && project.blueprintId === BASIC_SHELTER_ID) {
+    return {
+      goal: "build_shelter", task: "build_shelter", action: "buildShelter", source: "planner",
+      reason: "Resume owned basic shelter", priority: 0.68, occupation: "builder",
+    };
+  }
 
   const shortfall = project.materialShortfall ?? {};
   const missingItem = Object.keys(shortfall).find((name) => (shortfall[name] ?? 0) > 0);

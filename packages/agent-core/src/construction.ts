@@ -1,11 +1,12 @@
 import { communityConstruction } from "./community-construction.js";
-import { createEvent, type ActionResult, type EventBus } from "@civ/shared";
+import { createEvent, fail, type ActionResult, type EventBus } from "@civ/shared";
 import {
   advanceBlueprintBuild,
   createBuildSession,
   knownFromSession,
   obtainItem,
   scanRecognizedStructures,
+  selectBlueprintSite,
   type BuildSession,
   type KnownStructureRecord,
   type SkillContext,
@@ -76,7 +77,8 @@ export async function buildShelter(
     };
   }
 
-  const known = mergeKnown(settlement.knownStructures, scanRecognizedStructures(ctx, toKnown(settlement.knownStructures), 24));
+  const scoped = store.hasCommunities();
+  const known = scoped ? [] : mergeKnown(settlement.knownStructures, scanRecognizedStructures(ctx, toKnown(settlement.knownStructures), 24));
   let session =
     project.session ??
     createBuildSession({
@@ -109,6 +111,32 @@ export async function buildShelter(
     }
   }
 
+  if (scoped && !session.origin) {
+    if (ctx.signal?.aborted || ctx.isActionCurrent?.() === false) {
+      return fail("CANCELLED", "Shelter selection was cancelled", 0, false);
+    }
+    // Site observations from other projects are used only to reject overlapping footprints.
+    const rows = store.db.prepare(
+      "SELECT project_json FROM community_construction_projects WHERE community_id <> ? AND site_json IS NOT NULL",
+    ).all(runtime.communityId) as Array<{ project_json: string }>;
+    const occupied = rows.flatMap(({ project_json }) => {
+      const other = JSON.parse(project_json) as SettlementProject;
+      const record = other.session && knownFromSession(other.session);
+      return record ? [record] : [];
+    });
+    const site = selectBlueprintSite(ctx, session, occupied);
+    if (!site.success) return site;
+    session.origin = site.data.origin;
+    session.stage = "SITE_CLEARING";
+    project.site = session.origin;
+    project.session = session;
+    if (!persistProject(store, runtime, ctx.citizenId)) {
+      project.site = undefined;
+      project.session = undefined;
+      return fail("ACCESS_DENIED", "Shelter site could not be persisted before construction", 0, false);
+    }
+  }
+
   if (project.status === "PROCURING" || project.status === "PLANNED") {
     runtime.project = transitionProject(project, { type: "materials_ready" });
     runtime.project.session = session;
@@ -120,7 +148,7 @@ export async function buildShelter(
     maxPlacements: 1,
     known,
     liveValidate,
-    forceNew: false,
+    forceNew: scoped,
   });
   session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
 
@@ -135,7 +163,7 @@ export async function buildShelter(
           maxPlacements: 1,
           known,
           liveValidate: session.stage === "FINAL_VALIDATION",
-          forceNew: false,
+          forceNew: scoped,
         });
         session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
       } else if (dropOptionalBuildExtra(session, missing)) {
@@ -145,7 +173,7 @@ export async function buildShelter(
           maxPlacements: 1,
           known,
           liveValidate: session.stage === "FINAL_VALIDATION",
-          forceNew: false,
+          forceNew: scoped,
         });
         session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
         if (!result.success && result.code === "ITEM_NOT_FOUND") {
@@ -264,7 +292,7 @@ function completeShelter(
   runtime.project.session = session;
   settlement.shelterComplete = true;
   settlement.housingCapacity = Math.max(settlement.housingCapacity, 4);
-  rememberWorkstations(store, session);
+  if (!store.hasCommunities()) rememberWorkstations(store, session);
   const recorded = knownFromSession(session, "usable");
   if (recorded) rememberKnown(store, recorded);
   const persisted = persistProject(store, runtime, ctx.citizenId);

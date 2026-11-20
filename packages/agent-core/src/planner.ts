@@ -296,7 +296,7 @@ export function planCitizen(input: PlannerInput): PlannedTask {
   // Resume owned structure intention (procurement or build) before generic settlement work.
   if (!emergency) {
     const constructionPlan = plannedTaskForConstructionProject(input.constructionProject, input.citizenId);
-    if (constructionPlan) return constructionPlan;
+    if (constructionPlan && constructionPlan.action !== "buildShelter") return constructionPlan;
   }
 
   const curfew = evaluateCitizenCurfew({
@@ -329,6 +329,11 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     planned.directiveId = humanDirective.id;
     planned.item = humanDirective.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
     return planned;
+  }
+
+  if (!emergency && input.constructionProject?.type === "STARTER_SHELTER") {
+    const resume = plannedTaskForConstructionProject(input.constructionProject, input.citizenId);
+    if (resume?.action === "buildShelter") return resume;
   }
 
   // Bound spinning model proposals before corrective steals the tick without provenance.

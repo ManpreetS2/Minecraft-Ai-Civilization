@@ -20,6 +20,7 @@ export type { BuildStage };
 
 export type SettlementProject = {
   id: string;
+  ownerCitizenId?: string;
   type: "STARTER_SHELTER" | "STRUCTURE_BUILD";
   status: ProjectStatus;
   stage: BuildStage;

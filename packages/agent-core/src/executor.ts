@@ -1,3 +1,4 @@
+import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
 import { beginPendingTransfer, reconcilePendingTransfers } from "./pending-transfers.js";
 import { trackEventOperation } from "./operation-tracker.js";
 import { randomUUID } from "node:crypto";
@@ -825,6 +826,28 @@ async function ensureAndBuild(
   events: EventBus,
   runtime: SettlementRuntime,
 ): Promise<ActionResult> {
+  if (store.hasCommunities()) {
+    const prior = runtime.project;
+    if (!ctx.citizenId || (prior && (
+      prior.type !== "STARTER_SHELTER" || prior.blueprintId !== BASIC_SHELTER_ID ||
+      (prior.ownerCitizenId && prior.ownerCitizenId !== ctx.citizenId)
+    ))) {
+      return fail("ACCESS_DENIED", "This citizen cannot build or replace the active construction project", 0, false);
+    }
+    const project = runtime.ensureShelterProject();
+    if (!project.ownerCitizenId) {
+      const owned = {
+        ...project,
+        id: prior && prior.status !== "FAILED" ? prior.id : `${project.id}_${ctx.citizenId}`,
+        ownerCitizenId: ctx.citizenId,
+      };
+      if (!communityConstruction(store).forCitizen(ctx.citizenId).save(owned)) {
+        runtime.project = prior;
+        return fail("ACCESS_DENIED", "Shelter ownership could not be persisted", 0, false);
+      }
+      runtime.project = owned;
+    }
+  }
   const settlement = store.getSettlement();
   if ((store.hasCommunities() || settlement.shelterComplete) && runtime.project?.status === "COMPLETED") {
     return seekSafety(ctx, store);

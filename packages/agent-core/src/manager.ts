@@ -705,6 +705,11 @@ export class AgentManager {
           workstations: { ...(settlement.workstations ?? emptyWorkstations()), furnaces },
         }
       : settlement;
+    const communityId = scoped ? this.store.getCommunityDirectory().communityOf(citizen.record.id) : undefined;
+    const project = scoped
+      ? communityId ? this.runtime.forCommunity(communityId, this.store).project : undefined
+      : this.runtime.project;
+    const ownedProject = project && (!scoped || project.ownerCitizenId === citizen.record.id) ? project : undefined;
     const plan = planCitizen({
       citizenId: citizen.record.id,
       observation,
@@ -713,18 +718,8 @@ export class AgentManager {
       workRole,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
-      projectStatus: scoped ? undefined : this.runtime.project?.status,
-      constructionProject: (() => {
-        const communityId = scoped ? this.store.getCommunityDirectory().communityOf(citizen.record.id) : undefined;
-        const project = scoped
-          ? communityId ? this.runtime.forCommunity(communityId, this.store).project : undefined
-          : this.runtime.project;
-        if (!project || project.type !== "STRUCTURE_BUILD") return undefined;
-        const owner = (project as { ownerCitizenId?: string }).ownerCitizenId;
-        if (owner && owner !== citizen.record.id) return undefined;
-        if (scoped && !owner) return undefined;
-        return project;
-      })(),
+      projectStatus: ownedProject?.status,
+      constructionProject: ownedProject,
       lastOutcome: citizen.lastOutcome,
       home: claimedHome
         ? {
