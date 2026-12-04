@@ -28,6 +28,7 @@ import {
   shouldBackoffFoodSearch,
   shouldBackoffHomeSleepRoute,
   shouldBackoffHunting,
+  shouldDeferOwnedShelterForModelAlternative,
 } from "./failure-backoff.js";
 import { plannedTaskForConstructionProject, type BuildStructureProject } from "./build-structure.js";
 import { enforceModelOriginatedPlan, resolveModelGoalForPlanner } from "./goal-dispatch.js";
@@ -82,6 +83,8 @@ export type LastOutcome = {
   collected?: number;
   unresolved?: UnresolvedBlock[];
   cookingFailures?: CookingFailure[];
+  /** Owned starter shelter stalled on an environmental failure; survives intervening corrective actions. */
+  ownedShelterStall?: { code: string; placed: number };
 };
 
 export type PlannerInput = {
@@ -335,24 +338,42 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     return planned;
   }
 
+  const modelResolution = resolveModelProposal(input);
+
   if (!emergency && input.constructionProject?.type === "STARTER_SHELTER") {
     const resume = plannedTaskForConstructionProject(input.constructionProject, input.citizenId);
-    if (resume?.action === "buildShelter") return resume;
+    if (resume?.action === "buildShelter") {
+      const deferForModel =
+        modelResolution.candidate &&
+        shouldDeferOwnedShelterForModelAlternative(
+          input.lastOutcome,
+          modelResolution.candidate.action,
+          input.constructionProject?.placed,
+        );
+      if (!deferForModel) return resume;
+    }
   }
+
+  const yieldShelterToModel =
+    modelResolution.candidate &&
+    shouldDeferOwnedShelterForModelAlternative(
+      input.lastOutcome,
+      modelResolution.candidate.action,
+      input.constructionProject?.placed,
+    );
 
   // Bound spinning model proposals before corrective steals the tick without provenance.
   if (shouldBackoffModelProposal(input)) {
-    const backedOff = resolveModelProposal(input).candidate;
+    const backedOff = modelResolution.candidate;
     if (backedOff) return backedOff;
   }
 
   const corrective = correctiveFromFailure(input);
-  if (corrective && !emergency) return corrective;
+  if (corrective && !emergency && !yieldShelterToModel) return corrective;
 
   // --- Model proposal (async pendingLlm consumed by manager as llmGoal/llmReason) ---
   // Accept allowlisted proposals before routine housing / night-default shelter so citizens
   // can pursue food vs shelter independently. Safety threats still override below.
-  const modelResolution = resolveModelProposal(input);
   const nearbyHostile = Boolean(hostile);
   const safetyOverride = Boolean(modelResolution.candidate) && shouldOverrideModelForSafety(obs, nearbyHostile);
 

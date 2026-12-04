@@ -134,6 +134,7 @@ try {
     Invoke-LoggedStep 'security' $pnpm @('test:security', '--maxWorkers=2')
     Invoke-Vitest 'cognition' @('--config', 'qa/ai-cognition/vitest.config.ts')
     Invoke-Vitest 'v1-suites' @('--config', 'tools/vitest.config.ts')
+    Invoke-Vitest 'c1-r24-independent-acceptance' @('--config', 'qa/c1-r24/vitest.config.ts', '--maxWorkers=2')
     Invoke-Vitest 'physical-survival-r24' @('--config', 'qa/c1-r24-survival-release/vitest.config.ts')
     Invoke-LoggedStep 'v1-hunt-gate' $node @('qa/c1-r24-survival-release/scripts/v1-hunt-gate-report.mjs')
     Invoke-Vitest 'runtime-containment' @(
@@ -147,6 +148,7 @@ try {
         'test/t7-two-citizens.test.ts', '-t', 'T7.1|T7.3|T7.5|T12'
     )
     Invoke-LoggedStep 'action-audit-types' $pnpm @('exec', 'tsc', '-p', 'qa/action-audit/tsconfig.json')
+    Invoke-LoggedStep 'action-audit-classifier-selftest' $node @('tools/ci/classify-action-audit.selftest.mjs')
     Invoke-LoggedStep 'action-audit-adjudicated' $pnpm @(
         'exec', 'bash', 'tools/ci/run-action-audit-with-adjudication.sh', (Join-Path $evidence 'action-audit.json')
     )

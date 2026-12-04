@@ -1,0 +1,5 @@
+D qa/c1-r17-food/VENDOR.md
+?? qa/c1-r18-food/
+?? qa/c1-r21-food/
+?? qa/c1-r22-food/
+?? qa/c1-r24/

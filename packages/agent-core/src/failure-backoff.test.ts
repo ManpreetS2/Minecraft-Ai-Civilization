@@ -4,6 +4,7 @@ import {
   homeSleepBackoffReason,
   shouldBackoffFoodSearch,
   shouldBackoffHomeSleepRoute,
+  shouldDeferOwnedShelterForModelAlternative,
 } from "./failure-backoff.js";
 import { FAILURE_BACKOFF_STREAK } from "./failure-backoff.js";
 import type { LastOutcome } from "./planner.js";
@@ -59,5 +60,19 @@ describe("failure backoff (Day 2 loops)", () => {
         }),
       ),
     ).toMatch(/crafting_table/);
+  });
+
+  it("defers owned starter shelter resume when environmental stall meets a model alternative", () => {
+    const last: LastOutcome = {
+      task: "build_shelter",
+      action: "buildShelter",
+      success: false,
+      code: "BLOCK_NOT_FOUND",
+      streak: 2,
+      ownedShelterStall: { code: "BLOCK_NOT_FOUND", placed: 0 },
+    };
+    expect(shouldDeferOwnedShelterForModelAlternative(last, "gatherFood")).toBe(true);
+    expect(shouldDeferOwnedShelterForModelAlternative(last, "buildShelter")).toBe(false);
+    expect(shouldDeferOwnedShelterForModelAlternative(last, "gatherFood", 3)).toBe(false);
   });
 });

@@ -1,0 +1,75 @@
+
+ RUN  v3.2.7 <tmp>/c1r-S35DVZ/t
+
+(node:33973) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+O21 OWN-1a ACCESS_DENIED A beef=1 cooked=0 furnaceInput={"name":"beef","count":3}
+O21 OWN-1b ACCESS_DENIED A beef=1 furnaceInput={"name":"beef","count":3} log=
+O21 OWN-1c ACCESS_DENIED A porkchop=0 furnaceInput={"name":"porkchop","count":2}
+O21 OWN-2a ACCESS_DENIED A coal=1 furnaceFuel={"name":"coal","count":2}
+O21 OWN-2b ACCESS_DENIED A coal=1 furnaceFuel={"name":"coal","count":4}
+O21 OWN-3a ACCESS_DENIED produced=undefined A cooked=0 furnaceOutput={"name":"cooked_beef","count":2}
+O21 OWN-4@150 ACCESS_DENIED A beef=1 cooked=0 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} ledger {"raw":4,"coal":3} -> {"raw":4,"coal":3}
+O21 OWN-4@600 ACCESS_DENIED A beef=1 cooked=0 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} ledger {"raw":4,"coal":3} -> {"raw":4,"coal":3}
+O21 OWN-4@1200 ACCESS_DENIED A beef=1 cooked=0 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} ledger {"raw":4,"coal":3} -> {"raw":4,"coal":3}
+O21 OWN-5a after-cancel:{"raw":1,"coal":1} | after-timeout:{"raw":1,"coal":1}
+O21 OWN-5b ACCESS_DENIED A beef=1 coal=1 furnace={"input":null,"fuel":null,"output":null} log=
+O21 OWN-6a furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} A beef=1 coal=1
+O21 OWN-6b ACCESS_DENIED A beef=1 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null}
+ ✓ qa/c1-r21-food/test/ownership-r21.test.ts (15 tests) 14036ms
+   ✓ 1. Citizen A cannot recover Citizen B's furnace ingredients > OWN-1a completion path: B's 3 raw beef already in the input slot stay in the furnace  325ms
+   ✓ 1. Citizen A cannot recover Citizen B's furnace ingredients > OWN-1b cancelled cook under the real boundary: A never ends up with more raw beef than it started with  1170ms
+   ✓ 2. Citizen A cannot withdraw Citizen B's fuel > OWN-2b cancelled cook under the real boundary: B's 4 coal are not transferred to A  1168ms
+   ✓ 4. Cancellation never transfers another citizen's resources > OWN-4 abort at 150 ms with B's input and fuel in the furnace: B's stock never reaches A, and the world ledger is conserved  419ms
+   ✓ 4. Cancellation never transfers another citizen's resources > OWN-4 abort at 600 ms with B's input and fuel in the furnace: B's stock never reaches A, and the world ledger is conserved  871ms
+   ✓ 4. Cancellation never transfers another citizen's resources > OWN-4 abort at 1200 ms with B's input and fuel in the furnace: B's stock never reaches A, and the world ledger is conserved  1469ms
+   ✓ 5. Inventory conservation across failures and restarts > OWN-5a A's own stock only: cancel, timeout and a rerun after a simulated restart conserve the world ledger at every step  1424ms
+   ✓ 5. Inventory conservation across failures and restarts > OWN-5b after a cancelled cook the citizen's OWN beef and coal are back in its inventory (nothing stranded)  1165ms
+   ✓ 5. Inventory conservation across failures and restarts > OWN-5c a recovery or load failure (take click throws once) does not duplicate items on the retry  1161ms
+   ✓ 6. Late or superseded actions cannot mutate protected resources > OWN-6a supersession (a newer action takes over the bot without an abort): the old cook does not touch B's materials  2224ms
+   ✓ 6. Late or superseded actions cannot mutate protected resources > OWN-6b after the boundary deadline (TIMEOUT) the abandoned cook makes no further transfer of B's stock  1773ms
+(node:33977) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+C21 REACH-L1 cook=true remembered=[{"x":3,"y":64,"z":3}] planner=smeltItem target={"x":3,"y":64,"z":3}
+C21 REACH-C1 known=[{"x":3,"y":64,"z":3}] planner=smeltItem target={"x":3,"y":64,"z":3} cook=true cooked=1
+C21 REACH-C2 {"owner":1,"teammate":0,"rival":0} granted=1 revoked=0
+C21 REACH-C4 registerAsset callers=["community-physical-state.ts","executor.ts"] placeWorkstation kind type="crafting_table" | "chest" manager wires knownScopedFurnaces=true
+C21 DIRECT teammate-owned, no grant: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT rival-owned: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT unregistered block: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT no target, rival furnace nearby: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT self-owned: success=true code=- cooked=1 furnaceTouched=true
+ ✓ qa/c1-r21-food/test/reach-r21.test.ts (10 tests) 2068ms
+   ✓ legacy single-settlement execution > REACH-L1 a successful cook remembers the furnace and the planner then cooks with it as the target  377ms
+(node:33979) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+B21 BO-1 WORKSTATION_UNAVAILABLE: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 MISSING_FUEL: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 SMELT_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 MISSING_INGREDIENT: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 VERIFY_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 TIMEOUT: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 PATH_BLOCKED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 PATH_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 NO_INTERACTION_POSITION: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 STUCK: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 NOT_CONNECTED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 UNKNOWN: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-2 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-3 fuel-churn WORKSTATION_UNAVAILABLE: 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem
+B21 BO-3 fuel-churn PATH_BLOCKED: 3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem
+B21 BO-3 fuel-churn TIMEOUT: 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem
+B21 BO-4 raw-churn: 3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-5 9/36 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock
+B21 BO-6 cooks=8/8 (cancel does not arm a backoff)
+B21 BO-7 reloaded cookingFailures=[{"conditions":"[\"overworld\",3,64,3]","attempts":3,"retryAfter":1795132860000}] next=mineBlock
+B21 BO-8 WORKSTATION_UNAVAILABLE registered afterwards=[]
+ ✓ qa/c1-r21-food/test/backoff-r21.test.ts (8 tests) 631ms
+   ✓ K3 stale furnace registration (legacy single-settlement store) > BO-8 K3 (original assertion): after the furnace block is gone and the cook fails WORKSTATION_UNAVAILABLE, the stale entry is forgotten  525ms
+
+ Test Files  3 passed (3)
+      Tests  33 passed (33)
+   Start at  21:38:37
+   Duration  19.89s (transform 898ms, setup 80ms, collect 1.98s, tests 16.74s, environment 0ms, prepare 161ms)
+
+JSON report written to <scratch>/r24/out-8d21d85/r21.json

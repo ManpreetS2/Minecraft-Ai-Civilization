@@ -203,7 +203,9 @@ jobs:
           pnpm exec vitest run --config qa/construction-persistence/vitest.config.ts --maxWorkers=2
           pnpm exec vitest run --config qa/v57/vitest.config.ts --maxWorkers=2
           pnpm exec vitest run --config qa/provider-safety/vitest.config.ts --maxWorkers=2
+          node tools/ci/classify-action-audit.selftest.mjs
           bash tools/ci/run-action-audit-with-adjudication.sh artifacts/v1/action-audit.json
+          pnpm exec vitest run --config qa/c1-r24/vitest.config.ts --maxWorkers=2
           pnpm exec vitest run --config qa/c1-r24-survival-release/vitest.config.ts --maxWorkers=2
           node qa/c1-r24-survival-release/scripts/v1-hunt-gate-report.mjs
           pnpm exec vitest run -c qa/shelter-complete-qa/vitest.config.ts \

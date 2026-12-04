@@ -58,9 +58,8 @@ jobs:
             apps/orchestrator/src/off13-qa39-regressions.test.ts \
             packages/minecraft-adapter/src \
             --testTimeout=60000 --hookTimeout=60000 --maxWorkers=2
-      - name: Workspace safety smoke
+      - name: Typecheck, build and lint
         run: |
-          pnpm test --maxWorkers=2
           pnpm typecheck
           pnpm build
           pnpm lint

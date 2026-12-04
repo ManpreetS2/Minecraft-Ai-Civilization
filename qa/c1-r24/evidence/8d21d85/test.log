@@ -1,0 +1,699 @@
+
+> minecraft-ai-civilization@0.1.0 test <tmp>/c1r-S35DVZ/t
+> vitest run --maxWorkers=2
+
+
+ RUN  v3.2.7 <tmp>/c1r-S35DVZ/t
+
+ ✓ packages/cognition/src/routing/provider-durable-revocation.test.ts (21 tests) 427ms
+ ✓ packages/cognition/src/routing/citizen-routing.test.ts (100 tests) 176ms
+(node:26825) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/cognition/src/routing/claude-sdk-transport.contract.test.ts (90 tests) 957ms
+(node:26829) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/planner.test.ts (49 tests) 74ms
+(node:26831) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/sec001-manager.test.ts (38 tests) 3288ms
+   ✓ same-community announcements (criterion 2) > a citizen's own choice reaches every member of its community through the real manager path, and no one else  368ms
+ ✓ packages/agent-core/src/sec001-independent-review.test.ts (74 tests) 4789ms
+ ✓ tools/ci/offline-acceptance.test.ts (25 tests) 109ms
+ ✓ packages/minecraft-adapter/src/pathing-lifecycle.test.ts (48 tests) 95ms
+(node:26840) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:26841) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/sec001-round3.test.ts (14 tests) 266ms
+(node:26844) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/ops-recovery.test.ts (29 tests) 1282ms
+   ✓ OPS-001 stuck-stop: navigation STUCK / TIMEOUT never turns into fake progress > mineBlock: a STUCK approach is returned as-is, blacklists the target, and never digs  403ms
+   ✓ OPS-001 failure recovery: executor failure paths > bot.dig throwing a non-Error value becomes a DIG_FAILED result (no throw), no event, no claim left behind  496ms
+ ✓ packages/cognition/src/v2.test.ts (21 tests) 54ms
+(node:26848) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stderr | packages/agent-core/src/ops-persistence.test.ts > OPS-001 restart: crash (no close) and in-flight writes > writes through safeWrite after shutdown are refused and never reach disk
+[store] skipped write after close: late-meta
+
+ ✓ packages/agent-core/src/ops-persistence.test.ts (18 tests) 145ms
+(node:26850) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/manager-citizen-routing.test.ts (26 tests) 2561ms
+   ✓ AgentManager routes each citizen to its own session > four citizens decide through four sessions, and each decision returns to its own citizen  320ms
+ ✓ packages/cognition/src/routing/provider-gate-adversarial.test.ts (21 tests) 261ms
+ ✓ packages/agent-core/src/ops-cancellation.test.ts (18 tests) 856ms
+(node:26854) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:26855) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/knowledge-provenance.test.ts (19 tests) 162ms
+ ✓ packages/agent-core/src/sec001-round2.test.ts (20 tests) 292ms
+(node:26858) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:26859) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/home-ops.test.ts (10 tests) 154ms
+(node:26864) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-production-path.test.ts (15 tests) 94ms
+ ✓ packages/cognition/src/routing/preflight.test.ts (38 tests) 2817ms
+   ✓ preflight source provenance > serializes the executing checkout identity in fake-live CLI output  977ms
+   ✓ preflight source provenance > reports unknown when Git is unavailable and SOURCE_SHA is invalid  412ms
+(node:27432) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stderr | apps/orchestrator/src/independent-offline-runtime.test.ts > scripted 1 GPT vs 1 Claude integrated offline 1v1 > starts identities, verifies survival, keeps secrets, restarts, and shuts down with no network
+[store] skipped write after close: appendEvent
+
+ ✓ packages/agent-core/src/shelter-r22-hardening.test.ts (15 tests) 35597ms
+   ✓ R22 coal vs charcoal identity > obtainItem(torch) with coal ore crafts torch without inventing charcoal  1279ms
+   ✓ R22 empty-start COMPLETE still truthful after accounting fix > COMPLETE reports placed <= total on the required-placeable set  34238ms
+stderr | apps/orchestrator/src/independent-offline-runtime.test.ts > scripted 1 GPT vs 1 Claude integrated offline 1v1 > a late cognition callback after shutdown cannot write closed SQLite or throw
+[store] skipped write after close: late-llm
+
+ ✓ apps/orchestrator/src/independent-offline-runtime.test.ts (11 tests) 40578ms
+   ✓ independent offline composition and normal manager startup > normal start creates 2 bodies and real planning executes routed survival choices  9065ms
+   ✓ independent offline composition and normal manager startup > normal start creates 4 bodies and real planning executes routed survival choices  12001ms
+   ✓ scripted 1 GPT vs 1 Claude integrated offline 1v1 > starts identities, verifies survival, keeps secrets, restarts, and shuts down with no network  16407ms
+   ✓ scripted 1 GPT vs 1 Claude integrated offline 1v1 > a late cognition callback after shutdown cannot write closed SQLite or throw  3047ms
+(node:27556) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:27557) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/untrusted-model-output.test.ts (37 tests) 4391ms
+(node:27560) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomous-shelter-progress.test.ts (11 tests) 32654ms
+   ✓ autonomous shelter progress (offline pipeline) > empty inventory + observable trees → gather/craft through pipeline → verified placements  15204ms
+   ✓ autonomous shelter progress (offline pipeline) > failed crafting surfaces failure instead of inventing materials  673ms
+   ✓ autonomous shelter progress (offline pipeline) > construction interrupted midway resumes without restarting from zero placements  15059ms
+   ✓ autonomous shelter progress (offline pipeline) > two citizens: second cannot steal the first's claimed construction site  413ms
+   ✓ autonomous shelter progress (offline pipeline) > obtainItem respects plan.count for construction procurement bites  1217ms
+(node:28328) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | apps/orchestrator/src/v1-offline-demo.test.ts > V1 offline runtime > reels an owned simulated bite into personal inventory without a chest
+FISH_ROD Atlas Atlas-1 CAST cast cast
+FISH_ROD Atlas Atlas-1 WAIT_FOR_OWN_BITE bind-scan bobberId=72
+
+stdout | apps/orchestrator/src/v1-offline-demo.test.ts > V1 offline runtime > reels an owned simulated bite into personal inventory without a chest
+FISH_ROD Atlas Atlas-1 REEL reel own-particle-bite
+
+stdout | apps/orchestrator/src/v1-offline-demo.test.ts > V1 offline runtime > reels an owned simulated bite into personal inventory without a chest
+FISH_ROD Atlas Atlas-1 VERIFY_OWN_CATCH verify reeled-on-own-bite
+
+ ✓ packages/skills/src/survival-gauntlet.test.ts (9 tests) 4074ms
+   ✓ Mission 017 survival gauntlet > scenario 3 — hunger recovery requires observable evidence  1604ms
+   ✓ Mission 017 survival gauntlet > scenario 4 — farming reports zero invented yield  1910ms
+   ✓ Mission 017 survival gauntlet > scenario 7 — unreachable destination fails without false arrival  402ms
+ ✓ apps/orchestrator/src/v1-offline-demo.test.ts (7 tests) 32415ms
+   ✓ V1 offline runtime > runs four independent work units through the scheduler and preserves local stop, reconnect and durable global stop  8630ms
+   ✓ V1 offline runtime > recovers from exhausted food search without attempting an unsupported hunt  2681ms
+   ✓ V1 offline runtime > one_citizen hunts an observed animal, cooks its recovered drop and eats the cooked food  2828ms
+   ✓ V1 offline runtime > one_v_one hunts an observed animal, cooks its recovered drop and eats the cooked food  5570ms
+   ✓ V1 offline runtime > two_v_two hunts an observed animal, cooks its recovered drop and eats the cooked food  8612ms
+   ✓ V1 offline runtime > reels an owned simulated bite into personal inventory without a chest  2529ms
+   ✓ V1 offline runtime > backs off when the empty body finds no food and leaves a foreign chest untouched  1563ms
+ ✓ packages/minecraft-adapter/src/hazard-nav.test.ts (15 tests) 27ms
+(node:28342) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:28343) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stderr | packages/agent-core/src/community-container-contents.test.ts > executor uses observed contents, not global stock > does not let a delayed stale withdrawal erase a newer observation
+[executor] stale container observation discarded
+
+ ✓ packages/agent-core/src/empty-start-food-survival.test.ts (14 tests) 1265ms
+   ✓ empty-start food survival wiring > 1. empty inventory → legitimate food acquisition via berries (no gifted supplies)  340ms
+   ✓ empty-start food survival wiring > 2. available edible food → eatFood → observed hunger improvement  803ms
+ ✓ packages/agent-core/src/community-container-contents.test.ts (13 tests) 1749ms
+   ✓ concurrent chest observers > lets exactly one of two database connections win the same token  1579ms
+ ✓ tools/v1-integration/evidence-contract.test.ts (50 tests) 58ms
+(node:28356) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/bootstrap-progression.test.ts (11 tests) 45ms
+(node:28361) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/construction-path-isolation.test.ts (73 tests) 89ms
+ ✓ packages/skills/src/mineflayer-fish-cycle.test.ts (15 tests) 3017ms
+   ✓ two independent mineflayer clients > times out one bot without retracting the other  1072ms
+   ✓ two independent mineflayer clients > does not claim a catch from a late particle after timeout  1113ms
+ ✓ packages/cognition/src/cloud-admission-adversarial.test.ts (24 tests) 464ms
+ ✓ packages/cognition/src/openai-retry.test.ts (44 tests) 122ms
+ ✓ packages/session-isolation/src/adapters.test.ts (25 tests) 64ms
+ ✓ packages/cognition/src/openai-responses.test.ts (28 tests) 138ms
+(node:28397) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/dig-abort.test.ts (11 tests) 211ms
+ ✓ tools/ci/evidence-hardening.test.ts (66 tests) 5696ms
+   ✓ per-scenario journal CLI controls on the committed real bundles (real subprocesses) > 1v1: 2 citizens / 6 attempts / 6 observations: positive, missing-evidence and forged-evidence controls  2616ms
+   ✓ per-scenario journal CLI controls on the committed real bundles (real subprocesses) > 2v2: 4 citizens / 12 attempts / 12 observations: positive, missing-evidence and forged-evidence controls  2516ms
+(node:28401) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:28402) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/dispatch-integrity.test.ts (16 tests) 110ms
+(node:28405) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/community-physical-state.test.ts (22 tests) 171ms
+ ✓ packages/agent-core/src/citizen-context-2v2.test.ts (27 tests) 38ms
+(node:28409) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/sec001-audience.test.ts (8 tests) 147ms
+ ✓ tools/v1-integration/journal-cross-check.test.ts (27 tests) 199ms
+ ✓ packages/minecraft-adapter/src/body-connection-lifecycle.test.ts (21 tests) 44ms
+ ✓ packages/psychology/src/scenarios.test.ts (9 tests) 110ms
+ ✓ packages/minecraft-adapter/src/recovery-waits.test.ts (21 tests) 28ms
+ ✓ packages/minecraft-adapter/src/step-jump.test.ts (17 tests) 13ms
+(node:28421) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/build-structure-intention.test.ts (10 tests) 85ms
+(node:28431) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/activity-choice.test.ts (15 tests) 54ms
+(node:28433) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/downstream-prompt-isolation.test.ts (13 tests) 1168ms
+ ✓ packages/minecraft-knowledge/src/knowledge.test.ts (22 tests) 34ms
+ ✓ packages/shared/src/demo-identity.test.ts (14 tests) 24ms
+(node:28441) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/fish-quota.test.ts (19 tests) 41ms
+ ✓ packages/shared/src/event-audience.test.ts (36 tests) 30ms
+(node:28445) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/mine.test.ts (22 tests) 12ms
+(node:28447) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/pending-transfers.test.ts (13 tests) 82ms
+(node:28449) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/sec001-migration-qa.test.ts (12 tests) 350ms
+(node:28475) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/independent-offline-default-deny.test.ts (19 tests) 27591ms
+   ✓ offline composition is default-deny for model transports > a refused call leaves nothing running: a valid call afterwards still starts normally  3011ms
+   ✓ valid scripted runtimes still work > 2 citizens: GPT and Claude are answered from the script and nothing else is touched  9008ms
+   ✓ valid scripted runtimes still work > 4 citizens: GPT and Claude are answered from the script and nothing else is touched  11957ms
+   ✓ valid scripted runtimes still work > a scripted failure is reported as that citizen's failure, not retried onto a network  3483ms
+ ✓ packages/session-isolation/src/cancellation.test.ts (18 tests) 43ms
+ ✓ packages/session-isolation/src/isolation.test.ts (19 tests) 37ms
+(node:28777) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/sec001-migration-recovery-qa.test.ts (7 tests) 445ms
+(node:28781) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | packages/skills/src/craft-e2e-empty-start.test.ts > deterministic resource capability seeds (fake Mineflayer only) > seed 17 verifies an empty-start tool and stone chain
+{"scenario":"empty-start-capability","seed":17,"mode":"offline-fixture","humanInterventions":0,"suppliedInventory":[],"finalInventory":[{"name":"oak_planks","count":3},{"name":"stick","count":2},{"name":"wooden_pickaxe","count":1},{"name":"cobblestone","count":1}],"verifiedWorldModifications":[{"name":"crafting_table","position":{"x":5,"y":64,"z":5}}],"digs":["oak_log","oak_log","oak_log","stone"],"crafts":[{"result":"oak_planks","crafts":1,"withTable":false},{"result":"stick","crafts":1,"withTable":false},{"result":"oak_planks","crafts":1,"withTable":false},{"result":"crafting_table","crafts":1,"withTable":false},{"result":"oak_planks","crafts":1,"withTable":false},{"result":"wooden_pickaxe","crafts":1,"withTable":true}],"modelDecisions":0,"skillRequests":["obtain wooden_pickaxe","collect stone"],"health":[20,20],"hunger":[20,20],"deaths":0,"unmodeled":["hostiles","server physics","provider decisions","hunger progression"]}
+
+stdout | packages/skills/src/craft-e2e-empty-start.test.ts > deterministic resource capability seeds (fake Mineflayer only) > seed 41 verifies an empty-start tool and stone chain
+{"scenario":"empty-start-capability","seed":41,"mode":"offline-fixture","humanInterventions":0,"suppliedInventory":[],"finalInventory":[{"name":"oak_planks","count":3},{"name":"stick","count":2},{"name":"wooden_pickaxe","count":1},{"name":"cobblestone","count":1}],"verifiedWorldModifications":[{"name":"crafting_table","position":{"x":5,"y":64,"z":5}}],"digs":["oak_log","oak_log","oak_log","stone"],"crafts":[{"result":"oak_planks","crafts":1,"withTable":false},{"result":"stick","crafts":1,"withTable":false},{"result":"oak_planks","crafts":1,"withTable":false},{"result":"crafting_table","crafts":1,"withTable":false},{"result":"oak_planks","crafts":1,"withTable":false},{"result":"wooden_pickaxe","crafts":1,"withTable":true}],"modelDecisions":0,"skillRequests":["obtain wooden_pickaxe","collect stone"],"health":[20,20],"hunger":[20,20],"deaths":0,"unmodeled":["hostiles","server physics","provider decisions","hunger progression"]}
+
+stdout | packages/skills/src/craft-e2e-empty-start.test.ts > deterministic resource capability seeds (fake Mineflayer only) > seed 99 verifies an empty-start tool and stone chain
+{"scenario":"empty-start-capability","seed":99,"mode":"offline-fixture","humanInterventions":0,"suppliedInventory":[],"finalInventory":[{"name":"oak_planks","count":3},{"name":"stick","count":2},{"name":"wooden_pickaxe","count":1},{"name":"cobblestone","count":1}],"verifiedWorldModifications":[{"name":"crafting_table","position":{"x":7,"y":64,"z":3}}],"digs":["oak_log","oak_log","oak_log","stone"],"crafts":[{"result":"oak_planks","crafts":1,"withTable":false},{"result":"stick","crafts":1,"withTable":false},{"result":"oak_planks","crafts":1,"withTable":false},{"result":"crafting_table","crafts":1,"withTable":false},{"result":"oak_planks","crafts":1,"withTable":false},{"result":"wooden_pickaxe","crafts":1,"withTable":true}],"modelDecisions":0,"skillRequests":["obtain wooden_pickaxe","collect stone"],"health":[20,20],"hunger":[20,20],"deaths":0,"unmodeled":["hostiles","server physics","provider decisions","hunger progression"]}
+
+ ✓ packages/skills/src/craft-e2e-empty-start.test.ts (9 tests) 28737ms
+   ✓ CRAFT-001 offline bootstrap from an empty inventory > staged chain: logs -> planks -> sticks -> crafting table (placed) -> wooden pickaxe, with inventory deltas at every step  3465ms
+   ✓ CRAFT-001 offline bootstrap from an empty inventory > obtainItem(wooden_pickaxe) from an empty inventory gathers, crafts, places a table, uses the table window  4738ms
+   ✓ CRAFT-001 offline bootstrap from an empty inventory > is idempotent: a second obtainItem with the pickaxe held changes nothing  4724ms
+   ✓ CRAFT-001 offline bootstrap from an empty inventory > surfaces a rejected craft instead of reporting a pickaxe  591ms
+   ✓ deterministic resource capability seeds (fake Mineflayer only) > seed 17 verifies an empty-start tool and stone chain  5035ms
+   ✓ deterministic resource capability seeds (fake Mineflayer only) > seed 41 verifies an empty-start tool and stone chain  5040ms
+   ✓ deterministic resource capability seeds (fake Mineflayer only) > seed 99 verifies an empty-start tool and stone chain  5059ms
+(node:28874) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/homes.test.ts (8 tests) 64ms
+(node:28876) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomous-survival-cycle.test.ts (9 tests) 70ms
+ ✓ packages/shared/src/observer.test.ts (10 tests) 33ms
+(node:28880) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | apps/orchestrator/src/v1-civilization.test.ts > Round 23 adaptive civilization through AgentManager (offline_simulated) > one_citizen gathers food and builds a verified owned shelter
+{"environment":"offline_simulated","physicalMinecraft":"NOT_PROVEN","mode":"one_citizen","actor":"citizen_atlas","previousAction":"Previous action: mineBlock [gather_wood] (failed: BLOCK_NOT_FOUND, retryable)","modelActions":["mineBlock","buildShelter"],"feedbackByCitizen":{"citizen_atlas":true},"blueprint":"basic_shelter_v1","placed":44,"total":44,"observedSatisfied":57,"status":"COMPLETED"}
+
+ ✓ packages/agent-core/src/autonomous-shelter-complete.test.ts (4 tests) 101222ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > obtainItem crafts torch from observable coal ore + stick (no gifted torch)  5149ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > empty inventory + trees + coal ore → verified COMPLETE shelter  34138ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > no coal ore: drops optional lighting without endless ITEM_NOT_FOUND retries and can still COMPLETE  27826ms
+   ✓ basic_shelter_v1 COMPLETE (offline) > interrupt mid-build then resume reaches COMPLETE without zeroing placements  34094ms
+ ✓ packages/cognition/src/openai-schema-regression.test.ts (40 tests) 58ms
+ ✓ packages/cognition/src/openai-usage-regression.test.ts (16 tests) 88ms
+(node:28899) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-mission004-audit.test.ts (7 tests) 33ms
+(node:28901) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/pr16-review.test.ts (5 tests) 684ms
+(node:28903) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/t3-sec001-boundaries.test.ts (10 tests) 64ms
+(node:28905) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/planner-food-backoff.test.ts (9 tests) 83ms
+(node:28907) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/demo-identity.test.ts (4 tests) 59ms
+(node:28910) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/collect-inventory-delta.test.ts (8 tests) 939ms
+   ✓ collectResource inventory-delta verification > delayed drop: an item arriving after the dig (within the poll window) is still counted  376ms
+(node:28913) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/farm.test.ts (11 tests) 1567ms
+   ✓ workFarmPlot verified progress > treats an already-planted immature plot as idle success  1509ms
+(node:28917) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/autonomy-precedence.test.ts (12 tests) 57ms
+(node:28919) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/harvest-truth.test.ts (8 tests) 4075ms
+   ✓ harvestCropAt / harvestPlot yield truthfulness > reports verified yield only from inventory deltas  454ms
+   ✓ harvestCropAt / harvestPlot yield truthfulness > keeps cropBroken true when drops are not collected  405ms
+   ✓ harvestCropAt / harvestPlot yield truthfulness > does not count existing inventory wheat as new yield  1907ms
+   ✓ harvestCropAt / harvestPlot yield truthfulness > reports replant success after verified harvest  652ms
+   ✓ harvestCropAt / harvestPlot yield truthfulness > keeps harvest success when replant fails after crop break  653ms
+(node:28957) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stderr | packages/agent-core/src/community-construction-runtime.test.ts > per-community construction runtime > reports persisted:false and does not claim success when the SQLite write fails
+[community-construction] write failed: disk I/O error
+
+stderr | packages/agent-core/src/community-construction-runtime.test.ts > per-community construction runtime > reports persisted:false and does not claim success when the SQLite write fails
+[community-construction] write failed: disk I/O error
+
+ ✓ packages/agent-core/src/community-construction-runtime.test.ts (6 tests) 2576ms
+   ✓ per-community construction runtime > lets two communities build simultaneously without sharing or overwriting project state  503ms
+   ✓ per-community construction runtime > restores each community's own project after a SQLite restart  833ms
+   ✓ per-community construction runtime > rejects a stale handle after the citizen leaves its community, and never reads another community's row  409ms
+   ✓ per-community construction runtime > reports persisted:false and does not claim success when the SQLite write fails  412ms
+   ✓ legacy single-settlement persistence honesty > still persists to the settlement row and reports it  409ms
+(node:29016) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | apps/orchestrator/src/v1-civilization.test.ts > Round 23 adaptive civilization through AgentManager (offline_simulated) > one_v_one gathers food and builds a verified owned shelter
+[perf] tick=10ms avgTick=13ms task=1ms path=0ms activePaths=0 llmInFlight=0 llm=20ms events/min=403 reconnects=0
+
+stdout | apps/orchestrator/src/v1-civilization.test.ts > Round 23 adaptive civilization through AgentManager (offline_simulated) > one_v_one gathers food and builds a verified owned shelter
+{"environment":"offline_simulated","physicalMinecraft":"NOT_PROVEN","mode":"one_v_one","actor":"gpt-a","previousAction":"Previous action: mineBlock [gather_wood] (failed: BLOCK_NOT_FOUND, retryable)","modelActions":["mineBlock","buildShelter"],"feedbackByCitizen":{"gpt-a":true,"claude-a":false},"blueprint":"basic_shelter_v1","placed":44,"total":44,"observedSatisfied":57,"status":"COMPLETED"}
+
+ ✓ packages/agent-core/src/independent-qa-community-isolation.test.ts (9 tests) 30456ms
+   ✓ QA: personal inventory must not become the legacy settlement_first stock > Regression: gathering berries raises settlement_first.food (0 -> 2)  384ms
+   ✓ QA: personal inventory must not become the legacy settlement_first stock > Regression: chopping and crafting raise settlement_first.wood and .tools from personal inventory  5883ms
+   ✓ QA: personal inventory must not become the legacy settlement_first stock > Regression: the leaked stock is written to SQLite and survives a manager restart  307ms
+   ✓ QA: nothing one community knows reaches the other's provider prompt > private locations and inventories stay in their owner's prompts across gathering, crafting and restart  10227ms
+   ✓ QA: nothing one community knows reaches the other's provider prompt > each prompt describes only its own inventory, not the rival's crafted tools  5797ms
+   ✓ QA: event provenance > every observed event names a real actor and task results stay actor-private  5777ms
+   ✓ authenticated executor workstation creation > records a physically placed table only for its creator and preserves legacy rows  1547ms
+ ✓ packages/session-isolation/src/persistence.test.ts (14 tests) 64ms
+(node:29187) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | packages/agent-core/src/manager-physical-integration.test.ts > real manager/planner/executor physical capabilities (offline only) > 2 empty-start bodies gather/eat and execute independent family mock choices
+{"scenario":"manager-physical-capabilities","count":2,"mode":"offline","trace":[{"id":"gpt-a","action":"gatherFood","source":"reflex","success":true,"food":7,"inventory":[{"name":"sweet_berries","count":2}]},{"id":"claude-a","action":"gatherFood","source":"reflex","success":true,"food":7,"inventory":[{"name":"sweet_berries","count":2}]},{"id":"gpt-a","action":"eatFood","source":"reflex","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1}]},{"id":"claude-a","action":"eatFood","source":"reflex","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1}]},{"id":"gpt-a","action":"mineBlock","source":"llm","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1},{"name":"oak_log","count":1}]},{"id":"claude-a","action":"craftItem","source":"llm","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1},{"name":"oak_planks","count":3},{"name":"stick","count":2},{"name":"wooden_pickaxe","count":1}]}],"globalSettlementIsolation":"BLOCKED: run separate executor isolation reproducer","humanInterventions":0,"unmodeled":["live physics","hostiles","night survival","real model decisions"]}
+
+stdout | packages/agent-core/src/manager-physical-integration.test.ts > real manager/planner/executor physical capabilities (offline only) > 4 empty-start bodies gather/eat and execute independent family mock choices
+{"scenario":"manager-physical-capabilities","count":4,"mode":"offline","trace":[{"id":"gpt-a","action":"gatherFood","source":"reflex","success":true,"food":7,"inventory":[{"name":"sweet_berries","count":2}]},{"id":"gpt-b","action":"gatherFood","source":"reflex","success":true,"food":7,"inventory":[{"name":"sweet_berries","count":2}]},{"id":"claude-a","action":"gatherFood","source":"reflex","success":true,"food":7,"inventory":[{"name":"sweet_berries","count":2}]},{"id":"claude-b","action":"gatherFood","source":"reflex","success":true,"food":7,"inventory":[{"name":"sweet_berries","count":2}]},{"id":"gpt-a","action":"eatFood","source":"reflex","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1}]},{"id":"gpt-b","action":"eatFood","source":"reflex","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1}]},{"id":"claude-a","action":"eatFood","source":"reflex","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1}]},{"id":"claude-b","action":"eatFood","source":"reflex","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1}]},{"id":"gpt-a","action":"mineBlock","source":"llm","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1},{"name":"oak_log","count":1}]},{"id":"gpt-b","action":"mineBlock","source":"llm","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1},{"name":"oak_log","count":1}]},{"id":"claude-a","action":"craftItem","source":"llm","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1},{"name":"oak_planks","count":3},{"name":"stick","count":2},{"name":"wooden_pickaxe","count":1}]},{"id":"claude-b","action":"craftItem","source":"llm","success":true,"food":9,"inventory":[{"name":"sweet_berries","count":1},{"name":"oak_planks","count":3},{"name":"stick","count":2},{"name":"wooden_pickaxe","count":1}]}],"globalSettlementIsolation":"BLOCKED: run separate executor isolation reproducer","humanInterventions":0,"unmodeled":["live physics","hostiles","night survival","real model decisions"]}
+
+ ✓ packages/agent-core/src/manager-physical-integration.test.ts (7 tests) 15706ms
+   ✓ real manager/planner/executor physical capabilities (offline only) > 2 empty-start bodies gather/eat and execute independent family mock choices  6030ms
+   ✓ real manager/planner/executor physical capabilities (offline only) > 4 empty-start bodies gather/eat and execute independent family mock choices  5850ms
+   ✓ real manager/planner/executor physical capabilities (offline only) > restart preserves real SQLite private history and independent session identities alongside persistent simulated bodies  1513ms
+   ✓ real manager/planner/executor physical capabilities (offline only) > a failed Claude inference does not stop either body's verified hunger recovery or the GPT decision  1467ms
+   ✓ real manager/planner/executor physical capabilities (offline only) > two rival bodies contest one observable bush without duplicating its drop or crediting both  447ms
+   ✓ real manager/planner/executor physical capabilities (offline only) > does not import the prepared World-Lab house catalog into an unrelated community's fallback planning  374ms
+ ✓ packages/agent-core/src/experiment-evidence.test.ts (11 tests) 83ms
+(node:29243) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/gather-fallback.test.ts (6 tests) 616ms
+(node:29247) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/gather-possession.test.ts (6 tests) 3015ms
+   ✓ gather_wood possession vs excavation > F11: no ResourceCollected when the verified path fails (nothing entered inventory)  1331ms
+   ✓ gather_wood possession vs excavation > excavation without an inventory gain is not success, workComplete, a ResourceCollected event, or a completion memory  1329ms
+ ✓ packages/minecraft-adapter/src/ops-body-lock.test.ts (23 tests) 228ms
+(node:29256) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/collect.test.ts (12 tests) 2062ms
+   ✓ collectResource inventory truthfulness > fails ITEM_NOT_FOUND when the block is removed but no drop is collected  1319ms
+ ✓ packages/cognition/src/routing/mixed-provider-faults.test.ts (7 tests) 353ms
+ ✓ packages/shared/src/v1-demo-roster.test.ts (11 tests) 13ms
+(node:29269) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/property-safety.test.ts (7 tests) 51ms
+ ✓ packages/minecraft-adapter/src/navigation-arrival.test.ts (17 tests) 14ms
+(node:29276) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/bootstrap-decision-cycle.test.ts (3 tests) 62ms
+ ✓ packages/minecraft-knowledge/src/recipes-121.test.ts (12 tests) 22ms
+ ✓ packages/agent-core/src/experiment-preflight.test.ts (32 tests) 52ms
+(node:29288) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/wait-inside-home.test.ts (9 tests) 8ms
+(node:29316) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/movement-protocol.test.ts (13 tests) 176ms
+(node:29320) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/fish.test.ts (11 tests) 11ms
+stdout | apps/orchestrator/src/v1-civilization.test.ts > Round 23 adaptive civilization through AgentManager (offline_simulated) > two_v_two gathers food and builds a verified owned shelter
+[perf] tick=29ms avgTick=25ms task=2ms path=0ms activePaths=0 llmInFlight=0 llm=27ms events/min=525 reconnects=0
+
+(node:29324) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/workstations-community.test.ts (10 tests) 80ms
+(node:29358) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/persistent-fact-provenance.test.ts (12 tests) 80ms
+ ✓ packages/minecraft-knowledge/src/build-preflight.test.ts (10 tests) 20ms
+(node:29388) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/action-boundary.test.ts (8 tests) 282ms
+(node:29390) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/home-discovery.test.ts (9 tests) 37ms
+ ✓ packages/psychology/src/psychology.test.ts (9 tests) 60ms
+(node:29396) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/collect-drop-mapping.test.ts (9 tests) 4532ms
+   ✓ collectResource drop-to-possession mapping > does not count an unrelated oak_sapling pickup as a log  1293ms
+   ✓ collectResource drop-to-possession mapping > fails when stone is broken and nothing is picked up  1296ms
+   ✓ collectResource drop-to-possession mapping > a pre-existing coal stack is not mistaken for a new acquisition when nothing drops  1317ms
+(node:29420) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/sec001-quarantine-durability-qa.test.ts (8 tests) 221ms
+(node:29422) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/server-commands.test.ts (16 tests) 171ms
+ ✓ packages/shared/src/directives.test.ts (10 tests) 22ms
+(node:29428) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/food-ownership.test.ts (5 tests) 314ms
+(node:29430) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/task-recovery.test.ts (9 tests) 30ms
+ ✓ packages/session-isolation/src/guards.test.ts (9 tests) 41ms
+(node:29435) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/return-home-nav.test.ts (6 tests) 8ms
+stdout | apps/orchestrator/src/v1-civilization.test.ts > Round 23 adaptive civilization through AgentManager (offline_simulated) > two_v_two gathers food and builds a verified owned shelter
+{"environment":"offline_simulated","physicalMinecraft":"NOT_PROVEN","mode":"two_v_two","actor":"gpt-a","previousAction":"Previous action: mineBlock [gather_wood] (failed: BLOCK_NOT_FOUND, retryable)","modelActions":["mineBlock","buildShelter"],"feedbackByCitizen":{"gpt-a":true,"claude-a":false,"gpt-b":false},"blueprint":"basic_shelter_v1","placed":44,"total":44,"observedSatisfied":57,"status":"COMPLETED"}
+
+ ✓ apps/orchestrator/src/v1-civilization.test.ts (3 tests) 122291ms
+   ✓ Round 23 adaptive civilization through AgentManager (offline_simulated) > one_citizen gathers food and builds a verified owned shelter  22519ms
+   ✓ Round 23 adaptive civilization through AgentManager (offline_simulated) > one_v_one gathers food and builds a verified owned shelter  47751ms
+   ✓ Round 23 adaptive civilization through AgentManager (offline_simulated) > two_v_two gathers food and builds a verified owned shelter  52020ms
+(node:29437) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:29440) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/world-lab-one-citizen-guard.test.ts (10 tests) 15ms
+ ✓ packages/cognition/src/routing/owner-stop-recovery.test.ts (6 tests) 239ms
+ ✓ packages/cognition/src/openai-config-regression.test.ts (42 tests) 40ms
+(node:29454) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-persistence-reliability.test.ts (4 tests) 105ms
+(node:29459) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/pr48-review-escapes.test.ts (4 tests) 43ms
+ ✓ packages/cognition/src/learning.test.ts (9 tests) 32ms
+ ✓ packages/cognition/src/cloud-budget-regression.test.ts (9 tests) 10ms
+ ✓ packages/minecraft-adapter/src/ops-stuck-stop.test.ts (10 tests) 8ms
+(node:29473) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/independent-qa-chest-contents.test.ts (7 tests) 123ms
+ ✓ packages/shared/src/bulletin-2v2-contract.test.ts (9 tests) 18ms
+ ✓ packages/minecraft-knowledge/src/structures.test.ts (7 tests) 10ms
+(node:29484) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/runtime-sqlite-launch.test.ts (10 tests) 57ms
+ ✓ packages/shared/src/shared.test.ts (8 tests) 34ms
+ ✓ packages/cognition/src/cloud-fallback-regression.test.ts (8 tests) 36ms
+ ✓ packages/agent-core/src/goal-dispatch.test.ts (9 tests) 18ms
+(node:29682) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stderr | tools/v1-integration/combined-cancellation.test.ts > discards actual delayed provider replies after citizen death and manager shutdown while preserving memory
+[shutdown] drain incomplete: attempted=6 remaining=2 timedOut=true
+
+ ✓ tools/v1-integration/combined-cancellation.test.ts (2 tests) 11749ms
+   ✓ reopens partial construction after cancellation during delayed navigation without late placement  600ms
+   ✓ discards actual delayed provider replies after citizen death and manager shutdown while preserving memory  11148ms
+ ✓ packages/agent-core/src/owner-controlled-router.test.ts (7 tests) 3046ms
+   ✓ trusted owner runtime composition > keeps the original gate, run and roster when caller hook/config objects mutate  3022ms
+(node:30363) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:30365) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/construction-mission003.test.ts (8 tests) 42ms
+ ✓ packages/agent-core/src/sec001-migration-manager-qa.test.ts (5 tests) 548ms
+ ✓ packages/minecraft-adapter/src/travel-home.test.ts (9 tests) 11ms
+(node:30367) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/world.test.ts (4 tests) 58ms
+(node:30373) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/off13-qa39-regressions.test.ts (17 tests | 1 skipped) 39ms
+(node:30375) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/home-arrival.test.ts (24 tests) 17ms
+ ✓ packages/minecraft-knowledge/src/ores.test.ts (9 tests) 14ms
+ ✓ packages/minecraft-adapter/src/obstacle-detour.test.ts (3 tests) 12ms
+(node:30430) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/combat.test.ts (5 tests) 1012ms
+   ✓ combat live-entity narrowing > attacks the live hostile entity and reports death without calling it out of range  955ms
+ ✓ packages/skills/src/placement.test.ts (10 tests) 8ms
+ ✓ tools/v1-acceptance/engine.test.ts (9 tests) 20ms
+(node:30450) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/curfew-runtime.test.ts (7 tests) 6ms
+ ✓ test-support/offline-network-guard.test.ts (6 tests) 1679ms
+   ✓ offline network guard > fails a test that swallows a blocked attempt (checked in a child vitest run)  1607ms
+ ✓ packages/minecraft-adapter/src/home-lifecycle.test.ts (9 tests) 19ms
+(node:30489) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/gather.test.ts (4 tests) 407ms
+   ✓ mineBlock verifies the world change > fails when the log is still present after dig  403ms
+(node:30511) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/eat-food.test.ts (6 tests) 1656ms
+   ✓ eatFood verifies hunger recovery > succeeds only when food is consumed and hunger rises  850ms
+   ✓ eatFood verifies hunger recovery > fails VERIFY_FAILED when consume is a no-op  802ms
+ ✓ packages/skills/src/inventory-service.test.ts (6 tests) 75ms
+ ✓ packages/minecraft-adapter/src/execution-engine.test.ts (9 tests) 9ms
+(node:30532) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/storage-community-access.test.ts (8 tests) 51ms
+(node:30537) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/site-and-delivery-boundaries.test.ts (5 tests) 49ms
+ ✓ packages/memory/src/audience-observers.test.ts (8 tests) 15ms
+(node:30554) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stderr | packages/agent-core/src/store.test.ts > CivilizationStore > safeWrite and safeRead refuse work after close without throwing
+[store] skipped write after close: late
+
+ ✓ packages/agent-core/src/store.test.ts (5 tests) 62ms
+(node:30568) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/available-homes.test.ts (6 tests) 43ms
+(node:30572) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/two-fish-test-guard.test.ts (7 tests) 8ms
+(node:30578) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/craft-e2e-planner-loop.test.ts (1 test) 4825ms
+   ✓ CRAFT-001 planner->executor loop from an empty inventory > reaches a wooden_pickaxe in a bounded number of ticks, each tick's claim matching the real inventory  4824ms
+(node:30622) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/construction-live-boundaries.test.ts (29 tests) 61ms
+(node:30627) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tools/v1-integration/scenario.test.ts (4 tests) 23572ms
+   ✓ offline composition scenario > routes 2 citizens through scripted models and preserves private memory after reopening disposable SQLite  7338ms
+   ✓ offline composition scenario > routes 4 citizens through scripted models and preserves private memory after reopening disposable SQLite  13215ms
+   ✓ offline composition scenario > exposes the lower composition root createBody trust boundary without network access  3017ms
+ ✓ packages/agent-core/src/operation-tracker.test.ts (4 tests) 38ms
+ ✓ packages/minecraft-adapter/src/local-escape.test.ts (6 tests) 14ms
+(node:30645) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/construction-experiment-guard.test.ts (14 tests) 9ms
+ ✓ packages/minecraft-knowledge/src/construction-blueprint-rules.test.ts (11 tests) 12ms
+(node:30653) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ test-support/late-chest-completion.test.ts (7 tests) 6693ms
+   ✓ withdrawItems: timeout preserves physical transfers as pending observations without overwriting newer stock  1143ms
+   ✓ withdrawItems: superseded preserves physical transfers as pending observations without overwriting newer stock  869ms
+   ✓ withdrawItems: disconnect preserves physical transfers as pending observations without overwriting newer stock  1120ms
+   ✓ depositItems: timeout preserves physical transfers as pending observations without overwriting newer stock  1120ms
+   ✓ depositItems: superseded preserves physical transfers as pending observations without overwriting newer stock  868ms
+   ✓ depositItems: disconnect preserves physical transfers as pending observations without overwriting newer stock  1117ms
+   ✓ a repeated withdrawal commits fresh stock while an older transfer remains pending  456ms
+ ✓ packages/agent-core/src/manager-roster-start.test.ts (7 tests) 3057ms
+   ✓ explicit independent citizen startup > connects the supplied stable roster rather than Atlas/Maya and preserves the experiment run ID  3029ms
+ ✓ apps/orchestrator/src/fish-test-guard.test.ts (6 tests) 6ms
+(node:30704) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/movement-sync.test.ts (5 tests) 5ms
+ ✓ packages/agent-core/src/action-evidence.test.ts (1 test) 93ms
+ ✓ packages/society/src/society.test.ts (7 tests) 7ms
+ ✓ packages/cognition/src/routing/approval-journal.test.ts (3 tests) 557ms
+   ✓ durable approval authorization boundary > two OS workers cannot over-grant one approval  531ms
+(node:30720) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/executor-community-storage.test.ts (5 tests) 135ms
+ ✓ packages/minecraft-adapter/src/interaction.test.ts (4 tests) 11ms
+(node:30731) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/obtain.test.ts (5 tests) 63ms
+(node:30733) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/world-lab-one-citizen-sequence.test.ts (5 tests) 11ms
+ ✓ packages/shared/src/visibility-2v2-contract.test.ts (19 tests) 7ms
+(node:30738) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/build-structure.test.ts (3 tests) 13ms
+ ✓ tools/v1-integration/manifest.test.ts (13 tests) 14ms
+ ✓ packages/agent-core/src/claims.test.ts (7 tests) 7ms
+ ✓ packages/cognition/src/inference-queue-regression.test.ts (4 tests) 7ms
+ ✓ packages/minecraft-adapter/src/shared-auto-jump.test.ts (1 test) 8ms
+ ✓ packages/minecraft-adapter/src/terrain-memory.test.ts (3 tests) 10ms
+(node:30756) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/workstations.test.ts (5 tests) 47ms
+(node:30762) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/http-server-origin.test.ts (4 tests) 71ms
+ ✓ packages/agent-core/src/execution-engine.test.ts (4 tests) 96ms
+ ✓ apps/orchestrator/src/mine-test-guard.test.ts (6 tests) 6ms
+(node:30778) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/executor-food.test.ts (6 tests) 9ms
+ ✓ packages/minecraft-adapter/src/start-following.test.ts (9 tests) 12ms
+(node:30792) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tools/v1-integration/combined-journal.test.ts (2 tests) 20691ms
+   ✓ cross-checks 2 citizens' actual recorded actions without replacing IDs  7379ms
+   ✓ cross-checks 4 citizens' actual recorded actions without replacing IDs  13311ms
+ ✓ packages/agent-core/src/community-audit-guard.test.ts (3 tests) 54ms
+ ✓ apps/orchestrator/src/v1-demo-entrypoint.test.ts (8 tests) 23726ms
+   ✓ v1-demo-entrypoint CLI > prints offline one_v_one composition  5081ms
+   ✓ v1-demo-entrypoint CLI > runs one_citizen through the manager with 1 observed citizen receipts  3241ms
+   ✓ v1-demo-entrypoint CLI > runs one_v_one through the manager with 2 observed citizen receipts  4652ms
+   ✓ v1-demo-entrypoint CLI > runs two_v_two through the manager with 4 observed citizen receipts  7698ms
+   ✓ v1-demo-entrypoint CLI > rejects an explicit five-citizen environment count  742ms
+   ✓ v1-demo-entrypoint CLI > prints two_v_two and keeps launch guard when future_live_trial is selected  751ms
+   ✓ v1-demo-entrypoint CLI > refuses --live override  773ms
+   ✓ v1-demo-entrypoint CLI > refuses missing mode  786ms
+(node:30887) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/mechanics.test.ts (3 tests) 58ms
+ ✓ packages/agent-core/src/recipes.test.ts (6 tests) 84ms
+(node:31036) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/optional-work.test.ts (3 tests) 4ms
+ ✓ packages/cognition/src/cognition.test.ts (8 tests) 10ms
+ ✓ apps/orchestrator/src/home-test-guard.test.ts (5 tests) 5ms
+ ✓ packages/memory/src/store.test.ts (2 tests) 23ms
+(node:31525) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tools/v1-integration/preflight.test.ts (10 tests) 2829ms
+   ✓ read-only preflight blocks unsafe startup > accepts matching offline configuration and records binary versions  325ms
+   ✓ read-only preflight blocks unsafe startup > refuses port before startup callback  317ms
+   ✓ read-only preflight blocks unsafe startup > refuses provider before startup callback  308ms
+   ✓ read-only preflight blocks unsafe startup > refuses body before startup callback  309ms
+   ✓ read-only preflight blocks unsafe startup > refuses database before startup callback  320ms
+   ✓ read-only preflight blocks unsafe startup > refuses host before startup callback  313ms
+   ✓ read-only preflight blocks unsafe startup > refuses sha before startup callback  315ms
+   ✓ read-only preflight blocks unsafe startup > refuses output before startup callback  309ms
+   ✓ read-only preflight blocks unsafe startup > refuses mode before startup callback  308ms
+ ✓ packages/skills/src/shared-drop-conservation.test.ts (2 tests) 55ms
+(node:31681) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/enter-home.test.ts (2 tests) 3ms
+(node:31682) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/gauntlet.test.ts (4 tests) 4ms
+ ✓ packages/memory/src/retrieval.test.ts (3 tests) 8ms
+(node:31691) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/connection-health.test.ts (3 tests) 5ms
+(node:31697) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/executor-community-construction.test.ts (2 tests) 931ms
+   ✓ executor construction community scoping > legacy single-settlement mode still persists the project (test sensitivity)  504ms
+   ✓ executor construction community scoping > community mode leaves the shared settlement row untouched  426ms
+ ✓ tools/v1-integration/experiment-identity.test.ts (4 tests) 45ms
+ ✓ packages/minecraft-adapter/src/path-recovery.test.ts (4 tests) 5ms
+ ✓ tools/v1-integration/regressions.test.ts (5 tests) 4ms
+ ✓ packages/cognition/src/routing/decision-binding.test.ts (1 test) 32ms
+ ✓ tools/v1-integration/validator-adapter.test.ts (6 tests) 6ms
+ ✓ packages/agent-core/src/failure-backoff.test.ts (2 tests) 3ms
+ ✓ packages/agent-core/src/construction-evidence.test.ts (2 tests) 7ms
+ ✓ apps/orchestrator/src/farm-test-guard.test.ts (4 tests) 4ms
+ ✓ packages/minecraft-knowledge/src/experiment-version-compatibility.test.ts (3 tests) 115ms
+ ✓ packages/shared/src/entity-target.test.ts (4 tests) 3ms
+ ✓ packages/memory/src/events.test.ts (3 tests) 7ms
+ ✓ packages/agent-core/src/projects.test.ts (2 tests) 10ms
+ ✓ apps/orchestrator/src/two-probe-test-guard.test.ts (3 tests) 4ms
+(node:31727) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/execution-engine.test.ts (4 tests) 63ms
+(node:31731) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/shelter-partial-accounting.test.ts (1 test) 67ms
+ ✓ tools/v1-integration/branches.test.ts (2 tests) 5ms
+ ✓ packages/minecraft-adapter/src/navigation.test.ts (2 tests) 4ms
+ ✓ packages/shared/src/colony-world.test.ts (2 tests) 4ms
+ ✓ packages/agent-core/src/dev-reset.test.ts (2 tests) 4ms
+(node:31756) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tools/ci/journal-execution.test.ts (2 tests) 4418ms
+   ✓ executes the real journal CLI and its forged/missing controls without mutating original artifacts  2241ms
+   ✓ refuses to report verification success when the real journal CLI rejects the input  2176ms
+ ✓ tools/v1-integration/integrated-chest-adapter.test.ts (1 test) 84ms
+ ✓ packages/minecraft-knowledge/src/property.test.ts (3 tests) 4ms
+(node:31759) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/bootstrap-wood-lists.test.ts (19 tests) 10ms
+(node:31763) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/inventory-view.test.ts (2 tests) 10ms
+ ✓ packages/agent-core/src/planner-log-items.test.ts (10 tests) 57ms
+ ✓ packages/agent-core/src/site.test.ts (2 tests) 3ms
+(node:31768) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/minecraft-adapter/src/death.test.ts (1 test) 6ms
+(node:31770) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/skills/src/furnace.test.ts (2 tests) 3ms
+(node:31773) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ packages/agent-core/src/blueprint.test.ts (2 tests) 7ms
+ ✓ packages/agent-core/src/construction-water.test.ts (1 test) 2ms
+ ✓ packages/agent-core/src/shelter.test.ts (1 test) 5ms
+ ✓ packages/skills/src/blueprint-clear-site-safety.test.ts (1 test) 3ms
+ ✓ packages/memory/src/memory.test.ts (1 test) 5ms
+ ✓ packages/agent-core/src/transfer.test.ts (1 test) 2ms
+ ✓ packages/skills/src/skills.test.ts (1 test) 2ms
+(node:31790) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ apps/orchestrator/src/construction-case-policy.test.ts (1 test) 3ms
+ ✓ packages/minecraft-adapter/src/body-lock.test.ts (2 tests) 2ms
+(node:31796) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | test-support/home-storage-cancellation.test.ts > [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > deposit_personal: after the boundary returned TIMEOUT, no success event for the abandoned transfer is emitted
+QA88-M1 deposit_personal managerSaw=TIMEOUT eventsAfterReturn=SystemIncident chestStock=4 inventory=0
+
+stdout | test-support/home-storage-cancellation.test.ts > [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > withdraw_personal: after the boundary returned TIMEOUT, no success event for the abandoned transfer is emitted
+QA88-M1 withdraw_personal managerSaw=TIMEOUT eventsAfterReturn=SystemIncident chestStock=3 inventory=1
+
+stdout | test-support/home-storage-cancellation.test.ts > [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > deposit_household: after the boundary returned TIMEOUT, no success event for the abandoned transfer is emitted
+QA88-M1 deposit_household managerSaw=TIMEOUT eventsAfterReturn=SystemIncident chestStock=4 inventory=0
+
+ ✓ test-support/home-storage-cancellation.test.ts (4 tests) 14136ms
+   ✓ [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > deposit_personal: after the boundary returned TIMEOUT, no success event for the abandoned transfer is emitted  3541ms
+   ✓ [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > withdraw_personal: after the boundary returned TIMEOUT, no success event for the abandoned transfer is emitted  3532ms
+   ✓ [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > deposit_household: after the boundary returned TIMEOUT, no success event for the abandoned transfer is emitted  3530ms
+   ✓ [QA88-M1] the personal/household chest path (home-ops.executeStorage) is not covered by PR #88's abandoned-transfer gate > deposit_personal: the abandoned executor must not release a container claim that a NEWER action of the same citizen has refreshed  3531ms
+
+ Test Files  238 passed (238)
+      Tests  2835 passed | 1 skipped (2836)
+   Start at  21:30:53
+   Duration  409.87s (transform 3.23s, setup 2.23s, collect 50.76s, tests 662.53s, environment 26ms, prepare 14.10s)
+

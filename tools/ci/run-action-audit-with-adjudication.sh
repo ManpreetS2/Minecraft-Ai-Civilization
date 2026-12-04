@@ -11,11 +11,8 @@ VITEST_EXIT=$?
 set -e
 node tools/ci/classify-action-audit.mjs "$OUT"
 CLASSIFY_EXIT=$?
-if [ "$CLASSIFY_EXIT" -ne 0 ]; then
-  echo "action-audit adjudication: RELEASE_BLOCKER or incomplete run (vitest exit $VITEST_EXIT)"
+if [ "$VITEST_EXIT" -ne 0 ] || [ "$CLASSIFY_EXIT" -ne 0 ]; then
+  echo "action-audit gate UNRESOLVED (vitest=$VITEST_EXIT classifier=$CLASSIFY_EXIT); Antigravity owns repairs"
   exit 1
-fi
-if [ "$VITEST_EXIT" -ne 0 ]; then
-  echo "action-audit: vitest reported failures; all classified non-blocking (historical/deferred)"
 fi
 exit 0

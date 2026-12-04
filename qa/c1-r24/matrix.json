@@ -1,0 +1,24 @@
+{
+  "suites": [
+    { "id": "r17", "dir": "qa/c1-r17-food", "total": 23, "origin": "original food review" },
+    { "id": "r18", "dir": "qa/c1-r18-food", "total": 21, "origin": "round 18 probes" },
+    { "id": "r21", "dir": "qa/c1-r21-food", "total": 33, "origin": "round 21 acceptance" },
+    { "id": "r22", "dir": "qa/c1-r22-food", "total": 23, "origin": "round 22 acceptance" },
+    { "id": "r24", "dir": "qa/c1-r24", "total": 30, "origin": "round 24 cross-feature, hunting and cooking acceptance" }
+  ],
+  "adjudicated": [
+    { "suite": "r17", "id": "A3", "class": "intentionally changed contract (fixture body cannot attribute drops, so a safe candidate refuses before attacking)", "expect": ["expected [] to deeply equal [ 7 ]"], "successors": ["r24:H24-7", "r24:H24-3", "r22:HUNT-8"] },
+    { "suite": "r17", "id": "C1", "class": "intentionally changed contract (same fixture: refusal precedes the abort)", "expect": ["COMMAND_UNAVAILABLE"], "successors": ["r24:H24-8"] },
+    { "suite": "r17", "id": "B4", "class": "intentionally changed contract (the control line)", "expect": ["control: the unrelated item was in fact taken"], "successors": ["r22:HUNT-2", "r22:B4-SUB"] },
+    { "suite": "r17", "id": "D1", "class": "invalid fixture (output appears while the input is never consumed)", "expect": ["expected false to be true", "food-r17.test.ts:205"], "successors": ["r22:W22-1", "r21:REACH-D1e"] },
+    { "suite": "r18", "id": "H3", "class": "intentionally changed contract (fixture drop carries no provenance)", "expect": ["expected false to be true", "r18.test.ts:116"], "successors": ["r22:HUNT-1", "r22:HUNT-3", "r24:H24-5"] },
+    { "suite": "r18", "id": "K1", "class": "invalid fixture (same inconsistent furnace as D1)", "expect": ["expected false to be true", "r18.test.ts:126"], "successors": ["r21:REACH-L1", "r21:REACH-C1", "r21:REACH-C2", "r22:W22-2"] },
+    { "suite": "r18", "id": "K4", "class": "invalid fixture for the current record format (hand-built outcomes discard the persisted failure memory)", "expect": ["more than a quarter of ticks are spent on a cook that cannot work"], "successors": ["r21:BO-2", "r21:BO-3", "r21:BO-4", "r22:BO22-2", "r24:CK-2", "r24:CK-3"] },
+    { "suite": "r18", "id": "O-a", "class": "intentionally changed contract (pre-existing output is refused)", "expect": ["another citizen's cooked output was credited to this smelt: expected undefined to be 1"], "successors": ["r21:OWN-3a", "r22:W22-5"] },
+    { "suite": "r22", "id": "HUNT-7", "class": "invalid assertion in this reviewer's own suite (requires one attack from the same setup in which HUNT-8 requires zero)", "expect": ["COMMAND_UNAVAILABLE"], "successors": ["r22:HUNT-8", "r24:H24-1", "r24:H24-2", "r24:H24-3"] }
+  ],
+  "ownerWaivable": [
+    { "suite": "r22", "id": "HUNT-PROD-1" },
+    { "suite": "r22", "id": "HUNT-PROD-2" }
+  ]
+}

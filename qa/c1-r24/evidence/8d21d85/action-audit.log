@@ -1,0 +1,403 @@
+
+ RUN  v3.2.7 <tmp>/c1r-S35DVZ/t
+
+ ❯ qa/action-audit/test/source-facts.test.ts (12 tests | 1 failed) 58ms
+   ✓ facts about the audited tree > the combined candidate retains the QA57-M1 bounded lookAt recovery fix 2ms
+   ✓ facts about the audited tree > mineflayer@4.39.0 openBlock/openContainer waits on windowOpen with no timeout 2ms
+   ✓ facts about the audited tree > the manager clears action permission in finally, and death, stop and admin override still abort and clear busy 1ms
+   ✓ facts about the audited tree > disconnect and kick abort the physical action as well as cognition 1ms
+   ✓ facts about the audited tree > executePlan runs inside a bounded action boundary 1ms
+   ✓ facts about the audited tree > bodyContext is created in exactly one production place, and the skill sees the boundary signal 1ms
+   ✓ facts about the audited tree > transferItemToCitizen (the only skill that drives a second citizen's body) is reached only from operator live scripts 2ms
+   ✓ facts about the audited tree > the share path used in production (shareFoodNearby) drops from one body only 0ms
+   × facts about the audited tree > smeltItem checks the signal before taking furnace output 42ms
+     → expected 'export async function smeltItem(\n  c…' to contain 'smelting cancelled before taking outp…'
+   ✓ facts about the audited tree > huntAnimal checks the signal before each attack 1ms
+   ✓ facts about the audited tree > deposit and withdraw check the signal immediately before the chest transfer 0ms
+   ✓ facts about the audited tree > every packet name in the guard list exists in the serverbound protocol for the configured Minecraft version (1.21.11) 4ms
+stdout | qa/action-audit/test/coverage.test.ts > coverage table matches the source > summary (printed for the report)
+COVERAGE {"protected":{"files":14,"calls":63},"partial":{"files":3,"calls":22},"not-a-bot":{"files":1,"calls":1},"body-owned":{"files":1,"calls":4},"operator":{"files":8,"calls":19}} total_calls=109
+
+ ❯ qa/action-audit/test/coverage.test.ts (4 tests | 1 failed) 36ms
+   × coverage table matches the source > every mutating call site in production code is in the table, with the same count 29ms
+     → expected { …(27) } to deeply equal { …(27) }
+   ✓ coverage table matches the source > the table has no duplicate files and every defect row names a finding 0ms
+   ✓ coverage table matches the source > summary (printed for the report) 1ms
+   ✓ normalizes Windows audit keys and excludes test helpers without excluding production 5ms
+(node:31921) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:31920) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:31923) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:31922) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | qa/action-audit/test/observe-container.test.ts > 12th inventory-service site: observeContainerCounts > scanner finds exactly twelve mutating call sites; the twelfth is observeContainerCounts openContainer
+INVENTORY_SERVICE_SITES ["331:await ctx.bot.equip(item, destination);","356:await ctx.bot.unequip(destination);","373:ctx.bot.setQuickBarSlot(slot);","428:await ctx.bot.tossStack(item);","434:await ctx.bot.toss(typeId, null, count);","441:await ctx.bot.toss(type, null, count);","616:const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), s","636:await chest.deposit(stack.type, null, Math.min(want, stack.count));","717:const chest = await openWindowBounded(ctx, () => ctx.bot.openContainer(block), s","737:await chest.withdraw(stack.type, null, Math.min(count, stack.count));","843:giver.bot.setControlState(\"back\", true);","976:const chest = await openWindowBounded(ctx,() => ctx.bot.openContainer(block),sta"]
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-F1 smeltItem keeps working after cancellation > characterisation: measured behaviour after abort
+AUD-F1 smelt: abort at t0; skill returned after 1 ms with success=false; mutations after abort: none
+
+ ✓ qa/action-audit/test/observe-container.test.ts (9 tests) 368ms
+stdout | qa/action-audit/test/defects.test.ts > AUD-C1 chest transfer ignores cancellation after navigation > characterisation: the deposit still lands after the abort
+AUD-C1 deposit: abort during openContainer; result success=false; mutations after abort: none
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-C2 openContainer has no timeout, so a window that never opens hangs the skill forever > characterisation: still pending after abort and a generous wait
+AUD-C2 deposit: window never opens; settled after abort + 900 ms (ctx.timeoutMs=300): true
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-P1 placeBlock only checks the signal during navigation > characterisation: the block is placed after the abort
+AUD-P1 placeBlock: abort during equip (150 ms); result success=false; mutations after abort: equip@+90ms
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-P2 a cancelled placement is reported as BUILD_BLOCKED by executeStructure > characterisation: aborted before the first block
+AUD-P2 executeStructure(aborted): success=false code=CANCELLED
+
+stdout | qa/action-audit/test/defects.test.ts > AUD-H1 huntAnimal never checks the signal > characterisation: attacks continue until the skill's own deadline
+AUD-H1 huntAnimal: abort at +500 ms; skill returned after 1 ms; attacks after abort: 0
+
+ ❯ qa/action-audit/test/defects.test.ts (22 tests | 4 failed) 4257ms
+   ✓ AUD-F1 smeltItem keeps working after cancellation > characterisation: measured behaviour after abort 175ms
+   ✓ AUD-F1 smeltItem keeps working after cancellation > no furnace operation happens after the signal aborts 125ms
+   ✓ AUD-F1 smeltItem keeps working after cancellation > the skill returns promptly once aborted 123ms
+   ✓ AUD-C1 chest transfer ignores cancellation after navigation > characterisation: the deposit still lands after the abort 62ms
+   ✓ AUD-C1 chest transfer ignores cancellation after navigation > no chest mutation happens after the signal aborts 62ms
+   ✓ AUD-C2 openContainer has no timeout, so a window that never opens hangs the skill forever > characterisation: still pending after abort and a generous wait  968ms
+   ✓ AUD-C2 openContainer has no timeout, so a window that never opens hangs the skill forever > the skill settles within its own timeoutMs when the window never opens  906ms
+   ✓ AUD-P1 placeBlock only checks the signal during navigation > characterisation: the block is placed after the abort 156ms
+   ✓ AUD-P1 placeBlock only checks the signal during navigation > no block is placed after the signal aborts 155ms
+   ✓ AUD-P2 a cancelled placement is reported as BUILD_BLOCKED by executeStructure > characterisation: aborted before the first block 6ms
+   ✓ AUD-P2 a cancelled placement is reported as BUILD_BLOCKED by executeStructure > a cancellation is reported as CANCELLED, not as a build failure 2ms
+   × AUD-H1 huntAnimal never checks the signal > characterisation: attacks continue until the skill's own deadline 523ms
+     → expected 'COMMAND_UNAVAILABLE' to be 'CANCELLED' // Object.is equality
+   ✓ AUD-H1 huntAnimal never checks the signal > no attack is issued after the signal aborts  504ms
+   × successful actions and late resolutions > smelts when the furnace is not cancelled 9ms
+     → expected false to be true // Object.is equality
+   × successful actions and late resolutions > reports the ingot when cancellation arrives after takeOutput has already moved it 7ms
+     → expected false to be true // Object.is equality
+   ✓ successful actions and late resolutions > deposits when the chest is not cancelled 4ms
+   ✓ successful actions and late resolutions > withdraws when the chest is not cancelled 3ms
+   ✓ successful actions and late resolutions > closes a window that opens after cancellation and does not deposit 288ms
+   ✓ successful actions and late resolutions > places a block when the skill is not cancelled 4ms
+   ✓ successful actions and late resolutions > reports a placement that already landed even if the signal aborts inside placeBlock 4ms
+   × successful actions and late resolutions > hunts successfully when the animal is removed by the attack 3ms
+     → expected false to be true // Object.is equality
+   ✓ successful actions and late resolutions > leaves a blueprint session in progress when placement is cancelled 161ms
+ ✓ qa/action-audit/test/native-boundary.test.ts (11 tests) 4318ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-F1: no furnace operation after abort, and the call returns promptly  1031ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-C1: no chest mutation after abort  371ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-C2: a window that opens after the deadline is not used, and the next action can run  1012ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-P1: no block is placed after abort  414ms
+   ✓ native boundary vs the confirmed defects (real skills) > AUD-H1: no attack after abort  1209ms
+ ✓ qa/action-audit/test/remaining-gaps.test.ts (19 tests) 16497ms
+   ✓ AUD-X1 craft retry can run a second recipe while the first is still crafting > does not start a second craft when the first recipe times out  6864ms
+   ✓ AUD-X1 craft retry can run a second recipe while the first is still crafting > returns promptly on cancellation and does not let the in-flight craft mutate afterwards  7049ms
+   ✓ AUD-X1 craft retry can run a second recipe while the first is still crafting > crafts once when the recipe finishes and nobody cancels  690ms
+   ✓ sleep is bounded and honours cancellation > does not enter the bed after cancellation, and returns promptly  528ms
+   ✓ sleep is bounded and honours cancellation > settles when the server never confirms sleep  302ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/action-audit/test/coverage.test.ts > coverage table matches the source > every mutating call site in production code is in the table, with the same count
+AssertionError: expected { …(27) } to deeply equal { …(27) }
+
+- Expected
++ Received
+
+@@ -17,11 +17,11 @@
+    "packages/skills/src/combat.ts": 5,
+    "packages/skills/src/dig-abort.ts": 2,
+    "packages/skills/src/doors.ts": 1,
+    "packages/skills/src/farm.ts": 2,
+    "packages/skills/src/fish-quota.ts": 1,
+-   "packages/skills/src/furnace.ts": 8,
++   "packages/skills/src/furnace.ts": 4,
+    "packages/skills/src/inventory-service.ts": 12,
+    "packages/skills/src/inventory.ts": 6,
+    "packages/skills/src/library.ts": 1,
+    "packages/skills/src/mineflayer-fish-cycle.ts": 1,
+    "packages/skills/src/obtain.ts": 2,
+
+ ❯ qa/action-audit/test/coverage.test.ts:12:21
+     10|   it("every mutating call site in production code is in the table, wit…
+     11|     const table = Object.fromEntries(COVERAGE.map((row) => [row.file, …
+     12|     expect(scanned).toEqual(table);
+       |                     ^
+     13|   });
+     14|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  qa/action-audit/test/defects.test.ts > AUD-H1 huntAnimal never checks the signal > characterisation: attacks continue until the skill's own deadline
+AssertionError: expected 'COMMAND_UNAVAILABLE' to be 'CANCELLED' // Object.is equality
+
+Expected: "CANCELLED"
+Received: "COMMAND_UNAVAILABLE"
+
+ ❯ qa/action-audit/test/defects.test.ts:274:50
+    272|     expect(attacks).toBe(0);
+    273|     expect(r.result.success).toBe(false);
+    274|     if (!r.result.success) expect(r.result.code).toBe("CANCELLED");
+       |                                                  ^
+    275|   });
+    276|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  qa/action-audit/test/defects.test.ts > successful actions and late resolutions > smelts when the furnace is not cancelled
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/action-audit/test/defects.test.ts:291:28
+    289|     body.fake.give("coal", 1);
+    290|     const result = await smeltItem(skillContext(body), "raw_iron", "ir…
+    291|     expect(result.success).toBe(true);
+       |                            ^
+    292|     if (result.success) expect(result.data.produced).toBeGreaterThanOr…
+    293|     expect(body.fake.count("iron_ingot")).toBeGreaterThanOrEqual(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  qa/action-audit/test/defects.test.ts > successful actions and late resolutions > reports the ingot when cancellation arrives after takeOutput has already moved it
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/action-audit/test/defects.test.ts:314:28
+    312|       z: 5,
+    313|     });
+    314|     expect(result.success).toBe(true);
+       |                            ^
+    315|     expect(body.fake.count("iron_ingot")).toBeGreaterThanOrEqual(1);
+    316|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  qa/action-audit/test/defects.test.ts > successful actions and late resolutions > hunts successfully when the animal is removed by the attack
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/action-audit/test/defects.test.ts:395:28
+    393|     };
+    394|     const result = await huntAnimal(skillContext(body, { timeoutMs: 2_…
+    395|     expect(result.success).toBe(true);
+       |                            ^
+    396|     if (result.success) expect(result.data.killed).toBe(true);
+    397|     expect(body.fake.mutations.filter((mutation) => mutation.kind === …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  qa/action-audit/test/source-facts.test.ts > facts about the audited tree > smeltItem checks the signal before taking furnace output
+AssertionError: expected 'export async function smeltItem(\n  c…' to contain 'smelting cancelled before taking outp…'
+
+- Expected
++ Received
+
+- smelting cancelled before taking output
++ export async function smeltItem(
++   ctx: SkillContext,
++   input: string,
++   output: string,
++   count = 1,
++   preferred?: Vec3,
++   mayUse?: (position: Vec3) => boolean,
++ ): Promise<ActionResult<{ input: string; output: string; produced: number; workstation: string; position: Vec3 }>> {
++   const started = Date.now();
++   if (!actionStillCurrent(ctx)) {
++     return cancelledResult(started, "smelting cancelled; action is no longer current");
++   }
++   if (!Number.isInteger(count) || count < 1 || count > 64) {
++     return fail("INVALID_ARGUMENT", "smelt count must be a bounded positive integer (1-64)", Date.now() - started, false);
++   }
++   const knowledge = minecraftKnowledge();
++   const inName = knowledge.normalizeItemName(input) || input;
++   const outName = knowledge.normalizeItemName(output) || output;
++   if (typeof inName !== "string" || typeof outName !== "string") {
++     return fail("INVALID_ARGUMENT", "smelt item names must be strings", Date.now() - started, false);
++   }
++   if (countItem(ctx, inName) < count) {
++     return fail("MISSING_INGREDIENT", `Need ${count} ${inName}`, Date.now() - started, true, { item: inName });
++   }
++   const fuel = preferredFuel(ctx);
++   if (!fuel) {
++     return fail("MISSING_FUEL", "No coal/charcoal/planks/sticks for smelting", Date.now() - started, true);
++   }
++   const found = preferred
++     ? { success: true as const, data: { name: "furnace", position: preferred } }
++     : await findBlock(ctx, FURNACES, 24);
++   if (!found.success) {
++     return fail("WORKSTATION_UNAVAILABLE", "No furnace/smoker reachable", Date.now() - started, true);
++   }
++   if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled before approaching the furnace");
++   const workstationPosition = {
++     x: Math.floor(found.data.position.x),
++     y: Math.floor(found.data.position.y),
++     z: Math.floor(found.data.position.z),
++   };
++   if (mayUse && !mayUse(workstationPosition)) {
++     return fail("ACCESS_DENIED", "Furnace is not authorized for this citizen", Date.now() - started, false);
++   }
++   const position = new Vec3Class(workstationPosition.x, workstationPosition.y, workstationPosition.z);
++   const staleFurnace = (name: string) => fail(
++     "WORKSTATION_UNAVAILABLE", `Expected furnace, found ${name}`, Date.now() - started, true,
++     { staleFurnace: workstationPosition },
++   );
++   const observed = ctx.bot.blockAt(position);
++   if (observed && !FURNACES.includes(observed.name)) return staleFurnace(observed.name);
++   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "") ?? "overworld";
++   const key = JSON.stringify([dimension, position.x, position.y, position.z]);
++   if (activeFurnaces.has(key)) return fail("CONTAINER_BUSY", "Another citizen is working at this furnace", Date.now() - started, true);
++   activeFurnaces.add(key);
++
++   let abortAt: number | undefined;
++   const noteAbort = () => { abortAt = Date.now(); };
++   ctx.signal?.addEventListener("abort", noteAbort, { once: true });
++   let furnace: FurnaceWindow | undefined;
++   let emptyWindow = false;
++   let loadedInput: LoadedSlot | undefined;
++   let loadedFuel: LoadedSlot | undefined;
++   let produced = 0;
++   let workstation = "furnace";
++   let problem: { code: "CANCELLED" | "SMELT_FAILED" | "VERIFY_FAILED" | "TIMEOUT" | "ACCESS_DENIED"; message: string; retryable: boolean } | undefined;
++   let cleanup: string[] = [];
++   const cancel = () => ({ code: "CANCELLED" as const, message: "Smelting cancelled", retryable: false });
++   try {
++     const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, position, {
++       timeoutMs: ctx.timeoutMs ?? 12_000,
++       signal: ctx.signal,
++     });
++     if (!move.success) return move;
++     if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled");
++     const block = ctx.bot.blockAt(position);
++     if (block && !FURNACES.includes(block.name)) return staleFurnace(block.name);
++     if (!block) return fail("WORKSTATION_UNAVAILABLE", "Furnace could not be observed", Date.now() - started, true);
++     workstation = block.name;
++     await lookAtPosition(ctx, position);
++     const inType = itemType(ctx, inName);
++     const fuelType = itemType(ctx, fuel);
++     if (inType === undefined || fuelType === undefined) {
++       return fail("UNKNOWN_ITEM", "Missing item ids for smelt", Date.now() - started, true);
++     }
++     if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled before the furnace opened");
++     if (mayUse && !mayUse(workstationPosition)) {
++       return fail("ACCESS_DENIED", "Furnace authorization changed", Date.now() - started, false);
++     }
++     furnace = await openWindowBounded(
++       ctx, () => Promise.resolve(ctx.bot.openFurnace(block) as unknown as FurnaceWindow), started,
++     );
++     if (!actionStillCurrent(ctx)) return cancelledResult(started, "smelting cancelled before loading the furnace");
++     if (mayUse && !mayUse(workstationPosition)) {
++       return fail("ACCESS_DENIED", "Furnace authorization changed", Date.now() - started, false);
++     }
++     if (furnace.inputItem() || furnace.fuelItem() || furnace.outputItem()) {
++       return fail("CONTAINER_BUSY", "Furnace has pre-existing contents", Date.now() - started, true);
++     }
++     emptyWindow = true;
++
++     await furnace.putInput(inType, null, count);
++     loadedInput = { type: inType, name: inName, count };
++     if (!actionStillCurrent(ctx)) {
++       problem = cancel();
++     } else if (mayUse && !mayUse(workstationPosition)) {
++       problem = { code: "ACCESS_DENIED", message: "Furnace authorization changed after loading input", retryable: false };
++     } else if (furnace.fuelItem()) {
++       problem = { code: "VERIFY_FAILED", message: "Fuel appeared before this action could load it", retryable: false };
++     } else {
++       const units = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
++       await furnace.putFuel(fuelType, null, units);
++       loadedFuel = { type: fuelType, name: fuel, count: units };
++       const deadline = Date.now() + Math.min(ctx.timeoutMs ?? 30_000, 25_000);
++       while (Date.now() < deadline && actionStillCurrent(ctx) && !furnace.outputItem()) {
++         await waitForSignal(ctx.signal, 400);
++       }
++
++       const output = furnace.outputItem();
++       const input = furnace.inputItem();
++       if (!actionStillCurrent(ctx)) {
++         problem = cancel();
++       } else if (!output) {
++         problem = { code: "SMELT_FAILED", message: `${inName} did not produce ${outName} in time`, retryable: true };
++       } else if (output.name !== outName || !Number.isSafeInteger(output.count) || output.count <= 0 ||
++         (input != null && !isOwnRemainder(input, loadedInput)) || output.count + (input?.count ?? 0) > count ||
++         (mayUse && !mayUse(workstationPosition))) {
++         problem = { code: "VERIFY_FAILED", message: "Furnace output could not be attributed to this cook", retryable: false };
++       } else {
++         const before = countItem(ctx, outName);
++         const expected = output.count;
++         await furnace.takeOutput();
++         produced = countItem(ctx, outName) - before;
++         if (!actionStillCurrent(ctx)) {
++           problem = cancel();
++         } else if (produced !== expected) {
++           problem = { code: "VERIFY_FAILED", message: "Furnace output transfer was not confirmed", retryable: false };
++         }
++       }
++     }
++   } catch (error) {
++     if (!actionStillCurrent(ctx)) {
++       problem = cancel();
++     } else if (error instanceof WindowOpenError) {
++       problem = { code: error.code, message: error.message, retryable: error.code === "TIMEOUT" };
++     } else {
++       problem = { code: "SMELT_FAILED", message: error instanceof Error ? error.message : String(error), retryable: false };
++     }
++   } finally {
++     try {
++       if (furnace && emptyWindow) {
++         // A stale generation without an abort has no cleanup authority. An aborted action can
++         // recover only within its original grace window and while it still holds the furnace.
++         cleanup = await recoverSlots(furnace, loadedInput, loadedFuel,
++           () => (mayUse?.(workstationPosition) ?? true) && (actionStillCurrent(ctx) || abortAt !== undefined),
++           () => abortAt === undefined ? undefined : abortAt + CLEANUP_MS);
++         if (furnace.outputItem()) cleanup.push("Uncollected output was left in the furnace");
++       }
++     } catch (error) {
++       cleanup.push(`Could not verify furnace cleanup: ${String(error)}`);
++     } finally {
++       try { furnace?.close(); } catch (error) { cleanup.push(`Furnace window close failed: ${String(error)}`); }
++       ctx.signal?.removeEventListener("abort", noteAbort);
++       activeFurnaces.delete(key);
++     }
++   }
++   if (!actionStillCurrent(ctx)) problem ??= cancel();
++   if (problem || cleanup.length) {
++     return fail(
++       problem?.code ?? "VERIFY_FAILED",
++       [problem?.message, ...cleanup].filter(Boolean).join("; "),
++       Date.now() - started,
++       !cleanup.length && (problem?.retryable ?? false),
++       { produced, cleanupFailures: cleanup },
++     );
++   }
++   return ok({ input: inName, output: outName, produced, workstation, position: workstationPosition }, Date.now() - started);
++ }
++
+
+ ❯ qa/action-audit/test/source-facts.test.ts:89:19
+     87|     const smelt = furnace.slice(furnace.indexOf("export async function…
+     88|     expect(smelt).toContain("Math.min(ctx.timeoutMs ?? 30_000, 25_000)…
+     89|     expect(smelt).toContain("smelting cancelled before taking output");
+       |                   ^
+     90|     expect(smelt.match(/ctx\.signal/g)?.length ?? 0).toBeGreaterThan(1…
+     91|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  3 failed | 3 passed (6)
+      Tests  6 failed | 71 passed (77)
+   Start at  21:37:53
+   Duration  18.23s (transform 1.25s, setup 374ms, collect 4.15s, tests 25.53s, environment 1ms, prepare 721ms)
+

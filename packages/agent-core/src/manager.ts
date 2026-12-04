@@ -37,6 +37,7 @@ import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import { authorizedWorkStorage } from "./activity-choice.js";
 import { listAvailableHomes } from "./available-homes.js";
+import { OWNED_SHELTER_DEFERRAL_CODES } from "./failure-backoff.js";
 import { experimentWorkAssignment, planCitizen, type LastOutcome, type PlannedTask, type WorkRole } from "./planner.js";
 import { shouldAbortActiveWorkForCurfew } from "./curfew-runtime.js";
 import {
@@ -819,6 +820,28 @@ export class AgentManager {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
+        if (plan.action === "buildShelter" && ownedProject?.type === "STARTER_SHELTER") {
+          if (
+            !citizen.lastOutcome.success &&
+            citizen.lastOutcome.code &&
+            OWNED_SHELTER_DEFERRAL_CODES.has(citizen.lastOutcome.code)
+          ) {
+            citizen.lastOutcome.ownedShelterStall = {
+              code: citizen.lastOutcome.code,
+              placed: ownedProject.placed ?? 0,
+            };
+          } else if (citizen.lastOutcome.success && result.success) {
+            const data = result.data;
+            const progressed =
+              (typeof data === "object" &&
+                data &&
+                typeof (data as { placedThisCall?: number }).placedThisCall === "number" &&
+                (data as { placedThisCall: number }).placedThisCall > 0) ||
+              ownedProject.status === "COMPLETED" ||
+              (ownedProject.placed ?? 0) > (citizen.lastOutcome.ownedShelterStall?.placed ?? -1);
+            if (progressed) delete citizen.lastOutcome.ownedShelterStall;
+          }
+        }
         persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome);
         const rememberedOutcome = result.success
           ? completionMemoryForTask(plan.task, result)

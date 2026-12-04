@@ -1,0 +1,184 @@
+
+ RUN  v3.2.7 <tmp>/c1r-S35DVZ/t
+
+(node:33892) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+F17 A1 llm "huntAnimal" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm "smeltItem" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm "fishShore" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm "HuntAnimal" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm " huntAnimal" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm "huntAnimal\u0000" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm "hunt_animal" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A1 llm "smelt_item" -> success=false code=UNSUPPORTED_ACTION attacks=0 furnaceOpens=0 fishCalls=0 dispatchIntegrity=rewritten_fail_closed
+F17 A3 no animal -> FOOD_NOT_FOUND attacks=0
+F17 A3 cow observed -> success=false data=undefined attacks=0
+F17 A4 atlas with claimed chest -> {"d":{"x":-1057,"y":68,"z":755},"p":{"x":-1057,"y":68,"z":755}}
+F17 A4 maya (no home) while atlas owns a chest -> {"dep":false}
+F17 B1 -> ENTITY_NOT_FOUND attacks=0
+F17 B2 -> ENTITY_NOT_FOUND attacks=0
+F17 B3 item="villager" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="wolf" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="iron_golem" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="player" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="horse" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="constructor" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B3 item="__proto__" with a cow in sight -> success=false code=INVALID_ARGUMENT attacks=0
+F17 B4 -> success=false data=undefined inventory beef=0 bread=0 attacks=0
+F17 C1 -> COMMAND_UNAVAILABLE attacksAtAbort=0 attacksAfter=0
+F17 C2 -> success=false code=COMMAND_UNAVAILABLE beef=0 pickups=[]
+F17 C3 second=NOT_CONNECTED attacksAtSupersede=0 attacks1.5sLater=0 firstResult=COMMAND_UNAVAILABLE
+F17 C4 skill-level stale hunt -> success=false code=CANCELLED attacks=0
+F17 D1 -> success=false code=VERIFY_FAILED cooked=0
+F17 D2 -> WORKSTATION_UNAVAILABLE retryable=true opened=0
+F17 D3 item="constructor" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="__proto__" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="toString" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="hasOwnProperty" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="valueOf" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="stone" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="cooked_beef" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D3 item="BEEF" -> success=false code=INVALID_ARGUMENT putInput=0
+F17 D4 count=-1 -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D4 count=0 -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D4 count=0.5 -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D4 count=NaN -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D4 count=Infinity -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D4 count=1000000000 -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D4 count=2 -> success=false code=INVALID_ARGUMENT putInput=[] putFuel=[]
+F17 D5 -> CANCELLED putInput=1 takeInput=1 takeFuel=1 closed=1 beefLeft=1 coalLeft=1
+F17 D6 skill-level stale smelt -> success=false putInput=0
+F17 E1 fuel=jungle_planks: planner picks mineBlock; executor -> SMELT_FAILED retryable=false
+F17 E1 fuel=acacia_planks: planner picks mineBlock; executor -> SMELT_FAILED retryable=false
+F17 E1 fuel=dark_oak_planks: planner picks mineBlock; executor -> SMELT_FAILED retryable=false
+F17 E1 fuel=mangrove_planks: planner picks mineBlock; executor -> SMELT_FAILED retryable=false
+F17 E1 fuel=cherry_planks: planner picks mineBlock; executor -> SMELT_FAILED retryable=false
+F17 E1 fuel=bamboo_planks: planner picks mineBlock; executor -> SMELT_FAILED retryable=false
+F17 E2 WORKSTATION_UNAVAILABLE streak 1..8 -> mineBlock,mineBlock,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E2 MISSING_FUEL streak 1..8 -> mineBlock,mineBlock,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E2 SMELT_FAILED streak 1..8 -> mineBlock,mineBlock,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 huntAnimal/ENTITY_ESCAPED streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 huntAnimal/ATTACK_FAILED streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 huntAnimal/ENTITY_NOT_FOUND streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 huntAnimal/FOOD_NOT_ACQUIRED streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 gatherFood/ENTITY_ESCAPED streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 gatherFood/ATTACK_FAILED streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 gatherFood/ENTITY_NOT_FOUND streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E3 gatherFood/FOOD_NOT_ACQUIRED streak 1..8 -> gatherFood,gatherFood,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F17 E4 food=18 -> mineBlock; food=5 with raw+fuel -> eatFood
+F17 E5 -> observeNearby item=undefined
+ ❯ qa/c1-r17-food/test/food-r17.test.ts (23 tests | 4 failed) 5897ms
+   ✓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A1 model-originated (source 'llm') huntAnimal / smeltItem / fishShore are rewritten fail-closed: 0 attacks, 0 furnace opens, 0 fish calls, no inventory change 107ms
+   ✓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A2 the cognition goal table cannot reach huntAnimal or smeltItem 1ms
+   × A. authorization: planner/model actions cannot reach food skills they are not entitled to > A3 control: a model gather_food goal (llm -> gatherFood) hunts only an OBSERVED animal; with none it attacks nothing 21ms
+     → expected [] to deeply equal [ 7 ]
+   ✓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A4 fishing with no authorized chest requests NO storage at all (depositCaught:false, no destination, no permitted); a citizen's own claimed chest is used only for that citizen 6ms
+   ✓ B. hunting needs a legitimately observed target > B1 no animal in range -> ENTITY_NOT_FOUND, 0 attacks, nothing tracked 16ms
+   ✓ B. hunting needs a legitimately observed target > B2 a PLAYER whose username is 'Cow' (real mineflayer shape: name 'player') is never hunted; neither is a named non-food mob 4ms
+   ✓ B. hunting needs a legitimately observed target > B3 INVALID item argument: plan.item that is not a huntable animal must be refused, not silently replaced by another animal 26ms
+   × B. hunting needs a legitimately observed target > B4 truthful attribution: a kill that yields no animal product must not be reported as food from that hunt just because an unrelated dropped item was picked up 5ms
+     → control: the unrelated item was in fact taken: expected +0 to be 1 // Object.is equality
+   × C. cancellation / supersession / death during hunting > C1 abort mid-hunt: CANCELLED, and not one more attack after the abort 1910ms
+     → expected 'COMMAND_UNAVAILABLE' to be 'CANCELLED' // Object.is equality
+   ✓ C. cancellation / supersession / death during hunting > C2 abort during the post-kill wait (animal dead, drop on the ground): result is not success and the drop is NOT picked up after the abort  506ms
+   ✓ C. cancellation / supersession / death during hunting > C3 SUPERSESSION: when a newer action takes over the same bot (no abort signal), the old hunt must stop attacking  2209ms
+   ✓ C. cancellation / supersession / death during hunting > C4 a stale hunt (isActionCurrent false from the start) attacks nothing 0ms
+   × D. cooking: resources, fuel and cancellation > D1 control: raw beef + coal + an observed furnace -> cooked_beef in inventory 11ms
+     → expected false to be true // Object.is equality
+   ✓ D. cooking: resources, fuel and cancellation > D2 no furnace observed -> WORKSTATION_UNAVAILABLE, nothing consumed, no window 5ms
+   ✓ D. cooking: resources, fuel and cancellation > D3 INVALID item (prototype keys / non-cookable / absent) is refused before any furnace window opens 32ms
+   ✓ D. cooking: resources, fuel and cancellation > D4 INVALID count (negative, zero, fractional, NaN, Infinity, string) never reaches the furnace with a nonsensical amount 23ms
+   ✓ D. cooking: resources, fuel and cancellation > D5 abort while the furnace is cooking: CANCELLED; record what stays inside the furnace (raw input + fuel) and whether it is recovered  910ms
+   ✓ D. cooking: resources, fuel and cancellation > D6 isActionCurrent false before the furnace opens (stale action): nothing is put into the furnace 2ms
+   ✓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E1 planner/executor fuel agreement: a fuel the planner counts (jungle/acacia/dark_oak/mangrove/cherry/bamboo planks) is accepted by smeltItem 57ms
+   ✓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E2 repeated smeltItem failure (no furnace / no fuel) must stop selecting smeltItem within a few ticks 3ms
+   ✓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E3 repeated huntAnimal failure with an animal still in sight must change strategy within a few ticks (failure recorded as hunt_animal OR as gatherFood, which now hunts) 1ms
+   ✓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E4 hunting never triggers when not hungry; cooking never preempts the eat reflex 0ms
+   ✓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E5 planner never picks a prey from a non-animal observed entity (player / hostile / named non-food mob) 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/c1-r17-food/test/food-r17.test.ts > A. authorization: planner/model actions cannot reach food skills they are not entitled to > A3 control: a model gather_food goal (llm -> gatherFood) hunts only an OBSERVED animal; with none it attacks nothing
+AssertionError: expected [] to deeply equal [ 7 ]
+
+- Expected
++ Received
+
+- [
+-   7,
+- ]
++ []
+
+ ❯ qa/c1-r17-food/test/food-r17.test.ts:99:26
+     97|     const r1 = must(await run(some.fx, plan("gatherFood", { source: "l…
+     98|     note(`A3 cow observed -> success=${r1.success} data=${JSON.stringi…
+     99|     expect(some.attacks).toEqual([7]);
+       |                          ^
+    100|   }, 40_000);
+    101|   it("A4 fishing with no authorized chest requests NO storage at all (…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  qa/c1-r17-food/test/food-r17.test.ts > B. hunting needs a legitimately observed target > B4 truthful attribution: a kill that yields no animal product must not be reported as food from that hunt just because an unrelated dropped item was picked up
+AssertionError: control: the unrelated item was in fact taken: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ qa/c1-r17-food/test/food-r17.test.ts:143:82
+    141|     const r = must(await run(h.fx, plan("huntAnimal", { item: "cow" })…
+    142|     note(`B4 -> success=${r.success} data=${JSON.stringify(r.data)} in…
+    143|     expect(h.fx.count("bread"), "control: the unrelated item was in fa…
+       |                                                                                  ^
+    144|     expect(r.success && r.data?.source === "hunt:cow" && h.fx.count("b…
+    145|   }, 40_000);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  qa/c1-r17-food/test/food-r17.test.ts > C. cancellation / supersession / death during hunting > C1 abort mid-hunt: CANCELLED, and not one more attack after the abort
+AssertionError: expected 'COMMAND_UNAVAILABLE' to be 'CANCELLED' // Object.is equality
+
+Expected: "CANCELLED"
+Received: "COMMAND_UNAVAILABLE"
+
+ ❯ qa/c1-r17-food/test/food-r17.test.ts:154:51
+    152|     const p = run(h.fx, plan("huntAnimal", { item: "cow" })); await sl…
+    153|     note(`C1 -> ${r.code} attacksAtAbort=${atAbort} attacksAfter=${h.a…
+    154|     expect(r.success).toBe(false); expect(r.code).toBe("CANCELLED"); e…
+       |                                                   ^
+    155|   }, 40_000);
+    156|   it("C2 abort during the post-kill wait (animal dead, drop on the gro…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  qa/c1-r17-food/test/food-r17.test.ts > D. cooking: resources, fuel and cancellation > D1 control: raw beef + coal + an observed furnace -> cooked_beef in inventory
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r17-food/test/food-r17.test.ts:205:23
+    203|     const h = withFurnace([{ name: "beef", count: 1 }, { name: "coal",…
+    204|     const r = must(await run(h.fx, plan("smeltItem", { item: "beef" })…
+    205|     expect(r.success).toBe(true); expect(h.fx.count("cooked_beef")).to…
+       |                       ^
+    206|   }, 40_000);
+    207|   it("D2 no furnace observed -> WORKSTATION_UNAVAILABLE, nothing consu…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 19 passed (23)
+   Start at  21:38:18
+   Duration  7.64s (transform 900ms, setup 66ms, collect 1.31s, tests 5.90s, environment 0ms, prepare 53ms)
+
+JSON report written to <scratch>/r24/out-8d21d85/r17.json

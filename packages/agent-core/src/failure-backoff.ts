@@ -162,3 +162,49 @@ export function shouldBackoffHunting(last: LastOutcome | undefined): boolean {
 export function huntBackoffReason(last: LastOutcome): string {
   return `Hunt/gather failed ${last.streak}× (${last.code}); not re-attacking the same visible prey without a strategy change`;
 }
+
+/** Environmental / site failures on an owned starter shelter — not authorization denials. */
+export const OWNED_SHELTER_DEFERRAL_CODES = new Set([
+  "BLOCK_NOT_FOUND",
+  "BUILD_BLOCKED",
+  "SITE_UNSUITABLE",
+  "ITEM_NOT_FOUND",
+  "HAZARD_BLOCKED",
+  "NOT_CONNECTED",
+]);
+
+const MODEL_ALTERNATIVE_WHILE_SHELTER_BLOCKED = new Set([
+  "gatherFood",
+  "mineBlock",
+  "obtainItem",
+  "eatFood",
+  "observeNearby",
+  "fishShore",
+  "huntAnimal",
+  "depositItems",
+  "smeltItem",
+]);
+
+/**
+ * An owned in-progress shelter must not pin the citizen to buildShelter every tick when
+ * construction is environmentally blocked and the model chose a legitimate alternative.
+ */
+export function shouldDeferOwnedShelterForModelAlternative(
+  last: LastOutcome | undefined,
+  modelAction: string | undefined,
+  constructionPlaced?: number,
+): boolean {
+  if (!modelAction || modelAction === "buildShelter") return false;
+  if (!MODEL_ALTERNATIVE_WHILE_SHELTER_BLOCKED.has(modelAction)) return false;
+
+  const stall = last?.ownedShelterStall;
+  if (stall) {
+    if ((constructionPlaced ?? 0) > stall.placed) return false;
+    return true;
+  }
+
+  if (!last || last.success) return false;
+  if (last.action !== "buildShelter" && last.task !== "build_shelter") return false;
+  if (!last.code || !OWNED_SHELTER_DEFERRAL_CODES.has(last.code)) return false;
+  return true;
+}

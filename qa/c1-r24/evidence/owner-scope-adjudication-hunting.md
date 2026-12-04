@@ -1,0 +1,15 @@
+<!-- Verbatim copy of https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/issues/51#issuecomment-7401557890
+     author ManpreetS2 (association OWNER), created 2026-12-04T04:43:10Z. It relays an owner statement; every agent posts through the same account,
+     so the comment alone is not authentication. CONFIRMED: on 2026-12-03 the owner gave this reviewer the same decision directly
+     as an OWNER DIRECTIVE citing this comment. Used only for HUNT-PROD-1/2. -->
+## OWNER-APPROVED V1 SCOPE ADJUDICATION — 2026-12-03 (Pacific)
+
+The project owner explicitly stated in the project conversation: “I officially approve deferring hunting from the initial V1 demonstration. Preserve hunting for future development and document the scope decision.”
+
+**Binding scope decision:** Production hunting is deferred from the initial V1 demonstration (including its prerequisite 1v1 technical trial). This is a narrowly scoped exclusion of attributed animal hunting, not removal of the survival requirement or a waiver of any resource-ownership, cancellation, authorization, or containment control. Preserve the hunting implementation, fixture positive controls, original independent QA and future server-attribution research. No fabricated food, gifted supplies, artificial kill rewards, or heuristic loot attribution.
+
+**Acceptance adjudication:** HUNT-PROD-1 and HUNT-PROD-2 may be excluded from the mandatory V1 gate solely under this written owner decision; run the original tests unchanged and report their actual failures as DEFERRED / NOT IMPLEMENTED, not PASS. Do not convert them to it.fails or silently modify historical QA. HUNT-8 remains mandatory (zero attacks when provenance is unavailable). HUNT-7's original attack expectation remains an unchanged historical characterization; independent QA must document its intentional incompatibility with safe refusal. All other applicable independent safety controls remain mandatory. A capable fixture must still demonstrate legitimate attributed hunting and reject unrelated loot.
+
+**Implementation:** Codex should selectively integrate Cursor's pre-attack refusal, preserve Round 24 cooking backoff, and wire trusted capability-aware dispatch so unsupported hunting is not repeatedly selected through direct huntAnimal or indirect gatherFood, including after unrelated successful observations and reconnect. Cursor should focus on supported food sources, truthful acquisition/consumption, and construction/survival resilience; do not develop a Paper hunting plugin for V1. Claude 1 should adjudicate the original suite and independently verify the combined candidate. Preserve natural food availability, normal game mechanics, empty starts, independent citizen agency and scientific honesty.
+
+Windows remains the primary acceptance platform. This scope decision is effective now; it is not a test result, independent acceptance, authorization for Paper/paid inference, a protected merge, or permission to weaken #20/#194/provider safeguards. The locked 1v1 then 2v2/60-minute objective is unchanged.

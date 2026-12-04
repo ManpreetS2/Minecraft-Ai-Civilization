@@ -1,0 +1,133 @@
+
+ RUN  v3.2.7 <tmp>/c1r-S35DVZ/t
+
+(node:33950) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+F18 R1 boundary abort -> CANCELLED clicks=4 refusedLateWrites=0 furnaceInput=null furnaceFuel=null inventory beef=1 coal=1
+F18 R1b -> CANCELLED beef=1 coal=1
+F18 R2 cancelled cook in an occupied furnace -> CONTAINER_BUSY inventory beef=1 (started 1, other had 3) coal=1 (started 1, other had 2) furnaceInput={"name":"beef","count":3} furnaceFuel={"name":"coal","count":2}
+F18 R2b -> CONTAINER_BUSY beef=1 cooked=0 coal=1
+F18 R3 -> SMELT_FAILED beef=1 coal=1 clicks=4
+F18 H1 -> success=false data=undefined beef=0
+F18 H2 -> success=false code=COMMAND_UNAVAILABLE taken: bread=0 diamond=0 oak_log=0
+F18 H3 -> success=false data=undefined
+F18 K1 cook=false remembered=[] maya plans mineBlock target=undefined
+F18 K2 atlas cooks at maya's home furnace -> success=false code=ACCESS_DENIED remembered=[]
+F18 K3 -> WORKSTATION_UNAVAILABLE settlement furnaces afterwards=[]
+F18 K4 smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby failingCooks=9/12
+F18 K5 furnace+jungle fuel -> smeltItem target={"x":3,"y":64,"z":3}; no furnace -> mineBlock; log only -> obtainItem
+F18 K6 NAVIGATION_FAILED streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 PATH_NOT_FOUND streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 PATH_BLOCKED streak 1..8 -> smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+F18 K6 TIMEOUT streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 VERIFY_FAILED streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 UNKNOWN_ITEM streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 INTERACTION_FAILED streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 UNREACHABLE streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 WINDOW_OPEN_TIMEOUT streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+F18 K6 UNKNOWN streak 1..8 -> smeltItem,smeltItem,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby,observeNearby
+ ❯ qa/c1-r18-food/test/r18.test.ts (14 tests | 3 failed) 4873ms
+   ✓ R. furnace recovery > R1 abort while cooking under the REAL action boundary and packet guard: the citizen's own raw food and fuel come back (recovery clicks are permitted)  1279ms
+   ✓ R. furnace recovery > R1b control: the same abort with NO boundary (signal only) recovers (this is the path the unchanged D5 exercises)  932ms
+   ✓ R. furnace recovery > R2 a furnace already holding ANOTHER citizen's input and fuel: after a cancelled cook the citizen gets back only what it put in  915ms
+   ✓ R. furnace recovery > R2b same occupied furnace, uninterrupted cook (the pre-existing completion path): record who ends up with the other citizen's items 19ms
+   ✓ R. furnace recovery > R3 timeout path (no output in time): own input/fuel recovered, window closed, result SMELT_FAILED  1621ms
+   ✓ H. hunting attribution and pickup scope > H1 the cow drops nothing, ANOTHER citizen's dropped beef lies 6 blocks away: record credit and inventory 15ms
+   ✓ H. hunting attribution and pickup scope > H2 the cow drops nothing; unrelated dropped items (bread 5 blocks, a diamond 8 blocks, an oak log 11 blocks) lie around: which are taken? 10ms
+   × H. hunting attribution and pickup scope > H3 control: the cow's own beef drop is collected and credited to hunt:cow 22ms
+     → expected false to be true // Object.is equality
+   × K. known furnace: ownership, staleness, retry cadence > K1 a successful cook remembers the furnace for the whole settlement; a second citizen then plans a cook that targets it 23ms
+     → expected false to be true // Object.is equality
+   ✓ K. known furnace: ownership, staleness, retry cadence > K2 a furnace inside ANOTHER citizen's claimed home: does the cook proceed, and does it become the settlement furnace? 8ms
+   ✓ K. known furnace: ownership, staleness, retry cadence > K3 a remembered furnace that no longer exists: the cook fails and the stale entry is forgotten 6ms
+   × K. known furnace: ownership, staleness, retry cadence > K4 retry cadence with a stale known furnace: failing cook attempts per 12 ticks (streak resets whenever another action succeeds in between) 3ms
+     → more than a quarter of ticks are spent on a cook that cannot work: expected 9 to be less than or equal to 3
+   ✓ K. known furnace: ownership, staleness, retry cadence > K5 planner cooks only with a known furnace AND a fuel the skill accepts; target is that furnace 1ms
+   ✓ K6 other failure codes of a cook against a known furnace > K6 every cook failure code, repeated 8 times with the same known furnace, must stop selecting smeltItem within a few ticks 2ms
+(node:33956) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+D18 D-a true beef+cooked=1 coal=1 calls={"putInput":1,"putFuel":1,"takeOutput":1,"takeFuel":1}
+D18 D-b false SMELT_FAILED beef=1 coal=1 calls={"putInput":1,"putFuel":1,"takeInput":1}
+D18 D-c CANCELLED beef=1 (inventory 0) coal=1 calls={"putInput":1,"putFuel":1,"takeInput":1,"takeFuel":1}
+D18 D-d false SMELT_FAILED cooked in inventory=0 furnaceOutput={"name":"cooked_beef","count":1} total=1
+D18 O-a false reported produced=undefined inventory cooked_beef=0 (own cook made 1; other's 2 were waiting)
+D18 O-b false CONTAINER_BUSY inventory porkchop=0 (other's 2) beef=1 furnaceInput={"name":"porkchop","count":2} calls={}
+D18 O-c CONTAINER_BUSY coal inventory=1 (started 1, other had 4) furnaceFuel={"name":"coal","count":4}
+ ❯ qa/c1-r18-food/test/dup-r18.test.ts (7 tests | 1 failed) 1983ms
+   ✓ D. conservation: own resources only (no other citizen's material in the furnace) > D-a normal cook conserves beef (raw+cooked) = 1 and coal never increases 73ms
+   ✓ D. conservation: own resources only (no other citizen's material in the furnace) > D-b a failure while loading fuel (putFuel throws once): recovery returns the input, no duplicate, no loss 7ms
+   ✓ D. conservation: own resources only (no other citizen's material in the furnace) > D-c takeInput throws once during recovery after a cancel: nothing duplicated (a second click on an emptied slot is harmless)  913ms
+   ✓ D. conservation: own resources only (no other citizen's material in the furnace) > D-d takeOutput throws once after the food is cooked: the cooked item is not lost to a retry and not duplicated 18ms
+   × O. another citizen's materials in the same furnace > O-a another citizen's cooked output is waiting: the citizen's smelt reports `produced` for items it did not cook 22ms
+     → another citizen's cooked output was credited to this smelt: expected undefined to be 1 // Object.is equality
+   ✓ O. another citizen's materials in the same furnace > O-b the input slot holds a DIFFERENT raw item of another citizen (porkchop): the citizen's own load is refused and the recovery path takes the other's porkchop 10ms
+   ✓ O. another citizen's materials in the same furnace > O-c another citizen's fuel is already in the furnace: it is neither consumed nor taken by a failed/cancelled cook of ours  913ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/c1-r18-food/test/dup-r18.test.ts > O. another citizen's materials in the same furnace > O-a another citizen's cooked output is waiting: the citizen's smelt reports `produced` for items it did not cook
+AssertionError: another citizen's cooked output was credited to this smelt: expected undefined to be 1 // Object.is equality
+
+- Expected:
+1
+
++ Received:
+undefined
+
+ ❯ qa/c1-r18-food/test/dup-r18.test.ts:69:94
+     67|     const r = rig([{ name: "beef", count: 1 }, { name: "coal", count: …
+     68|     note(`O-a ${res.success} reported produced=${res.data?.produced} i…
+     69|     expect(res.data?.produced, "another citizen's cooked output was cr…
+       |                                                                                              ^
+     70|   }, 40_000);
+     71|   it("O-b the input slot holds a DIFFERENT raw item of another citizen…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  qa/c1-r18-food/test/r18.test.ts > H. hunting attribution and pickup scope > H3 control: the cow's own beef drop is collected and credited to hunt:cow
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r18-food/test/r18.test.ts:116:23
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  qa/c1-r18-food/test/r18.test.ts > K. known furnace: ownership, staleness, retry cadence > K1 a successful cook remembers the furnace for the whole settlement; a second citizen then plans a cook that targets it
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r18-food/test/r18.test.ts:126:159
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  qa/c1-r18-food/test/r18.test.ts > K. known furnace: ownership, staleness, retry cadence > K4 retry cadence with a stale known furnace: failing cook attempts per 12 ticks (streak resets whenever another action succeeds in between)
+AssertionError: more than a quarter of ticks are spent on a cook that cannot work: expected 9 to be less than or equal to 3
+ ❯ qa/c1-r18-food/test/r18.test.ts:151:148
+    149|       else { streak = 0; last = { task: p.task, action: p.action, succ…
+    150|     }
+    151|     note(`K4 ${seq.join(",")} failingCooks=${failures}/12`); expect(fa…
+       |                                                                                                                                                    ^
+    152|   });
+    153|   it("K5 planner cooks only with a known furnace AND a fuel the skill …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  4 failed | 17 passed (21)
+   Start at  21:38:27
+   Duration  9.34s (transform 947ms, setup 71ms, collect 1.72s, tests 6.86s, environment 0ms, prepare 105ms)
+
+JSON report written to <scratch>/r24/out-8d21d85/r18.json

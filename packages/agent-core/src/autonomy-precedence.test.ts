@@ -247,6 +247,41 @@ describe("Mission 010B — citizen autonomy precedence", () => {
     expect(planned.action).toBe("obtainItem");
   });
 
+  it("14. owned starter shelter stalled on environmental failure yields to model gather_food", () => {
+    const constructionProject: BuildStructureProject = {
+      id: "proj_shelter",
+      type: "STARTER_SHELTER",
+      status: "BUILDING",
+      stage: "FOUNDATION",
+      ownerCitizenId: "citizen_maya",
+      blueprintId: "basic_shelter_v1",
+      site: { x: 10, y: 64, z: 10 },
+      placed: 0,
+      total: 45,
+      verified: 0,
+      blocked: [],
+      requiredResources: {},
+      reservedResources: {},
+      startedAt: "2026-10-27T00:00:00.000Z",
+    };
+    const planned = homelessDay({
+      settlement: { ...emptySettlement(), shelterComplete: false },
+      constructionProject,
+      llmGoal: "gather_food",
+      llmReason: "berries while the site is blocked",
+      lastOutcome: {
+        task: "build_shelter",
+        action: "buildShelter",
+        success: false,
+        code: "BLOCK_NOT_FOUND",
+        streak: 2,
+        ownedShelterStall: { code: "BLOCK_NOT_FOUND", placed: 0 },
+      },
+    });
+    expect(planned.source).toBe("llm");
+    expect(planned.action).toBe("gatherFood");
+  });
+
   it("13. LLM-disabled survival: hungry reflex still gathers food", () => {
     const planned = planCitizen({
       citizenId: "citizen_theo",

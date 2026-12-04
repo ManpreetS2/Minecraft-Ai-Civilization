@@ -1,0 +1,12 @@
+install	0	env	pnpm install --frozen-lockfile
+native-sqlite	0	env	<home>/.local/share/fnm/node-versions/v22.12.0/installation/bin/node -e const D=require('better-sqlite3'); new D(':memory:').close()
+typecheck	0	gate	pnpm typecheck
+lint	0	gate	pnpm lint
+test	0	gate	pnpm test --maxWorkers=2
+test-security	0	gate	pnpm test:security
+action-audit	1	gate	pnpm exec vitest run --config qa/action-audit/vitest.config.ts
+r17	1	suite	pnpm exec vitest run --config qa/c1-r17-food/vitest.config.ts --reporter=default --reporter=json --outputFile.json=<scratch>/r24/out-8d21d85/r17.json
+r18	1	suite	pnpm exec vitest run --config qa/c1-r18-food/vitest.config.ts --reporter=default --reporter=json --outputFile.json=<scratch>/r24/out-8d21d85/r18.json
+r21	0	suite	pnpm exec vitest run --config qa/c1-r21-food/vitest.config.ts --reporter=default --reporter=json --outputFile.json=<scratch>/r24/out-8d21d85/r21.json
+r22	1	suite	pnpm exec vitest run --config qa/c1-r22-food/vitest.config.ts --reporter=default --reporter=json --outputFile.json=<scratch>/r24/out-8d21d85/r22.json
+r24	1	suite	pnpm exec vitest run --config qa/c1-r24/vitest.config.ts --reporter=default --reporter=json --outputFile.json=<scratch>/r24/out-8d21d85/r24.json

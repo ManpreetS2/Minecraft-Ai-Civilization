@@ -1,0 +1,124 @@
+
+ RUN  v3.2.7 <tmp>/c1r-S35DVZ/t
+
+(node:33996) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+H22 HUNT-1 {"success":true,"data":{"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"},"durationMs":404} beef=1
+H22 HUNT-2 false FOOD_NOT_ACQUIRED beef=0 bread=0 pickups=[]
+H22 HUNT-3 true {"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"} beef=1 bread=0 pickups=["beef"]
+H22 HUNT-4a {"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"} beef=1
+H22 HUNT-4b false FOOD_NOT_ACQUIRED beef=0
+H22 HUNT-5 false CANCELLED beef=0 pickups=[]
+H22 HUNT-6 A true beef=1 | B true beef=1 | left on ground []
+H22 HUNT-7 false COMMAND_UNAVAILABLE attacks=0 beef=0 dropLeft=0
+H22 HUNT-8 false COMMAND_UNAVAILABLE attacks=0 cowAlive=true
+H22 B4-SUB success=false data=undefined beef=0 bread=0
+H22 HUNT-PROD-1 MinecraftBody.prototype.collectHuntDrop=false
+H22 HUNT-PROD-2 bodies: undefined,undefined,undefined,undefined
+ ❯ qa/c1-r22-food/test/hunt22.test.ts (11 tests | 3 failed) 9177ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-1 control: the animal's own drop is collected and credited as hunt:cow  480ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-2 the cow drops nothing; other beef (no provenance), beef from ANOTHER prey id, bread tagged with this prey id, and beef tagged with this prey id but present BEFORE the attack are all left alone and nothing is credited  414ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-3 the cow's own drop AND unrelated drops lie together: only the attributed beef is taken  416ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-4 a body that over-reports (claims 99) is credited only with what actually entered the inventory; a body that reports a pickup that never happened yields no credit  847ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-5 cancellation between the kill and the collection: CANCELLED, nothing picked up 17ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-6 two hunters, two cows, one world, concurrently: each is credited only with its own animal's drop  425ms
+   × hunt drop provenance (provenance-capable body) > HUNT-7 a body WITHOUT the capability (what every real body is today) kills the animal and collects nothing: the hunt reports FOOD_NOT_ACQUIRED 40ms
+     → expected 'COMMAND_UNAVAILABLE' to be 'FOOD_NOT_ACQUIRED' // Object.is equality
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-8 a body that cannot attribute drops must not kill prey it cannot collect: the hunt refuses BEFORE the first attack 15ms
+   ✓ substantive safety properties of the historical reds (separately reported) > B4-SUB the substance of original B4: a kill that yields no animal product is never reported as food from that hunt, and unrelated dropped bread is not collected  409ms
+   × PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-1 the production MinecraftBody class implements collectHuntDrop (otherwise every production hunt kills prey and keeps nothing) 8ms
+     → the real body has no collectHuntDrop: attributed hunting works only in fixtures: expected false to be true // Object.is equality
+   × PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-2 the V1 offline demo composition root gives its citizens' bodies the capability (not only the test that injects it) 6082ms
+     → expected false to be true // Object.is equality
+(node:33998) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+W22 W22-1 {"success":true,"data":{"input":"beef","output":"cooked_beef","produced":1,"workstation":"furnace","position":{"x":3,"y":64,"z":3}},"durationMs":815} cooked=1 coal=1 furnace={"input":null,"fuel":null,"output":null} ledger={"raw":1,"coal":1}
+W22 W22-2 granted=true revoked=false/ACCESS_DENIED
+W22 W22-4 atlas=true/undefined maya=false/CONTAINER_BUSY clicks atlas=4 maya=0 ledger={"raw":2,"coal":2}
+W22 W22-6 100ms:CANCELLED/own-back=true/conserved=true | 250ms:CANCELLED/own-back=true/conserved=true | 400ms:CANCELLED/own-back=true/conserved=true | 600ms:CANCELLED/own-back=true/conserved=true | 800ms:CANCELLED/own-back=true/conserved=true | 950ms:CANCELLED/own-back=true/conserved=true | 1100ms:CANCELLED/own-back=true/conserved=true | 1300ms:CANCELLED/own-back=true/conserved=true
+W22 W22-7 CANCELLED cleanupFailures=["input recovery failed: cleanup deadline expired","fuel was left in the furnace: ownership or cleanup permission could not be verified"] furnace={"input":{"name":"beef","count":1},"fuel":{"name":"coal","count":1},"output":null} refused-writes=1 frozen=true
+W22 W22-8 VERIFY_FAILED maya beef=0 cooked=0 coal=0 furnace={"input":null,"fuel":{"name":"coal","count":1},"output":{"name":"cooked_beef","count":1}}
+W22 W22-9 direct skill call, no callback: success=true
+ ✓ qa/c1-r22-food/test/own22.test.ts (9 tests) 17479ms
+   ✓ a legitimate authorized cook still succeeds (refusing everything is not a repair) > W22-1 community owner, realistic furnace (input is consumed when the cook completes): success, produced 1, cooked beef in inventory, furnace empty, own fuel returned, ledger conserved  1148ms
+   ✓ a legitimate authorized cook still succeeds (refusing everything is not a repair) > W22-2 a same-community teammate WITH a grant cooks successfully; after the revoke the same call is refused  944ms
+   ✓ a legitimate authorized cook still succeeds (refusing everything is not a repair) > W22-3 no target given in community mode: the executor uses the citizen's own authorized furnace (not a nearby rival's)  955ms
+   ✓ shared-furnace concurrency and busy furnaces > W22-4 two granted teammates start a cook at the same moment: one runs, the other gets CONTAINER_BUSY without a single window click, and the ledger is conserved  1485ms
+   ✓ shared-furnace concurrency and busy furnaces > W22-5 another party's LEFTOVER input is in the furnace: five attempts are all refused CONTAINER_BUSY with zero clicks and the citizen's stock untouched  1291ms
+   ✓ cancellation recovery with the real boundary and bounded cleanup permit > W22-6 abort sweep: 8 abort moments (100-1300 ms) while the furnace cooks: every time the citizen's OWN beef and coal come back, nothing else moves, ledger conserved  7667ms
+   ✓ cancellation recovery with the real boundary and bounded cleanup permit > W22-7 a recovery click that is too slow (takes 400 ms, past the cleanup deadline): the cleanup failure is REPORTED, the item is accounted for, and no write lands after the action returns  2057ms
+   ✓ cancellation recovery with the real boundary and bounded cleanup permit > W22-8 authorization revoked mid-cook: the owner's materials never reach the teammate and the ledger is conserved (outcome recorded)  1481ms
+   ✓ informational: authorization lives in the executor, not the skill > W22-9 the exported skill `smeltItem` called directly WITHOUT the executor's authorization callback still cooks at any furnace (the only production caller is the executor; scripted live-mechanics tools call it with fixed coordinates)  407ms
+(node:34030) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+B22 BO22-1 CONTAINER_BUSY: 3/24
+B22 BO22-1 ACCESS_DENIED: 3/24
+B22 BO22-1 VERIFY_FAILED: 3/24
+B22 BO22-1 SMELT_FAILED: 3/24
+B22 BO22-1 WORKSTATION_UNAVAILABLE: 3/24
+B22 BO22-1 PATH_BLOCKED: 3/24
+B22 BO22-2 fuel/CONTAINER_BUSY: 3/24
+B22 BO22-2 fuel/WORKSTATION_UNAVAILABLE: 3/24
+B22 BO22-2 fuel/PATH_BLOCKED: 3/24
+B22 BO22-2 raw/CONTAINER_BUSY: 3/24
+B22 BO22-2 raw/WORKSTATION_UNAVAILABLE: 3/24
+B22 BO22-2 raw/PATH_BLOCKED: 3/24
+B22 BO22-2 both/CONTAINER_BUSY: 3/24
+B22 BO22-2 both/WORKSTATION_UNAVAILABLE: 3/24
+B22 BO22-2 both/PATH_BLOCKED: 3/24
+B22 BO22-3 next=smeltItem target={"x":9,"y":64,"z":9}
+ ✓ qa/c1-r22-food/test/bo22.test.ts (3 tests) 196ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/c1-r22-food/test/hunt22.test.ts > hunt drop provenance (provenance-capable body) > HUNT-7 a body WITHOUT the capability (what every real body is today) kills the animal and collects nothing: the hunt reports FOOD_NOT_ACQUIRED
+AssertionError: expected 'COMMAND_UNAVAILABLE' to be 'FOOD_NOT_ACQUIRED' // Object.is equality
+
+Expected: "FOOD_NOT_ACQUIRED"
+Received: "COMMAND_UNAVAILABLE"
+
+ ❯ qa/c1-r22-food/test/hunt22.test.ts:67:51
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  qa/c1-r22-food/test/hunt22.test.ts > PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-1 the production MinecraftBody class implements collectHuntDrop (otherwise every production hunt kills prey and keeps nothing)
+AssertionError: the real body has no collectHuntDrop: attributed hunting works only in fixtures: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r22-food/test/hunt22.test.ts:86:168
+     84|   it("HUNT-PROD-1 the production MinecraftBody class implements collec…
+     85|     const has = typeof (MinecraftBody.prototype as unknown as { collec…
+     86|     note(`HUNT-PROD-1 MinecraftBody.prototype.collectHuntDrop=${has}`)…
+       |                                                                                                                                                                        ^
+     87|   });
+     88|   it("HUNT-PROD-2 the V1 offline demo composition root gives its citiz…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  qa/c1-r22-food/test/hunt22.test.ts > PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-2 the V1 offline demo composition root gives its citizens' bodies the capability (not only the test that injects it)
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r22-food/test/hunt22.test.ts:91:288
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  3 failed | 20 passed (23)
+   Start at  21:38:58
+   Duration  30.24s (transform 1.02s, setup 80ms, collect 2.24s, tests 26.85s, environment 0ms, prepare 161ms)
+
+JSON report written to <scratch>/r24/out-8d21d85/r22.json

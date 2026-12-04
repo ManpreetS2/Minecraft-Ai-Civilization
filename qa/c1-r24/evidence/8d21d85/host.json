@@ -1,0 +1,11 @@
+{
+  "candidate": "8d21d85be3878526ea72487a53697ededc8ef4e8",
+  "candidateTree": "916f66362e7c0bfc18f31d7d48731a0aef7cbc78",
+  "qa": "f67e8ddc72a70ab960fee63295fb780a904d7cf1",
+  "date": "2026-12-04T05:30:11.832Z",
+  "platform": "darwin",
+  "release": "25.6.0",
+  "arch": "x64",
+  "node": "v22.12.0",
+  "pnpm": "10.16.0"
+}
