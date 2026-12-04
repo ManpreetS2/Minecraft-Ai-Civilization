@@ -131,6 +131,7 @@ try {
         'v1-demo-entrypoint', 'v1-offline-demo', 'v1-civilization', 'independent-offline-runtime',
         'planner-food-backoff', 'approval-journal', 'owner-stop-recovery', 'provider-durable-revocation'
     )
+    Invoke-LoggedStep 'security' $pnpm @('test:security', '--maxWorkers=2')
     Invoke-Vitest 'cognition' @('--config', 'qa/ai-cognition/vitest.config.ts')
     Invoke-Vitest 'v1-suites' @('--config', 'tools/vitest.config.ts')
     Invoke-LoggedStep 'action-audit-types' $pnpm @('exec', 'tsc', '-p', 'qa/action-audit/tsconfig.json')
@@ -204,7 +205,7 @@ try {
         'c1-r17-food' = 23; 'c1-r18-food' = 21; 'c1-r21-food' = 33; 'c1-r22-food' = 23; 'action-audit' = 77
     }
     $historical = @{
-        'c1-r17-food' = ' B4 | D1 '
+        'c1-r17-food' = ' A3 | B4 | C1 | D1 '
         'c1-r18-food' = ' H3 | K1 | K4 | O-a '
         'c1-r22-food' = ' HUNT-7 '
         'action-audit' = 'every mutating call site in production code is in the table|smelts when the furnace is not cancelled|reports the ingot when cancellation arrives|hunts successfully when the animal is removed|smeltItem checks the signal before taking furnace output'

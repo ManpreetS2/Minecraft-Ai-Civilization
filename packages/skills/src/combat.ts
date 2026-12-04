@@ -301,6 +301,10 @@ export async function huntAnimal(
     }
     await waitForSignal(ctx.signal, 400);
   }
+  if (!huntActionCurrent(ctx)) {
+    ctx.body.clearTrackedEntity();
+    return cancelledResult(started, "hunt cancelled after attack");
+  }
   const endPresence = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target);
   const killed = endPresence !== "PRESENT";
   if (!killed) {

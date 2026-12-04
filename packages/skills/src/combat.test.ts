@@ -22,7 +22,7 @@ function combatCtx(over: {
     heldItem: { name: "wooden_sword" },
     entity: { position: origin },
     entities,
-    inventory: { items: () => [] },
+    inventory: { items: () => [], slots: Array(46).fill(null) },
     lookAt: async () => undefined,
     attack(entity: { id: number }) {
       attacks.push(entity.id);
@@ -94,6 +94,18 @@ describe("huntAnimal attributed-drop gate", () => {
     expect(result.code).toBe("COMMAND_UNAVAILABLE");
     expect(result.retryable).toBe(false);
     expect(entities[9]).toBeDefined();
+  });
+
+  it("stops a capable hunt after cancellation on the first attack", async () => {
+    const cow = { id: 9, name: "cow", position: vec(1.2, 64, 0.8), health: 8, isValid: true };
+    const controller = new AbortController();
+    const { ctx, attacks } = combatCtx({ entities: { 9: cow }, attack: () => controller.abort() });
+    ctx.signal = controller.signal;
+    let collections = 0;
+    ctx.body.collectHuntDrop = async () => { collections += 1; return 0; };
+    expect(await huntAnimal(ctx, "cow")).toMatchObject({ success: false, code: "CANCELLED" });
+    expect(attacks).toEqual([9]);
+    expect(collections).toBe(0);
   });
 
   it("does not equip or attack when hunt is cancelled before the capability gate resolves movement", async () => {
