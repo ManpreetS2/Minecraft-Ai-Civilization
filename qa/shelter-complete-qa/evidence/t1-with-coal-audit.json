@@ -1,0 +1,19 @@
+{
+  "wallsOk": true,
+  "wallMissing": [],
+  "floorOk": true,
+  "floorMissing": [],
+  "roofOk": true,
+  "roofMissing": [],
+  "doorLower": "oak_door",
+  "doorUpper": "oak_door",
+  "doorOk": true,
+  "torchesInShelter": [
+    "7,66,12"
+  ],
+  "chestsInShelter": [
+    "7,65,12"
+  ],
+  "headroomOk": true,
+  "ok": true
+}

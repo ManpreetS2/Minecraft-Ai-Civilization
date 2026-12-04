@@ -1,0 +1,22 @@
+{
+  "logsDug": 19,
+  "budget": 76,
+  "used": 68,
+  "slack": 8,
+  "coalDug": 6,
+  "inventory": {
+    "oak_planks": 3,
+    "stick": 1,
+    "wooden_pickaxe": 1,
+    "oak_door": 2,
+    "coal": 3,
+    "torch": 3
+  },
+  "placedHistogram": {
+    "crafting_table": 1,
+    "oak_planks": 42,
+    "oak_door": 2,
+    "torch": 1,
+    "chest": 1
+  }
+}

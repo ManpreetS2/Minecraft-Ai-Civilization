@@ -1,0 +1,26 @@
+{
+  "T9.1": {
+    "success": false,
+    "charcoal": 0,
+    "coal": 1
+  },
+  "T9.2": {
+    "success": false,
+    "charcoal": 0
+  },
+  "T9.3": {
+    "success": false,
+    "data": "UNKNOWN_RECIPE",
+    "charcoal": 0,
+    "coal": 0
+  },
+  "T9.4": {
+    "charcoal": "UNKNOWN_RECIPE",
+    "torch": "BLOCK_NOT_FOUND"
+  },
+  "T9.5": {
+    "success": false,
+    "charcoal": 0,
+    "coal": 1
+  }
+}

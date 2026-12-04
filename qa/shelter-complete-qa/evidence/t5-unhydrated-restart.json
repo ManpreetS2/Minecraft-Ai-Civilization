@@ -1,0 +1,13 @@
+{
+  "before": {
+    "x": 6,
+    "y": 64,
+    "z": 11
+  },
+  "after": {
+    "x": 9,
+    "y": 64,
+    "z": 13
+  },
+  "persistedProjectJsonPresent": true
+}

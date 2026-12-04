@@ -1,0 +1,30 @@
+{
+  "ticks": 36,
+  "complete": true,
+  "sessionStatus": "COMPLETE",
+  "sessionStage": "FINAL_VALIDATION",
+  "sessionFailures": [],
+  "project": {
+    "status": "COMPLETED",
+    "site": {
+      "x": 6,
+      "y": 64,
+      "z": 11
+    },
+    "placed": 45,
+    "total": 45
+  },
+  "byCitizen": {
+    "atlas": {
+      "placed": 34,
+      "logs": 13,
+      "coal": 4
+    },
+    "maya": {
+      "placed": 13,
+      "logs": 9,
+      "coal": 2
+    }
+  },
+  "dup": []
+}

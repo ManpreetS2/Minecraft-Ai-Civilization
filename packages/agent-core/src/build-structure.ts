@@ -458,6 +458,13 @@ export async function dispatchCitizenBuildIntention(args: {
           shortfall: project.materialShortfall ?? {},
           worldVerifiedComplete: false,
           reusedExisting: true,
+          actionResult: fail(
+            "SITE_UNSUITABLE",
+            "Construction blocked: world contains unknown or obstructing blocks",
+            0,
+            true,
+            { workComplete: false, phase: "BLOCKED", blockers: project.preflightBlockers },
+          ),
         };
       }
     }
@@ -568,6 +575,34 @@ export async function dispatchCitizenBuildIntention(args: {
       worldVerifiedComplete: false,
       reusedExisting,
     };
+  }
+
+  if (project.site) {
+    const key = siteKeyFromOrigin(project.site);
+    const siteOwner = args.runtime.claims.ownerOf(SITE_CLAIM_KIND, key, now);
+    if (siteOwner && siteOwner !== intention.citizenId) {
+      project = {
+        ...project,
+        status: "BLOCKED",
+        preflightBlockers: [...(project.preflightBlockers ?? []), "SITE_CLAIM_DENIED"],
+      };
+      args.runtime.project = project;
+      return {
+        phase: "SITE_CLAIM_DENIED",
+        project,
+        preflight,
+        shortfall: project.materialShortfall ?? {},
+        worldVerifiedComplete: false,
+        reusedExisting,
+        actionResult: fail(
+          "ACCESS_DENIED",
+          `Construction site claimed by ${siteOwner}; refusing placement`,
+          0,
+          false,
+          { siteOwner, workComplete: false, phase: "SITE_CLAIM_DENIED" },
+        ),
+      };
+    }
   }
 
   // Ready path: optional physical advance (skipped in pure offline tests without ctx).
@@ -936,6 +971,18 @@ export async function executeBuildStructurePlan(args: {
         projectId: dispatched.project.id,
       },
       dispatched.actionResult?.durationMs ?? 0,
+    );
+  }
+  if (dispatched.phase === "BLOCKED" || dispatched.phase === "FAILED") {
+    return (
+      dispatched.actionResult ??
+      fail(
+        "SITE_UNSUITABLE",
+        `Construction ${dispatched.phase.toLowerCase()}: ${(dispatched.project.preflightBlockers ?? []).join(", ") || "cannot continue"}`,
+        0,
+        true,
+        { workComplete: false, phase: dispatched.phase, projectId: dispatched.project.id },
+      )
     );
   }
   if (dispatched.actionResult) return dispatched.actionResult;

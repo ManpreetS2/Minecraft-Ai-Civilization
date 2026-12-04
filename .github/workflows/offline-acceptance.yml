@@ -44,10 +44,12 @@ env:
 jobs:
   cross-platform-matrix:
     name: Cross-platform smoke (${{ matrix.os }})
+    # Windows is the sole V1 release platform; Ubuntu/macOS stay available for manual smoke only.
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -139,8 +141,103 @@ jobs:
             artifacts/v1/scenario-*/verdict.json
           if-no-files-found: warn
 
+  windows-v1-required:
+    name: Windows V1 hosted acceptance (required)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4.1.0
+        with:
+          version: 10.16.0
+
+      - name: Setup Node.js 22.17.1
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.2.0
+        with:
+          node-version: 22.17.1
+          cache: pnpm
+
+      - name: Record host and revision
+        run: |
+          node -e "console.log({ platform: process.platform, arch: process.arch, node: process.version })"
+          git rev-parse HEAD
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: |
+          pnpm typecheck
+          pnpm typecheck:tools
+          pnpm typecheck:evidence-validator
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+      - name: Fast test suites
+        run: |
+          pnpm test:evidence-validator
+          pnpm test:v1
+
+      - name: Construction, movement, provider, shelter and cancellation QA
+        run: |
+          pnpm exec vitest run --config qa/construction-persistence/vitest.config.ts
+          pnpm exec vitest run --config qa/v57/vitest.config.ts
+          pnpm exec vitest run --config qa/provider-safety/vitest.config.ts
+          pnpm exec vitest run --config qa/action-audit/vitest.config.ts
+          pnpm exec vitest run -c qa/shelter-complete-qa/vitest.config.ts test/t8-round27-contract.test.ts test/t1-completion.test.ts test/t7-two-citizens.test.ts --maxWorkers=1
+
+      - name: Run offline 1v1 scenario (2 citizens)
+        run: |
+          rm -rf artifacts/v1/scenario-2
+          pnpm v1:offline 2 artifacts/v1/scenario-2
+
+      - name: Run offline 2v2 scenario (4 citizens)
+        run: |
+          rm -rf artifacts/v1/scenario-4
+          pnpm v1:offline 4 artifacts/v1/scenario-4
+
+      - name: Verify offline acceptance artifacts
+        run: |
+          pnpm exec tsx tools/ci/verify-offline-acceptance.ts \
+            --scenario2 artifacts/v1/scenario-2 \
+            --scenario4 artifacts/v1/scenario-4 \
+            --sha $(git rev-parse HEAD)
+
+      - name: Independent adversarial evidence suite (real 1v1 and 2v2 bundles)
+        run: |
+          CI_QA_BUNDLE_ROOT="$(node -p "require('path').resolve('artifacts/v1')")" \
+          CI_QA_SHA="$(git rev-parse HEAD)" \
+          pnpm exec vitest run -c qa/verify-ci-verifier/vitest.config.ts --maxWorkers=1 --no-file-parallelism
+
+      - name: Upload Windows verification reports
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        if: always()
+        with:
+          name: offline-acceptance-reports-windows-required
+          path: |
+            artifacts/v1/ci-summary.md
+            artifacts/v1/ci-summary.json
+            artifacts/v1/scenario-*/acceptance.md
+            artifacts/v1/scenario-*/gemini-validator-summary.md
+            artifacts/v1/scenario-*/verdict.json
+          if-no-files-found: warn
+
   full-test-suite:
     name: Full test verification (ubuntu-latest)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:

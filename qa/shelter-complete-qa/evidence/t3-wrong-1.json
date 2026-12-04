@@ -1,0 +1,18 @@
+{
+  "variant": "wall block replaced by dirt",
+  "results": [
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED",
+    "BUILD_BLOCKED"
+  ],
+  "sessionStatus": "BLOCKED"
+}

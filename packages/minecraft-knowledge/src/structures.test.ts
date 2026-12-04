@@ -93,6 +93,26 @@ describe("structure blueprint library", () => {
     expect(overlap.ok).toBe(false);
   });
 
+  it("refuses COMPLETE when an optional cell holds a wrong hazardous block", () => {
+    const blueprint = getBlueprint(BASIC_SHELTER_ID)!;
+    const materials = resolveMaterials(blueprint, { oak_planks: 64, oak_door: 1, chest: 1, torch: 1 });
+    const expanded = expandBlueprint(blueprint, materials, "south", ["chest", "lighting"]);
+    const origin = { x: 0, y: 64, z: 0 };
+    const world = new Map<string, string>();
+    for (const block of expanded.blocks) {
+      const pos = worldPosition(origin, block.dx, block.dy, block.dz, blueprint.footprint, "south");
+      if (block.role === "lighting" && block.optional) {
+        world.set(`${pos.x},${pos.y},${pos.z}`, "lava");
+        continue;
+      }
+      if (block.role === "door") world.set(`${pos.x},${pos.y},${pos.z}`, "oak_door");
+      else if (!block.optional) world.set(`${pos.x},${pos.y},${pos.z}`, "oak_planks");
+    }
+    const report = validateExpandedStructure(expanded, origin, (pos) => world.get(`${pos.x},${pos.y},${pos.z}`));
+    expect(report.ok).toBe(false);
+    expect(report.wrong).toBeGreaterThan(0);
+  });
+
   it("does not treat a visually present incomplete roof as valid", () => {
     const blueprint = getBlueprint(BASIC_SHELTER_ID)!;
     const materials = resolveMaterials(blueprint, { oak_planks: 64, oak_door: 1, chest: 1, torch: 1 });

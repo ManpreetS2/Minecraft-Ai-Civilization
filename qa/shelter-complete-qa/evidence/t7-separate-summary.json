@@ -1,0 +1,28 @@
+{
+  "ticks": 320,
+  "atlas": {
+    "complete": false,
+    "site": {
+      "x": 2,
+      "y": 64,
+      "z": 7
+    },
+    "extras": [
+      "chest",
+      "lighting"
+    ]
+  },
+  "maya": {
+    "complete": false,
+    "site": {
+      "x": 4,
+      "y": 64,
+      "z": 7
+    },
+    "extras": [
+      "chest",
+      "lighting"
+    ]
+  },
+  "dup": []
+}

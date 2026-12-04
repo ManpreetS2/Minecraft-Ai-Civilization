@@ -1,0 +1,15 @@
+{
+  "placed": 45,
+  "total": 45,
+  "verified": 45,
+  "construction": {
+    "blueprintId": "basic_shelter_v1",
+    "blueprintVersion": 1,
+    "stage": "FINAL_VALIDATION",
+    "facing": "south",
+    "startedAt": "2026-12-04T05:35:51.198Z",
+    "totalBlocks": 45,
+    "placedBlocks": 45,
+    "complete": true
+  }
+}

@@ -25,6 +25,9 @@ import { bagFromItems, PLANKS } from "./recipes.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 import type { CivilizationStore } from "./store.js";
 import { rememberWorkstation } from "./workstations.js";
+import { cellClaimKey } from "./claims.js";
+
+const SITE_CLAIM_KIND = "construction_site";
 
 /** True when feet or head cell is water-like — building here drowned Atlas on Day 1. */
 export function standingInWater(bot: SkillContext["bot"]): boolean {
@@ -143,6 +146,21 @@ export async function buildShelter(
     persistProject(store, runtime, ctx.citizenId);
   }
 
+  const siteOrigin = session.origin ?? project.site;
+  if (siteOrigin && ctx.citizenId) {
+    const key = cellClaimKey(siteOrigin.x, siteOrigin.y, siteOrigin.z);
+    const siteOwner = runtime.claims.ownerOf(SITE_CLAIM_KIND, key);
+    if (siteOwner && siteOwner !== ctx.citizenId) {
+      return fail(
+        "ACCESS_DENIED",
+        `Construction site claimed by ${siteOwner}; refusing placement`,
+        0,
+        false,
+        { siteOwner, workComplete: false },
+      );
+    }
+  }
+
   const liveValidate = session.stage === "FINAL_VALIDATION";
   let result = await advanceBlueprintBuild(ctx, session, {
     maxPlacements: 1,
@@ -251,6 +269,15 @@ export async function buildShelter(
   }
 
   persistProject(store, runtime, ctx.citizenId);
+  if (session.status === "BLOCKED") {
+    return fail(
+      "BUILD_BLOCKED",
+      `Shelter build blocked at ${session.stage}`,
+      result.durationMs,
+      true,
+      { workComplete: false, stage: session.stage, session, failures: session.failures },
+    );
+  }
   events.emit(createEvent("ConstructionProgress", { placed: session.placed, total: session.total, stage: session.stage }, ctx.citizenId));
   return result;
 }

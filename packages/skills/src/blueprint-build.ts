@@ -405,15 +405,33 @@ export async function advanceBlueprintBuild(
   if (session.stage === "SITE_SELECTION" && !opts?.forceNew) {
     const decision = decideStructureAction(session.structureType, known, from);
     if (decision.kind === "USE_EXISTING" && decision.structure) {
-      session.status = "COMPLETE";
-      session.origin = decision.structure.origin;
-      session.stage = "FINAL_VALIDATION";
-      return ok({ session, stage: session.stage, placedThisCall: 0, reused: decision.structure }, Date.now() - started);
+      const probe = { ...session, origin: decision.structure.origin };
+      const expanded = expandedFromSession(probe);
+      const staticReport = validateExpandedStructure(expanded, decision.structure.origin, (pos) =>
+        blockName(ctx, pos),
+      );
+      if (staticReport.ok) {
+        session.status = "COMPLETE";
+        session.origin = decision.structure.origin;
+        session.stage = "FINAL_VALIDATION";
+        return ok({ session, stage: session.stage, placedThisCall: 0, reused: decision.structure }, Date.now() - started);
+      }
+      // Door/roof decoys must not short-circuit into COMPLETE without a real structure.
     }
   }
 
   session.materials = resolveMaterials(blueprint, inventoryBag(ctx), session.materials);
   revalidateSession(ctx, session);
+  // A placement failure marks BLOCKED but most stage failures are retryable on the next tick.
+  if (session.status === "BLOCKED") {
+    const permanent =
+      session.failures.includes("SITE_UNSUITABLE") ||
+      (session.failures.length > 0 && session.stage === "FINAL_VALIDATION");
+    if (!permanent) {
+      session.status = "IN_PROGRESS";
+      session.failures = [];
+    }
+  }
   let placedThisCall = 0;
   const maxPlacements = opts?.maxPlacements ?? 1;
 
@@ -505,6 +523,16 @@ export async function advanceBlueprintBuild(
     session.total = progress.total;
     session.observedSatisfied = progress.observedSatisfied;
     session.status = "IN_PROGRESS";
+  }
+  if (session.status === "BLOCKED") {
+    const code = (session.failures[0] ?? "BUILD_BLOCKED") as ErrorCode;
+    return fail(
+      code,
+      `Build blocked at ${session.stage}: ${session.failures.join(",") || "cannot continue"}`,
+      Date.now() - started,
+      true,
+      { session },
+    );
   }
   return ok({ session, stage: session.stage, placedThisCall }, Date.now() - started);
 }

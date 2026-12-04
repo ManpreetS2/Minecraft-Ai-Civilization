@@ -1246,21 +1246,23 @@ export function validateExpandedStructure(
   for (const block of expanded.blocks) {
     const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
     const actual = getBlock(pos);
-    // Optional extras (lighting/chest/…): missing is allowed; matching counts as placed;
-    // a wrong non-air occupant is NOT counted as correctly placed (and does not satisfy the optional).
+    // Optional extras (lighting/chest/…): absent is allowed; correct match counts toward placed.
+    // Wrong or hazardous occupants must fail validation — they must not masquerade as complete housing.
     if (block.optional) {
-      if (blockMatchesPlan(block, actual, expanded.materials) || (block.skipIfSolid && actual && !isReplaceableName(actual))) {
-        placed += 1;
+      if (blockMatchesPlan(block, actual, expanded.materials)) {
+        if (!block.impliedBySibling && !block.skipIfSolid) placed += 1;
+      } else if (actual && !isReplaceableName(actual)) {
+        wrong += 1;
       }
-      // Wrong optional materials are ignored for COMPLETE gating — structural checks below still apply.
       continue;
     }
     if (block.skipIfSolid && actual && !isReplaceableName(actual)) {
       placed += 1;
       continue;
     }
-    if (blockMatchesPlan(block, actual, expanded.materials)) placed += 1;
-    else if (!actual || isReplaceableName(actual)) missing += 1;
+    if (blockMatchesPlan(block, actual, expanded.materials)) {
+      if (!block.impliedBySibling && !block.skipIfSolid) placed += 1;
+    } else if (!actual || isReplaceableName(actual)) missing += 1;
     else wrong += 1;
   }
   if (missing > 0 || wrong > 0) failures.push("STRUCTURE_INCOMPLETE");

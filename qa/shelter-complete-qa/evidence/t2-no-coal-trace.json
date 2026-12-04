@@ -1,0 +1,83 @@
+{
+  "ticks": 48,
+  "tail": [
+    {
+      "i": 40,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 38,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 41,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 39,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 42,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 40,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 43,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 41,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 44,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 42,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 45,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "INTERIOR",
+      "placed": 43,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 46,
+      "action": "buildShelter",
+      "ok": false,
+      "code": "BLOCK_NOT_FOUND",
+      "stage": "INTERIOR",
+      "placed": 43,
+      "total": 45,
+      "status": "PROCURING"
+    },
+    {
+      "i": 47,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "FINAL_VALIDATION",
+      "placed": 44,
+      "total": 44,
+      "status": "COMPLETED"
+    }
+  ],
+  "extras": [
+    "chest"
+  ],
+  "placed": 44,
+  "total": 44
+}

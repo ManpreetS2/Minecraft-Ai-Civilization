@@ -1,0 +1,128 @@
+{
+  "ticks": 48,
+  "tail": [
+    {
+      "i": 36,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 34,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 37,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 35,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 38,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 36,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 39,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 37,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 40,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 38,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 41,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 39,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 42,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 40,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 43,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 41,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 44,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "ROOF",
+      "placed": 42,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 45,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "INTERIOR",
+      "placed": 43,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 46,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "WORKSTATIONS",
+      "placed": 44,
+      "total": 45,
+      "status": "READY_TO_BUILD"
+    },
+    {
+      "i": 47,
+      "action": "buildShelter",
+      "ok": true,
+      "stage": "FINAL_VALIDATION",
+      "placed": 45,
+      "total": 45,
+      "status": "COMPLETED"
+    }
+  ],
+  "project": {
+    "status": "COMPLETED",
+    "stage": "FINAL_VALIDATION",
+    "placed": 45,
+    "total": 45,
+    "extras": [
+      "chest",
+      "lighting"
+    ],
+    "site": {
+      "x": 6,
+      "y": 64,
+      "z": 11
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "result": "ok",
+  "data": {
+    "session": {
+      "instanceId": "build_basic_shelter_v1_1796362545946",
+      "blueprintId": "basic_shelter_v1",
+      "blueprintVersion": 1,
+      "structureType": "BASIC_SHELTER",
+      "facing": "south",
+      "origin": {
+        "x": 4,
+        "y": 64,
+        "z": 0
+      },
+      "materials": {
+        "WALL_MATERIAL": "oak_planks",
+        "FLOOR_MATERIAL": "oak_planks",
+        "ROOF_MATERIAL": "oak_planks",
+        "FOUNDATION_MATERIAL": "oak_planks",
+        "DOOR_MATERIAL": "oak_door",
+        "LIGHT_MATERIAL": "torch",
+        "STORAGE_MATERIAL": "chest",
+        "WORKSTATION_MATERIAL": "crafting_table",
+        "BED_MATERIAL": "red_bed",
+        "FURNACE_MATERIAL": "furnace"
+      },
+      "extras": [
+        "chest",
+        "lighting"
+      ],
+      "stage": "FLOOR",
+      "status": "IN_PROGRESS",
+      "placed": 1,
+      "total": 45,
+      "observedSatisfied": 13,
+      "failures": []
+    },
+    "stage": "FLOOR",
+    "placedThisCall": 1
+  },
+  "shelterComplete": false,
+  "status": "READY_TO_BUILD",
+  "placed": 1
+}
