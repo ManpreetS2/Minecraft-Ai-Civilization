@@ -1,6 +1,6 @@
 # Native Windows V1 offline verification
 
-Windows is the primary test platform. This runbook starts from Round 20 (`8d960757c755a25337fed054df55521b52d7ec25`) and runs offline on the exact published preparation SHA from [#51](https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/issues/51). macOS is for development. Physical Minecraft stays `NOT_PROVEN` throughout these runs.
+Windows is the primary test platform. Run the offline functional checks on the exact candidate SHA published on [#51](https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/issues/51). macOS is for development. Physical Minecraft stays `NOT_PROVEN` throughout these runs.
 
 ## Prepare the Windows PC
 
@@ -17,9 +17,9 @@ From PowerShell 7 in a local NTFS directory:
 
 ```powershell
 npm.cmd install --global pnpm@10.16.0
-git clone --branch integration/v1-windows-acceptance-prep https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
+git clone --branch integration/v1-round24 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
 Set-Location civ-win-v1
-$sha = '<full preparation SHA from #51>'
+$sha = '<full Round 24 candidate SHA from #51>'
 git switch --detach $sha
 git rev-parse HEAD
 git status --short
