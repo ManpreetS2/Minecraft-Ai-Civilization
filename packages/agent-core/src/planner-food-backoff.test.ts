@@ -205,8 +205,16 @@ it.each(["SMELT_FAILED", "PATH_BLOCKED"] as const)("keeps cooking backed off aft
     ...input, lastOutcome: savedOutcome, observation: { ...input.observation, inventory },
   });
   expect(withInventory([{ name: "coal", count: 1 }, { name: "beef", count: 1 }, { name: "cobblestone", count: 1 }]).action).not.toBe("smeltItem");
-  expect(withInventory([{ name: "coal", count: 2 }, { name: "beef", count: 1 }]).action).toBe("smeltItem");
-  expect(withInventory([{ name: "coal", count: 1 }, { name: "cod", count: 1 }]).action).toBe("smeltItem");
+  expect(withInventory([{ name: "coal", count: 2 }, { name: "beef", count: 1 }]).action).not.toBe("smeltItem");
+  expect(withInventory([{ name: "coal", count: 1 }, { name: "cod", count: 1 }]).action).not.toBe("smeltItem");
+  expect(planCitizen({ ...input, lastOutcome: savedOutcome, observation: { ...input.observation, dimension: "the_nether" } }).action).toBe("smeltItem");
+  const legacy = {
+    ...savedOutcome,
+    cookingFailures: savedOutcome.cookingFailures!.map((failure) => ({
+      ...failure, conditions: JSON.stringify([null, 3, 64, 3, ["beef", 1], [["coal", 1]]]),
+    })),
+  };
+  expect(planCitizen({ ...input, lastOutcome: legacy }).action).not.toBe("smeltItem");
 
   // A second citizen has its own outcome, so it can use the same furnace independently.
   expect(planCitizen({ ...input, citizenId: "citizen_maya" }).action).toBe("smeltItem");

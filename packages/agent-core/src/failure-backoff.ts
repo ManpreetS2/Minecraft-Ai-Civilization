@@ -85,6 +85,24 @@ export type CookingFailure = {
   retryAfter: number;
 };
 
+export function furnaceRetryKey(dimension: string | undefined, target: { x: number; y: number; z: number }): string {
+  return JSON.stringify([(dimension ?? "overworld").replace(/^minecraft:/, ""), target.x, target.y, target.z]);
+}
+
+/** Old records appended raw and fuel stock to the same four workstation fields. */
+export function cookingFailureMatches(failure: CookingFailure, key: string): boolean {
+  if (failure.conditions === key) return true;
+  try {
+    const fields: unknown = JSON.parse(failure.conditions);
+    if (!Array.isArray(fields) || (fields.length !== 4 && fields.length !== 6)) return false;
+    const [dimension, x, y, z] = fields;
+    if ((dimension !== null && typeof dimension !== "string") || ![x, y, z].every(Number.isFinite)) return false;
+    return furnaceRetryKey(dimension ?? undefined, { x, y, z }) === key;
+  } catch {
+    return false;
+  }
+}
+
 export const COOK_RETRY_DELAY_MS = 60_000;
 const MAX_COOK_FAILURES = 16;
 
@@ -94,11 +112,11 @@ export function nextCookingFailures(
   const failures = previous?.cookingFailures;
   const conditions = plan.cookingConditions;
   if (plan.action !== "smeltItem" || !conditions) return failures;
-  const remaining = (failures ?? []).filter((failure) => failure.conditions !== conditions);
+  const remaining = (failures ?? []).filter((failure) => !cookingFailureMatches(failure, conditions));
   if (complete) return remaining.length ? remaining : undefined;
   if (!failed) return failures;
-  const prior = failures?.find((failure) => failure.conditions === conditions);
-  const attempts = Math.min((prior?.attempts ?? 0) + 1, FAILURE_BACKOFF_STREAK);
+  const priorAttempts = Math.max(0, ...(failures ?? []).filter((failure) => cookingFailureMatches(failure, conditions)).map((failure) => failure.attempts));
+  const attempts = Math.min(priorAttempts + 1, FAILURE_BACKOFF_STREAK);
   const retryAfter = attempts === FAILURE_BACKOFF_STREAK ? Date.now() + COOK_RETRY_DELAY_MS : 0;
   return [...remaining, { conditions, attempts, retryAfter }].slice(-MAX_COOK_FAILURES);
 }

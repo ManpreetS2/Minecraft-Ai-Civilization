@@ -22,6 +22,8 @@ import {
   homeSleepBackoffReason,
   huntBackoffReason,
   shouldBackoffCooking,
+  cookingFailureMatches,
+  furnaceRetryKey,
   type CookingFailure,
   shouldBackoffFoodSearch,
   shouldBackoffHomeSleepRoute,
@@ -1045,8 +1047,8 @@ function planCookHeldRaw(obs: BodyObservation, settlement: SettlementState, last
   for (const furnace of settlement.workstations?.furnaces ?? []) {
     if (![furnace.x, furnace.y, furnace.z].every(Number.isFinite)) continue;
     const target = { x: Math.floor(furnace.x), y: Math.floor(furnace.y), z: Math.floor(furnace.z) };
-    const conditions = JSON.stringify([obs.dimension, target.x, target.y, target.z, raw, fuel]);
-    if (last?.cookingFailures?.some((failure) => failure.conditions === conditions && failure.retryAfter > now)) continue;
+    const conditions = furnaceRetryKey(obs.dimension, target);
+    if (last?.cookingFailures?.some((failure) => cookingFailureMatches(failure, conditions) && failure.retryAfter > now)) continue;
     const planned = task(
       "survive",
       "smelt_item",
