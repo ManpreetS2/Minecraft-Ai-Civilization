@@ -134,7 +134,22 @@ try {
     Invoke-LoggedStep 'security' $pnpm @('test:security', '--maxWorkers=2')
     Invoke-Vitest 'cognition' @('--config', 'qa/ai-cognition/vitest.config.ts')
     Invoke-Vitest 'v1-suites' @('--config', 'tools/vitest.config.ts')
+    Invoke-Vitest 'physical-survival-r24' @('--config', 'qa/c1-r24-survival-release/vitest.config.ts')
+    Invoke-LoggedStep 'v1-hunt-gate' $node @('qa/c1-r24-survival-release/scripts/v1-hunt-gate-report.mjs')
+    Invoke-Vitest 'runtime-containment' @(
+        'packages/agent-core/src/runtime-containment.test.ts',
+        'apps/orchestrator/src/runtime-sqlite-launch.test.ts'
+    )
+    Invoke-Vitest 'shelter-round27-contract' @(
+        '-c', 'qa/shelter-complete-qa/vitest.config.ts',
+        'test/t8-round27-contract.test.ts',
+        'test/t1-completion.test.ts',
+        'test/t7-two-citizens.test.ts', '-t', 'T7.1|T7.3|T7.5|T12'
+    )
     Invoke-LoggedStep 'action-audit-types' $pnpm @('exec', 'tsc', '-p', 'qa/action-audit/tsconfig.json')
+    Invoke-LoggedStep 'action-audit-adjudicated' $pnpm @(
+        'exec', 'bash', 'tools/ci/run-action-audit-with-adjudication.sh', (Join-Path $evidence 'action-audit.json')
+    )
 
     $rosters = [ordered]@{ one_citizen = 'gpt'; one_v_one = 'claude,gpt'; two_v_two = 'claude,claude,gpt,gpt' }
     foreach ($mode in $rosters.Keys) {

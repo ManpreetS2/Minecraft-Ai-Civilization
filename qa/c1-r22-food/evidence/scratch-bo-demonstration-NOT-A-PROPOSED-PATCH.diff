@@ -1,0 +1,13 @@
+diff --git a/packages/agent-core/src/planner.ts b/packages/agent-core/src/planner.ts
+index 4dfc954..f79865e 100644
+--- a/packages/agent-core/src/planner.ts
++++ b/packages/agent-core/src/planner.ts
+@@ -1026,7 +1026,7 @@ function planCookHeldRaw(obs: BodyObservation, settlement: SettlementState, last
+   for (const furnace of settlement.workstations?.furnaces ?? []) {
+     if (![furnace.x, furnace.y, furnace.z].every(Number.isFinite)) continue;
+     const target = { x: Math.floor(furnace.x), y: Math.floor(furnace.y), z: Math.floor(furnace.z) };
+-    const conditions = JSON.stringify([obs.dimension, target.x, target.y, target.z, raw, fuel]);
++    const conditions = JSON.stringify([obs.dimension, target.x, target.y, target.z]);
+     if (last?.cookingFailures?.some((failure) => failure.conditions === conditions && failure.retryAfter > now)) continue;
+     const planned = task(
+       "survive",

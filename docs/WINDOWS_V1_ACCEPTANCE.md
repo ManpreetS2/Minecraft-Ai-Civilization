@@ -17,9 +17,9 @@ From PowerShell 7 in a local NTFS directory:
 
 ```powershell
 npm.cmd install --global pnpm@10.16.0
-git clone -c core.autocrlf=false --branch integration/v1-round26 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
+git clone -c core.autocrlf=false --branch integration/v1-round28 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
 Set-Location civ-win-v1
-$sha = '<full Round 26 candidate SHA from #51>'
+$sha = '<full candidate SHA from #51 / composition ledger>'
 git switch --detach $sha
 git rev-parse HEAD
 git status --short

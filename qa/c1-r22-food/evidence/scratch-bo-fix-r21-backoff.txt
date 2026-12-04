@@ -1,0 +1,32 @@
+
+ RUN  v3.2.7 /private/var/folders/b9/cn4lvm9s7hl781fnd0dgknkm0000gn/T/c1-r21-gj8jk9/tree
+
+B21 BO-1 WORKSTATION_UNAVAILABLE: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 MISSING_FUEL: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 SMELT_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 MISSING_INGREDIENT: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 VERIFY_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 TIMEOUT: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 PATH_BLOCKED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 PATH_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 NO_INTERACTION_POSITION: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 STUCK: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 NOT_CONNECTED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 UNKNOWN: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-2 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-3 fuel-churn WORKSTATION_UNAVAILABLE: 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem
+B21 BO-3 fuel-churn PATH_BLOCKED: 3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem
+B21 BO-3 fuel-churn TIMEOUT: 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem,obtainItem
+B21 BO-4 raw-churn: 3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-5 9/36 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock
+B21 BO-6 cooks=8/8 (cancel does not arm a backoff)
+B21 BO-7 reloaded cookingFailures=[{"conditions":"[\"overworld\",3,64,3]","attempts":3,"retryAfter":1795132860000}] next=mineBlock
+B21 BO-8 WORKSTATION_UNAVAILABLE registered afterwards=[]
+ ✓ qa/c1-r21-food/test/backoff-r21.test.ts (8 tests) 644ms
+   ✓ K3 stale furnace registration (legacy single-settlement store) > BO-8 K3 (original assertion): after the furnace block is gone and the cook fails WORKSTATION_UNAVAILABLE, the stale entry is forgotten  528ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  13:20:36
+   Duration  2.39s (transform 871ms, setup 69ms, collect 1.30s, tests 644ms, environment 0ms, prepare 53ms)
+

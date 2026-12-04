@@ -1,0 +1,46 @@
+
+> minecraft-ai-civilization@0.1.0 test:security /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-95208068-b5912e28bdbd970b/05826dab-0d83-49df-926b-22b9734a0c57/scratchpad/r22/clean
+> vitest run sec001 knowledge-provenance downstream-prompt-isolation persistent-fact-provenance citizen-context-2v2 bulletin-2v2 visibility-2v2 untrusted-model-output pr16-review http-server-origin workstations-community storage-community-access
+
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-95208068-b5912e28bdbd970b/05826dab-0d83-49df-926b-22b9734a0c57/scratchpad/r22/clean
+
+ ✓ packages/agent-core/src/sec001-audience.test.ts (8 tests) 242ms
+ ✓ packages/agent-core/src/sec001-round2.test.ts (20 tests) 466ms
+ ✓ packages/agent-core/src/sec001-round3.test.ts (14 tests) 469ms
+ ✓ packages/agent-core/src/sec001-migration-qa.test.ts (12 tests) 543ms
+ ✓ packages/agent-core/src/pr16-review.test.ts (5 tests) 1018ms
+   ✓ deferred bulletin delivery > a share names the line the model was shown, even if an earlier line was withdrawn while it was thinking  371ms
+ ✓ packages/agent-core/src/downstream-prompt-isolation.test.ts (13 tests) 1582ms
+   ✓ PRIV-007 actual manager-to-cognition boundary > Phase C: correct own facts remain reader-specific across four actual manager requests  348ms
+ ✓ apps/orchestrator/src/http-server-origin.test.ts (4 tests) 110ms
+ ✓ packages/agent-core/src/sec001-migration-recovery-qa.test.ts (7 tests) 448ms
+ ✓ packages/agent-core/src/sec001-quarantine-durability-qa.test.ts (8 tests) 455ms
+ ✓ packages/agent-core/src/knowledge-provenance.test.ts (19 tests) 453ms
+ ✓ packages/agent-core/src/citizen-context-2v2.test.ts (27 tests) 155ms
+ ✓ packages/agent-core/src/sec001-migration-manager-qa.test.ts (5 tests) 1225ms
+   ✓ Independent migrated SQLite -> actual manager cognition QA > migrated flagged fact and exact-derived memory cannot reach manager cognition, including after restart  583ms
+ ✓ packages/agent-core/src/sec001-manager.test.ts (38 tests) 3884ms
+   ✓ same-community announcements (criterion 2) > a citizen's own choice reaches every member of its community through the real manager path, and no one else  525ms
+   ✓ same-community announcements (criterion 2) > forged sender, community and audience fields in model output have no effect  320ms
+   ✓ voluntary cross-community sharing (criterion 3) > a citizen may tell a rival it has met about a line it was shown; only that community receives it  302ms
+ ✓ packages/agent-core/src/untrusted-model-output.test.ts (37 tests) 5152ms
+   ✓ untrusted model output > a shell field rejects the whole decision  354ms
+ ✓ packages/shared/src/visibility-2v2-contract.test.ts (19 tests) 38ms
+ ✓ packages/shared/src/bulletin-2v2-contract.test.ts (9 tests) 68ms
+ ✓ packages/agent-core/src/sec001-independent-review.test.ts (74 tests) 6861ms
+   ✓ community membership timing reaches the model-facing context > a citizen who joins after an announcement never receives it  388ms
+   ✓ audience, class and observer boundaries through the real manager > instructions inside reported speech stay labelled unverified on the memory and fact paths too  301ms
+   ✓ open findings characterized for the integration owner > OPEN O2: leaving a community hides knowledge the citizen legitimately acquired while a member  368ms
+ ✓ packages/agent-core/src/workstations-community.test.ts (10 tests) 525ms
+ ✓ packages/agent-core/src/storage-community-access.test.ts (8 tests) 304ms
+ ✓ packages/agent-core/src/persistent-fact-provenance.test.ts (12 tests) 784ms
+   ✓ PRIV-007 persistent-fact provenance (actual in-memory SQLite) > CASE 1: a caller-substantiated own observation is retained only for its owner  474ms
+ ✓ packages/agent-core/src/t3-sec001-boundaries.test.ts (10 tests) 829ms
+   ✓ T3 SEC-001 trusted source and continuing quarantine boundaries > uses stored event content when a caller forges its message  472ms
+
+ Test Files  21 passed (21)
+      Tests  359 passed (359)
+   Start at  13:17:46
+   Duration  11.49s (transform 3.72s, setup 1.51s, collect 33.40s, tests 25.61s, environment 4ms, prepare 7.53s)
+

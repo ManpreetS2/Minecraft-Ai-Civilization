@@ -19,10 +19,13 @@ on:
   push:
     branches:
       - integration/windows-v1
+      - integration/v1-round27
+      - integration/v1-round28
+      - "integration/v1-*"
       - infra/offline-acceptance-ci
       - "work/*"
       - "fix/*"
-      - "agents/*"
+      - "agents/cursor-lead-v1-*"
       - main
   workflow_dispatch:
 
@@ -142,9 +145,10 @@ jobs:
           if-no-files-found: warn
 
   windows-v1-required:
+    # Stable ruleset name — point branch protection required checks here (owner action).
     name: Windows V1 hosted acceptance (required)
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     defaults:
       run:
         shell: bash
@@ -186,18 +190,33 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Fast test suites
+      - name: Full workspace, security and cognition gates
         run: |
+          pnpm test --maxWorkers=2
+          pnpm test:security --maxWorkers=2
+          pnpm test:ai --maxWorkers=2
           pnpm test:evidence-validator
           pnpm test:v1
 
-      - name: Construction, movement, provider, shelter and cancellation QA
+      - name: Construction, movement, provider, shelter and survival contract QA
         run: |
-          pnpm exec vitest run --config qa/construction-persistence/vitest.config.ts
-          pnpm exec vitest run --config qa/v57/vitest.config.ts
-          pnpm exec vitest run --config qa/provider-safety/vitest.config.ts
-          pnpm exec vitest run --config qa/action-audit/vitest.config.ts
-          pnpm exec vitest run -c qa/shelter-complete-qa/vitest.config.ts test/t8-round27-contract.test.ts test/t1-completion.test.ts test/t7-two-citizens.test.ts --maxWorkers=1
+          pnpm exec vitest run --config qa/construction-persistence/vitest.config.ts --maxWorkers=2
+          pnpm exec vitest run --config qa/v57/vitest.config.ts --maxWorkers=2
+          pnpm exec vitest run --config qa/provider-safety/vitest.config.ts --maxWorkers=2
+          bash tools/ci/run-action-audit-with-adjudication.sh artifacts/v1/action-audit.json
+          pnpm exec vitest run --config qa/c1-r24-survival-release/vitest.config.ts --maxWorkers=2
+          node qa/c1-r24-survival-release/scripts/v1-hunt-gate-report.mjs
+          pnpm exec vitest run -c qa/shelter-complete-qa/vitest.config.ts \
+            test/t8-round27-contract.test.ts test/t1-completion.test.ts test/t7-two-citizens.test.ts \
+            --maxWorkers=1 -t "T7.1|T7.3|T7.5|T12|R27"
+          pnpm exec vitest run packages/agent-core/src/runtime-containment.test.ts \
+            apps/orchestrator/src/runtime-sqlite-launch.test.ts --maxWorkers=2
+
+      - name: Shelter validator baseline matrix (T3)
+        run: |
+          export QA_BASE_WT="$(bash qa/shelter-complete-qa/scripts/prepare-baseline-worktree.sh)"
+          pnpm exec vitest run -c qa/shelter-complete-qa/vitest.config.ts test/t3-validator.test.ts --maxWorkers=1
+          git worktree remove "$QA_BASE_WT" --force || true
 
       - name: Run offline 1v1 scenario (2 citizens)
         run: |

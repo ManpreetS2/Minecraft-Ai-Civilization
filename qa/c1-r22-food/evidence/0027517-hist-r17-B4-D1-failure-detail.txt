@@ -1,0 +1,78 @@
+
+ RUN  v3.2.7 /private/var/folders/b9/cn4lvm9s7hl781fnd0dgknkm0000gn/T/c1-r21-gj8jk9/tree
+
+F17 B4 -> success=false data=undefined inventory beef=0 bread=0 attacks=1
+F17 D1 -> success=false code=VERIFY_FAILED cooked=0
+ ❯ qa/c1-r17-food/test/food-r17.test.ts (23 tests | 2 failed | 21 skipped) 584ms
+   ↓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A1 model-originated (source 'llm') huntAnimal / smeltItem / fishShore are rewritten fail-closed: 0 attacks, 0 furnace opens, 0 fish calls, no inventory change
+   ↓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A2 the cognition goal table cannot reach huntAnimal or smeltItem
+   ↓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A3 control: a model gather_food goal (llm -> gatherFood) hunts only an OBSERVED animal; with none it attacks nothing
+   ↓ A. authorization: planner/model actions cannot reach food skills they are not entitled to > A4 fishing with no authorized chest requests NO storage at all (depositCaught:false, no destination, no permitted); a citizen's own claimed chest is used only for that citizen
+   ↓ B. hunting needs a legitimately observed target > B1 no animal in range -> ENTITY_NOT_FOUND, 0 attacks, nothing tracked
+   ↓ B. hunting needs a legitimately observed target > B2 a PLAYER whose username is 'Cow' (real mineflayer shape: name 'player') is never hunted; neither is a named non-food mob
+   ↓ B. hunting needs a legitimately observed target > B3 INVALID item argument: plan.item that is not a huntable animal must be refused, not silently replaced by another animal
+   × B. hunting needs a legitimately observed target > B4 truthful attribution: a kill that yields no animal product must not be reported as food from that hunt just because an unrelated dropped item was picked up 556ms
+     → control: the unrelated item was in fact taken: expected +0 to be 1 // Object.is equality
+   ↓ C. cancellation / supersession / death during hunting > C1 abort mid-hunt: CANCELLED, and not one more attack after the abort
+   ↓ C. cancellation / supersession / death during hunting > C2 abort during the post-kill wait (animal dead, drop on the ground): result is not success and the drop is NOT picked up after the abort
+   ↓ C. cancellation / supersession / death during hunting > C3 SUPERSESSION: when a newer action takes over the same bot (no abort signal), the old hunt must stop attacking
+   ↓ C. cancellation / supersession / death during hunting > C4 a stale hunt (isActionCurrent false from the start) attacks nothing
+   × D. cooking: resources, fuel and cancellation > D1 control: raw beef + coal + an observed furnace -> cooked_beef in inventory 20ms
+     → expected false to be true // Object.is equality
+   ↓ D. cooking: resources, fuel and cancellation > D2 no furnace observed -> WORKSTATION_UNAVAILABLE, nothing consumed, no window
+   ↓ D. cooking: resources, fuel and cancellation > D3 INVALID item (prototype keys / non-cookable / absent) is refused before any furnace window opens
+   ↓ D. cooking: resources, fuel and cancellation > D4 INVALID count (negative, zero, fractional, NaN, Infinity, string) never reaches the furnace with a nonsensical amount
+   ↓ D. cooking: resources, fuel and cancellation > D5 abort while the furnace is cooking: CANCELLED; record what stays inside the furnace (raw input + fuel) and whether it is recovered
+   ↓ D. cooking: resources, fuel and cancellation > D6 isActionCurrent false before the furnace opens (stale action): nothing is put into the furnace
+   ↓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E1 planner/executor fuel agreement: a fuel the planner counts (jungle/acacia/dark_oak/mangrove/cherry/bamboo planks) is accepted by smeltItem
+   ↓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E2 repeated smeltItem failure (no furnace / no fuel) must stop selecting smeltItem within a few ticks
+   ↓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E3 repeated huntAnimal failure with an animal still in sight must change strategy within a few ticks (failure recorded as hunt_animal OR as gatherFood, which now hunts)
+   ↓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E4 hunting never triggers when not hungry; cooking never preempts the eat reflex
+   ↓ E. planner: repeated failures must change strategy, planner and executor must agree on fuel > E5 planner never picks a prey from a non-animal observed entity (player / hostile / named non-food mob)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/c1-r17-food/test/food-r17.test.ts > B. hunting needs a legitimately observed target > B4 truthful attribution: a kill that yields no animal product must not be reported as food from that hunt just because an unrelated dropped item was picked up
+AssertionError: control: the unrelated item was in fact taken: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ qa/c1-r17-food/test/food-r17.test.ts:143:82
+    141|     const r = must(await run(h.fx, plan("huntAnimal", { item: "cow" })…
+    142|     note(`B4 -> success=${r.success} data=${JSON.stringify(r.data)} in…
+    143|     expect(h.fx.count("bread"), "control: the unrelated item was in fa…
+       |                                                                                  ^
+    144|     expect(r.success && r.data?.source === "hunt:cow" && h.fx.count("b…
+    145|   }, 40_000);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  qa/c1-r17-food/test/food-r17.test.ts > D. cooking: resources, fuel and cancellation > D1 control: raw beef + coal + an observed furnace -> cooked_beef in inventory
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r17-food/test/food-r17.test.ts:205:23
+    203|     const h = withFurnace([{ name: "beef", count: 1 }, { name: "coal",…
+    204|     const r = must(await run(h.fx, plan("smeltItem", { item: "beef" })…
+    205|     expect(r.success).toBe(true); expect(h.fx.count("cooked_beef")).to…
+       |                       ^
+    206|   }, 40_000);
+    207|   it("D2 no furnace observed -> WORKSTATION_UNAVAILABLE, nothing consu…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 21 skipped (23)
+   Start at  13:20:01
+   Duration  3.33s (transform 1.48s, setup 84ms, collect 2.22s, tests 584ms, environment 0ms, prepare 71ms)
+

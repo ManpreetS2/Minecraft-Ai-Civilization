@@ -1,0 +1,27 @@
+
+ RUN  v3.2.7 /private/tmp/claude-501/-Users-manpreetsingh--t3-worktrees-Minecraft-Ai-Civilization-t3-95208068-b5912e28bdbd970b/05826dab-0d83-49df-926b-22b9734a0c57/scratchpad/r22/clean
+
+ ✓ packages/agent-core/src/food-ownership.test.ts (5 tests) 328ms
+stdout | apps/orchestrator/src/v1-offline-demo.test.ts > V1 offline runtime > reels an owned simulated bite into personal inventory without a chest
+FISH_ROD Atlas Atlas-1 CAST cast cast
+FISH_ROD Atlas Atlas-1 WAIT_FOR_OWN_BITE bind-scan bobberId=72
+
+stdout | apps/orchestrator/src/v1-offline-demo.test.ts > V1 offline runtime > reels an owned simulated bite into personal inventory without a chest
+FISH_ROD Atlas Atlas-1 REEL reel own-particle-bite
+
+stdout | apps/orchestrator/src/v1-offline-demo.test.ts > V1 offline runtime > reels an owned simulated bite into personal inventory without a chest
+FISH_ROD Atlas Atlas-1 VERIFY_OWN_CATCH verify reeled-on-own-bite
+
+ ✓ apps/orchestrator/src/v1-offline-demo.test.ts (6 tests) 29996ms
+   ✓ V1 offline runtime > runs four independent work units through the scheduler and preserves local stop, reconnect and durable global stop  8721ms
+   ✓ V1 offline runtime > one_citizen hunts an observed animal, cooks its recovered drop and eats the cooked food  2888ms
+   ✓ V1 offline runtime > one_v_one hunts an observed animal, cooks its recovered drop and eats the cooked food  5541ms
+   ✓ V1 offline runtime > two_v_two hunts an observed animal, cooks its recovered drop and eats the cooked food  8736ms
+   ✓ V1 offline runtime > reels an owned simulated bite into personal inventory without a chest  2529ms
+   ✓ V1 offline runtime > backs off when the empty body finds no food and leaves a foreign chest untouched  1581ms
+
+ Test Files  2 passed (2)
+      Tests  11 passed (11)
+   Start at  13:20:46
+   Duration  32.10s (transform 1.36s, setup 134ms, collect 2.56s, tests 30.32s, environment 0ms, prepare 166ms)
+

@@ -1,0 +1,108 @@
+candidate: 00275171216fb103b66454006cb571092a0cca2f   qa: d3094483074c9fb31b2ba69cc134ae6dd779929d   node v22.12.0   Darwin 25.6.0
+historical assertions vs BYTE-MANIFEST (every line must say OK):
+  OK: 10 historical test/config files byte-identical
+production files changed relative to the candidate (expect none):
+=== R17 original (23)
+   × B. hunting needs a legitimately observed target > B4 truthful attribution: a kill that yields no animal product must not be reported as food from that hunt just because an unrelated dropped item was picked up 419ms
+   × D. cooking: resources, fuel and cancellation > D1 control: raw beef + coal + an observed furnace -> cooked_beef in inventory 28ms
+ Test Files  1 failed (1)
+      Tests  2 failed | 21 passed (23)
+=== R18 probes (21)
+   × H. hunting attribution and pickup scope > H3 control: the cow's own beef drop is collected and credited to hunt:cow 466ms
+   × K. known furnace: ownership, staleness, retry cadence > K1 a successful cook remembers the furnace for the whole settlement; a second citizen then plans a cook that targets it 33ms
+   × K. known furnace: ownership, staleness, retry cadence > K4 retry cadence with a stale known furnace: failing cook attempts per 12 ticks (streak resets whenever another action succeeds in between) 156ms
+   × O. another citizen's materials in the same furnace > O-a another citizen's cooked output is waiting: the citizen's smelt reports `produced` for items it did not cook 28ms
+ Test Files  2 failed (2)
+      Tests  4 failed | 17 passed (21)
+=== R21 acceptance (33)
+O21 OWN-1a ACCESS_DENIED A beef=1 cooked=0 furnaceInput={"name":"beef","count":3}
+O21 OWN-1b ACCESS_DENIED A beef=1 furnaceInput={"name":"beef","count":3} log=
+O21 OWN-1c ACCESS_DENIED A porkchop=0 furnaceInput={"name":"porkchop","count":2}
+O21 OWN-2a ACCESS_DENIED A coal=1 furnaceFuel={"name":"coal","count":2}
+O21 OWN-2b ACCESS_DENIED A coal=1 furnaceFuel={"name":"coal","count":4}
+O21 OWN-3a ACCESS_DENIED produced=undefined A cooked=0 furnaceOutput={"name":"cooked_beef","count":2}
+O21 OWN-4@150 ACCESS_DENIED A beef=1 cooked=0 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} ledger {"raw":4,"coal":3} -> {"raw":4,"coal":3}
+O21 OWN-4@600 ACCESS_DENIED A beef=1 cooked=0 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} ledger {"raw":4,"coal":3} -> {"raw":4,"coal":3}
+O21 OWN-4@1200 ACCESS_DENIED A beef=1 cooked=0 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} ledger {"raw":4,"coal":3} -> {"raw":4,"coal":3}
+O21 OWN-5a after-cancel:{"raw":1,"coal":1} | after-timeout:{"raw":1,"coal":1}
+O21 OWN-5b ACCESS_DENIED A beef=1 coal=1 furnace={"input":null,"fuel":null,"output":null} log=
+O21 OWN-6a furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null} A beef=1 coal=1
+O21 OWN-6b ACCESS_DENIED A beef=1 coal=1 furnace={"input":{"name":"beef","count":3},"fuel":{"name":"coal","count":2},"output":null}
+C21 REACH-L1 cook=true remembered=[{"x":3,"y":64,"z":3}] planner=smeltItem target={"x":3,"y":64,"z":3}
+C21 REACH-C1 known=[{"x":3,"y":64,"z":3}] planner=smeltItem target={"x":3,"y":64,"z":3} cook=true cooked=1
+C21 REACH-C2 {"owner":1,"teammate":0,"rival":0} granted=1 revoked=0
+C21 REACH-C4 registerAsset callers=["community-physical-state.ts","executor.ts"] placeWorkstation kind type="crafting_table" | "chest" manager wires knownScopedFurnaces=true
+C21 DIRECT teammate-owned, no grant: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT rival-owned: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT unregistered block: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT no target, rival furnace nearby: success=false code=ACCESS_DENIED cooked=0 furnaceTouched=false
+C21 DIRECT self-owned: success=true code=- cooked=1 furnaceTouched=true
+B21 BO-1 WORKSTATION_UNAVAILABLE: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 MISSING_FUEL: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 SMELT_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 MISSING_INGREDIENT: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 VERIFY_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 TIMEOUT: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 PATH_BLOCKED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 PATH_FAILED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 NO_INTERACTION_POSITION: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 STUCK: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 NOT_CONNECTED: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-1 UNKNOWN: failingCooks=3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-2 3/24 smeltItem,smeltItem,smeltItem,observeNearby,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock,mineBlock
+B21 BO-3 fuel-churn WORKSTATION_UNAVAILABLE: 18/24 smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby
+B21 BO-3 fuel-churn PATH_BLOCKED: 18/24 smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,obtainItem,smeltItem,smeltItem,smeltItem,obtainItem
+B21 BO-3 fuel-churn TIMEOUT: 18/24 smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby,smeltItem,smeltItem,smeltItem,observeNearby
+B21 BO-4 raw-churn: 18/24 smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock,smeltItem,smeltItem,smeltItem,mineBlock
+B21 BO-5 9/36 smeltItem,smeltItem,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock,mineBlock,smeltItem,mineBlock,mineBlock,mineBlock
+B21 BO-6 cooks=8/8 (cancel does not arm a backoff)
+B21 BO-7 reloaded cookingFailures=[{"conditions":"[\"overworld\",3,64,3,[\"beef\",1],[[\"coal\",1]]]","attempts":3,"retryAfter":1795132860000}] next=mineBlock
+B21 BO-8 WORKSTATION_UNAVAILABLE registered afterwards=[]
+   × K4 / K6 against the persistent backoff (real outcome records) > BO-3 K4 under realistic play: gathering changes the fuel stock (planks) between ticks; the retries must stay bounded for the SAME unusable furnace 14ms
+   × K4 / K6 against the persistent backoff (real outcome records) > BO-4 K4 variant: picking up another raw item between ticks (raw count changes) must not re-arm attempts at the same unusable furnace 4ms
+ Test Files  1 failed | 2 passed (3)
+      Tests  2 failed | 31 passed (33)
+=== R22 acceptance (23)
+H22 HUNT-1 {"success":true,"data":{"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"},"durationMs":403} beef=1
+H22 HUNT-2 false FOOD_NOT_ACQUIRED beef=0 bread=0 pickups=[]
+H22 HUNT-3 true {"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"} beef=1 bread=0 pickups=["beef"]
+H22 HUNT-4a {"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"} beef=1
+H22 HUNT-4b false FOOD_NOT_ACQUIRED beef=0
+H22 HUNT-5 false CANCELLED beef=0 pickups=[]
+H22 HUNT-6 A true beef=1 | B true beef=1 | left on ground []
+H22 HUNT-7 false FOOD_NOT_ACQUIRED attacks=1 beef=0 dropLeft=1
+H22 HUNT-8 false FOOD_NOT_ACQUIRED attacks=1 cowAlive=false
+H22 B4-SUB success=false data=undefined beef=0 bread=0
+H22 HUNT-PROD-1 MinecraftBody.prototype.collectHuntDrop=false
+H22 HUNT-PROD-2 bodies: undefined,undefined,undefined,undefined
+   × hunt drop provenance (provenance-capable body) > HUNT-8 a body that cannot attribute drops must not kill prey it cannot collect: the hunt refuses BEFORE the first attack 420ms
+   × PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-1 the production MinecraftBody class implements collectHuntDrop (otherwise every production hunt kills prey and keeps nothing) 3ms
+   × PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-2 the V1 offline demo composition root gives its citizens' bodies the capability (not only the test that injects it) 6043ms
+W22 W22-1 {"success":true,"data":{"input":"beef","output":"cooked_beef","produced":1,"workstation":"furnace","position":{"x":3,"y":64,"z":3}},"durationMs":811} cooked=1 coal=1 furnace={"input":null,"fuel":null,"output":null} ledger={"raw":1,"coal":1}
+W22 W22-2 granted=true revoked=false/ACCESS_DENIED
+W22 W22-4 atlas=true/undefined maya=false/CONTAINER_BUSY clicks atlas=4 maya=0 ledger={"raw":2,"coal":2}
+W22 W22-6 100ms:CANCELLED/own-back=true/conserved=true | 250ms:CANCELLED/own-back=true/conserved=true | 400ms:CANCELLED/own-back=true/conserved=true | 600ms:CANCELLED/own-back=true/conserved=true | 800ms:CANCELLED/own-back=true/conserved=true | 950ms:CANCELLED/own-back=true/conserved=true | 1100ms:CANCELLED/own-back=true/conserved=true | 1300ms:CANCELLED/own-back=true/conserved=true
+W22 W22-7 CANCELLED cleanupFailures=["input recovery failed: cleanup deadline expired","fuel was left in the furnace: ownership or cleanup permission could not be verified"] furnace={"input":{"name":"beef","count":1},"fuel":{"name":"coal","count":1},"output":null} refused-writes=1 frozen=true
+W22 W22-8 VERIFY_FAILED maya beef=0 cooked=0 coal=0 furnace={"input":null,"fuel":{"name":"coal","count":1},"output":{"name":"cooked_beef","count":1}}
+W22 W22-9 direct skill call, no callback: success=true
+B22 BO22-1 CONTAINER_BUSY: 3/24
+B22 BO22-1 ACCESS_DENIED: 3/24
+B22 BO22-1 VERIFY_FAILED: 3/24
+B22 BO22-1 SMELT_FAILED: 3/24
+B22 BO22-1 WORKSTATION_UNAVAILABLE: 3/24
+B22 BO22-1 PATH_BLOCKED: 3/24
+B22 BO22-2 fuel/CONTAINER_BUSY: 18/24
+B22 BO22-2 fuel/WORKSTATION_UNAVAILABLE: 18/24
+B22 BO22-2 fuel/PATH_BLOCKED: 18/24
+B22 BO22-2 raw/CONTAINER_BUSY: 18/24
+B22 BO22-2 raw/WORKSTATION_UNAVAILABLE: 18/24
+B22 BO22-2 raw/PATH_BLOCKED: 18/24
+B22 BO22-2 both/CONTAINER_BUSY: 18/24
+B22 BO22-2 both/WORKSTATION_UNAVAILABLE: 18/24
+B22 BO22-2 both/PATH_BLOCKED: 18/24
+B22 BO22-3 next=smeltItem target={"x":9,"y":64,"z":9}
+   × cooking backoff, record-driven > BO22-2 inventory churn (planks / raw beef gained between ticks) against the SAME unusable furnace, with a restart each tick: at most 3 cooks in 24 ticks 56ms
+ Test Files  2 failed | 1 passed (3)
+      Tests  4 failed | 19 passed (23)
+worktree kept at /var/folders/b9/cn4lvm9s7hl781fnd0dgknkm0000gn/T//c1-r22-vj1HQb/tree
+runner exit 0

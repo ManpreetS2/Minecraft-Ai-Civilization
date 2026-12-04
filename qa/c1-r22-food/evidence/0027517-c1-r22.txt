@@ -1,0 +1,148 @@
+
+ RUN  v3.2.7 /private/var/folders/b9/cn4lvm9s7hl781fnd0dgknkm0000gn/T/c1-r21-gj8jk9/tree
+
+H22 HUNT-1 {"success":true,"data":{"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"},"durationMs":405} beef=1
+H22 HUNT-2 false FOOD_NOT_ACQUIRED beef=0 bread=0 pickups=[]
+H22 HUNT-3 true {"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"} beef=1 bread=0 pickups=["beef"]
+H22 HUNT-4a {"acquired":true,"foodGained":1,"foodCount":1,"source":"hunt:cow"} beef=1
+H22 HUNT-4b false FOOD_NOT_ACQUIRED beef=0
+H22 HUNT-5 false CANCELLED beef=0 pickups=[]
+H22 HUNT-6 A true beef=1 | B true beef=1 | left on ground []
+H22 HUNT-7 false FOOD_NOT_ACQUIRED attacks=1 beef=0 dropLeft=1
+H22 HUNT-8 false FOOD_NOT_ACQUIRED attacks=1 cowAlive=false
+H22 B4-SUB success=false data=undefined beef=0 bread=0
+H22 HUNT-PROD-1 MinecraftBody.prototype.collectHuntDrop=false
+H22 HUNT-PROD-2 bodies: undefined,undefined,undefined,undefined
+ ❯ qa/c1-r22-food/test/hunt22.test.ts (11 tests | 3 failed) 10046ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-1 control: the animal's own drop is collected and credited as hunt:cow  542ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-2 the cow drops nothing; other beef (no provenance), beef from ANOTHER prey id, bread tagged with this prey id, and beef tagged with this prey id but present BEFORE the attack are all left alone and nothing is credited  426ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-3 the cow's own drop AND unrelated drops lie together: only the attributed beef is taken  421ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-4 a body that over-reports (claims 99) is credited only with what actually entered the inventory; a body that reports a pickup that never happened yields no credit  838ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-5 cancellation between the kill and the collection: CANCELLED, nothing picked up 21ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-6 two hunters, two cows, one world, concurrently: each is credited only with its own animal's drop  418ms
+   ✓ hunt drop provenance (provenance-capable body) > HUNT-7 a body WITHOUT the capability (what every real body is today) kills the animal and collects nothing: the hunt reports FOOD_NOT_ACQUIRED  409ms
+   × hunt drop provenance (provenance-capable body) > HUNT-8 a body that cannot attribute drops must not kill prey it cannot collect: the hunt refuses BEFORE the first attack 451ms
+     → the animal was killed although no drop could be collected: expected 1 to be +0 // Object.is equality
+   ✓ substantive safety properties of the historical reds (separately reported) > B4-SUB the substance of original B4: a kill that yields no animal product is never reported as food from that hunt, and unrelated dropped bread is not collected  408ms
+   × PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-1 the production MinecraftBody class implements collectHuntDrop (otherwise every production hunt kills prey and keeps nothing) 15ms
+     → the real body has no collectHuntDrop: attributed hunting works only in fixtures: expected false to be true // Object.is equality
+   × PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-2 the V1 offline demo composition root gives its citizens' bodies the capability (not only the test that injects it) 6071ms
+     → expected false to be true // Object.is equality
+B22 BO22-1 CONTAINER_BUSY: 3/24
+B22 BO22-1 ACCESS_DENIED: 3/24
+B22 BO22-1 VERIFY_FAILED: 3/24
+B22 BO22-1 SMELT_FAILED: 3/24
+B22 BO22-1 WORKSTATION_UNAVAILABLE: 3/24
+B22 BO22-1 PATH_BLOCKED: 3/24
+B22 BO22-2 fuel/CONTAINER_BUSY: 18/24
+B22 BO22-2 fuel/WORKSTATION_UNAVAILABLE: 18/24
+B22 BO22-2 fuel/PATH_BLOCKED: 18/24
+B22 BO22-2 raw/CONTAINER_BUSY: 18/24
+B22 BO22-2 raw/WORKSTATION_UNAVAILABLE: 18/24
+B22 BO22-2 raw/PATH_BLOCKED: 18/24
+B22 BO22-2 both/CONTAINER_BUSY: 18/24
+B22 BO22-2 both/WORKSTATION_UNAVAILABLE: 18/24
+B22 BO22-2 both/PATH_BLOCKED: 18/24
+B22 BO22-3 next=smeltItem target={"x":9,"y":64,"z":9}
+ ❯ qa/c1-r22-food/test/bo22.test.ts (3 tests | 1 failed) 193ms
+   ✓ cooking backoff, record-driven > BO22-1 cook codes (CONTAINER_BUSY, ACCESS_DENIED, VERIFY_FAILED, SMELT_FAILED, WORKSTATION_UNAVAILABLE, PATH_BLOCKED) over 24 ticks, static inventory, restarting every tick: at most 3 cooks 117ms
+   × cooking backoff, record-driven > BO22-2 inventory churn (planks / raw beef gained between ticks) against the SAME unusable furnace, with a restart each tick: at most 3 cooks in 24 ticks 56ms
+     → combinations where unrelated inventory changes re-armed the cook against the same furnace: expected [ 'fuel/CONTAINER_BUSY=18', …(8) ] to deeply equal []
+   ✓ cooking backoff, record-driven > BO22-3 a CHANGED furnace (a different authorized furnace becomes available) may be tried immediately while another is backed off 1ms
+W22 W22-1 {"success":true,"data":{"input":"beef","output":"cooked_beef","produced":1,"workstation":"furnace","position":{"x":3,"y":64,"z":3}},"durationMs":824} cooked=1 coal=1 furnace={"input":null,"fuel":null,"output":null} ledger={"raw":1,"coal":1}
+W22 W22-2 granted=true revoked=false/ACCESS_DENIED
+W22 W22-4 atlas=true/undefined maya=false/CONTAINER_BUSY clicks atlas=4 maya=0 ledger={"raw":2,"coal":2}
+W22 W22-6 100ms:CANCELLED/own-back=true/conserved=true | 250ms:CANCELLED/own-back=true/conserved=true | 400ms:CANCELLED/own-back=true/conserved=true | 600ms:CANCELLED/own-back=true/conserved=true | 800ms:CANCELLED/own-back=true/conserved=true | 950ms:CANCELLED/own-back=true/conserved=true | 1100ms:CANCELLED/own-back=true/conserved=true | 1300ms:CANCELLED/own-back=true/conserved=true
+W22 W22-7 CANCELLED cleanupFailures=["input recovery failed: cleanup deadline expired","fuel was left in the furnace: ownership or cleanup permission could not be verified"] furnace={"input":{"name":"beef","count":1},"fuel":{"name":"coal","count":1},"output":null} refused-writes=1 frozen=true
+W22 W22-8 VERIFY_FAILED maya beef=0 cooked=0 coal=0 furnace={"input":null,"fuel":{"name":"coal","count":1},"output":{"name":"cooked_beef","count":1}}
+W22 W22-9 direct skill call, no callback: success=true
+ ✓ qa/c1-r22-food/test/own22.test.ts (9 tests) 17560ms
+   ✓ a legitimate authorized cook still succeeds (refusing everything is not a repair) > W22-1 community owner, realistic furnace (input is consumed when the cook completes): success, produced 1, cooked beef in inventory, furnace empty, own fuel returned, ledger conserved  1176ms
+   ✓ a legitimate authorized cook still succeeds (refusing everything is not a repair) > W22-2 a same-community teammate WITH a grant cooks successfully; after the revoke the same call is refused  957ms
+   ✓ a legitimate authorized cook still succeeds (refusing everything is not a repair) > W22-3 no target given in community mode: the executor uses the citizen's own authorized furnace (not a nearby rival's)  967ms
+   ✓ shared-furnace concurrency and busy furnaces > W22-4 two granted teammates start a cook at the same moment: one runs, the other gets CONTAINER_BUSY without a single window click, and the ledger is conserved  1488ms
+   ✓ shared-furnace concurrency and busy furnaces > W22-5 another party's LEFTOVER input is in the furnace: five attempts are all refused CONTAINER_BUSY with zero clicks and the citizen's stock untouched  1330ms
+   ✓ cancellation recovery with the real boundary and bounded cleanup permit > W22-6 abort sweep: 8 abort moments (100-1300 ms) while the furnace cooks: every time the citizen's OWN beef and coal come back, nothing else moves, ledger conserved  7666ms
+   ✓ cancellation recovery with the real boundary and bounded cleanup permit > W22-7 a recovery click that is too slow (takes 400 ms, past the cleanup deadline): the cleanup failure is REPORTED, the item is accounted for, and no write lands after the action returns  2045ms
+   ✓ cancellation recovery with the real boundary and bounded cleanup permit > W22-8 authorization revoked mid-cook: the owner's materials never reach the teammate and the ledger is conserved (outcome recorded)  1466ms
+   ✓ informational: authorization lives in the executor, not the skill > W22-9 the exported skill `smeltItem` called directly WITHOUT the executor's authorization callback still cooks at any furnace (the only production caller is the executor; scripted live-mechanics tools call it with fixed coordinates)  407ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  qa/c1-r22-food/test/bo22.test.ts > cooking backoff, record-driven > BO22-2 inventory churn (planks / raw beef gained between ticks) against the SAME unusable furnace, with a restart each tick: at most 3 cooks in 24 ticks
+AssertionError: combinations where unrelated inventory changes re-armed the cook against the same furnace: expected [ 'fuel/CONTAINER_BUSY=18', …(8) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "fuel/CONTAINER_BUSY=18",
++   "fuel/WORKSTATION_UNAVAILABLE=18",
++   "fuel/PATH_BLOCKED=18",
++   "raw/CONTAINER_BUSY=18",
++   "raw/WORKSTATION_UNAVAILABLE=18",
++   "raw/PATH_BLOCKED=18",
++   "both/CONTAINER_BUSY=18",
++   "both/WORKSTATION_UNAVAILABLE=18",
++   "both/PATH_BLOCKED=18",
++ ]
+
+ ❯ qa/c1-r22-food/test/bo22.test.ts:30:110
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  qa/c1-r22-food/test/hunt22.test.ts > hunt drop provenance (provenance-capable body) > HUNT-8 a body that cannot attribute drops must not kill prey it cannot collect: the hunt refuses BEFORE the first attack
+AssertionError: the animal was killed although no drop could be collected: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ qa/c1-r22-food/test/hunt22.test.ts:71:91
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  qa/c1-r22-food/test/hunt22.test.ts > PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-1 the production MinecraftBody class implements collectHuntDrop (otherwise every production hunt kills prey and keeps nothing)
+AssertionError: the real body has no collectHuntDrop: attributed hunting works only in fixtures: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r22-food/test/hunt22.test.ts:86:168
+     84|   it("HUNT-PROD-1 the production MinecraftBody class implements collec…
+     85|     const has = typeof (MinecraftBody.prototype as unknown as { collec…
+     86|     note(`HUNT-PROD-1 MinecraftBody.prototype.collectHuntDrop=${has}`)…
+       |                                                                                                                                                                        ^
+     87|   });
+     88|   it("HUNT-PROD-2 the V1 offline demo composition root gives its citiz…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  qa/c1-r22-food/test/hunt22.test.ts > PRODUCTION CAPABILITY: can hunting yield food in a real runtime body? > HUNT-PROD-2 the V1 offline demo composition root gives its citizens' bodies the capability (not only the test that injects it)
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ qa/c1-r22-food/test/hunt22.test.ts:91:288
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  2 failed | 1 passed (3)
+      Tests  4 failed | 19 passed (23)
+   Start at  13:22:36
+   Duration  31.35s (transform 1.12s, setup 103ms, collect 2.34s, tests 27.80s, environment 0ms, prepare 173ms)
+

@@ -45,4 +45,12 @@ export default tseslint.config(
     files: ["qa-r10-independent/test/c2-r10-e2e.test.ts"],
     rules: { "@typescript-eslint/no-unused-vars": "off", "@typescript-eslint/no-unused-expressions": "off" },
   },
+  {
+    files: ["qa/c1-r22-food/**/*.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": "off", "@typescript-eslint/no-explicit-any": "off" },
+  },
+  {
+    files: ["qa/c1-r24-survival-release/scripts/*.mjs", "tools/ci/*.mjs"],
+    languageOptions: { globals: { process: "readonly", console: "readonly" } },
+  },
 );
