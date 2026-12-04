@@ -129,6 +129,9 @@ export const HUNT_FAILURE_CODES = new Set([
   "FOOD_NOT_ACQUIRED",
 ]);
 
+/** Permanent: stock bodies lack trusted prey→drop attribution; do not re-select hunt every tick. */
+export const HUNT_ATTRIBUTION_UNAVAILABLE_CODE = "COMMAND_UNAVAILABLE" as const;
+
 export function isHuntOrGatherFoodTask(task?: string, action?: string): boolean {
   return (
     task === "hunt_animal" ||
@@ -146,6 +149,12 @@ export function isHuntOrGatherFoodTask(task?: string, action?: string): boolean 
 export function shouldBackoffHunting(last: LastOutcome | undefined): boolean {
   if (!last || last.success) return false;
   if (!isHuntOrGatherFoodTask(last.task, last.action)) return false;
+  if (
+    last.action === "huntAnimal" &&
+    last.code === HUNT_ATTRIBUTION_UNAVAILABLE_CODE
+  ) {
+    return true;
+  }
   if (!last.code || !HUNT_FAILURE_CODES.has(last.code)) return false;
   return last.streak >= FAILURE_BACKOFF_STREAK;
 }

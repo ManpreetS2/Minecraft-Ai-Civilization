@@ -70,6 +70,28 @@ describe("planner food-search backoff (Day 2)", () => {
     expect(planned.reason).toMatch(/exhausted/i);
   });
 
+  it("backs off huntAnimal after COMMAND_UNAVAILABLE instead of re-attacking visible prey", () => {
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: obs({
+        food: 6,
+        inventory: [],
+        nearby: [{ id: 1, name: "cow", type: "mob", hostile: false, position: { x: 1, y: 64, z: 1 }, distance: 4 }],
+      }),
+      settlement: emptySettlement(),
+      assignedNeeds: [],
+      lastOutcome: {
+        task: "hunt_animal",
+        action: "huntAnimal",
+        success: false,
+        code: "COMMAND_UNAVAILABLE",
+        streak: 1,
+      },
+    });
+    expect(planned.action).not.toBe("huntAnimal");
+    expect(planned.task).not.toBe("hunt_animal");
+  });
+
   it("routes to huntAnimal when animals become visible after food-search backoff", () => {
     const planned = planCitizen({
       citizenId: "citizen_atlas",

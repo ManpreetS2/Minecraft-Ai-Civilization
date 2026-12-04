@@ -247,6 +247,16 @@ export async function huntAnimal(
   if (!target?.position) {
     return fail("ENTITY_NOT_FOUND", `No ${type} nearby`, Date.now() - started, true);
   }
+  // Production Mineflayer/Paper does not expose prey→drop provenance on the vanilla protocol.
+  // Refuse before equipping, tracking, movement, or attack so unsupported bodies never kill prey in vain.
+  if (typeof ctx.body.collectHuntDrop !== "function") {
+    return fail(
+      "COMMAND_UNAVAILABLE",
+      "Attributed hunt drops require body.collectHuntDrop; refusing before attack",
+      Date.now() - started,
+      false,
+    );
+  }
   const item = HUNT_FOOD_DROPS[type][0]!;
   const beforeFood = countItem(ctx, item);
   let attacked = false;
@@ -301,9 +311,7 @@ export async function huntAnimal(
   if (!huntActionCurrent(ctx)) {
     return cancelledResult(started, "hunt cancelled before collecting drops");
   }
-  // The stock transport does not provide reliable animal-to-drop provenance.
-  // A name match, proximity, or inventory delta alone cannot justify taking loot.
-  if (!attacked || !previousEntityIds || !ctx.body.collectHuntDrop) {
+  if (!attacked || !previousEntityIds) {
     return fail("FOOD_NOT_ACQUIRED", "No verified drop provenance for this hunt", Date.now() - started, true);
   }
   const observed = await ctx.body.collectHuntDrop({ preyId: target.id, item, previousEntityIds, signal: ctx.signal, isActionCurrent: () => huntActionCurrent(ctx) });

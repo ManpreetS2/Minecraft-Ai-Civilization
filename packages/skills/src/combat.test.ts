@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
 import { Vec3 } from "vec3";
-import { attackHostile } from "./combat.js";
+import { attackHostile, huntAnimal } from "./combat.js";
 import type { SkillContext } from "./context.js";
 
 function vec(x: number, y: number, z: number): Vec3 {
@@ -78,5 +78,34 @@ describe("combat live-entity narrowing", () => {
     if (result.success) throw new Error("missing hostile should fail");
     expect(result.code).toBe("ENTITY_REMOVED");
     expect(result.error).toContain("not out of range");
+  });
+});
+
+describe("huntAnimal attributed-drop gate", () => {
+  it("refuses before track, move, or attack when collectHuntDrop is missing", async () => {
+    const cow = { id: 9, name: "cow", position: vec(1.2, 64, 0.8), health: 8, isValid: true };
+    const entities: Record<number, typeof cow> = { 9: cow };
+    const { ctx, attacks, tracked } = combatCtx({ entities });
+    const result = await huntAnimal(ctx, "cow");
+    expect(attacks).toEqual([]);
+    expect(tracked).toEqual([]);
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("missing collectHuntDrop must fail closed");
+    expect(result.code).toBe("COMMAND_UNAVAILABLE");
+    expect(result.retryable).toBe(false);
+    expect(entities[9]).toBeDefined();
+  });
+
+  it("does not equip or attack when hunt is cancelled before the capability gate resolves movement", async () => {
+    const cow = { id: 9, name: "cow", position: vec(1.2, 64, 0.8), health: 8, isValid: true };
+    const controller = new AbortController();
+    controller.abort();
+    const { ctx, attacks } = combatCtx({ entities: { 9: cow } });
+    ctx.signal = controller.signal;
+    const result = await huntAnimal(ctx, "cow");
+    expect(attacks).toEqual([]);
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("cancelled hunt must not succeed");
+    expect(result.code).toBe("CANCELLED");
   });
 });

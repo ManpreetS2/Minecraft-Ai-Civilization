@@ -276,6 +276,49 @@ describe("empty-start food survival wiring", () => {
     expect(fx.totalItems()).toBe(before);
   });
 
+  it("7a. gatherFood must not attack prey when collectHuntDrop is missing (same gate as huntAnimal)", async () => {
+    const fx = createMineflayerCraftFixture({ start: { x: 0.5, y: 64, z: 0.5 }, trees: [] });
+    fx.ctx.citizenId = "citizen_atlas";
+    const attacks: number[] = [];
+    Object.assign(fx.ctx.body, {
+      nearbyEntities: () => [
+        { id: 42, name: "cow", type: "mob", hostile: false, position: { x: 2, y: 64, z: 2 }, distance: 2 },
+      ],
+      trackEntity: () => undefined,
+      clearTrackedEntity: () => undefined,
+    });
+    fx.bot.entities["42"] = {
+      id: 42,
+      name: "cow",
+      type: "mob",
+      position: {
+        x: 2,
+        y: 64,
+        z: 2,
+        offset: (dx: number, dy: number, dz: number) => ({ x: 2 + dx, y: 64 + dy, z: 2 + dz }),
+      },
+    };
+    (fx.bot as unknown as { attack: (e: { id: number }) => void }).attack = (e) => {
+      attacks.push(e.id);
+      delete fx.bot.entities["42"];
+    };
+    setNavigationBackend(fx.nav);
+    const store = newStore();
+    const result = await executePlan(
+      fx.ctx,
+      plannerPlan("gatherFood", { task: "acquire_food" }),
+      store,
+      new EventBus(),
+    );
+    expect(attacks).toEqual([]);
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("gatherFood must not credit hunt without capability");
+    expect(result.code).toBe("COMMAND_UNAVAILABLE");
+    expect((result as { retryable?: boolean }).retryable).toBe(false);
+    expect(fx.count("beef")).toBe(0);
+    expect(fx.bot.entities["42"]).toBeDefined();
+  });
+
   it("7. death/reconnect signal during hunt → no fabricated completion", async () => {
     const fx = createMineflayerCraftFixture({ start: { x: 0.5, y: 64, z: 0.5 }, trees: [] });
     fx.ctx.citizenId = "citizen_atlas";
@@ -318,7 +361,7 @@ describe("empty-start food survival wiring", () => {
     );
     expect(result.success).toBe(false);
     if (result.success) throw new Error("aborted hunt must not complete");
-    expect(["CANCELLED", "INTERRUPTED", "ENTITY_NOT_FOUND", "ENTITY_ESCAPED", "FOOD_NOT_ACQUIRED"]).toContain(
+    expect(["CANCELLED", "INTERRUPTED", "ENTITY_NOT_FOUND", "ENTITY_ESCAPED", "FOOD_NOT_ACQUIRED", "COMMAND_UNAVAILABLE"]).toContain(
       result.code,
     );
     expect(fx.count("beef")).toBe(0);
