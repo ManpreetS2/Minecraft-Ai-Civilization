@@ -208,7 +208,7 @@ try {
         'c1-r17-food' = ' A3 | B4 | C1 | D1 '
         'c1-r18-food' = ' H3 | K1 | K4 | O-a '
         'c1-r22-food' = ' HUNT-7 '
-        'action-audit' = 'every mutating call site in production code is in the table|smelts when the furnace is not cancelled|reports the ingot when cancellation arrives|hunts successfully when the animal is removed|smeltItem checks the signal before taking furnace output'
+        'action-audit' = 'AUD-H1 huntAnimal never checks the signal|every mutating call site in production code is in the table|smelts when the furnace is not cancelled|reports the ingot when cancellation arrives|hunts successfully when the animal is removed|smeltItem checks the signal before taking furnace output'
     }
     $report.independent = [ordered]@{}
     $blocked = $false
