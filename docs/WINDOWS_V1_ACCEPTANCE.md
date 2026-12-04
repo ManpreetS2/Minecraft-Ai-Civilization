@@ -27,7 +27,7 @@ pwsh -NoProfile -File .\scripts\verify-windows-v1.ps1 -ExpectedSha $sha -FullWor
 $LASTEXITCODE
 ```
 
-The script stops on the first failed prerequisite, command or receipt check. It prints a fresh evidence directory under `%TEMP%` with `summary.json`, individual command logs, Vitest JSON reports with test and skip counts, and one JSON receipt per roster. Exit 0 means the selected offline checks completed. Check `summary.json` for skips. Exit 1 identifies a failed or blocked run. On another OS it exits 2 and reports `NOT_RUN`. A prerequisite failure before the evidence directory exists appears directly in the terminal. Preserve the first run's logs when retrying.
+The script stops on a failed prerequisite, current functional command or receipt check. It runs both original historical suites after collecting the functional evidence and reports their failures as a nonzero exit. It prints a fresh evidence directory under `%TEMP%` with `summary.json`, individual command logs, Vitest JSON reports with test and skip counts, and one JSON receipt per roster. Exit 0 means the selected offline checks completed. Check `summary.json` for skips. Exit 1 identifies a failed or blocked run. On another OS it exits 2 and reports `NOT_RUN`. A prerequisite failure before the evidence directory exists appears directly in the terminal. Preserve the first run's logs when retrying.
 
 Use `-EvidenceBundles` with the same script if you also want the existing provenance-recorded 2/4-citizen scenarios and structural verifier. Bundles go to a fresh ignored directory under `artifacts/v1`, referenced by the summary. The journal CLI and verifier consume only the disposable bundles. The 1-citizen mode is exercised by the demo and runtime tests.
 

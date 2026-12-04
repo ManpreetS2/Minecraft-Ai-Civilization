@@ -125,12 +125,10 @@ try {
         'apps/orchestrator/src/runtime-sqlite-launch.test.ts'
     )
     Invoke-Vitest 'offline-runtime-and-authorization' @(
-        'v1-demo-entrypoint', 'v1-offline-demo', 'independent-offline-runtime',
+        'v1-demo-entrypoint', 'v1-offline-demo', 'v1-civilization', 'independent-offline-runtime',
         'planner-food-backoff', 'approval-journal', 'owner-stop-recovery', 'provider-durable-revocation'
     )
     Invoke-Vitest 'v1-suites' @('--config', 'tools/vitest.config.ts')
-    Invoke-Vitest 'food-security' @('--config', 'qa/c1-r17-food/vitest.config.ts')
-    Invoke-Vitest 'action-audit' @('--config', 'qa/action-audit/vitest.config.ts')
     Invoke-LoggedStep 'action-audit-types' $pnpm @('exec', 'tsc', '-p', 'qa/action-audit/tsconfig.json')
 
     $rosters = [ordered]@{ one_citizen = 'gpt'; one_v_one = 'claude,gpt'; two_v_two = 'claude,claude,gpt,gpt' }
@@ -178,6 +176,18 @@ try {
     }
     if ($FullWorkspace) {
         Invoke-Vitest 'full-workspace' @()
+    }
+
+    $historicalFailures = @()
+    foreach ($suite in @('c1-r17-food', 'action-audit')) {
+        try {
+            Invoke-Vitest $suite @('--config', "qa/$suite/vitest.config.ts")
+        } catch {
+            $historicalFailures += $_.Exception.Message
+        }
+    }
+    if ($historicalFailures.Count -gt 0) {
+        throw ($historicalFailures -join ' | ')
     }
 
     $report.status = if (@($steps | Where-Object { $_.skipped -gt 0 }).Count) {
