@@ -16,6 +16,14 @@
 
 **Full design history:** [Master design migrated from Google Docs](docs/master-design-google-doc-mirror.md). The archive includes the full source plan, older proposals, implementation notes and references. **This shorter charter governs newer decisions where the historical plan disagrees.**
 
+## V1 scope decision — animal hunting deferred (OWNER-APPROVED DECEMBER 3, 2026)
+
+**Attributed animal hunting is deferred from the initial V1 demonstration and its prerequisite 1v1 technical trial.** Preserve the hunting implementation and its future development path. Production hunting requires trustworthy prey-to-drop attribution; where this capability is unavailable, citizens must not attack prey for food or repeatedly select unsupported hunting. Do not substitute guessed loot provenance, artificial food grants, or gifted starting inventory.
+
+This narrow exclusion does not remove grounded food acquisition, consumption, hunger/health observation, resource conservation, construction, independent agency, or ordinary survival pressure from V1. Citizens must use supported natural food pathways; survival failure remains valid experimental data. Preserve all original independent QA, report unavailable production hunting checks as deferred rather than passed, and retain the pre-attack refusal and other applicable safety controls. Trusted server-side attribution can be evaluated after V1 without changing the first-demo objective.
+
+Windows-first acceptance, the 1v1 technical trial, and the 60-minute 2v2 public demonstration remain unchanged. This scope decision does not authorize live Paper, paid inference, protected merges, or weakening containment and authorization safeguards.
+
 ## Active first-demo specification — Rival AI Civilizations (Option A; LOCKED October 31, 2026)
 
 **Status: design approved; portions of the independent-agent and community-isolation runtime exist in unmerged draft branches, but no complete 2v2 runtime is merged on public `main` or live verified.** The first public demo is now **2 vs. 2: two GPT-family citizens and two Claude-family citizens**, each an independent agent with its own persistent model session, identity, personality, knowledge, memory and freedom of action. These are **two starting communities, not two hive minds or fixed enemy factions**. They may trade, coexist, ignore, fight, cooperate, migrate or change affiliation voluntarily. No forced leader, role, war, rivalry, trade, first contact, winner or government. **Option A means competition may emerge from real circumstances, not instructions.**
