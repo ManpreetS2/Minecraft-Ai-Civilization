@@ -164,3 +164,6 @@ export { assertLiveRuntimeLaunchAllowed, openOfflineRuntimeStore, RuntimeLaunchR
 export { ownerControlledRouter } from "./owner-controlled-router.js";
 
 export { applyV1DemoCommunityConfig } from "./community-config.js";
+export { verifyContainedRuntime, type RuntimeContainmentAttestation } from "./runtime-containment.js";
+export { openContainedRuntimeStore } from "./contained-runtime-store.js";
+export { openContainedRuntimePersistence } from "./runtime-persistence.js";
