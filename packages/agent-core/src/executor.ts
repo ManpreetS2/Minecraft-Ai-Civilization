@@ -1164,9 +1164,9 @@ async function gatherFood(ctx: SkillContext, store: CivilizationStore, events: E
     return finalizeFoodGather(ctx, foodBefore, mined, "leaves");
   }
 
-  const prey = asHuntableAnimal(
-    ctx.body.nearbyEntities(20).find((entity) => asHuntableAnimal(entity.name))?.name,
-  );
+  const prey = typeof ctx.body.collectHuntDrop === "function"
+    ? asHuntableAnimal(ctx.body.nearbyEntities(20).find((entity) => asHuntableAnimal(entity.name))?.name)
+    : undefined;
   if (prey) {
     return finalizeHuntFoodGather(ctx, prey, await huntAnimal(ctx, prey));
   }

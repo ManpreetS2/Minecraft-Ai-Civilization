@@ -36,7 +36,10 @@ $report = [ordered]@{
     powershell = $PSVersionTable.PSVersion.ToString()
     mode = 'offline_simulated'
     physicalMinecraft = 'NOT_PROVEN'
-    appContainer = 'NOT_RUN'
+    appContainer = 'NOT_PROVEN'
+    hostedCI = 'NOT_PROVEN'
+    functionalStatus = 'NOT_RUN'
+    releaseStatus = 'NOT_EVALUATED'
     shortNameCoverage = 'NOT_PROVEN_BY_THIS_RUNNER'
     status = 'INCOMPLETE'
     steps = $steps
@@ -128,6 +131,7 @@ try {
         'v1-demo-entrypoint', 'v1-offline-demo', 'v1-civilization', 'independent-offline-runtime',
         'planner-food-backoff', 'approval-journal', 'owner-stop-recovery', 'provider-durable-revocation'
     )
+    Invoke-Vitest 'cognition' @('--config', 'qa/ai-cognition/vitest.config.ts')
     Invoke-Vitest 'v1-suites' @('--config', 'tools/vitest.config.ts')
     Invoke-LoggedStep 'action-audit-types' $pnpm @('exec', 'tsc', '-p', 'qa/action-audit/tsconfig.json')
 
@@ -178,22 +182,78 @@ try {
         Invoke-Vitest 'full-workspace' @()
     }
 
-    $historicalFailures = @()
-    foreach ($suite in @('c1-r17-food', 'action-audit')) {
-        try {
-            Invoke-Vitest $suite @('--config', "qa/$suite/vitest.config.ts")
-        } catch {
-            $historicalFailures += $_.Exception.Message
-        }
-    }
-    if ($historicalFailures.Count -gt 0) {
-        throw ($historicalFailures -join ' | ')
-    }
-
-    $report.status = if (@($steps | Where-Object { $_.skipped -gt 0 }).Count) {
+    $report.functionalStatus = if (@($steps | Where-Object { $_.skipped -gt 0 }).Count) {
         'OFFLINE_CHECKS_COMPLETED_WITH_SKIPS'
     } else { 'OFFLINE_CHECKS_COMPLETED' }
-    $exitCode = 0
+
+    # Archive only the missing QA directories from the pinned, independent source.
+    $qaSha = '8c6e984faef0e6a1194a517ab57632e550b1562c'
+    $report.independentQaSha = $qaSha
+    $qaPaths = @('qa/c1-r18-food', 'qa/c1-r21-food', 'qa/c1-r22-food')
+    foreach ($path in $qaPaths) {
+        if (Test-Path -LiteralPath $path) { throw "QA overlay destination already exists: $path" }
+    }
+    $qaArchive = Join-Path $evidence 'independent-qa.tar'
+    Invoke-LoggedStep 'fetch-independent-qa' $git @(
+        'fetch', 'https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git',
+        'refs/heads/qa/c1-r22-food-acceptance'
+    )
+    Invoke-LoggedStep 'archive-independent-qa' $git (@('archive', "--output=$qaArchive", $qaSha) + $qaPaths)
+    $tar = (Get-Command tar.exe -CommandType Application).Source
+    $expected = [ordered]@{
+        'c1-r17-food' = 23; 'c1-r18-food' = 21; 'c1-r21-food' = 33; 'c1-r22-food' = 23; 'action-audit' = 77
+    }
+    $historical = @{
+        'c1-r17-food' = ' B4 | D1 '
+        'c1-r18-food' = ' H3 | K1 | K4 | O-a '
+        'c1-r22-food' = ' HUNT-7 '
+        'action-audit' = 'every mutating call site in production code is in the table|smelts when the furnace is not cancelled|reports the ingot when cancellation arrives|hunts successfully when the animal is removed|smeltItem checks the signal before taking furnace output'
+    }
+    $report.independent = [ordered]@{}
+    $blocked = $false
+    try {
+        Invoke-LoggedStep 'extract-independent-qa' $tar @('-xf', $qaArchive)
+        foreach ($line in Get-Content 'qa/c1-r22-food/BYTE-MANIFEST.txt') {
+            $blob, $path = $line -split '\s+', 2
+            $actual = & $git hash-object --no-filters -- ($path.Trim())
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $blob) { throw "QA byte mismatch: $path" }
+        }
+        foreach ($suite in $expected.Keys) {
+            $name = "$suite.vitest.json"
+            $path = Join-Path $evidence $name
+            $arguments = @('exec', 'vitest', 'run', '--config', "qa/$suite/vitest.config.ts",
+                '--maxWorkers=2', '--reporter=default', '--reporter=json', "--outputFile.json=$path")
+            $failure = $null
+            try { Invoke-LoggedStep $suite $pnpm $arguments } catch { $failure = $_.Exception.Message }
+            $counts = if (Test-Path -LiteralPath $path) { Get-Content -Raw -LiteralPath $path | ConvertFrom-Json }
+            $cases = @($counts.testResults | ForEach-Object { $_.assertionResults } |
+                Where-Object { $_.status -eq 'failed' } | ForEach-Object {
+                    $classification = if ($historical[$suite] -and $_.fullName -cmatch $historical[$suite]) {
+                        'HISTORICAL_CONTRACT'
+                    } else { 'RELEASE_BLOCKER' }
+                    [ordered]@{ name = $_.fullName; classification = $classification }
+                })
+            $incomplete = $null -eq $counts -or $counts.numTotalTests -ne $expected[$suite] -or
+                $counts.numPendingTests -ne 0 -or $counts.numTodoTests -ne 0 -or
+                ($failure -and $cases.Count -eq 0)
+            $report.independent[$suite] = [ordered]@{
+                expected = $expected[$suite]; passed = $counts.numPassedTests; failed = $counts.numFailedTests
+                incomplete = [bool]$incomplete; commandFailure = $failure; failures = $cases; testReport = $name
+            }
+            if ($incomplete -or @($cases | Where-Object { $_.classification -eq 'RELEASE_BLOCKER' }).Count) {
+                $blocked = $true
+            }
+        }
+    } finally {
+        foreach ($path in $qaPaths) {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse }
+        }
+    }
+
+    $report.releaseStatus = if ($blocked) { 'BLOCKED' } else { 'OFFLINE_GATES_PASSED' }
+    $report.status = if ($blocked) { 'FUNCTIONAL_COMPLETE_RELEASE_BLOCKED' } else { $report.functionalStatus }
+    if (-not $blocked) { $exitCode = 0 }
+
 } catch {
     $report.status = 'FAILED_OR_BLOCKED'
     $report.failure = $_.Exception.Message

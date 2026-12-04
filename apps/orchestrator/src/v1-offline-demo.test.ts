@@ -144,6 +144,49 @@ describe("V1 offline runtime", () => {
     }
   }, 30_000);
 
+  it("recovers from exhausted food search without attempting an unsupported hunt", async () => {
+    const demo = createV1OfflineDemo(composition("one_citizen"));
+    try {
+      demo.world.blocks.delete("3,64,3");
+      await demo.manager.start(undefined, { deferTicks: true });
+      const citizen = demo.manager.list()[0]!;
+      const { fixture } = demo.bodies.get(citizen.record.id)!;
+      const cow = { id: 42, name: "cow", type: "mob", hostile: false,
+        position: fixture.bot.entity.position.offset(1, 0, 0), distance: 1 };
+      fixture.bot.entities[42] = cow;
+      const observe = citizen.body.observe.bind(citizen.body);
+      const attack = vi.fn();
+      Object.assign(fixture.bot, { attack });
+      Object.assign(citizen.body, {
+        nearbyEntities: () => [cow],
+        observe: () => ({ ...observe(), nearby: [cow] }),
+      });
+      const step = async () => {
+        await demo.manager["tick"]();
+        await vi.waitFor(() => expect(demo.manager.pendingOps()).toBe(0), { timeout: 5_000 });
+        expect(citizen.lastPlan?.action).not.toBe("huntAnimal");
+        expect(attack).not.toHaveBeenCalled();
+      };
+      expect(fixture.totalItems()).toBe(0);
+      for (let attempt = 0; attempt < 3; attempt++) await step();
+      expect(citizen.lastOutcome).toMatchObject({ code: "FOOD_NOT_FOUND", streak: 3 });
+      await step();
+      expect(citizen.lastPlan?.action).toBe("observeNearby");
+      await citizen.body.disconnect();
+      await step();
+      await citizen.body.connect();
+      demo.world.blocks.set("3,64,3", "sweet_berry_bush");
+      await step();
+      expect(fixture.count("sweet_berries")).toBe(2);
+      await step();
+      expect(fixture.count("sweet_berries")).toBe(1);
+      expect(fixture.bot.food).toBeGreaterThan(6);
+      expect(fixture.bot.entities[42]).toBe(cow);
+    } finally {
+      await demo.close();
+    }
+  }, 15_000);
+
   it.each(["one_citizen", "one_v_one", "two_v_two"] as const)(
     "%s hunts an observed animal, cooks its recovered drop and eats the cooked food",
     async (mode) => {

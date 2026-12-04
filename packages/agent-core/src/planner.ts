@@ -85,6 +85,8 @@ export type LastOutcome = {
 };
 
 export type PlannerInput = {
+  /** Derived from the trusted body by the manager. */
+  canAttributeHunt?: boolean;
   citizenId: string;
   observation: BodyObservation;
   settlement: SettlementState;
@@ -210,7 +212,7 @@ export function planCitizen(input: PlannerInput): PlannedTask {
       const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
       const shore = input.visibleShores?.[0]?.stand;
       const farm = nearestReachableSite(obs.position, input.knownSites ?? [], "farm");
-      const animals = animalsNearby(obs);
+      const animals = input.canAttributeHunt !== false && animalsNearby(obs);
       const canFish = Boolean(hasRod && shore);
       // Observing must not pretend hunger is solved — but new evidence unlocks alternates.
       if (
@@ -941,7 +943,7 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
     const hasRod = input.observation.inventory.some((item) => item.name === "fishing_rod");
     const shore = input.visibleShores?.[0]?.stand;
     const farm = nearestReachableSite(input.observation.position, input.knownSites ?? [], "farm");
-    const animals = animalsNearby(input.observation);
+    const animals = input.canAttributeHunt !== false && animalsNearby(input.observation);
     if (animals) {
       const prey = nearestHuntableAnimal(input.observation);
       if (prey) {

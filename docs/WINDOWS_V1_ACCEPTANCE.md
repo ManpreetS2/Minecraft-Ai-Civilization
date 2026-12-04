@@ -17,9 +17,9 @@ From PowerShell 7 in a local NTFS directory:
 
 ```powershell
 npm.cmd install --global pnpm@10.16.0
-git clone --branch integration/v1-round24 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
+git clone -c core.autocrlf=false --branch integration/v1-round25 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
 Set-Location civ-win-v1
-$sha = '<full Round 24 candidate SHA from #51>'
+$sha = '<full Round 25 candidate SHA from #51>'
 git switch --detach $sha
 git rev-parse HEAD
 git status --short
@@ -27,7 +27,9 @@ pwsh -NoProfile -File .\scripts\verify-windows-v1.ps1 -ExpectedSha $sha -FullWor
 $LASTEXITCODE
 ```
 
-The script stops on a failed prerequisite, current functional command or receipt check. It runs both original historical suites after collecting the functional evidence and reports their failures as a nonzero exit. It prints a fresh evidence directory under `%TEMP%` with `summary.json`, individual command logs, Vitest JSON reports with test and skip counts, and one JSON receipt per roster. Exit 0 means the selected offline checks completed. Check `summary.json` for skips. Exit 1 identifies a failed or blocked run. On another OS it exits 2 and reports `NOT_RUN`. A prerequisite failure before the evidence directory exists appears directly in the terminal. Preserve the first run's logs when retrying.
+Use Git, GitHub read access for the pinned QA branch, and the Windows `tar.exe` utility. The clone keeps raw LF bytes for independent assertions. The runner checks the candidate SHA and clean tree, installs the frozen dependency graph, and loads the native SQLite addon before executing offline checks. It archives the missing independent suites from `8c6e984faef0e6a1194a517ab57632e550b1562c`, validates the historical manifest, and removes the temporary QA overlay.
+
+The printed `%TEMP%\civ-v1-win-*` directory contains `summary.json`, command logs, Vitest JSON, and roster receipts. `functionalStatus` describes functional checks. `releaseStatus` and each independent result report mandatory failures and separately label historical assertions. Exit 1 covers prerequisite failure or a blocked release gate, even after functional tests pass. Exit 2 on a non-Windows host means `NOT_RUN`. Native OS containment, hosted CI, and physical Minecraft remain separate evidence lanes.
 
 Use `-EvidenceBundles` with the same script if you also want the existing provenance-recorded 2/4-citizen scenarios and structural verifier. Bundles go to a fresh ignored directory under `artifacts/v1`, referenced by the summary. The journal CLI and verifier consume only the disposable bundles. The 1-citizen mode is exercised by the demo and runtime tests.
 

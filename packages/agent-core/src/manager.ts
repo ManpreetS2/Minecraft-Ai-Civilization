@@ -722,6 +722,7 @@ export class AgentManager {
       : this.runtime.project;
     const ownedProject = project && (!scoped || project.ownerCitizenId === citizen.record.id) ? project : undefined;
     const plan = planCitizen({
+      canAttributeHunt: "collectHuntDrop" in citizen.body && typeof citizen.body.collectHuntDrop === "function",
       citizenId: citizen.record.id,
       observation,
       settlement: planningSettlement,

@@ -276,7 +276,7 @@ describe("empty-start food survival wiring", () => {
     expect(fx.totalItems()).toBe(before);
   });
 
-  it("7a. gatherFood must not attack prey when collectHuntDrop is missing (same gate as huntAnimal)", async () => {
+  it("7a. gatherFood must not attack prey when collectHuntDrop is missing", async () => {
     const fx = createMineflayerCraftFixture({ start: { x: 0.5, y: 64, z: 0.5 }, trees: [] });
     fx.ctx.citizenId = "citizen_atlas";
     const attacks: number[] = [];
@@ -313,8 +313,7 @@ describe("empty-start food survival wiring", () => {
     expect(attacks).toEqual([]);
     expect(result.success).toBe(false);
     if (result.success) throw new Error("gatherFood must not credit hunt without capability");
-    expect(result.code).toBe("COMMAND_UNAVAILABLE");
-    expect((result as { retryable?: boolean }).retryable).toBe(false);
+    expect(result.code).toBe("FOOD_NOT_FOUND");
     expect(fx.count("beef")).toBe(0);
     expect(fx.bot.entities["42"]).toBeDefined();
   });
