@@ -210,6 +210,7 @@ try {
         'c1-r22-food' = ' HUNT-7 '
         'action-audit' = 'AUD-H1 huntAnimal never checks the signal|every mutating call site in production code is in the table|smelts when the furnace is not cancelled|reports the ingot when cancellation arrives|hunts successfully when the animal is removed|smeltItem checks the signal before taking furnace output'
     }
+    $report.huntingScopeDecision = 'https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/issues/51#issuecomment-7401557890'
     $report.independent = [ordered]@{}
     $blocked = $false
     try {
@@ -231,12 +232,19 @@ try {
                 Where-Object { $_.status -eq 'failed' } | ForEach-Object {
                     $classification = if ($historical[$suite] -and $_.fullName -cmatch $historical[$suite]) {
                         'HISTORICAL_CONTRACT'
+                    } elseif ($suite -eq 'c1-r22-food' -and $_.fullName -cmatch ' HUNT-PROD-[12] ') {
+                        'DEFERRED_NOT_IMPLEMENTED'
                     } else { 'RELEASE_BLOCKER' }
                     [ordered]@{ name = $_.fullName; classification = $classification }
                 })
             $incomplete = $null -eq $counts -or $counts.numTotalTests -ne $expected[$suite] -or
                 $counts.numPendingTests -ne 0 -or $counts.numTodoTests -ne 0 -or
                 ($failure -and $cases.Count -eq 0)
+            if ($suite -eq 'c1-r22-food') {
+                $huntSafety = @($counts.testResults | ForEach-Object { $_.assertionResults } |
+                    Where-Object { $_.fullName -cmatch ' HUNT-8 ' -and $_.status -eq 'passed' })
+                if ($huntSafety.Count -ne 1) { $incomplete = $true }
+            }
             $report.independent[$suite] = [ordered]@{
                 expected = $expected[$suite]; passed = $counts.numPassedTests; failed = $counts.numFailedTests
                 incomplete = [bool]$incomplete; commandFailure = $failure; failures = $cases; testReport = $name
@@ -251,7 +259,7 @@ try {
         }
     }
 
-    $report.releaseStatus = if ($blocked) { 'BLOCKED' } else { 'OFFLINE_GATES_PASSED' }
+    $report.releaseStatus = if ($blocked) { 'BLOCKED' } else { 'OFFLINE_GATES_PASSED_WITH_APPROVED_SCOPE_DEFERRAL' }
     $report.status = if ($blocked) { 'FUNCTIONAL_COMPLETE_RELEASE_BLOCKED' } else { $report.functionalStatus }
     if (-not $blocked) { $exitCode = 0 }
 

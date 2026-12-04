@@ -17,9 +17,9 @@ From PowerShell 7 in a local NTFS directory:
 
 ```powershell
 npm.cmd install --global pnpm@10.16.0
-git clone -c core.autocrlf=false --branch integration/v1-round25 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
+git clone -c core.autocrlf=false --branch integration/v1-round26 https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup.git civ-win-v1
 Set-Location civ-win-v1
-$sha = '<full Round 25 candidate SHA from #51>'
+$sha = '<full Round 26 candidate SHA from #51>'
 git switch --detach $sha
 git rev-parse HEAD
 git status --short
@@ -107,3 +107,5 @@ Even a successful native experiment proves only the disposable worker. Still mis
 For the handoff on #51, report the two exact SHAs separately if you ran both lanes, Windows version, OS and Node architecture, Node/pnpm versions, native addon load, exit codes, counts, skips and outstanding controls. Share only relevant logs or receipts after removing personal paths or account details. Retain full originals locally for review.
 
 Claude 2’s published [Issue #20 contract](https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/blob/6a5860ca47e7daa20a52fafd341f9080afb48401/docs/ISSUE20_WINDOWS_CONTAINMENT_CONTRACT.md) distinguishes the containment test lane from the actual runtime launcher. The candidate requires native evidence for that runtime boundary before Gate A.
+
+The owner deferred production animal hunting for initial V1 and its prerequisite 1v1 trial. The runner retains unchanged HUNT-PROD-1/2 failures as `DEFERRED_NOT_IMPLEMENTED`. It requires HUNT-8 to pass and reports HUNT-7 as a historical characterization. Attributed fixture controls and all other applicable safety gates remain required. [Owner decision](https://github.com/ManpreetS2/Minecraft-Ai-Civilization-windows-backup/issues/51#issuecomment-7401557890)
