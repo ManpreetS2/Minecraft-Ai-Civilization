@@ -12,6 +12,36 @@
 
 **Precedence:** This owner-locked Windows-first policy overrides any conflicting platform assumptions in earlier agent prompts, macOS-focused smoke instructions, draft PRs, or archived plans. Do not require the owner to switch to a Mac to test the project.
 
+## 🎯 ENGINEERING AGENT MODEL ROUTING — OWNER-APPROVED DECEMBER 4, 2026
+
+**MANDATORY FOR PROJECT MANAGEMENT AND FUTURE CODING-AGENT DELEGATION:** Read this policy before assigning tasks. Maximize completed V1 engineering work per included subscription allowance. Use the cheapest capable model first; do not spend premium reasoning capacity on retrieval. This policy applies to engineering assistants, not the GPT/Claude citizen models or the controlled Minecraft experiment design. Antigravity is exempt from model-routing restrictions.
+
+| Task | OpenAI / Codex | Claude 1 & Claude 2 | Cursor |
+|---|---|---|---|
+| Fetch GitHub data, find files, search code, read logs | Luna Low | Haiku | Composer 2.5 Medium |
+| Routine coding, small fixes, tests and documentation | Terra Low | Sonnet | Composer 2.5 Medium |
+| Complex coding and debugging | Terra Medium | Sonnet | Composer 2.5 Medium / Grok 4.5 Medium |
+| Architecture, planning and difficult integration | Terra Medium | Opus | Grok High |
+| Critical unresolved blockers / difficult security review | Terra Medium first; Sol Low only as last resort | Opus when justified | Grok High |
+
+**Codex strict cap:** Luna Low for discovery; Terra Low for routine implementation; Terra Medium for difficult implementation, planning and review. Sol Low is exceptional only after a concrete critical blocker defeats Terra. Return to Terra immediately afterward. Never use Astra or Sol Medium, High or Extra High. Avoid expensive default reasoning, especially on the Plus allowance.
+
+**Claude:** Haiku fetches and explores, Opus plans genuinely difficult work, Sonnet implements and tests. Use Sonnet for routine reviews and debugging. Do not keep Opus active for ordinary coding or broad repository scanning.
+
+**Cursor:** Composer 2.5 Medium is the default for exploration, coding, integration and routine fixes. Grok 4.5 Medium handles difficult debugging and alternative analysis; Grok High is for exceptional complex integration or architecture. Prefer included models and avoid unnecessary premium third-party usage.
+
+**Planning workload targets (guidance, not measured quota consumption or hard token allocations):**
+
+- Codex: Luna Low 40%, Terra Low 35%, Terra Medium 23%, Sol Low at most 2% as a last-resort target.
+- Claude: Haiku 35%, Sonnet 55%, Opus 10%.
+- Cursor: Composer 2.5 Medium 70%, Grok 4.5 Medium 20%, Grok High 10%.
+
+**Delegation workflow:** Cheap model retrieves the minimal relevant context; escalate only if planning or a real blocker warrants it; return implementation and tests to the economical capable model. Use supported model selectors or subagents only; if automatic switching is unavailable, assign separate appropriately configured sessions or choose the cheapest available suitable model. Model names are owner-selected routing preferences, not guarantees of availability. Do not silently substitute expensive models, enable fast/paid modes, or invent usage measurements.
+
+**Maximum productive execution:** Completion takes priority over conserving included usage. Continue meaningful owned work until completion, a genuine external blocker or allowance exhaustion. No paid overages or unauthorized API spending. Preserve recoverable checkpoints, avoid redundant tests and agent-to-agent chatter, and never invent work merely to consume quota. Read current GitHub heads and independent findings before assigning new work. Existing specialist ownership, independent QA, Windows-first acceptance, explicit live execution approvals, and protected-merge restrictions remain binding. Agent-control activation remains a separate safety-gated deliverable.
+
+**Precedence:** This owner-approved engineering routing policy supersedes earlier tentative model-selection and quota-conservation advice. The project manager must apply it in future delegation prompts; recording it does not change actual provider settings or authorize unattended activation.
+
 **Core question:** What happens when independent persistent AI citizens, with different dispositions, survival needs and limited knowledge, must live together in a physically consequential Minecraft world long enough to create (or fail to create) a society?
 
 **Full design history:** [Master design migrated from Google Docs](docs/master-design-google-doc-mirror.md). The archive includes the full source plan, older proposals, implementation notes and references. **This shorter charter governs newer decisions where the historical plan disagrees.**
