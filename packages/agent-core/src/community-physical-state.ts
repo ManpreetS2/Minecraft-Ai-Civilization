@@ -75,7 +75,7 @@ export function migratePhysicalState(db: Database.Database): void {
 }
 
 export type PhysicalSnapshot = { revision: number; state: SettlementState };
-export type PhysicalAssetKind = "home" | "bed" | "chest" | "crafting_table" | "furnace" | "farm";
+export type PhysicalAssetKind = "home" | "bed" | "chest" | "crafting_table" | "furnace" | "farm" | "shore";
 export type PhysicalAsset = {
   key: string;
   kind: PhysicalAssetKind;
@@ -352,7 +352,7 @@ export class CitizenPhysicalState {
 
   /** Owner may abandon a bed/home/workstation; prior ownership remains in the audit. */
   abandonAsset(key: string): boolean {
-    return this.transaction(() => {
+    const changed = this.transaction(() => {
       const asset = this.store.db
         .prepare("SELECT kind FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?")
         .get(key, this.citizenId, this.communityId) as { kind: PhysicalAssetKind } | undefined;
@@ -364,10 +364,12 @@ export class CitizenPhysicalState {
       this.audit(`abandon_asset:${asset.kind}`, key);
       return true;
     });
+    if (changed) this.store.notifyPhysicalAssetChange(key);
+    return changed;
   }
 
   revokeAsset(key: string, recipientId: string): boolean {
-    return this.transaction(() => {
+    const changed = this.transaction(() => {
       const result = this.store.db
         .prepare(
           `DELETE FROM physical_asset_grants WHERE resource_key=? AND citizen_id=?
@@ -377,6 +379,8 @@ export class CitizenPhysicalState {
       if (result.changes) this.audit("revoke_asset", JSON.stringify([key, recipientId]));
       return result.changes === 1;
     });
+    if (changed) this.store.notifyPhysicalAssetChange(key);
+    return changed;
   }
 
   /** Death/disconnect/cancellation cleanup requires the same bound citizen, never an arbitrary owner id. */

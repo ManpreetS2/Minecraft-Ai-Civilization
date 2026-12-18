@@ -18,3 +18,15 @@ export function scopedFarmSites(store: CivilizationStore, citizenId: string, raw
   return cells.filter((candidate) => plotCells(candidate.position, 3).every((cell: Vec3) => keys.has(physicalBlockKey(dimension, cell))))
     .map((candidate) => ({ kind: "farm", origin: candidate.position, citizenId, seenAt: new Date().toISOString() }));
 }
+
+/** A shore is planner knowledge only when its recorded owner or an explicit grantee can use it. */
+export function scopedFishingSites(store: CivilizationStore, citizenId: string, rawDimension: string | undefined): DiscoveredSite[] {
+  const community = store.getCommunityDirectory().communityOf(citizenId);
+  if (!community || !rawDimension) return [];
+  const dimension = rawDimension.replace(/^minecraft:/, "");
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  const permitted = store.db.prepare(`SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.kind='shore' AND
+    ((a.community_id=? AND a.owner_id=?) OR EXISTS (SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?))`);
+  return physical.accessibleAssets().filter((asset) => asset.kind === "shore" && asset.key === physicalBlockKey(dimension, asset.position) && permitted.get(asset.key, community, citizenId, citizenId))
+    .map((asset) => ({ kind: "shore", origin: asset.position, stand: asset.position, citizenId, seenAt: new Date().toISOString() }));
+}
