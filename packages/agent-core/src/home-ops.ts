@@ -9,7 +9,7 @@ import { depositItems, sleep, withdrawItems, type SkillContext } from "@civ/skil
 import { Vec3 as Vec3Class } from "vec3";
 import { cellClaimKey } from "./claims.js";
 import { assertMayUseChest } from "./property-safety.js";
-import { resolveHomeSleepTarget, resolveStorageTarget, type StorageAccess } from "./homes.js";
+import { resolveHomeSleepTarget, resolveStorageTarget, sameCell, type StorageAccess } from "./homes.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 import type { CivilizationStore } from "./store.js";
 import { forgetWorkstation, verifyWorkstation } from "./workstations.js";
@@ -32,11 +32,21 @@ export async function executeSleepAtHome(
   hooks?: SleepAtHomeHooks,
 ): Promise<ActionResult> {
   const denied = () => fail("ACCESS_DENIED", "Home access is no longer authorized", 0, false);
-  if (hooks?.authorized && !hooks.authorized()) return denied();
+  const authorized = () => {
+    if (!store.isOpen() || (hooks?.authorized && !hooks.authorized())) return false;
+    try { return !store.hasCommunities() || Boolean(scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)); }
+    catch { return false; }
+  };
+  if (!authorized()) return denied();
   const target = resolveHomeSleepTarget(store, ctx.citizenId);
   if (!target.success) return target;
   const home = ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
   if (!home || home.status !== "active") return target;
+  const authorizedBed = (position: Vec3) => {
+    if (!authorized() || !sameCell(position, home.bed) || (ctx.authorizeBed && !ctx.authorizeBed(position))) return false;
+    const current = ctx.citizenId && store.getCitizenHome(ctx.citizenId);
+    return Boolean(current && current.status === "active" && current.homeId === home.homeId && sameCell(current.bed, home.bed));
+  };
   const block = ctx.bot.blockAt(new Vec3Class(target.data.bed.x, target.data.bed.y, target.data.bed.z));
   const name = block && "name" in block ? String(block.name) : undefined;
   if (!isBedName(name)) {
@@ -78,7 +88,7 @@ export async function executeSleepAtHome(
     enteredInterior = Boolean(afterWalk && alreadyInsideClaimedHome(afterWalk, interior));
   }
 
-  if (hooks?.authorized && !hooks.authorized()) return denied();
+  if (!authorizedBed(home.bed)) return denied();
   const entered = await enterClaimedHouse(ctx.bot, {
     interior,
     entrance,
@@ -100,7 +110,7 @@ export async function executeSleepAtHome(
   enteredInterior = entered.data.enteredInterior;
   doorToggled = Boolean(entered.data.door.toggled);
 
-  if (hooks?.authorized && !hooks.authorized()) return denied();
+  if (!authorizedBed(home.bed)) return denied();
   const waited = await waitInsideHomeUntilSleepTime({
     timeOfDay: () => Number(ctx.bot.time?.timeOfDay ?? 0),
     thundering: () => Number((ctx.bot as { thunderState?: number }).thunderState ?? 0) > 0,
@@ -136,8 +146,8 @@ export async function executeSleepAtHome(
     });
   }
 
-  if (hooks?.authorized && !hooks.authorized()) return denied();
-  const slept = await sleep(ctx, home.bed);
+  if (!authorizedBed(home.bed)) return denied();
+  const slept = await sleep({ ...ctx, authorizeBed: authorizedBed }, home.bed);
   const details = {
     homeId: home.homeId,
     bed: home.bed,
