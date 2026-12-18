@@ -5,6 +5,7 @@ import { depositItems, type SkillContext } from "@civ/skills";
 import { CivilizationStore } from "./store.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { executePlan } from "./executor.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
 import { loadCraftFixture } from "./testing/load-craft-fixture.js";
 
 vi.mock("@civ/skills", async (original) => ({
@@ -64,4 +65,20 @@ describe("executor scoped communal storage bridge", () => {
     expect((await executePlan(await ctx("citizen_theo", "overworld"), plan, store, new EventBus())).success).toBe(false);
     expect(depositItems).not.toHaveBeenCalled();
   });
+  it("holds a shared chest claim until the transfer finishes", async () => {
+    const runtime = new SettlementRuntime();
+    communityPhysicalState(store).forCitizen("citizen_atlas").grantAsset(physicalBlockKey("overworld", pos), "citizen_theo");
+    let release!: () => void;
+    vi.mocked(depositItems).mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve(ok({ deposited: 3, contents: { oak_log: 3 }, position: pos }, 1));
+    }));
+    const first = executePlan(await ctx("citizen_atlas", "overworld"), plan, store, new EventBus(), runtime);
+    const second = await executePlan(await ctx("citizen_theo", "overworld"), plan, store, new EventBus(), runtime);
+    expect(second.success).toBe(false);
+    if (!second.success) expect(second.code).toBe("CONTAINER_BUSY");
+    release();
+    expect((await first).success).toBe(true);
+    expect(vi.mocked(depositItems)).toHaveBeenCalledOnce();
+  });
+
 });

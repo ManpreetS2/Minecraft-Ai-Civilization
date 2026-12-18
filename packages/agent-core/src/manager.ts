@@ -25,6 +25,8 @@ import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } f
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
+import { scopeSettlementForCitizen } from "./community-comms.js";
 
 type RuntimeCitizen = {
   record: CitizenRecord;
@@ -84,6 +86,7 @@ export class AgentManager {
   /** Non-disconnect shutdown steps (persist, event emission, store close) that threw. */
   private cleanupFailures: string[] = [];
   private readonly ops = new OperationTracker();
+  private readonly runtime = new SettlementRuntime();
   private readonly hooks: AgentManagerHooks;
   private unsubscribeEvents?: () => void;
   private snapshot: DashboardSnapshot;
@@ -449,12 +452,14 @@ export class AgentManager {
 
   private async tickCitizen(
     citizen: RuntimeCitizen,
-    settlement: SettlementState,
-    assignedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
+    sharedSettlement: SettlementState,
+    sharedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
       ? V
       : never,
   ): Promise<void> {
     if (!this.ops.canAcceptWork()) return;
+    const { scoped, settlement } = scopeSettlementForCitizen(this.store, citizen.record.id, sharedSettlement);
+    const assignedNeeds = scoped ? [] : sharedNeeds;
     if (citizen.record.status === "dead" || citizen.body.isDeceased()) {
       citizen.record.status = "dead";
       return;
@@ -588,7 +593,7 @@ export class AgentManager {
     ctx.signal = citizen.abort.signal;
 
     const taskStarted = Date.now();
-    const taskWork = executePlan(ctx, plan, this.store, this.events)
+    const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((result) => {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;

@@ -163,4 +163,22 @@ describe("truthful food gathering", () => {
     }
     store.close();
   });
+  it("does not credit personal food to shared stock in community mode", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-food-community-"));
+    const store = new CivilizationStore(join(dir, "community.sqlite"));
+    store.upsertCommunity("north", "North", { actor: "orchestrator-config", reason: "test setup" });
+    const before = store.getSettlement().food;
+    const ctx = fakeCtx([{ name: "bread", count: 2 }]);
+    Object.assign(ctx.bot, { food: 10, equip: async () => undefined, consume: async () => undefined });
+    const result = await executePlan(ctx, {
+      goal: "survive", task: "eat", action: "eatFood", source: "reflex", reason: "hungry", priority: 1,
+    }, store, new EventBus());
+    expect(result.success).toBe(true);
+    expect(store.getSettlement().food).toBe(before);
+    const unearned = await gatherFood(ctx);
+    expect(unearned.success).toBe(false);
+    if (!unearned.success) expect(unearned.code).toBe("FOOD_NOT_ACQUIRED");
+    store.close();
+  });
+
 });
