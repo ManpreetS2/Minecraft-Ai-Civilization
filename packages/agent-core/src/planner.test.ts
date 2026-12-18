@@ -1024,7 +1024,7 @@ describe("planCitizen without assigned jobs", () => {
     expect(planned.action).not.toBe("shareItem");
   });
 
-  it("routes contribute_to_project to buildStructure without inventing success", () => {
+  it("explicitly defers contribute_to_project until scoped execution is available", () => {
     const planned = planCitizen({
       citizenId: "citizen_atlas",
       observation: obs({
@@ -1043,8 +1043,9 @@ describe("planCitizen without assigned jobs", () => {
       llmReason: "Help with the workshop",
     });
     expect(planned.source).toBe("llm");
-    expect(planned.action).toBe("buildStructure");
-    expect(planned.task).toBe("build_structure");
+    expect(planned.action).toBe("deferCapability");
+    expect(planned.task).toBe("contribute_to_project");
+    expect(planned.reason).toMatch(/deferred/i);
   });
 
   it("does not execute unrecognized model goals as arbitrary executor actions", () => {
