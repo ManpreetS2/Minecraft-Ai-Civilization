@@ -37,7 +37,7 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
   const paperUp = await deps.ensurePaper(config);
   if (!paperUp) {
     logger.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
-    logger.error("Start it with server\start.bat, then re-run pnpm sim:start.");
+    logger.error("Start it with server\\start.bat, then re-run pnpm sim:start.");
     proc.exit(EXIT_FAILURE);
     return;
   }
