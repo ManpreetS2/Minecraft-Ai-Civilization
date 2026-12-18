@@ -117,6 +117,7 @@ export const GOALS = [
   "mine_stone",
   "craft_tools",
   "build_shelter",
+  "contribute_to_project",
   "help_citizen",
   "deposit",
   "rest",

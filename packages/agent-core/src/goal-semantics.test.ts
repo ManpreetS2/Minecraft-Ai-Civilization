@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EventBus, type BodyObservation, type SettlementState } from "@civ/shared";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -163,10 +163,13 @@ describe("goal semantic honesty", () => {
     store.upsertCommunity("north", "North", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
     const before = store.getSettlement();
-    const result = await executePlan(fakeCtx(), { source: "llm", goal: "contribute_to_project", task: "build_structure", action: "buildStructure", reason: "request", priority: 1 }, store, new EventBus());
+    const ctx = fakeCtx();
+    const physicalAction = vi.spyOn(ctx.body, "position");
+    const result = await executePlan(ctx, { source: "llm", goal: "summon_dragon", task: "build_structure", action: "buildStructure", reason: "request", priority: 1 }, store, new EventBus());
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe("UNSUPPORTED_ACTION");
     expect(store.getSettlement()).toEqual(before);
+    expect(physicalAction).not.toHaveBeenCalled();
     store.close();
   });
 

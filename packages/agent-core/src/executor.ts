@@ -187,6 +187,10 @@ export async function executePlan(
         result = fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
         break;
       }
+      if (plan.source === "llm" && plan.goal === "contribute_to_project" && !store.hasCommunities()) {
+        result = fail("ACCESS_DENIED", "A community project and authenticated membership are required", 0, false);
+        break;
+      }
       let constructionRuntime = runtime;
       let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
       if (store.hasCommunities()) {
@@ -194,9 +198,17 @@ export async function executePlan(
           physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
           const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId!);
           constructionRuntime = runtime.forCitizen(`${communityId}:${ctx.citizenId}`);
-          if (!constructionRuntime.project) {
-            const saved = physical.loadConstructionProject();
-            if (saved) constructionRuntime.project = JSON.parse(saved) as SettlementProject;
+          const saved = physical.loadConstructionProject();
+          if (plan.source === "llm" && plan.goal === "contribute_to_project") {
+            const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string } : undefined;
+            if (!project || project.type !== "STRUCTURE_BUILD" || project.ownerCitizenId !== ctx.citizenId || !project.site || project.status === "COMPLETED" || project.status === "FAILED") {
+              result = fail("ACCESS_DENIED", "No authorized active community project is assigned to this citizen", 0, false);
+              break;
+            }
+            constructionRuntime.project = project;
+            plan = { ...plan, item: project.blueprintId, target: project.site };
+          } else if (!constructionRuntime.project && saved) {
+            constructionRuntime.project = JSON.parse(saved) as SettlementProject;
           }
         } catch {
           result = fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
