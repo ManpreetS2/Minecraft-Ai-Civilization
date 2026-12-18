@@ -28,6 +28,7 @@ import { seedCommunitiesOnce } from "./community-config.js";
 import { COMMUNICATION_GUIDE, performCommunicationIntent, scopeSettlementForCitizen } from "./community-comms.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
+import { observedHomeCandidates } from "./scoped-home.js";
 
 export type CitizenCognitionRouter = {
   providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
@@ -640,7 +641,7 @@ export class AgentManager {
         const home = this.store.getCitizenHome(citizen.record.id);
         return home ? { homeId: home.homeId, bed: home.bed, status: home.status, origin: home.origin, entrance: home.entrance, personalChest: home.personalChest } : undefined;
       })(),
-      availableHomes: scoped ? [] : undefined,
+      availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
     });
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
@@ -652,7 +653,7 @@ export class AgentManager {
     this.persistCitizen(citizen.record);
 
     // Only actions with a scoped executor may use community state.
-    if (scoped && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "flee", "attack", "observeNearby", "wander", "deferCapability"]).has(plan.action)) {
+    if (scoped && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
       citizen.record.currentAction = undefined;
       citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
       this.persistCitizen(citizen.record);
