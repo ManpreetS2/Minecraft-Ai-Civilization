@@ -329,6 +329,13 @@ export function planCitizen(input: PlannerInput): PlannedTask {
       );
     }
     if (workRole === "build" || assignedNeeds.includes("NEED_HOUSING")) {
+      if (!hasAny(obs, LOG_ITEMS) && !hasAny(obs, ["oak_planks", "spruce_planks", "birch_planks"])) {
+        return annotateModelOverride(
+          task("survive", "gather_wood", "mineBlock", "planner", "Night is coming and we still need wood for shelter", 0.88, "lumberjack"),
+          modelResolution,
+          "nighttime exposure; shelter needs wood",
+        );
+      }
       return annotateModelOverride(
         task("survive", "build_shelter", "buildShelter", "planner", "Night; keep the starter shelter moving", 0.8, "builder"),
         modelResolution,

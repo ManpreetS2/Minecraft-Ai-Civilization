@@ -29,4 +29,15 @@ describe("path recovery helpers", () => {
     expect(shouldBlacklistTarget("TIMEOUT")).toBe(true);
     expect(shouldBlacklistTarget("BLOCK_NOT_FOUND")).toBe(false);
   });
+  it("uses vertical recovery only when navigation options allow it", () => {
+    const target = { x: 10, y: 70, z: 4 };
+    const normal = recoveryAttempts(target, 2, 3, {});
+    const noDrop = recoveryAttempts(target, 2, 3, { noDrop: true });
+    const climb = recoveryAttempts(target, 2, 3, { climb: true });
+    expect(normal.some((attempt) => attempt.y === 71)).toBe(true);
+    expect(normal.some((attempt) => attempt.y === 69)).toBe(true);
+    expect(noDrop.some((attempt) => attempt.y === 69)).toBe(false);
+    expect(climb.every((attempt) => attempt.y === 70)).toBe(true);
+  });
+
 });
