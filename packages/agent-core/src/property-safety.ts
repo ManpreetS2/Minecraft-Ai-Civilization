@@ -90,6 +90,7 @@ export function assertMayUseChest(
 ): ActionResult<{ position: Vec3; access: StorageAccess; knowledge: ChestKnowledge }> {
   if (store.hasCommunities()) {
     // Do not classify against the global registry before authenticating this reader: refusal is not a metadata channel.
+    if (!dimension || !dimension.replace(/^minecraft:/, "").trim()) return fail("ACCESS_DENIED", "Storage use requires a known dimension", 0, false);
     const access = assertChestAccess(store, citizenId, position, purpose, dimension);
     if (!access.success) return access;
     return ok({ position: access.data.position, access: access.data.access, knowledge: { kind: "persisted_claim", access: purpose } }, 0);

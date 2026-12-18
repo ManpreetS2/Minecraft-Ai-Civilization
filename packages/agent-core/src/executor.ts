@@ -49,7 +49,7 @@ import { Vec3 as Vec3Class } from "vec3";
 import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
-import { executeSleepAtHome } from "./home-ops.js";
+import { executeHouseholdStorage, executePersonalStorage, executeSleepAtHome } from "./home-ops.js";
 import { housingTravelTarget, travelTowardHousingResult } from "./home-discovery.js";
 import { scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
 
@@ -135,6 +135,10 @@ export async function executePlan(
       result = await attack(ctx);
       break;
     case "depositItems": {
+      if (plan.task === "deposit_personal" || plan.task === "deposit_household") {
+        result = await executeHomeStorage(ctx, plan, store, events, runtime, "deposit", plan.task === "deposit_personal" ? "personal" : "household");
+        break;
+      }
       if (!store.hasCommunities()) {
         result = await depositItems(ctx);
         break;
@@ -164,6 +168,10 @@ export async function executePlan(
     case "withdrawItems": {
       if (!plan.item || !Number.isSafeInteger(plan.count) || (plan.count ?? 0) <= 0) {
         result = fail("INVALID_ARGUMENT", "Withdrawal requires an item and positive count", 0, false);
+        break;
+      }
+      if (plan.task === "withdraw_personal" || plan.task === "withdraw_household") {
+        result = await executeHomeStorage(ctx, plan, store, events, runtime, "withdraw", plan.task === "withdraw_personal" ? "personal" : "household");
         break;
       }
       const chest = knownChest(ctx, store);
@@ -508,7 +516,7 @@ async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, 
   }
 }
 
-async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, chest: Vec3, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
+async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, chest: Vec3, run: (ctx: SkillContext) => Promise<ActionResult>, purpose: "communal" | "personal" | "household" = "communal"): Promise<ActionResult> {
   const rawDimension = ctx.bot.game?.dimension;
   if (!ctx.citizenId || !rawDimension) return fail("ACCESS_DENIED", "Container access requires a known identity and dimension", 0, false);
   const dimension = rawDimension.replace(/^minecraft:/, "");
@@ -520,7 +528,7 @@ async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, 
   const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
   const permitted = (position: Vec3) => {
     if (abort.signal.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, position) !== key || !store.isOpen()) return false;
-    try { return assertMayUseChest(store, ctx.citizenId, position, "communal", rawDimension).success; }
+    try { return assertMayUseChest(store, ctx.citizenId, position, purpose, rawDimension).success; }
     catch { return false; }
   };
   try {
@@ -531,6 +539,17 @@ async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, 
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relay);
   }
+}
+
+async function executeHomeStorage(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus, runtime: SettlementRuntime, action: "deposit" | "withdraw", purpose: "personal" | "household"): Promise<ActionResult> {
+  const work = (storageContext: SkillContext) => purpose === "personal"
+    ? executePersonalStorage(storageContext, store, events, runtime, action, plan.item, plan.count ?? 1)
+    : executeHouseholdStorage(storageContext, store, events, runtime, action, plan.item, plan.count ?? 1);
+  if (!store.hasCommunities()) return work(ctx);
+  const home = scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension);
+  const chest = purpose === "personal" ? home?.personalChest : home?.householdChest;
+  if (!chest) return fail("ACCESS_DENIED", "No authorized home storage is available", 0, false);
+  return withMembershipAbort(ctx, store, (scopedCtx) => withScopedContainer(scopedCtx, store, chest, work, purpose));
 }
 
 async function executeScopedFarm(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {

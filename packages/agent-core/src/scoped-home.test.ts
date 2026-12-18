@@ -6,6 +6,7 @@ import { WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
 import { executePlan } from "./executor.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { CivilizationStore } from "./store.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 
 const audit = { actor: "orchestrator-config" as const, reason: "home isolation regression" };
 const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
@@ -26,6 +27,26 @@ function context(citizenId: string, dimension = "minecraft:overworld"): SkillCon
 }
 
 describe("community-scoped home claims", () => {
+  it("does not assign a home over a rival's registered furniture or let a rival register claimed furniture", async () => {
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.upsertCommunity("south", "South", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      store.addCommunityMember("south", "citizen_theo", audit);
+      const rival = communityPhysicalState(store).forCitizen("citizen_theo");
+      expect(rival.registerAsset("chest", "overworld", home.personalChest)).toBe(true);
+      const denied = await executePlan(context("citizen_atlas"), plan, store, new EventBus());
+      expect(denied.success).toBe(false);
+      if (!denied.success) expect(denied.code).toBe("CLAIM_CONFLICT");
+      expect(rival.grantAsset(physicalBlockKey("overworld", home.personalChest), "citizen_atlas")).toBe(true);
+      expect((await executePlan(context("citizen_atlas"), plan, store, new EventBus())).success).toBe(false);
+      expect(rival.abandonAsset(physicalBlockKey("overworld", home.personalChest))).toBe(true);
+      expect((await executePlan(context("citizen_atlas"), plan, store, new EventBus())).success).toBe(true);
+      expect(rival.registerAsset("chest", "overworld", home.personalChest)).toBe(false);
+      expect(rival.registerAsset("bed", "overworld", home.bed)).toBe(false);
+    } finally { store.close(); }
+  });
   it("offers only nearby homes with furnishings observed in the current dimension", () => {
     const observation = { username: "Atlas", connected: true, spawned: true, inventory: [], players: [], nearby: [], dimension: "minecraft:overworld", position: home.origin, nearbyStructures: [{ id: home.id, structureType: "home", origin: home.origin, distance: 0, quality: "usable" as const }] };
     expect(observedHomeCandidates(observation).map((candidate) => candidate.id)).toContain(home.id);

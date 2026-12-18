@@ -14,6 +14,7 @@ import type { SettlementRuntime } from "./settlement-runtime.js";
 import type { CivilizationStore } from "./store.js";
 import { forgetWorkstation, verifyWorkstation } from "./workstations.js";
 import { waitInsideHomeUntilSleepTime } from "./wait-inside-home.js";
+import { scopedHome } from "./scoped-home-binding.js";
 
 function isBedName(name: string | undefined): boolean {
   return Boolean(name?.endsWith("_bed"));
@@ -195,9 +196,10 @@ async function executeStorage(
   itemName?: string,
   count = 1,
 ): Promise<ActionResult> {
+  if (store.hasCommunities() && !scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)) return fail("ACCESS_DENIED", "Home storage requires an authorized current home", 0, false);
   const resolved = resolveStorageTarget(store, ctx.citizenId, purpose);
   if (!resolved.success) return resolved;
-  const access = assertMayUseChest(store, ctx.citizenId, resolved.data.position, purpose);
+  const access = assertMayUseChest(store, ctx.citizenId, resolved.data.position, purpose, ctx.bot.game?.dimension);
   if (!access.success) return access;
   const chest = resolved.data.position;
   if (!verifyWorkstation(ctx, chest, "chest")) {
@@ -211,8 +213,15 @@ async function executeStorage(
     return fail("CONTAINER_BUSY", "Chest is in use", 0, true, { position: chest });
   }
   try {
+    const previousAuthorization = ctx.authorizeContainer;
+    const storageContext: SkillContext = { ...ctx, authorizeContainer: (position) => {
+      if (previousAuthorization && !previousAuthorization(position)) return false;
+      if (!store.isOpen() || ctx.signal?.aborted) return false;
+      try { return assertMayUseChest(store, ctx.citizenId, position, purpose, ctx.bot.game?.dimension).success; }
+      catch { return false; }
+    } };
     if (action === "deposit") {
-      const result = await depositItems(ctx, itemName, chest);
+      const result = await depositItems(storageContext, itemName, chest);
       if (result.success) {
         events.emit(
           createEvent("ItemDeposited", { count: result.data.deposited, contents: result.data.contents, position: chest, access: purpose }, ctx.citizenId),
@@ -223,7 +232,7 @@ async function executeStorage(
     if (!itemName) {
       return fail("INVALID_ARGUMENT", "Withdraw requires an item name", 0, false);
     }
-    const result = await withdrawItems(ctx, itemName, count, chest);
+    const result = await withdrawItems(storageContext, itemName, count, chest);
     if (result.success) {
       events.emit(createEvent("ItemWithdrawn", { item: itemName, count: result.data.count, position: chest, access: purpose }, ctx.citizenId));
     }
