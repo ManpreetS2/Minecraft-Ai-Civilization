@@ -39,7 +39,7 @@ async function run(communities: boolean) {
 }
 
 describe("executor construction community scoping", () => {
-  it("requires an active project owned by the citizen in the current community", async () => {
+  it("refuses proposed project work even when a community project exists", async () => {
     setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
     const store = new CivilizationStore(":memory:");
     store.upsertCommunity("north", "North", audit);
@@ -54,21 +54,22 @@ describe("executor construction community scoping", () => {
     const proposed = { ...plan, source: "llm" as const };
     const denied = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
     expect(denied.success).toBe(false);
-    if (!denied.success) expect(denied.code).toBe("ACCESS_DENIED");
+    if (!denied.success) expect(denied.code).toBe("UNSUPPORTED_ACTION");
     expect(communityPhysicalState(store).forCitizen("citizen_atlas").loadConstructionProject()).toBeUndefined();
     await executePlan(harness.ctx, plan, store, new EventBus(), runtime);
     const accepted = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
-    if (!accepted.success) expect(accepted.code).not.toBe("ACCESS_DENIED");
+    expect(accepted.success).toBe(false);
+    if (!accepted.success) expect(accepted.code).toBe("UNSUPPORTED_ACTION");
     harness.ctx.citizenId = "citizen_theo";
     const rival = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
     expect(rival.success).toBe(false);
-    if (!rival.success) expect(rival.code).toBe("ACCESS_DENIED");
+    if (!rival.success) expect(rival.code).toBe("UNSUPPORTED_ACTION");
     store.removeCommunityMember("north", "citizen_atlas", audit);
     store.addCommunityMember("south", "citizen_atlas", audit);
     harness.ctx.citizenId = "citizen_atlas";
     const moved = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
     expect(moved.success).toBe(false);
-    if (!moved.success) expect(moved.code).toBe("ACCESS_DENIED");
+    if (!moved.success) expect(moved.code).toBe("UNSUPPORTED_ACTION");
     store.close();
   });
   it("restores a scoped construction project after reopening the store", () => {
