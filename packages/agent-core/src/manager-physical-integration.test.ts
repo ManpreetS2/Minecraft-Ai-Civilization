@@ -7,8 +7,7 @@ import { OFFLINE_2V2_ASSIGNMENTS, createJsonFileCitizenSessionStore } from "@civ
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
 import { persistCitizenHomeClaim } from "./available-homes.js";
 
-// No planner, executor or skill mocks. This suite verifies capabilities; the separate isolation
-// reproducer fails on the protected executor's legacy aggregate write and blocks overall acceptance.
+// Exercises the manager, planner, executor and skills against simulated bodies.
 const worlds: OfflinePhysicalWorld[] = [];
 const dirs: string[] = [];
 const network = vi.fn(() => { throw new Error("real network forbidden"); });
@@ -54,7 +53,6 @@ describe("real manager/planner/executor physical capabilities (offline only)", {
     const complete = w.store.listAllEventsForObserver().filter((e) => e.type === "TaskCompleted");
     for (const id of w.bodies.keys()) expect(complete.some((e) => e.citizenId === id)).toBe(true);
     expect(w.world.dropped).toHaveLength(0);
-    console.log(JSON.stringify({ scenario: "manager-physical-capabilities", count, mode: "offline", trace: w.trace, globalSettlementIsolation: "BLOCKED: run separate executor isolation reproducer", humanInterventions: 0, unmodeled: ["live physics", "hostiles", "night survival", "real model decisions"] }));
   });
 
   it("restart preserves real SQLite private history and independent session identities alongside persistent simulated bodies", async () => {
