@@ -80,6 +80,7 @@ export class AgentManager {
   private starting = false;
   private stopPromise?: Promise<void>;
   private lastDrain?: DrainResult;
+  private disconnectFailures: string[] = [];
   private readonly ops = new OperationTracker();
   private readonly hooks: AgentManagerHooks;
   private unsubscribeEvents?: () => void;
@@ -121,6 +122,19 @@ export class AgentManager {
   /** Last shutdown drain outcome (undefined until stop() runs). */
   lastShutdownDrain(): DrainResult | undefined {
     return this.lastDrain;
+  }
+
+  /**
+   * Honest shutdown outcome for entry points: `clean` is false when in-flight work was
+   * abandoned (drain timeout) or a citizen failed to disconnect. Undefined until stop() runs.
+   */
+  shutdownReport(): { clean: boolean; drain: DrainResult; disconnectFailures: string[] } | undefined {
+    if (!this.lastDrain) return undefined;
+    return {
+      clean: this.lastDrain.fullyDrained && this.disconnectFailures.length === 0,
+      drain: this.lastDrain,
+      disconnectFailures: [...this.disconnectFailures],
+    };
   }
 
   /** True while start() is connecting citizens and has not finished. */
@@ -221,8 +235,13 @@ export class AgentManager {
   /** Concurrent callers share one shutdown promise (not wrapped by async). */
   stop(): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
-    this.stopPromise = this.performStop();
-    return this.stopPromise;
+    const attempt = this.performStop().catch((error: unknown) => {
+      // A failed shutdown must stay retryable instead of caching an unrecoverable rejection.
+      if (this.stopPromise === attempt) this.stopPromise = undefined;
+      throw error;
+    });
+    this.stopPromise = attempt;
+    return attempt;
   }
 
   private async performStop(): Promise<void> {
@@ -236,6 +255,7 @@ export class AgentManager {
       this.perfTimer = undefined;
     }
 
+    this.disconnectFailures = [];
     for (const citizen of this.citizens.values()) {
       citizen.abort?.abort();
     }
@@ -247,23 +267,31 @@ export class AgentManager {
       );
     }
 
-    for (const citizen of this.citizens.values()) {
-      if (!citizen.body.isDeceased()) {
-        await citizen.body.disconnect("simulation-stop");
+    try {
+      for (const citizen of this.citizens.values()) {
+        if (citizen.body.isDeceased()) continue;
+        try {
+          await citizen.body.disconnect("simulation-stop");
+        } catch (error) {
+          this.disconnectFailures.push(citizen.record.id);
+          console.error(
+            `[shutdown] disconnect failed for ${citizen.record.id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
         if (citizen.record.status !== "dead") citizen.record.status = "offline";
         this.persistCitizen(citizen.record);
       }
+    } finally {
+      if (this.store.isOpen()) {
+        this.events.emit(createEvent("SimulationStopped", {
+          drain: this.lastDrain,
+          fullyDrained: this.lastDrain.fullyDrained,
+        }));
+        this.store.close();
+      }
+      this.unsubscribeEvents?.();
+      this.unsubscribeEvents = undefined;
     }
-
-    if (this.store.isOpen()) {
-      this.events.emit(createEvent("SimulationStopped", {
-        drain: this.lastDrain,
-        fullyDrained: this.lastDrain.fullyDrained,
-      }));
-      this.store.close();
-    }
-    this.unsubscribeEvents?.();
-    this.unsubscribeEvents = undefined;
   }
 
   private reportWrite(label: string, result: StoreWriteResult): StoreWriteResult {

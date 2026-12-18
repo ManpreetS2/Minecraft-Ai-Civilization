@@ -223,20 +223,12 @@ export function countInventoryFood(ctx: SkillContext): number {
 
 /**
  * gather_food succeeds only when inventory food newly increases.
- * Already-owned food is FOOD_NOT_ACQUIRED (not credited as gathered).
+ * Already-owned food is never credited; gathering is still attempted so a citizen
+ * holding some food can acquire more. Holding food with nothing new found is FOOD_NOT_ACQUIRED.
  * Never treats log mining as food acquisition.
  */
 export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
   const foodBefore = countInventoryFood(ctx);
-  if (foodBefore > 0) {
-    return fail(
-      "FOOD_NOT_ACQUIRED",
-      `Inventory already holds ${foodBefore} food; not credited as newly gathered (use eatFood to consume)`,
-      0,
-      false,
-    );
-  }
-
   const berries = await findBlock(ctx, ["sweet_berry_bush"], 20);
   if (berries.success) {
     const mined = await mineBlock(ctx, ["sweet_berry_bush"], 20);
@@ -253,6 +245,15 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
       await collectItem(ctx, undefined, 10);
     }
     return finalizeFoodGather(ctx, foodBefore, attacked, animal.name);
+  }
+
+  if (foodBefore > 0) {
+    return fail(
+      "FOOD_NOT_ACQUIRED",
+      `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)`,
+      0,
+      true,
+    );
   }
 
   return fail(
