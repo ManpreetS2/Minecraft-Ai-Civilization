@@ -6,11 +6,31 @@ export function cellKey(pos: Vec3, precision = 1): string {
 
 export type RecoveryAttempt = { x: number; y: number; z: number; range: number };
 
-export function recoveryAttempts(target: Vec3, range = 2, adjacent = 4): RecoveryAttempt[] {
+export function recoveryAttempts(
+  target: Vec3,
+  range = 2,
+  adjacent = 4,
+  options?: { climb?: boolean; noDrop?: boolean },
+): RecoveryAttempt[] {
+  if (!options) {
+    return [
+      { ...target, range },
+      { ...target, range: Math.max(range + 1, 3) },
+      ...nearbyOffsets(2).slice(0, adjacent).map((offset) => ({
+        x: target.x + offset.x, y: target.y, z: target.z + offset.z, range: 1.5,
+      })),
+    ];
+  }
   const attempts: RecoveryAttempt[] = [
     { x: target.x, y: target.y, z: target.z, range },
-    { x: target.x, y: target.y, z: target.z, range: Math.max(range + 1, 3) },
   ];
+  const allowDrop = !options.climb && !options.noDrop;
+  if (!options.climb) {
+    attempts.push({ x: target.x, y: target.y + 1, z: target.z, range: Math.max(range, 2) });
+    if (allowDrop) {
+      attempts.push({ x: target.x, y: target.y - 1, z: target.z, range: Math.max(range, 2) });
+    }
+  }
   for (const offset of nearbyOffsets(2).slice(0, adjacent)) {
     attempts.push({
       x: target.x + offset.x,
@@ -18,12 +38,41 @@ export function recoveryAttempts(target: Vec3, range = 2, adjacent = 4): Recover
       z: target.z + offset.z,
       range: 1.5,
     });
+    if (!options.climb) {
+      attempts.push({
+        x: target.x + offset.x,
+        y: target.y + 1,
+        z: target.z + offset.z,
+        range: 1.5,
+      });
+      if (allowDrop) {
+        attempts.push({
+          x: target.x + offset.x,
+          y: target.y - 1,
+          z: target.z + offset.z,
+          range: 1.5,
+        });
+      }
+    }
   }
   return attempts;
 }
 
 export function shouldBlacklistTarget(code: string): boolean {
-  return code === "PATH_BLOCKED" || code === "PATH_FAILED" || code === "TIMEOUT" || code === "VERIFY_FAILED";
+  return (
+    code === "PATH_BLOCKED" ||
+    code === "PATH_FAILED" ||
+    code === "TIMEOUT" ||
+    code === "VERIFY_FAILED" ||
+    code === "TARGET_UNREACHABLE" ||
+    code === "NO_INTERACTION_POSITION" ||
+    code === "WORLD_CHANGED" ||
+    code === "TARGET_GONE" ||
+    code === "TARGET_CHANGED" ||
+    code === "STUCK" ||
+    code === "NAV_NO_INITIAL_PROGRESS" ||
+    code === "HAZARD_BLOCKED"
+  );
 }
 
 export function nearbyOffsets(radius = 2): Vec3[] {
@@ -94,6 +143,49 @@ export const PROTECTED_BLOCK_NAMES = [
   "oak_door",
   "spruce_door",
   "birch_door",
+  "jungle_door",
+  "acacia_door",
+  "dark_oak_door",
   "torch",
   "wall_torch",
+  "bell",
+  "composter",
+  "lectern",
+  "smithing_table",
+  "loom",
+  "cartography_table",
+  "grindstone",
+  "stonecutter",
+  "fletching_table",
+  "cauldron",
+  "water_cauldron",
+  "farmland",
+  "dirt_path",
+  "hay_block",
+  "oak_planks",
+  "oak_fence",
+  "oak_stairs",
+  "glass",
+  "glass_pane",
+  "ladder",
 ];
+
+export function isProtectedFromPathfinder(name: string): boolean {
+  if (PROTECTED_BLOCK_NAMES.includes(name)) return true;
+  return (
+    name.endsWith("_door") ||
+    name.endsWith("_bed") ||
+    name.endsWith("_fence") ||
+    name.endsWith("_gate") ||
+    name.endsWith("_stairs") ||
+    name.endsWith("_slab") ||
+    name.endsWith("_trapdoor") ||
+    name.includes("chest") ||
+    name === "farmland" ||
+    name === "wheat" ||
+    name === "carrots" ||
+    name === "potatoes" ||
+    name === "beetroots" ||
+    name.includes("torch")
+  );
+}
