@@ -68,6 +68,9 @@ importers:
       '@civ/minecraft-adapter':
         specifier: workspace:*
         version: link:../minecraft-adapter
+      '@civ/minecraft-knowledge':
+        specifier: workspace:*
+        version: link:../minecraft-knowledge
       '@civ/shared':
         specifier: workspace:*
         version: link:../shared
