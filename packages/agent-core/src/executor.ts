@@ -207,7 +207,16 @@ export async function executePlan(
       result = await gatherFood(ctx);
       break;
     case "craftItem":
-      result = store.hasCommunities() ? await executeScopedCraft(ctx, plan, store, events) : await bootstrapTools(ctx);
+      result = store.hasCommunities() ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedCraft(scopedCtx, plan, store, events)) : await bootstrapTools(ctx);
+      break;
+    case "obtainItem":
+      if (!plan.item || !Number.isSafeInteger(plan.count ?? 1) || (plan.count ?? 1) < 1) {
+        result = fail("INVALID_ARGUMENT", "Obtain requires an item and positive count", 0, false);
+      } else {
+        result = store.hasCommunities()
+          ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedCraft(scopedCtx, plan, store, events, plan.item, plan.count ?? 1))
+          : await obtainItem(ctx, plan.item, plan.count ?? 1);
+      }
       break;
     case "buildStructure": {
       if (store.hasCommunities() && !ctx.citizenId) {
@@ -454,7 +463,23 @@ export function finalizeFoodGather(
   );
 }
 
-async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus): Promise<ActionResult> {
+async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
+  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId)) return fail("ACCESS_DENIED", "An authenticated community member is required", 0, false);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onMembershipChange((id) => { if (id === ctx.citizenId) abort.abort(); });
+  try {
+    if (abort.signal.aborted) return fail("CANCELLED", "Action cancelled", 0, false);
+    return await run({ ...ctx, signal: abort.signal });
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+  }
+}
+
+async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus, requestedItem?: string, amount = 1): Promise<ActionResult> {
   if (!ctx.citizenId) return fail("ACCESS_DENIED", "Crafting requires an authenticated citizen", 0, false);
   let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]>;
   try { physical = communityPhysicalState(store).forCitizen(ctx.citizenId); }
@@ -467,7 +492,10 @@ async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: C
       return physical.accessibleAssets().some((asset) => asset.kind === "crafting_table" && asset.key === key);
     } catch { return false; }
   } };
-  const target = plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx);
+  const target = requestedItem ?? (plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx));
+  if (requestedItem && ctx.bot.inventory.items().filter((item) => item.name === target).reduce((sum, item) => sum + item.count, 0) >= amount) {
+    return ok({ item: target, count: amount }, 0);
+  }
   if (target !== "crafting_table") {
     let authorized = knownCraftingTable(ctx, store);
     if (!authorized) {
@@ -480,7 +508,7 @@ async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: C
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
-  const obtained = await obtainItem(scopedContext, target, 1);
+  const obtained = await obtainItem(scopedContext, target, amount);
   if (!obtained.success || target !== "crafting_table") return obtained;
   if (knownCraftingTable(ctx, store)) return obtained;
   const dimension = ctx.bot.game?.dimension;
@@ -492,8 +520,11 @@ async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: C
     for (const dy of [0, 1]) {
       const dest = { x: Math.floor(pos.x) + offset.x, y: Math.floor(pos.y) + dy, z: Math.floor(pos.z) + offset.z };
       const placed = await placeBlock(ctx, "crafting_table", dest, intent);
+      if (ctx.signal?.aborted) return fail("CANCELLED", "Workstation placement cancelled", placed.durationMs, false);
       if (!placed.success) continue;
-      const recorded = communityPhysicalState(store).forCitizen(ctx.citizenId).registerAsset("crafting_table", dimension.replace(/^minecraft:/, ""), dest);
+      let recorded = false;
+      try { recorded = physical.registerAsset("crafting_table", dimension.replace(/^minecraft:/, ""), dest); }
+      catch { return fail("ACCESS_DENIED", "Membership changed before workstation registration", placed.durationMs, false); }
       if (!recorded) return fail("VERIFY_FAILED", "Placed workstation ownership could not be recorded", placed.durationMs, false);
       events.emit(createEvent("WorkstationCreated", { kind: "crafting_table", position: dest, visibility: { class: "actor_private" } }, ctx.citizenId));
       return placed;

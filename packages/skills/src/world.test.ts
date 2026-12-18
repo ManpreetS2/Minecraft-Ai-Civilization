@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
 import { ok, type Vec3 } from "@civ/shared";
 import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
-import { sleep } from "./world.js";
+import { placeBlock, sleep } from "./world.js";
 import type { SkillContext } from "./context.js";
+import { createMineflayerCraftFixture } from "./testing/mineflayer-craft-fixture.js";
 
 const closer: Vec3 = { x: 0, y: 64, z: 0 };
 const designated: Vec3 = { x: 10, y: 64, z: 10 };
@@ -140,5 +141,21 @@ describe("sleep uses a designated home bed", () => {
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe("CANCELLED");
     expect(slept).toEqual([]);
+  });
+});
+
+describe("placement cancellation", () => {
+  afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
+
+  it("does not place a workstation when cancelled during the final look", async () => {
+    const fixture = createMineflayerCraftFixture({ inventory: [{ name: "crafting_table", count: 1 }] });
+    const abort = new AbortController();
+    fixture.ctx.signal = abort.signal;
+    fixture.ctx.bot.lookAt = async () => { abort.abort(); };
+    setNavigationBackend(fixture.nav);
+    const result = await placeBlock(fixture.ctx, "crafting_table", { x: 1, y: 64, z: 0 }, { purpose: "temporary_worksite", item: "crafting_table", temporary: true, cleanupPolicy: "pickup_when_idle" });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("CANCELLED");
+    expect(fixture.blocksNamed("crafting_table")).toBe(0);
   });
 });

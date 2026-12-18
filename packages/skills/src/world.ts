@@ -303,6 +303,7 @@ export async function placeBlock(
   let placed = false;
   let lastError = "no supporting neighbor";
   for (const n of neighbors) {
+    if (ctx.signal?.aborted) return fail("CANCELLED", "Placement cancelled before interacting with the world", Date.now() - started, false);
     const nb = bot.blockAt(n);
     if (!nb || knowledge.isReplaceable(nb.name) || nb.name === "air" || nb.name === "cave_air") continue;
     try {
