@@ -8,6 +8,7 @@ import { executePlan } from "./executor.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { knownCraftingTable } from "./workstations.js";
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
+import { createMineflayerCraftFixture } from "@civ/skills/testing";
 
 /**
  * Independent QA of PR #33 (8389e8c), test-only. Real manager, planner, executor, skills and SQLite against simulated
@@ -167,6 +168,40 @@ describe("legacy single-settlement compatibility", { timeout: 60_000 }, () => {
 
 
 describe("authenticated executor workstation creation", { timeout: 60_000 }, () => {
+  it("does not place or register a workstation after membership removal", async () => {
+    const w = world();
+    const fx = createMineflayerCraftFixture({ sharedWorld: w.world, start: { x: 0.5, y: 64, z: 0.5 }, inventory: [{ name: "crafting_table", count: 1 }] });
+    w.bodies.set("gpt-a", fx);
+    fx.ctx.citizenId = "gpt-a";
+    Object.assign(fx.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    fx.ctx.bot.lookAt = async () => { w.store.removeCommunityMember("north", "gpt-a", { actor: "orchestrator-config", reason: "revocation regression" }); };
+    const result = await executePlan(fx.ctx, { action: "craftItem", task: "craft_table", goal: "craft_table", source: "planner", reason: "create table", priority: 1 }, w.store, new EventBus());
+    expect(result.success).toBe(false);
+    expect(fx.blocksNamed("crafting_table")).toBe(0);
+    expect(w.store.db.prepare("SELECT count(*) AS n FROM physical_assets").get()).toEqual({ n: 0 });
+  });
+  it("obtains the requested tool using only the owner's workstation", async () => {
+    const w = world();
+    const owner = createMineflayerCraftFixture({ sharedWorld: w.world, start: { x: 0.5, y: 64, z: 0.5 }, inventory: [{ name: "oak_log", count: 16 }] });
+    const rival = createMineflayerCraftFixture({ sharedWorld: w.world, start: { x: 30.5, y: 64, z: 0.5 }, inventory: [{ name: "oak_log", count: 16 }] });
+    w.bodies.set("gpt-a", owner);
+    w.bodies.set("claude-a", rival);
+    owner.ctx.citizenId = "gpt-a";
+    rival.ctx.citizenId = "claude-a";
+    Object.assign(owner.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    Object.assign(rival.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    const plan = { action: "obtainItem", task: "obtain_item", goal: "bootstrap", source: "planner" as const, reason: "need a tool", priority: 1, item: "wooden_pickaxe" };
+    const ownResult = await executePlan(owner.ctx, plan, w.store, new EventBus());
+    expect(ownResult.success, JSON.stringify(ownResult)).toBe(true);
+    expect(owner.count("wooden_pickaxe")).toBe(1);
+    expect(communityPhysicalState(w.store).forCitizen("gpt-a").accessibleAssets()).toHaveLength(1);
+    expect(communityPhysicalState(w.store).forCitizen("claude-a").accessibleAssets()).toEqual([]);
+    rival.bot.entity.position.set(owner.bot.entity.position.x, owner.bot.entity.position.y, owner.bot.entity.position.z);
+    const rivalResult = await executePlan(rival.ctx, plan, w.store, new EventBus());
+    expect(rivalResult.success).toBe(false);
+    expect(rival.count("wooden_pickaxe")).toBe(0);
+    expect(owner.count("wooden_pickaxe")).toBe(1);
+  });
   it("records a physically placed table only for its creator and preserves legacy rows", async () => {
     const w = world();
     const fx = w.bodies.get("gpt-a")!;
@@ -187,4 +222,3 @@ describe("authenticated executor workstation creation", { timeout: 60_000 }, () 
     expect(w.store.getSettlement()).toEqual(before);
   });
 });
-
