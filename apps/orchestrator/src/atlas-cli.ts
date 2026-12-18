@@ -1,7 +1,12 @@
 import { loadEnv } from "./env.js";
 import readline from "node:readline";
 import { loadConfig } from "@civ/shared";
-import { MinecraftBody, followPlayer, moveToPosition, startFollowing } from "@civ/minecraft-adapter";
+import {
+  MinecraftBody,
+  followPlayer,
+  moveToPosition,
+  startFollowing,
+} from "@civ/minecraft-adapter";
 import { ensurePaper } from "./paper.js";
 
 const HELP = `
@@ -22,8 +27,9 @@ Atlas developer CLI (no AI)
 async function main(): Promise<void> {
   loadEnv();
   const config = loadConfig();
-  const paper = await ensurePaper(config);
-  if (!paper) {
+  // One-shot dev tool: a Paper it starts is deliberately left running (detached), as before.
+  const paper = await ensurePaper(config, undefined, { keepRunning: true });
+  if (!paper.ready) {
     console.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
     console.error("Start it with server\\start.bat first.");
     process.exitCode = 1;

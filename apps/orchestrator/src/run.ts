@@ -1,5 +1,6 @@
 import type { AppConfig } from "@civ/shared";
 import type { DashboardHandle } from "./http-server.js";
+import { PAPER_STOP_BUDGET_MS, type PaperHandle, type PaperHooks } from "./paper.js";
 import {
   EXIT_FAILURE,
   EXIT_FORCED,
@@ -25,7 +26,7 @@ export interface RunDeps<M extends ManagerLike> {
   config: AppConfig;
   proc: ProcessLike;
   logger: Logger;
-  ensurePaper(config: AppConfig): Promise<boolean>;
+  ensurePaper(config: AppConfig, hooks: PaperHooks): Promise<PaperHandle>;
   createManager(config: AppConfig): M;
   startDashboard(manager: M, host: string, port: number): Promise<DashboardHandle>;
   /** Passed through to installShutdownHandlers (tests shorten them). */
@@ -47,17 +48,40 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
 
   // Installed before ensurePaper so a signal during the readiness wait (up to ~2 minutes) takes
   // the same exit policy. With no manager yet there is nothing to drain: exit 130 (interrupted).
-  // Ownership note: a Paper process that ensurePaper spawned is detached + unref'd on purpose and
-  // is NOT stopped by us; only the orchestrator's own resources are released.
+  // Ownership: only a Paper that ensurePaper spawned for us is stopped (after citizens disconnect
+  // and SQLite closes). One that was already reachable is never touched, and PAPER_KEEP_RUNNING=true
+  // leaves even our own spawn running.
+  let paper: PaperHandle | undefined;
+  const stopPaper = async (): Promise<boolean> => {
+    if (!paper?.spawned) return true;
+    if (paper.keptRunning) {
+      logger.log(`Leaving Paper (pid ${paper.pid}) running (PAPER_KEEP_RUNNING=true).`);
+      return true;
+    }
+    try {
+      await paper.stop();
+      return true;
+    } catch (error) {
+      logger.error("Paper stop failed:", error);
+      return false;
+    }
+  };
   const handle = installShutdownHandlers({
     proc,
     log: (m) => logger.log(m),
     forceGraceMs: deps.forceGraceMs,
-    stopTimeoutMs: deps.stopTimeoutMs,
+    // Stopping a Paper we spawned gets its own budget on top of the base one.
+    stopTimeoutMs:
+      deps.stopTimeoutMs ??
+      (() => 20_000 + (paper?.spawned && !paper.keptRunning ? PAPER_STOP_BUDGET_MS : 0)),
     stop: async (): Promise<StopResult> => {
       const { manager } = started;
-      if (!manager) return { exitCode: EXIT_FORCED };
+      if (!manager) {
+        const paperStopped = await stopPaper();
+        return { exitCode: EXIT_FORCED, abandoned: !paperStopped };
+      }
       let closeFailed = false;
+      let paperStopped = true;
       try {
         await manager.stop();
       } finally {
@@ -67,17 +91,27 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
           closeFailed = true;
           logger.error("Dashboard close failed:", error);
         }
+        // Last: manager.stop() has disconnected the citizens and closed SQLite by now.
+        paperStopped = await stopPaper();
       }
       // A missing report means stop() never recorded an outcome: treat it as unclean.
-      return { abandoned: closeFailed || !(manager.shutdownReport()?.clean ?? false) };
+      return {
+        abandoned: closeFailed || !paperStopped || !(manager.shutdownReport()?.clean ?? false),
+      };
     },
   });
 
-  const paperUp = await deps.ensurePaper(config);
+  paper = await deps.ensurePaper(config, {
+    onSpawned: (spawned) => {
+      paper = spawned;
+    },
+    isCancelled: () => handle.isShuttingDown(),
+  });
   if (handle.isShuttingDown()) return; // signalled during readiness; stop() owns the exit
-  if (!paperUp) {
+  if (!paper.ready) {
     logger.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
     logger.error("Start it with server\\start.bat, then re-run pnpm sim:start.");
+    await stopPaper(); // a Paper we spawned that never became ready must not linger
     handle.dispose();
     proc.exit(EXIT_FAILURE);
     return;

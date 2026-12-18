@@ -40,7 +40,7 @@ export interface ShutdownOptions {
   /** After a repeated signal, how long a stuck stop() gets before the exit is forced. */
   forceGraceMs?: number;
   /** Upper bound on stop() from the first trigger, regardless of further signals. */
-  stopTimeoutMs?: number;
+  stopTimeoutMs?: number | (() => number);
 }
 
 export interface ShutdownHandle {
@@ -61,7 +61,10 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
   const { proc, stop } = options;
   const log = options.log ?? ((m: string) => console.log(m));
   const forceGraceMs = options.forceGraceMs ?? 3_000;
-  const stopTimeoutMs = options.stopTimeoutMs ?? 20_000;
+  const resolveStopTimeout = (): number => {
+    const t = options.stopTimeoutMs;
+    return (typeof t === "function" ? t() : t) ?? 20_000;
+  };
 
   let shutdownPromise: Promise<void> | undefined;
   let forceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -93,6 +96,7 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
     log(`Stopping simulation (${reason})...`);
     pending = true;
     proc.exitCode = pendingStatus();
+    const stopTimeoutMs = resolveStopTimeout();
     // Deliberately ref'd: a pending stop() may hold no handles, and an empty event loop would
     // otherwise end the process before the watchdog could fire.
     watchdog = setTimeout(() => {
