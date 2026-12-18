@@ -20,12 +20,16 @@ export const EXIT_ABANDONED = 3;
 
 export interface StopResult {
   abandoned?: boolean;
+  /** Minimum exit status for this stop (e.g. EXIT_FORCED when the run was interrupted before startup finished). */
+  exitCode?: number;
 }
 
 export interface ProcessLike {
   on(event: string, listener: (...args: unknown[]) => void): unknown;
   off(event: string, listener: (...args: unknown[]) => void): unknown;
   exit(code?: number): unknown;
+  /** Status Node uses if the process exits on its own (event loop drained). */
+  exitCode?: number | string | null;
 }
 
 export interface ShutdownOptions {
@@ -67,11 +71,17 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
   let requested = EXIT_OK;
   const escalate = (code: number): void => {
     if (severity(code) > severity(requested)) requested = code;
+    // Until stop() settles, a natural exit means shutdown is incomplete, so it must never be 0.
+    if (pending) proc.exitCode = pendingStatus();
   };
+  let pending = false;
+  const pendingStatus = (): number => (requested === EXIT_FAILURE ? EXIT_FAILURE : EXIT_FORCED);
 
   const exitOnce = (code: number): void => {
     if (exited) return;
     exited = true;
+    pending = false;
+    proc.exitCode = code;
     if (forceTimer) clearTimeout(forceTimer);
     if (watchdog) clearTimeout(watchdog);
     proc.exit(code);
@@ -81,15 +91,19 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
     escalate(exitCode);
     if (shutdownPromise) return shutdownPromise;
     log(`Stopping simulation (${reason})...`);
+    pending = true;
+    proc.exitCode = pendingStatus();
+    // Deliberately ref'd: a pending stop() may hold no handles, and an empty event loop would
+    // otherwise end the process before the watchdog could fire.
     watchdog = setTimeout(() => {
       log(`Shutdown did not finish within ${stopTimeoutMs}ms; forcing exit.`);
       exitOnce(EXIT_FORCED);
     }, stopTimeoutMs);
-    watchdog.unref?.();
     shutdownPromise = (async () => {
       try {
         const result = await stop();
         if (result?.abandoned) escalate(EXIT_ABANDONED);
+        if (result?.exitCode) escalate(result.exitCode);
       } catch (error) {
         console.error("Shutdown failed:", error);
         escalate(EXIT_FAILURE);

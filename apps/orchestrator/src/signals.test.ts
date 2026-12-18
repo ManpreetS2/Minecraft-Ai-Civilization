@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EXIT_ABANDONED,
@@ -13,6 +15,7 @@ import {
 
 class FakeProcess extends EventEmitter implements ProcessLike {
   exits: number[] = [];
+  exitCode: number | string | null | undefined = undefined;
   exit(code?: number): never {
     this.exits.push(code ?? 0);
     throw new Error(`exit(${code ?? 0})`); // real process.exit never returns
@@ -157,6 +160,70 @@ describe("installShutdownHandlers", () => {
     await starting;
     expect(stop).toHaveBeenCalledTimes(1);
     expect(order).toEqual(["stop", "started"]);
+  });
+
+  it("a pending stop sets a nonzero natural-exit status, upgraded by later failures", async () => {
+    let release!: () => void;
+    const { proc } = setup(() => new Promise<void>((r) => (release = r)));
+    proc.emit("SIGINT");
+    expect(proc.exitCode).toBe(EXIT_FORCED); // never 0 while shutdown is incomplete
+    proc.emit("unhandledRejection", new Error("late"));
+    expect(proc.exitCode).toBe(EXIT_FAILURE);
+    release();
+    await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_FAILURE]));
+  });
+
+  it("holds the event loop open with a ref'd watchdog while stop() is pending", () => {
+    const before = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    const { handle } = setup(() => new Promise<void>(() => undefined), { stopTimeoutMs: 60_000 });
+    void handle.shutdown("test");
+    const during = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    expect(during).toBe(before + 1); // unref'd timers do not appear here
+    handle.dispose();
+    const after = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    expect(after).toBe(before);
+  });
+
+  describe("real process: stop() pends on a promise that keeps nothing else alive", () => {
+    const signalsUrl = new URL("./signals.ts", import.meta.url).href;
+    const runChild = (body: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "--input-type=module",
+          "-e",
+          `import { installShutdownHandlers } from ${JSON.stringify(signalsUrl)};
+const log = () => {};
+${body}`,
+        ],
+        { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8", timeout: 20_000 },
+      );
+
+    it("exits 130 when the watchdog fires, never 0", () => {
+      const r = runChild(
+        `const h = installShutdownHandlers({ proc: process, log, stopTimeoutMs: 300, stop: () => new Promise(() => {}) });
+h.shutdown("startup failure", 1);`,
+      );
+      expect(r.status).toBe(EXIT_FORCED);
+    });
+
+    it("exits 130 for a signal-less idle shutdown too", () => {
+      const r = runChild(
+        `const h = installShutdownHandlers({ proc: process, log, stopTimeoutMs: 300, stop: () => new Promise(() => {}) });
+h.shutdown("SIGINT");`,
+      );
+      expect(r.status).toBe(EXIT_FORCED);
+    });
+
+    it("exits 0 only when stop resolved clean", () => {
+      const r = runChild(
+        `const h = installShutdownHandlers({ proc: process, log, stopTimeoutMs: 5000, stop: () => new Promise((res) => setImmediate(res)) });
+h.shutdown("SIGINT");`,
+      );
+      expect(r.status).toBe(EXIT_OK);
+    });
   });
 
   it("dispose removes all listeners", () => {

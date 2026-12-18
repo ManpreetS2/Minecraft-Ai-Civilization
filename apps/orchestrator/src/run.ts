@@ -2,6 +2,7 @@ import type { AppConfig } from "@civ/shared";
 import type { DashboardHandle } from "./http-server.js";
 import {
   EXIT_FAILURE,
+  EXIT_FORCED,
   installShutdownHandlers,
   type ProcessLike,
   type StopResult,
@@ -34,31 +35,34 @@ export interface RunDeps<M extends ManagerLike> {
 
 export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void> {
   const { config, proc, logger } = deps;
-  const paperUp = await deps.ensurePaper(config);
-  if (!paperUp) {
-    logger.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
-    logger.error("Start it with server\\start.bat, then re-run pnpm sim:start.");
-    proc.exit(EXIT_FAILURE);
-    return;
-  }
-
-  const manager = deps.createManager(config);
+  const started: { manager?: M } = {};
   let dashboard: DashboardHandle | undefined;
+  let dashboardClosing: Promise<void> | undefined;
+  // Single-flight: the stop callback and the late-bind path may both ask to close the dashboard.
+  const closeDashboard = (): Promise<void> => {
+    if (!dashboard) return Promise.resolve();
+    dashboardClosing ??= dashboard.close();
+    return dashboardClosing;
+  };
 
-  // Installed right after construction so a signal or failure while the dashboard binds or
-  // citizens connect still runs stop() (which closes the database) instead of killing the process.
+  // Installed before ensurePaper so a signal during the readiness wait (up to ~2 minutes) takes
+  // the same exit policy. With no manager yet there is nothing to drain: exit 130 (interrupted).
+  // Ownership note: a Paper process that ensurePaper spawned is detached + unref'd on purpose and
+  // is NOT stopped by us; only the orchestrator's own resources are released.
   const handle = installShutdownHandlers({
     proc,
     log: (m) => logger.log(m),
     forceGraceMs: deps.forceGraceMs,
     stopTimeoutMs: deps.stopTimeoutMs,
     stop: async (): Promise<StopResult> => {
+      const { manager } = started;
+      if (!manager) return { exitCode: EXIT_FORCED };
       let closeFailed = false;
       try {
         await manager.stop();
       } finally {
         try {
-          await dashboard?.close();
+          await closeDashboard();
         } catch (error) {
           closeFailed = true;
           logger.error("Dashboard close failed:", error);
@@ -69,11 +73,28 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
     },
   });
 
+  const paperUp = await deps.ensurePaper(config);
+  if (handle.isShuttingDown()) return; // signalled during readiness; stop() owns the exit
+  if (!paperUp) {
+    logger.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
+    logger.error("Start it with server\\start.bat, then re-run pnpm sim:start.");
+    handle.dispose();
+    proc.exit(EXIT_FAILURE);
+    return;
+  }
+
+  const manager = deps.createManager(config);
+  started.manager = manager;
+
   try {
     dashboard = await deps.startDashboard(manager, config.DASHBOARD_HOST, config.DASHBOARD_PORT);
     if (handle.isShuttingDown()) {
       // Signalled while the dashboard was binding: stop() ran before it had a handle to close.
-      await dashboard.close();
+      try {
+        await closeDashboard();
+      } catch (error) {
+        logger.error("Dashboard close failed:", error);
+      }
       return;
     }
     await manager.start();

@@ -14,6 +14,7 @@ class ExitCalled extends Error {
 /** Like the real process.exit, it never returns: code after it must not run. */
 class FakeProcess extends EventEmitter implements ProcessLike {
   exits: number[] = [];
+  exitCode: number | string | null | undefined = undefined;
   exit(code?: number): never {
     this.exits.push(code ?? 0);
     throw new ExitCalled(code ?? 0);
@@ -158,6 +159,56 @@ describe("run (production wiring)", () => {
     expect(manager.stop).toHaveBeenCalledTimes(1);
     expect(manager.start).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("a bind that completes while stop is still pending closes the dashboard once", async () => {
+    const proc = new FakeProcess();
+    const bind = deferred<DashboardHandle>();
+    const stopGate = deferred();
+    const close = vi.fn(async () => undefined);
+    const manager = {
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(async () => stopGate.promise),
+      shutdownReport: () => ({ clean: true }),
+      list: () => [],
+    } satisfies ManagerLike;
+    const done = run({
+      config,
+      proc,
+      logger: { log: vi.fn(), error: vi.fn() },
+      ensurePaper: async () => true,
+      createManager: () => manager,
+      startDashboard: () => bind.promise,
+    });
+    await vi.waitFor(() => expect(proc.listenerCount("SIGINT")).toBe(1));
+    proc.emit("SIGINT");
+    await vi.waitFor(() => expect(manager.stop).toHaveBeenCalled());
+    bind.resolve({ url: "x", close }); // binds while manager.stop() is pending
+    await done; // late-bind path closed it
+    stopGate.resolve();
+    await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_OK]));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(manager.start).not.toHaveBeenCalled();
+  });
+
+  it("a signal during ensurePaper exits 130 without a manager", async () => {
+    const proc = new FakeProcess();
+    const paper = deferred<boolean>();
+    const createManager = vi.fn();
+    const done = run({
+      config,
+      proc,
+      logger: { log: vi.fn(), error: vi.fn() },
+      ensurePaper: () => paper.promise,
+      createManager,
+      startDashboard: vi.fn(),
+    });
+    expect(proc.listenerCount("SIGINT")).toBe(1); // installed before ensurePaper resolves
+    proc.emit("SIGINT");
+    await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_FORCED]));
+    paper.resolve(true);
+    await done;
+    expect(createManager).not.toHaveBeenCalled();
   });
 
   it("a failing manager.start() runs the shutdown path and exits 1", async () => {
