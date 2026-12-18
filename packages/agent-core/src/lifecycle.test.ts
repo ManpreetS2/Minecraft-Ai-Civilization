@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MinecraftBody } from "@civ/minecraft-adapter";
 import { createEvent, fail, loadConfig, ok } from "@civ/shared";
 import { OperationTracker } from "./lifecycle.js";
@@ -235,9 +235,11 @@ describe("AgentManager shutdown safety", () => {
 
     expect(store.isOpen()).toBe(false);
     await expect(manager.stop()).resolves.toBeUndefined();
-    expect(store.safeWrite("should-skip", () => store.appendEvent(createEvent("ErrorOccurred", { error: "x" })))).toEqual(
-      { ok: false, reason: "closed" },
-    );
+    expect(
+      store.safeWrite("should-skip", () =>
+        store.appendEvent(createEvent("ErrorOccurred", { error: "x" })),
+      ),
+    ).toEqual({ ok: false, reason: "closed" });
   });
 
   it("shares one shutdown across concurrent stop() calls", async () => {
@@ -558,7 +560,6 @@ describe("startup connection/shutdown races", () => {
   });
 });
 
-
 class SpawnedBody extends MinecraftBody {
   disconnectError?: Error;
   disconnectCalls = 0;
@@ -609,7 +610,16 @@ function spawnedBody(manager: AgentManager, dir: string, name: string, id: strin
 
 function seedCitizen(manager: AgentManager, dir: string, name: string, id: string) {
   const citizen = {
-    record: { id, name, minecraftUsername: name, createdAt: new Date().toISOString(), occupation: "citizen", status: "online", health: 20, hunger: 20 },
+    record: {
+      id,
+      name,
+      minecraftUsername: name,
+      createdAt: new Date().toISOString(),
+      occupation: "citizen",
+      status: "online",
+      health: 20,
+      hunger: 20,
+    },
     body: spawnedBody(manager, dir, name, id),
     busy: false,
     lastLlmAt: 0,
@@ -624,6 +634,7 @@ function realTickManager(
   file: string,
   cognition: { name: string; decide: () => Promise<unknown> },
   hooks: { drainTimeoutMs?: number } = {},
+  env: Record<string, string> = {},
 ) {
   const path = join(dir, file);
   const store = new CivilizationStore(path);
@@ -633,6 +644,7 @@ function realTickManager(
     LLM_COOLDOWN_MS: "0",
     AUTO_START_PAPER: "false",
     SIM_CITIZEN_COUNT: "0",
+    ...env,
   });
   const manager = new AgentManager(config, store, cognition as never, hooks);
   return { manager, store };
@@ -660,7 +672,8 @@ describe("real tickCitizen cognition callbacks across shutdown", () => {
 
       const stopP = manager.stop();
       if (resolveBeforeTimeout) {
-        if (outcome === "resolve") gate.resolve({ goal: "gather_food", priority: 0.5, reason: "late" });
+        if (outcome === "resolve")
+          gate.resolve({ goal: "gather_food", priority: 0.5, reason: "late" });
         else gate.reject(new Error("llm timeout"));
         await stopP;
         expect(manager.shutdownReport()?.drain.fullyDrained).toBe(true);
@@ -670,7 +683,8 @@ describe("real tickCitizen cognition callbacks across shutdown", () => {
         expect(manager.shutdownReport()?.drain.timedOut).toBe(true);
         expect(manager.shutdownReport()?.clean).toBe(false);
         expect(store.isOpen()).toBe(false);
-        if (outcome === "resolve") gate.resolve({ goal: "gather_food", priority: 0.5, reason: "after timeout" });
+        if (outcome === "resolve")
+          gate.resolve({ goal: "gather_food", priority: 0.5, reason: "after timeout" });
         else gate.reject(new Error("llm timeout after close"));
       }
       await new Promise((r) => setImmediate(r));
@@ -703,7 +717,264 @@ describe("disconnect failure during shutdown", () => {
     expect(first.body.disconnectCalls).toBe(1);
     expect(second.body.disconnectCalls).toBe(1);
     expect(store.isOpen()).toBe(false);
-    expect(manager.shutdownReport()).toMatchObject({ clean: false, disconnectFailures: ["citizen_atlas"] });
+    expect(manager.shutdownReport()).toMatchObject({
+      clean: false,
+      disconnectFailures: ["citizen_atlas"],
+    });
     await expect(manager.stop()).resolves.toBeUndefined();
+  });
+});
+
+class ActionBody extends SpawnedBody {
+  readonly equipGate = deferred<void>();
+  equipCalls = 0;
+  private readonly fakeBot = {
+    entity: { position: { x: 0, y: 64, z: 0 } },
+    food: 5,
+    inventory: { items: () => [{ name: "bread", count: 2 }] },
+    equip: () => {
+      this.equipCalls += 1;
+      return this.equipGate.promise;
+    },
+    consume: async () => undefined,
+  };
+
+  override getBot(): ReturnType<MinecraftBody["getBot"]> {
+    return this.fakeBot as unknown as ReturnType<MinecraftBody["getBot"]>;
+  }
+
+  override observe(): ReturnType<MinecraftBody["observe"]> {
+    return {
+      ...super.observe(),
+      inventory: [{ name: "bread", count: 2 }],
+    } as ReturnType<MinecraftBody["observe"]>;
+  }
+}
+
+describe("real tickCitizen -> executePlan action callbacks across shutdown", () => {
+  const settlement = { needs: [], food: 0, tools: 0 };
+
+  async function runAction(beforeTimeout: boolean, outcome: "resolve" | "reject") {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const dir = mkdtempSync(join(tmpdir(), "civ-action-"));
+    const { manager, store } = realTickManager(
+      dir,
+      `action-${beforeTimeout}-${outcome}.sqlite`,
+      { name: "none", decide: () => new Promise(() => undefined) },
+      { drainTimeoutMs: 8_000 },
+      { LLM_ENABLED: "false" },
+    );
+    const body = new ActionBody({
+      username: "Atlas",
+      config: (manager as unknown as TickableManager).config,
+      events: manager.events,
+      citizenId: "citizen_atlas",
+      reconnect: false,
+      allowRespawn: false,
+      lockDir: dir,
+    });
+    const citizen = {
+      record: {
+        id: "citizen_atlas",
+        name: "Atlas",
+        minecraftUsername: "Atlas",
+        createdAt: new Date().toISOString(),
+        occupation: "citizen",
+        status: "online",
+        health: 20,
+        hunger: 5,
+      },
+      body,
+      busy: false,
+      lastLlmAt: 0,
+      lastChatAt: 0,
+    };
+    (manager as unknown as TickableManager).citizens.set("citizen_atlas", citizen);
+
+    const order: string[] = [];
+    const types: string[] = [];
+    manager.events.on((e) => {
+      types.push(e.type);
+      order.push(`event:${e.type}:${store.isOpen() ? "open" : "closed"}`);
+    });
+    const origClose = store.close.bind(store);
+    store.close = () => {
+      order.push(`close:pending=${manager.pendingOperationCount()}`);
+      origClose();
+    };
+    const writesAfterClose: string[] = [];
+    for (const method of [
+      "appendEvent",
+      "upsertCitizen",
+      "addMemory",
+      "saveSettlement",
+      "saveRelationship",
+      "logLlmCall",
+    ] as const) {
+      const original = (store[method] as (...a: unknown[]) => unknown).bind(store);
+      (store as unknown as Record<string, unknown>)[method] = (...a: unknown[]) => {
+        if (!store.isOpen()) writesAfterClose.push(method);
+        return original(...a);
+      };
+    }
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const settle = () => {
+      if (outcome === "resolve") body.equipGate.resolve();
+      else body.equipGate.reject(new Error("equip failed"));
+    };
+    try {
+      await (manager as unknown as TickableManager).tickCitizen(citizen, settlement, ["food"]);
+      expect(body.equipCalls).toBe(1);
+      expect(manager.pendingOperationCount()).toBe(1);
+      expect(citizen.busy).toBe(true);
+
+      const stopP = manager.stop();
+      await vi.advanceTimersByTimeAsync(0);
+      // Write gate: in-flight action may still persist until the tracker closes.
+      expect(store.isOpen()).toBe(true);
+
+      if (beforeTimeout) {
+        await vi.advanceTimersByTimeAsync(7_999);
+        expect(store.isOpen()).toBe(true);
+        settle();
+        await stopP;
+        const report = manager.shutdownReport();
+        expect(report?.drain).toMatchObject({ fullyDrained: true, timedOut: false, remaining: 0 });
+        expect(report?.clean).toBe(true);
+        // Settled action finished its events before the DB closed.
+        expect(types).toContain(outcome === "resolve" ? "ActionCompleted" : "ActionFailed");
+        expect(order.findIndex((o) => o.startsWith("close:"))).toBeGreaterThan(
+          order.findIndex((o) =>
+            o.startsWith(outcome === "resolve" ? "event:ActionCompleted" : "event:ActionFailed"),
+          ),
+        );
+        expect(order.find((o) => o.startsWith("close:"))).toBe("close:pending=0");
+        expect(citizen.busy).toBe(false);
+      } else {
+        await vi.advanceTimersByTimeAsync(8_000);
+        await stopP;
+        const report = manager.shutdownReport();
+        expect(report?.drain).toMatchObject({ timedOut: true, fullyDrained: false, remaining: 1 });
+        expect(report?.clean).toBe(false);
+        expect(store.isOpen()).toBe(false);
+        expect(order.find((o) => o.startsWith("close:"))).toBe("close:pending=1");
+        settle();
+        await vi.advanceTimersByTimeAsync(0);
+        await new Promise((r) => setImmediate(r));
+        await new Promise((r) => setImmediate(r));
+        // The abandoned action settles after close: it may finish, but must not write.
+        expect(manager.pendingOperationCount()).toBe(0);
+        expect(citizen.busy).toBe(false);
+        expect(writesAfterClose).toEqual([]);
+      }
+      await new Promise((r) => setImmediate(r));
+      expect(store.isOpen()).toBe(false);
+      expect(writesAfterClose).toEqual([]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      vi.useRealTimers();
+    }
+  }
+
+  it("drains an action that resolves before the drain timeout", () => runAction(true, "resolve"));
+  it("drains an action that rejects before the drain timeout", () => runAction(true, "reject"));
+  it("abandons an action that resolves after the drain timeout without touching the closed DB", () =>
+    runAction(false, "resolve"));
+  it("abandons an action that rejects after the drain timeout without unhandled rejection", () =>
+    runAction(false, "reject"));
+});
+
+describe("stop() resilience and retry safety", () => {
+  const never = { name: "none", decide: () => new Promise(() => undefined) };
+
+  it("continues cleanup and reports unclean when SimulationStopped emission throws", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-emit-"));
+    const { manager, store } = realTickManager(dir, "emit.sqlite", never);
+    const first = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+    const second = seedCitizen(manager, dir, "Boreas", "citizen_boreas");
+    const realEmit = manager.events.emit.bind(manager.events);
+    manager.events.emit = ((event: { type: string }) => {
+      if (event.type === "SimulationStopped") throw new Error("listener exploded");
+      return realEmit(event as never);
+    }) as typeof manager.events.emit;
+
+    await expect(manager.stop()).resolves.toBeUndefined();
+    expect(first.body.disconnectCalls).toBe(1);
+    expect(second.body.disconnectCalls).toBe(1);
+    expect(store.isOpen()).toBe(false);
+    expect(manager.shutdownReport()).toMatchObject({
+      clean: false,
+      cleanupFailures: ["emit SimulationStopped"],
+    });
+  });
+
+  it("reports unclean when the store close throws and still unsubscribes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-close-"));
+    const { manager, store } = realTickManager(dir, "close.sqlite", never);
+    seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+    const originalClose = store.close.bind(store);
+    store.close = () => {
+      originalClose();
+      throw new Error("close exploded");
+    };
+
+    await expect(manager.stop()).resolves.toBeUndefined();
+    expect(manager.shutdownReport()).toMatchObject({
+      clean: false,
+      cleanupFailures: ["close store"],
+    });
+    expect(manager["unsubscribeEvents"]).toBeUndefined();
+  });
+
+  it("a retried stop after an unexpected failure keeps the original unclean drain outcome", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const dir = mkdtempSync(join(tmpdir(), "civ-retry-"));
+      const { manager } = realTickManager(dir, "retry.sqlite", never, { drainTimeoutMs: 50 });
+      const gate = deferred<void>();
+      void manager["ops"].track(gate.promise);
+      const citizen = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+      let fail = true;
+      const originalDisconnect = citizen.body.disconnect.bind(citizen.body);
+      citizen.body.disconnect = async (reason?: string) => {
+        if (fail) {
+          fail = false;
+          // Simulates an unexpected throw that escapes the per-step guards.
+          Object.defineProperty(citizen.record, "status", {
+            configurable: true,
+            set() {
+              throw new Error("record exploded");
+            },
+            get: () => "online",
+          });
+        }
+        return originalDisconnect(reason);
+      };
+      const first = manager.stop().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(50);
+      expect(String(await first)).toContain("record exploded");
+      expect(manager.shutdownReport()?.drain.timedOut).toBe(true);
+
+      Object.defineProperty(citizen.record, "status", {
+        configurable: true,
+        writable: true,
+        value: "online",
+      });
+      await expect(manager.stop()).resolves.toBeUndefined();
+      expect(manager.shutdownReport()?.drain).toMatchObject({
+        timedOut: true,
+        fullyDrained: false,
+      });
+      expect(manager.shutdownReport()?.clean).toBe(false);
+      gate.resolve();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
