@@ -30,3 +30,15 @@ export function scopedFishingSites(store: CivilizationStore, citizenId: string, 
   return physical.accessibleAssets().filter((asset) => asset.kind === "shore" && asset.key === physicalBlockKey(dimension, asset.position) && permitted.get(asset.key, community, citizenId, citizenId))
     .map((asset) => ({ kind: "shore", origin: asset.position, stand: asset.position, citizenId, seenAt: new Date().toISOString() }));
 }
+
+/** Ore sites identify individual authorized blocks rather than granting a search area. */
+export function scopedMiningSites(store: CivilizationStore, citizenId: string, rawDimension: string | undefined): DiscoveredSite[] {
+  const community = store.getCommunityDirectory().communityOf(citizenId);
+  if (!community || !rawDimension) return [];
+  const dimension = rawDimension.replace(/^minecraft:/, "");
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  const permitted = store.db.prepare(`SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.kind='ore' AND
+    ((a.community_id=? AND a.owner_id=?) OR EXISTS (SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?))`);
+  return physical.accessibleAssets().filter((asset) => asset.kind === "ore" && asset.key === physicalBlockKey(dimension, asset.position) && permitted.get(asset.key, community, citizenId, citizenId))
+    .map((asset) => ({ kind: "ore", origin: asset.position, citizenId, seenAt: new Date().toISOString() }));
+}

@@ -97,6 +97,7 @@ export type MiningRequest = {
   permittedStorage?: Vec3;
   biome?: string;
   returnHome?: Vec3;
+  allowToolCreation?: boolean;
 };
 
 export type MiningDecision =
@@ -331,6 +332,7 @@ export function evaluateMiningRequest(input: {
   const held = bestHeldPickaxe(input.inventory, profile, input.canHarvest);
   let obtainTool: string | undefined;
   if (!held) {
+    if (input.request.allowToolCreation === false) return { ok: false, code: "MISSING_TOOL", error: `Need a ${profile.requiredPickaxeTier} pickaxe or better to harvest ${profile.displayName}` };
     if (profile.requiredPickaxeTier === "wooden") obtainTool = recommendedPickaxeItem("wooden");
     else if (profile.requiredPickaxeTier === "stone" && input.inventory.some((item) => item.name === "cobblestone" && item.count >= 3)) {
       obtainTool = recommendedPickaxeItem("stone");
@@ -599,6 +601,8 @@ export async function mineKnownOre(
     const current = ctx.bot.blockAt(new Vec3Class(target.position.x, target.position.y, target.position.z));
     if (!current || current.name !== block.name) continue;
     await lookAtPosition(ctx, target.position);
+    if (ctx.signal?.aborted) return cancelledThisCitizen({ durationMs: Date.now() - started, inventory: snapshotInventory(ctx).counts, extra: { mined, hiddenIgnored }, error: "Mining task cancelled before dig" });
+    if (ctx.skipBlock?.(target.position)) return fail("ACCESS_DENIED", "Ore access is no longer authorized", Date.now() - started, false);
     try {
       if ((await digUnlessAborted(ctx, current)) === "aborted") {
         return cancelledThisCitizen({
