@@ -1,28 +1,50 @@
 import { z } from "zod";
+import { GOALS, type Goal } from "./goals.js";
+import { normalizeDecisionInput } from "./normalize.js";
 
-export const GOALS = [
-  "gather_food",
-  "gather_wood",
-  "mine_stone",
-  "craft_tools",
-  "build_shelter",
-  "help_citizen",
-  "deposit",
-  "rest",
-  "explore",
-  "defend",
-] as const;
+export { GOALS, type Goal };
 
-export type Goal = (typeof GOALS)[number];
+const spokenMessage = z.string().trim().min(1).max(200);
+
+/**
+ * SEC-001: what a citizen may choose to say. Only content and a target NAME are model-supplied. The sender, the
+ * community and the source event id are resolved by the runtime; any such field a model adds is stripped here.
+ */
+export const CommunicationIntentSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("say"), message: spokenMessage, toCitizen: z.string().min(1).max(64).optional() }),
+  z.object({ kind: z.literal("announce_to_community"), message: spokenMessage }),
+  z.object({
+    kind: z.literal("share_bulletin_line"),
+    bulletinLine: z.number().int().min(1).max(64),
+    toCitizen: z.string().min(1).max(64),
+    message: spokenMessage,
+  }),
+]);
+
+export type CommunicationIntent = z.infer<typeof CommunicationIntentSchema>;
 
 export const DecisionSchema = z.object({
   goal: z.enum(GOALS),
-  priority: z.coerce.number().min(0).max(1),
+  priority: z.number().min(0).max(1),
   reason: z.string().min(1).max(280),
   targetCitizenId: z.string().optional(),
+  /** Optional and voluntary. A malformed intent is dropped; it never invalidates the goal decision. */
+  communication: CommunicationIntentSchema.optional().catch(undefined),
 });
 
 export type HighLevelDecision = z.infer<typeof DecisionSchema>;
+
+export const CognitionDecisionSchema = z.object({
+  goal: z.enum(GOALS),
+  priority: z.number().min(0).max(1),
+  reason: z.string().min(1).max(280),
+  targetCitizenId: z.string().min(1).optional(),
+  targetProjectId: z.string().min(1).optional(),
+  targetResource: z.string().min(1).optional(),
+  uncertainty: z.number().min(0).max(1).optional(),
+});
+
+export type CognitionDecision = z.infer<typeof CognitionDecisionSchema>;
 
 export type CognitionPrompt = {
   citizenName: string;
@@ -33,6 +55,15 @@ export type CognitionPrompt = {
   settlementNeeds: string[];
   memories: string[];
   nearbyCitizens: string[];
+  gameFacts?: string[];
+  /** Neutral personality tendency text (optional; never imperative commands). */
+  personalityContext?: string;
+  /** Perspective-authorized public bulletin text (optional). */
+  bulletin?: string;
+  /** Shared demo survival objective when three-citizen profile is active. */
+  sharedObjective?: string;
+  /** SEC-001: neutral description of the optional communication field (community mode only). */
+  communicationGuide?: string;
 };
 
 export type CognitionProvider = {
@@ -40,34 +71,38 @@ export type CognitionProvider = {
   decide(prompt: CognitionPrompt, timeoutMs?: number): Promise<HighLevelDecision>;
 };
 
-const GOAL_SET = new Set<string>(GOALS);
-
-export function normalizeGoal(raw: unknown): Goal | undefined {
-  if (typeof raw !== "string") return undefined;
-  const key = raw.trim().toLowerCase().replaceAll(/[\s-]+/g, "_");
-  if (GOAL_SET.has(key)) return key as Goal;
-  return undefined;
-}
-
-export function normalizeDecisionInput(input: unknown): unknown {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
-  const source = input as Record<string, unknown>;
-  const next: Record<string, unknown> = { ...source };
-  const goal = normalizeGoal(source.goal);
-  if (goal) next.goal = goal;
-  if (typeof source.priority === "string") {
-    const trimmed = source.priority.trim();
-    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-      next.priority = Number(trimmed);
-    }
-  } else if (typeof source.priority === "number" && !Number.isFinite(source.priority)) {
-    delete next.priority;
-  }
-  return next;
-}
-
 export function validateDecision(input: unknown): HighLevelDecision {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const priority = (input as Record<string, unknown>).priority;
+    if (typeof priority === "string" && !/^-?\d+(\.\d+)?$/.test(priority.trim())) {
+      return DecisionSchema.parse(input);
+    }
+  }
   return DecisionSchema.parse(normalizeDecisionInput(input));
+}
+
+/**
+ * For model output on its way to logs. A schema error quotes the rejected value, and a model can put anything there,
+ * including text from its private prompt. Other validation errors name only allowlisted fields.
+ */
+export function validateDecisionForLogging(input: unknown): HighLevelDecision {
+  try {
+    return validateDecision(input);
+  } catch (error) {
+    if (error instanceof z.ZodError) throw new Error("model output failed decision validation");
+    throw error;
+  }
+}
+
+export function validateCognitionDecision(input: unknown): CognitionDecision {
+  const parsed = CognitionDecisionSchema.parse(normalizeDecisionInput(input));
+  if (
+    (parsed.goal === "socialize" || parsed.goal === "assist_citizen" || parsed.goal === "help_citizen") &&
+    !parsed.targetCitizenId
+  ) {
+    throw new Error("Social goals require targetCitizenId");
+  }
+  return parsed;
 }
 
 export function extractJson(text: string): unknown {
@@ -76,5 +111,12 @@ export function extractJson(text: string): unknown {
   if (start < 0 || end < 0) {
     throw new Error("No JSON object in model output");
   }
-  return JSON.parse(text.slice(start, end + 1)) as unknown;
+  const raw = text.slice(start, end + 1);
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error("Garbage JSON in model output");
+  }
 }
+
+export { normalizeDecisionInput, normalizeGoal } from "./normalize.js";

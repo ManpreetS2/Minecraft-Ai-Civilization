@@ -30,6 +30,12 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
   rest: { task: "rest", action: "deferCapability", deferred: true },
   explore: { task: "explore", action: "wander" },
   defend: { task: "defend", action: "attack", occupation: "guard" },
+  contribute_to_project: { task: "contribute_to_project", action: "deferCapability", deferred: true },
+  assist_citizen: { task: "assist_citizen", action: "deferCapability", deferred: true },
+  use_storage: { task: "use_storage", action: "deferCapability", deferred: true },
+  seek_safety: { task: "seek_safety", action: "deferCapability", deferred: true },
+  socialize: { task: "socialize", action: "deferCapability", deferred: true },
+  reconsider: { task: "reconsider", action: "deferCapability", deferred: true },
 };
 
 /** Goals that must not report success until a real verified capability exists. */
