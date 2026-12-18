@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,8 +30,13 @@ const h4 = {
 };
 const work = { x: -1082.5, y: 68, z: 799.5 };
 
+const tempStores: Array<{ dir: string; store?: CivilizationStore }> = [];
+
 function tempStore(): CivilizationStore {
-  return new CivilizationStore(join(mkdtempSync(join(tmpdir(), "civ-curfew-")), "homes.sqlite"));
+  const entry: { dir: string; store?: CivilizationStore } = { dir: mkdtempSync(join(tmpdir(), "civ-curfew-")) };
+  tempStores.push(entry);
+  entry.store = new CivilizationStore(join(entry.dir, "homes.sqlite"));
+  return entry.store;
 }
 
 function stubNav(bot: SkillContext["bot"], options: { failCode?: "PATH_BLOCKED" | "HAZARD_BLOCKED" } = {}): {
@@ -185,6 +190,10 @@ function fakeClock(bot: { time: { timeOfDay: number } }): {
 describe("executeSleepAtHome claimed-home bedtime", () => {
   afterEach(() => {
     setNavigationBackend(createNavigationBackend("pathfinder"));
+    for (const { dir, store } of tempStores.splice(0)) {
+      store?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses direct sleep for an unbound legacy home in community mode", async () => {

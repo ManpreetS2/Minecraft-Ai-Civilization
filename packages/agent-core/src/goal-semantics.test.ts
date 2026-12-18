@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus, type BodyObservation, type SettlementState } from "@civ/shared";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executePlan } from "./executor.js";
@@ -13,6 +13,21 @@ import {
 import { planCitizen } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 import type { SkillContext } from "@civ/skills";
+
+const tempStores: Array<{ dir: string; store?: CivilizationStore }> = [];
+function tempStore(): CivilizationStore {
+  const entry: { dir: string; store?: CivilizationStore } = { dir: mkdtempSync(join(tmpdir(), "civ-goal-")) };
+  tempStores.push(entry);
+  entry.store = new CivilizationStore(join(entry.dir, "t.sqlite"));
+  return entry.store;
+}
+
+afterEach(() => {
+  for (const { dir, store } of tempStores.splice(0)) {
+    store?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const settlement = (): SettlementState => ({
   id: "settlement_first",
@@ -94,8 +109,7 @@ describe("goal semantic honesty", () => {
   });
 
   it("executePlan fails closed for help_citizen (no observe success)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "civ-goal-"));
-    const store = new CivilizationStore(join(dir, "t.sqlite"));
+    const store = tempStore();
     const events = new EventBus();
     const planned = planCitizen({
       citizenId: "citizen_atlas",
@@ -119,8 +133,7 @@ describe("goal semantic honesty", () => {
   });
 
   it("executePlan fails closed for rest (observing is not rest)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "civ-goal-"));
-    const store = new CivilizationStore(join(dir, "t.sqlite"));
+    const store = tempStore();
     const events = new EventBus();
     const planned = planCitizen({
       citizenId: "citizen_atlas",
