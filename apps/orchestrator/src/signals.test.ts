@@ -1,12 +1,14 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  EXIT_ABANDONED,
   EXIT_FAILURE,
   EXIT_FORCED,
   EXIT_OK,
   SHUTDOWN_SIGNALS,
   installShutdownHandlers,
   type ProcessLike,
+  type StopResult,
 } from "./signals.js";
 
 class FakeProcess extends EventEmitter implements ProcessLike {
@@ -17,7 +19,7 @@ class FakeProcess extends EventEmitter implements ProcessLike {
 }
 
 function setup(
-  stop: () => Promise<void>,
+  stop: () => Promise<StopResult | void>,
   extra: { forceGraceMs?: number; stopTimeoutMs?: number } = {},
 ) {
   const proc = new FakeProcess();
@@ -123,6 +125,37 @@ describe("installShutdownHandlers", () => {
     const { proc, handle } = setup(async () => undefined);
     await handle.shutdown("test", 7);
     expect(proc.exits).toEqual([7]);
+  });
+
+  it("exits with the abandoned code when stop reports abandoned work", async () => {
+    const { proc } = setup(async () => ({ abandoned: true }));
+    proc.emit("SIGINT");
+    await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_ABANDONED]));
+  });
+
+  it("exits 0 when stop reports a clean drain", async () => {
+    const { proc } = setup(async () => ({ abandoned: false }));
+    proc.emit("SIGTERM");
+    await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_OK]));
+  });
+
+  it("a signal during startup stops once while start is still in flight", async () => {
+    const order: string[] = [];
+    let finishStart!: () => void;
+    const start = new Promise<void>((r) => (finishStart = r));
+    const stop = vi.fn(async () => {
+      order.push("stop");
+    });
+    const proc = new FakeProcess();
+    installShutdownHandlers({ proc, stop, log: vi.fn() }); // installed before start
+    const starting = start.then(() => order.push("started"));
+    proc.emit("SIGHUP"); // console closed while citizens are still connecting
+    proc.emit("SIGINT");
+    await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_OK]));
+    finishStart();
+    await starting;
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["stop", "started"]);
   });
 
   it("dispose removes all listeners", () => {

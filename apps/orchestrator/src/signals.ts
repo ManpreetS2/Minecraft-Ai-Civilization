@@ -12,6 +12,12 @@ export const EXIT_OK = 0;
 export const EXIT_FAILURE = 1;
 /** Conventional 128 + SIGINT, used when a repeated signal or timeout forces the exit. */
 export const EXIT_FORCED = 130;
+/** stop() finished but reported abandoned in-flight work (e.g. drain timeout). */
+export const EXIT_ABANDONED = 3;
+
+export interface StopResult {
+  abandoned?: boolean;
+}
 
 export interface ProcessLike {
   on(event: string, listener: (...args: unknown[]) => void): unknown;
@@ -22,7 +28,7 @@ export interface ProcessLike {
 export interface ShutdownOptions {
   proc: ProcessLike;
   /** Releases resources (must close the DB). May reject. */
-  stop: () => Promise<void>;
+  stop: () => Promise<StopResult | void>;
   log?: (message: string) => void;
   /** After a repeated signal, how long a stuck stop() gets before the exit is forced. */
   forceGraceMs?: number;
@@ -66,7 +72,8 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
     shutdownPromise = (async () => {
       let code = exitCode;
       try {
-        await stop();
+        const result = await stop();
+        if (result?.abandoned && code === EXIT_OK) code = EXIT_ABANDONED;
       } catch (error) {
         console.error("Shutdown failed:", error);
         code = EXIT_FAILURE;
@@ -75,6 +82,13 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
       }
     })();
     return shutdownPromise;
+  };
+
+  const trigger = (reason: string, code?: number): void => {
+    shutdown(reason, code).catch((error: unknown) => {
+      console.error("Shutdown handler failed:", error);
+      exitOnce(EXIT_FAILURE);
+    });
   };
 
   const onSignal = (signal: string): void => {
@@ -87,7 +101,7 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
       }
       return;
     }
-    void shutdown(signal);
+    trigger(signal);
   };
 
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -103,15 +117,15 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
   for (const signal of SHUTDOWN_SIGNALS) listen(signal, () => onSignal(signal));
   listen("uncaughtException", (error) => {
     console.error("Uncaught exception:", error);
-    void shutdown("uncaughtException", EXIT_FAILURE);
+    trigger("uncaughtException", EXIT_FAILURE);
   });
   listen("unhandledRejection", (reason) => {
     console.error("Unhandled rejection:", reason);
-    void shutdown("unhandledRejection", EXIT_FAILURE);
+    trigger("unhandledRejection", EXIT_FAILURE);
   });
   // Event loop drained without an explicit exit: still close the DB.
   listen("beforeExit", () => {
-    void shutdown("beforeExit");
+    trigger("beforeExit");
   });
 
   return {
