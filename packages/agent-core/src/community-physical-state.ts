@@ -306,6 +306,13 @@ export class CitizenPhysicalState {
   registerAsset(kind: PhysicalAssetKind, dimension: string, position: Vec3): boolean {
     const key = physicalBlockKey(dimension, position);
     return this.transaction(() => {
+      if (dimension.replace(/^minecraft:/, "") === "overworld" && (kind === "bed" || kind === "chest")) {
+        const homeOwner = kind === "bed" ? this.store.bedClaimOwner(position) : this.store.personalChestOwner(position);
+        if (homeOwner) {
+          const binding = this.store.db.prepare("SELECT community_id FROM community_home_bindings WHERE citizen_id=?").get(homeOwner) as { community_id: string } | undefined;
+          if (homeOwner !== this.citizenId || binding?.community_id !== this.communityId) return false;
+        }
+      }
       const result = this.store.db
         .prepare("INSERT OR IGNORE INTO physical_assets VALUES (?,?,?,?,?)")
         .run(key, kind, this.communityId, this.citizenId, JSON.stringify(position));

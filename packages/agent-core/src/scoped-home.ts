@@ -1,8 +1,8 @@
 import { fail, type ActionResult, type BodyObservation, type Vec3 } from "@civ/shared";
 import { catalogHomeById, evaluateClaimHomeAction, WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
-import { communityPhysicalState } from "./community-physical-state.js";
-import type { CitizenHome } from "./homes.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import type { CivilizationStore } from "./store.js";
+export { scopedHome } from "./scoped-home-binding.js";
 
 /** Candidate knowledge comes only from this citizen's observation; claim execution verifies furnishings. */
 export function observedHomeCandidates(observation: BodyObservation) {
@@ -16,19 +16,6 @@ export function observedHomeCandidates(observation: BodyObservation) {
   });
 }
 
-/** Legacy home rows are not evidence of a community-scoped claim. */
-export function scopedHome(store: CivilizationStore, citizenId: string | undefined, dimension: string | undefined): CitizenHome | undefined {
-  if (!citizenId || !dimension || !store.isOpen()) return undefined;
-  const community = store.getCommunityDirectory().communityOf(citizenId);
-  if (!community) return undefined;
-  communityPhysicalState(store);
-  const binding = store.db.prepare("SELECT home_id FROM community_home_bindings WHERE citizen_id=? AND community_id=? AND membership_revision=?")
-    .get(citizenId, community, store.membershipRevision(citizenId)) as { home_id: string } | undefined;
-  const home = store.getCitizenHome(citizenId);
-  if (!home || home.status !== "active" || home.homeId !== binding?.home_id || home.dimension.replace(/^minecraft:/, "") !== dimension.replace(/^minecraft:/, "")) return undefined;
-  return home;
-}
-
 /** Claim and scope the catalog home in the same transaction. */
 export function claimScopedHome(store: CivilizationStore, citizenId: string | undefined, dimension: string | undefined, homeId: string | undefined, position: Vec3 | undefined): ActionResult {
   const community = citizenId && store.getCommunityDirectory().communityOf(citizenId);
@@ -36,9 +23,15 @@ export function claimScopedHome(store: CivilizationStore, citizenId: string | un
     return fail("ACCESS_DENIED", "An authenticated community member in the home dimension is required", 0, false);
   }
   if (!homeId || !catalogHomeById(homeId)) return fail("INVALID_ARGUMENT", "A known home must be selected", 0, false);
-  communityPhysicalState(store);
+  communityPhysicalState(store).forCitizen(citizenId);
   const revision = store.membershipRevision(citizenId);
   return store.db.transaction(() => {
+    const catalog = catalogHomeById(homeId)!;
+    for (const [kind, cell] of [["bed", catalog.bed], ["chest", catalog.personalChest]] as const) {
+      const key = physicalBlockKey("overworld", cell);
+      const registered = store.db.prepare("SELECT kind,owner_id,community_id FROM physical_assets WHERE resource_key=?").get(key) as { kind: string; owner_id: string; community_id: string } | undefined;
+      if (registered && (registered.kind !== kind || registered.owner_id !== citizenId || registered.community_id !== community)) return fail("CLAIM_CONFLICT", "That home is unavailable", 0, false);
+    }
     const result = evaluateClaimHomeAction({ store, citizenId, homeId, position });
     // A competing claim must not disclose its owner or private home information.
     if (!result.success) return result.code === "CLAIM_CONFLICT" ? fail("CLAIM_CONFLICT", "That home is unavailable", 0, false) : result;

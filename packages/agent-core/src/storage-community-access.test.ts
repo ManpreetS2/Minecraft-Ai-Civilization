@@ -49,6 +49,7 @@ describe("community chest use requires actor and explicit scoped authorization",
     expect(JSON.stringify(refusal)).not.toContain("citizen_atlas");
     expect(JSON.stringify(assertMayUseChest(s, "citizen_theo", chest, "personal"))).not.toContain("citizen_atlas");
     expect(assertChestAccess(s, "citizen_atlas", chest, "personal").success).toBe(true);
+    expect(assertMayUseChest(s, "citizen_atlas", chest, "personal").success).toBe(false);
     s.leaveHome("citizen_atlas");
     expect(assertChestAccess(s, "citizen_atlas", chest, "personal").success).toBe(false);
   });
