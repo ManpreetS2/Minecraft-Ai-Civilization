@@ -3,6 +3,7 @@ import { AgentManager } from "@civ/agent-core";
 import { loadConfig } from "@civ/shared";
 import { startDashboardServer } from "./http-server.js";
 import { ensurePaper } from "./paper.js";
+import { installShutdownHandlers } from "./signals.js";
 
 async function main(): Promise<void> {
   loadEnv();
@@ -30,13 +31,7 @@ async function main(): Promise<void> {
   console.log("Human observer: join 127.0.0.1:25565 then /gamemode spectator");
   console.log("");
 
-  const shutdown = async () => {
-    console.log("Stopping simulation...");
-    await manager.stop();
-    process.exit(0);
-  };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  installShutdownHandlers({ proc: process, stop: () => manager.stop() });
 }
 
 void main().catch((error: unknown) => {
