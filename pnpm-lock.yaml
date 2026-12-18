@@ -125,6 +125,18 @@ importers:
         specifier: ^0.1.10
         version: 0.1.10
 
+  packages/psychology:
+    dependencies:
+      '@civ/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@civ/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+
   packages/session-isolation: {}
 
   packages/shared:
