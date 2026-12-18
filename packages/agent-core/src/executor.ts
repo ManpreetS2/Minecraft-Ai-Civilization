@@ -40,6 +40,8 @@ import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
+import { catalogHomeById } from "./available-homes.js";
+import { claimScopedHome } from "./scoped-home.js";
 
 export type FoodGatherSuccess = {
   acquired: true;
@@ -173,6 +175,25 @@ export async function executePlan(
     case "observeNearby":
       result = await observeNearby(ctx);
       break;
+    case "claimHome": {
+      if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId)) {
+        result = fail("ACCESS_DENIED", "Home claims require authenticated community membership", 0, false);
+        break;
+      }
+      const home = catalogHomeById(plan.item);
+      if (!store.hasCommunities() || !home) {
+        result = fail("INVALID_ARGUMENT", "A community and known home must be selected", 0, false);
+        break;
+      }
+      const bed = ctx.bot.blockAt(new Vec3Class(home.bed.x, home.bed.y, home.bed.z));
+      const chest = ctx.bot.blockAt(new Vec3Class(home.personalChest.x, home.personalChest.y, home.personalChest.z));
+      if (!bed?.name.endsWith("_bed") || chest?.name !== "chest") {
+        result = fail("HOME_MISSING", "The selected home's bed and chest must be observed before claiming it", 0, true);
+        break;
+      }
+      result = claimScopedHome(store, ctx.citizenId, ctx.bot.game?.dimension, plan.item, ctx.body.position());
+      break;
+    }
     case "wander":
       result = await wander(ctx, 28);
       break;
