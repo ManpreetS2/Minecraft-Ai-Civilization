@@ -68,6 +68,9 @@ importers:
       '@civ/minecraft-adapter':
         specifier: workspace:*
         version: link:../minecraft-adapter
+      '@civ/minecraft-knowledge':
+        specifier: workspace:*
+        version: link:../minecraft-knowledge
       '@civ/shared':
         specifier: workspace:*
         version: link:../shared
@@ -83,6 +86,9 @@ importers:
       vec3:
         specifier: ^0.1.10
         version: 0.1.10
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
       '@types/better-sqlite3':
         specifier: ^7.6.13
