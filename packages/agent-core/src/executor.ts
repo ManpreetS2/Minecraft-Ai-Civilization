@@ -28,6 +28,10 @@ import { materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint
 import { deferredCapabilityResult } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
+import { knownChest } from "./workstations.js";
+import { assertMayUseChest } from "./property-safety.js";
+import { cellClaimKey } from "./claims.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 
 export type FoodGatherSuccess = {
@@ -86,6 +90,7 @@ export async function executePlan(
   plan: PlannedTask,
   store: CivilizationStore,
   events: EventBus,
+  runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
   events.emit(
     createEvent(
@@ -109,9 +114,33 @@ export async function executePlan(
     case "attack":
       result = await attack(ctx);
       break;
-    case "depositItems":
-      result = await depositItems(ctx);
+    case "depositItems": {
+      if (!store.hasCommunities()) {
+        result = await depositItems(ctx);
+        break;
+      }
+      const chest = knownChest(ctx, store);
+      if (!chest) {
+        result = fail("CONTAINER_NOT_FOUND", "No authorized community chest is available", 0, true);
+        break;
+      }
+      const access = assertMayUseChest(store, ctx.citizenId, chest, "communal", ctx.bot.game?.dimension);
+      if (!access.success) {
+        result = access;
+        break;
+      }
+      const key = cellClaimKey(chest.x, chest.y, chest.z);
+      if (!ctx.citizenId || !runtime.claims.tryClaim("container", key, ctx.citizenId, 30_000)) {
+        result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
+        break;
+      }
+      try {
+        result = await depositItems(ctx, undefined, chest);
+      } finally {
+        runtime.claims.release("container", key, ctx.citizenId);
+      }
       break;
+    }
     case "observeNearby":
       result = await observeNearby(ctx);
       break;
