@@ -10,7 +10,9 @@ export function observedHomeCandidates(observation: BodyObservation) {
   if (!position || observation.dimension?.replace(/^minecraft:/, "") !== "overworld") return [];
   return WORLD_LAB_CLAIMABLE_HOMES.filter((home) => {
     if (Math.hypot(position.x - home.origin.x, position.y - home.origin.y, position.z - home.origin.z) > 96) return false;
-    return observation.nearbyStructures?.some((site) => site.id === home.id && (site.quality === "usable" || site.quality === "safe")) ?? false;
+    const structure = observation.nearbyStructures?.some((site) => site.id === home.id && (site.quality === "usable" || site.quality === "safe")) ?? false;
+    const matches = (cell: Vec3, nameMatches: (name: string) => boolean) => observation.nearbyHousingBlocks?.some((block) => nameMatches(block.name) && Math.floor(block.position.x) === cell.x && Math.floor(block.position.y) === cell.y && Math.floor(block.position.z) === cell.z) ?? false;
+    return structure || (matches(home.bed, (name) => name.endsWith("_bed")) && matches(home.personalChest, (name) => name === "chest"));
   });
 }
 

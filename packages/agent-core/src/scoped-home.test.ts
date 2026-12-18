@@ -32,6 +32,9 @@ describe("community-scoped home claims", () => {
     expect(observedHomeCandidates({ ...observation, dimension: "minecraft:the_nether" })).toEqual([]);
     expect(observedHomeCandidates({ ...observation, position: { x: 0, y: 64, z: 0 } })).toEqual([]);
     expect(observedHomeCandidates({ ...observation, nearbyStructures: [] })).toEqual([]);
+    const furniture = [{ name: "red_bed", position: home.bed }, { name: "chest", position: home.personalChest }];
+    expect(observedHomeCandidates({ ...observation, nearbyStructures: [], nearbyHousingBlocks: furniture }).map((candidate) => candidate.id)).toContain(home.id);
+    expect(observedHomeCandidates({ ...observation, nearbyStructures: [], nearbyHousingBlocks: furniture.slice(0, 1) })).toEqual([]);
   });
   it("binds the claim to the member and revision and refuses a rival without disclosing the owner", async () => {
     const store = new CivilizationStore(":memory:");
