@@ -189,6 +189,26 @@ describe("community physical state: supporting boundary, not live executor accep
     ]);
   });
 
+  it("keeps ownership scoped to its community after a move while preserving explicit grants", () => {
+    const { s, physical, a } = setup();
+    const key = physicalBlockKey("overworld", pos);
+    expect(a.registerAsset("crafting_table", "overworld", pos)).toBe(true);
+    expect(a.grantAsset(key, "citizen_theo")).toBe(true);
+    s.removeCommunityMember("north", "citizen_atlas", audit);
+    s.addCommunityMember("south", "citizen_atlas", audit);
+    const moved = physical.forCitizen("citizen_atlas");
+    expect(moved.accessibleAssets()).toEqual([]);
+    expect(moved.abandonAsset(key)).toBe(false);
+    expect(moved.revokeAsset(key, "citizen_theo")).toBe(false);
+    expect(physical.forCitizen("citizen_theo").accessibleAssets()).toMatchObject([{ key, ownerId: "citizen_atlas" }]);
+    s.removeCommunityMember("south", "citizen_atlas", audit);
+    s.addCommunityMember("north", "citizen_atlas", audit);
+    const returned = physical.forCitizen("citizen_atlas");
+    expect(returned.accessibleAssets()).toMatchObject([{ key }]);
+    expect(returned.revokeAsset(key, "citizen_theo")).toBe(true);
+    expect(physical.forCitizen("citizen_theo").accessibleAssets()).toEqual([]);
+  });
+
   it("cannot double-assign a bed or take an already owned workstation", () => {
     const { a, b, teammate } = setup();
     expect(a.registerAsset("bed", "overworld", pos)).toBe(true);
