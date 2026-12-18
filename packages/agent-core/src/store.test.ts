@@ -81,4 +81,56 @@ describe("CivilizationStore", () => {
     expect(restored.markDeceased("citizen_ava")).toBe(false);
     restored.close();
   });
+
+  it("persists settlement project, workstations, and storage contents", () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-"));
+    const path = join(dir, "project.sqlite");
+    const store = new CivilizationStore(path);
+    const settlement = store.getSettlement();
+    settlement.projectJson = JSON.stringify({ id: "project_starter_shelter", status: "BUILDING" });
+    settlement.workstations = { craftingTables: [{ x: 1, y: 64, z: 1 }], chests: [{ x: 2, y: 64, z: 2 }], furnaces: [] };
+    settlement.storageContents = { oak_log: 4 };
+    store.saveSettlement(settlement);
+    store.close();
+    const restored = new CivilizationStore(path);
+    const again = restored.getSettlement();
+    expect(again.projectJson).toContain("BUILDING");
+    expect(again.workstations?.craftingTables[0]).toEqual({ x: 1, y: 64, z: 1 });
+    expect(again.storageContents).toEqual({ oak_log: 4 });
+    restored.close();
+  });
+
+  it("persists run metadata and directives", () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-"));
+    const path = join(dir, "meta.sqlite");
+    const store = new CivilizationStore(path);
+    store.setMeta("runId", "run-abc");
+    expect(store.getMeta("runId")).toBe("run-abc");
+    store.saveDirective({
+      id: "d1",
+      targetIds: ["citizen_atlas"],
+      mode: "DIRECTIVE",
+      rawText: "Atlas get some wood",
+      parsedIntent: "gather_wood",
+      status: "ACTIVE",
+      createdAt: new Date().toISOString(),
+      outcomes: { citizen_atlas: "ACTIVE" },
+    });
+    expect(store.listDirectives()[0]?.parsedIntent).toBe("gather_wood");
+    store.close();
+  });
+
+  it("safeWrite and safeRead refuse work after close without throwing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-"));
+    const path = join(dir, "safe.sqlite");
+    const store = new CivilizationStore(path);
+    expect(store.isOpen()).toBe(true);
+    expect(store.safeWrite("meta", () => store.setMeta("k", "v"))).toEqual({ ok: true });
+    expect(store.safeRead("meta", () => store.getMeta("k"))).toEqual({ ok: true, value: "v" });
+    store.close();
+    expect(store.isOpen()).toBe(false);
+    expect(store.safeWrite("late", () => store.setMeta("k", "nope"))).toEqual({ ok: false, reason: "closed" });
+    expect(store.safeRead("late", () => store.getMeta("k"))).toEqual({ ok: false, reason: "closed" });
+    store.close();
+  });
 });
