@@ -29,6 +29,7 @@ import { COMMUNICATION_GUIDE, performCommunicationIntent, scopeSettlementForCiti
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
+import { scopedFarmSites } from "./scoped-farm.js";
 
 export type CitizenCognitionRouter = {
   providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
@@ -642,6 +643,7 @@ export class AgentManager {
         return home ? { homeId: home.homeId, bed: home.bed, status: home.status, origin: home.origin, entrance: home.entrance, personalChest: home.personalChest } : undefined;
       })(),
       availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
+      knownSites: scoped ? scopedFarmSites(this.store, citizen.record.id, observation.dimension) : undefined,
     });
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
@@ -654,7 +656,7 @@ export class AgentManager {
 
     // Only actions with a scoped executor may use community state.
     const scopedHomeUse = ["returnHome", "waitInsideHome", "sleep"].includes(plan.action) && Boolean(scoped && scopedHome(this.store, citizen.record.id, observation.dimension));
-    if (scoped && !scopedHomeUse && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "obtainItem", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
+    if (scoped && !scopedHomeUse && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "obtainItem", "workFarmPlot", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
       citizen.record.currentAction = undefined;
       citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
       this.persistCitizen(citizen.record);

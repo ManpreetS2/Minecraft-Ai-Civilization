@@ -22,7 +22,9 @@ import {
   observeNearby,
   obtainItem,
   placeBlock,
+  plotCells,
   wander,
+  workFarmPlot,
   withdrawItems,
   type PlacementIntent,
   type SkillContext,
@@ -217,6 +219,11 @@ export async function executePlan(
           ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedCraft(scopedCtx, plan, store, events, plan.item, plan.count ?? 1))
           : await obtainItem(ctx, plan.item, plan.count ?? 1);
       }
+      break;
+    case "workFarmPlot":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedFarm(scopedCtx, plan, store))
+        : plan.target ? await workFarmPlot(ctx, { origin: plan.target, size: 3, maxHarvest: plan.count }) : fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false);
       break;
     case "buildStructure": {
       if (store.hasCommunities() && !ctx.citizenId) {
@@ -476,6 +483,40 @@ async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, 
   } finally {
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relay);
+  }
+}
+
+async function executeScopedFarm(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  const origin = plan.target;
+  if (!ctx.citizenId || !dimension || !origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || (plan.count !== undefined && (!Number.isSafeInteger(plan.count) || plan.count < 1))) {
+    return fail("INVALID_ARGUMENT", "Farm work requires a valid plot, dimension and harvest count", 0, false);
+  }
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const community = store.getCommunityDirectory().communityOf(ctx.citizenId);
+  const cells = plotCells(origin, 3);
+  const canUse = (cell: Vec3) => {
+    if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+    try {
+      const key = physicalBlockKey(dimension, cell);
+      if (!physical.accessibleAssets().some((asset) => asset.kind === "farm" && asset.key === key)) return false;
+      return Boolean(store.db.prepare(`SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.kind='farm' AND
+        ((a.community_id=? AND a.owner_id=?) OR EXISTS (SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?))`)
+        .get(key, community, ctx.citizenId, ctx.citizenId));
+    } catch { return false; }
+  };
+  if (!cells.every(canUse)) return fail("ACCESS_DENIED", "The complete farm plot is not authorized", 0, false);
+  const claimed: Vec3[] = [];
+  try {
+    for (const cell of cells) {
+      if (!physical.claimBlock(dimension, cell, 300_000)) return fail("CLAIM_CONFLICT", "The farm plot is busy", 0, true);
+      claimed.push(cell);
+    }
+    return await workFarmPlot({ ...ctx, authorizeFarmCell: canUse }, { origin, size: 3, maxHarvest: plan.count });
+  } finally {
+    for (const cell of claimed) {
+      try { physical.releaseBlock(dimension, cell); } catch { /* Revoked claims expire and are cleaned on reuse. */ }
+    }
   }
 }
 

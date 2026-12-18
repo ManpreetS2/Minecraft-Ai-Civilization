@@ -1,0 +1,20 @@
+import { plotCells } from "@civ/skills";
+import type { Vec3 } from "@civ/shared";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import type { DiscoveredSite } from "./discovered-sites.js";
+import type { CivilizationStore } from "./store.js";
+
+/** Only explicitly authorized, complete plots become planner knowledge. */
+export function scopedFarmSites(store: CivilizationStore, citizenId: string, rawDimension: string | undefined): DiscoveredSite[] {
+  const community = store.getCommunityDirectory().communityOf(citizenId);
+  if (!community || !rawDimension) return [];
+  const dimension = rawDimension.replace(/^minecraft:/, "");
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  const assets = physical.accessibleAssets().filter((asset) => asset.kind === "farm");
+  const permitted = store.db.prepare(`SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.kind='farm' AND
+    ((a.community_id=? AND a.owner_id=?) OR EXISTS (SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?))`);
+  const cells = assets.filter((asset) => asset.key === physicalBlockKey(dimension, asset.position) && permitted.get(asset.key, community, citizenId, citizenId));
+  const keys = new Set(cells.map((cell) => cell.key));
+  return cells.filter((candidate) => plotCells(candidate.position, 3).every((cell: Vec3) => keys.has(physicalBlockKey(dimension, cell))))
+    .map((candidate) => ({ kind: "farm", origin: candidate.position, citizenId, seenAt: new Date().toISOString() }));
+}
