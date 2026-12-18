@@ -659,6 +659,8 @@ describe("community context across shutdown", () => {
     const audit = { actor: "orchestrator-config" as const, reason: "test setup" };
     store.upsertCommunity("north", "North", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
+    const observe = citizen.body.observe.bind(citizen.body);
+    vi.spyOn(citizen.body, "observe").mockImplementation(() => ({ ...observe(), food: 20, inventory: [{ name: "oak_log", count: 8 }], isNight: true }));
     const getBot = vi.spyOn(citizen.body, "getBot");
     const shared = store.getSettlement();
     await (manager as unknown as TickableManager).tickCitizen(citizen, shared, ["NEED_FOOD"]);

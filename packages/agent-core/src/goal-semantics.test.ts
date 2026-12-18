@@ -157,6 +157,19 @@ describe("goal semantic honesty", () => {
     expect(deferredCapabilityResult("rest").success).toBe(false);
   });
 
+  it("rejects a forged unsupported goal before community physical work", async () => {
+    const store = new CivilizationStore(":memory:");
+    const audit = { actor: "orchestrator-config" as const, reason: "dispatch regression" };
+    store.upsertCommunity("north", "North", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    const before = store.getSettlement();
+    const result = await executePlan(fakeCtx(), { source: "llm", goal: "contribute_to_project", task: "build_structure", action: "buildStructure", reason: "request", priority: 1 }, store, new EventBus());
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("UNSUPPORTED_ACTION");
+    expect(store.getSettlement()).toEqual(before);
+    store.close();
+  });
+
   it("surfaces unknown goals as deferred failures, not observation success", () => {
     const planned = planCitizen({
       citizenId: "citizen_atlas",

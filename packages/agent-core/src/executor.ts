@@ -20,16 +20,19 @@ import {
   flee,
   mineBlock,
   observeNearby,
+  obtainItem,
   placeBlock,
   wander,
   withdrawItems,
+  type PlacementIntent,
   type SkillContext,
 } from "@civ/skills";
 import { materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
-import { deferredCapabilityResult } from "./goal-dispatch.js";
+import { deferredCapabilityResult, enforceModelOriginatedPlan, isAllowlistedExecutorAction } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { knownChest } from "./workstations.js";
+import { knownChest, knownCraftingTable } from "./workstations.js";
+import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import type { SettlementProject } from "./projects.js";
@@ -96,6 +99,7 @@ export async function executePlan(
   events: EventBus,
   runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
+  if (isAllowlistedExecutorAction(plan.action)) plan = enforceModelOriginatedPlan(plan);
   events.emit(
     createEvent(
       "ActionStarted",
@@ -176,7 +180,7 @@ export async function executePlan(
       result = await gatherFood(ctx);
       break;
     case "craftItem":
-      result = await bootstrapTools(ctx);
+      result = store.hasCommunities() ? await executeScopedCraft(ctx, plan, store, events) : await bootstrapTools(ctx);
       break;
     case "buildStructure": {
       if (store.hasCommunities() && !ctx.citizenId) {
@@ -384,6 +388,45 @@ export function finalizeFoodGather(
     attempt.durationMs,
     true,
   );
+}
+
+async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus): Promise<ActionResult> {
+  if (!ctx.citizenId) return fail("ACCESS_DENIED", "Crafting requires an authenticated citizen", 0, false);
+  try { communityPhysicalState(store).forCitizen(ctx.citizenId); }
+  catch { return fail("ACCESS_DENIED", "Crafting requires active community membership", 0, false); }
+  const target = plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx);
+  if (target !== "crafting_table") {
+    let authorized = knownCraftingTable(ctx, store);
+    if (!authorized) {
+      const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+      if (!created.success) return created;
+      authorized = knownCraftingTable(ctx, store);
+    }
+    const nearby = await findBlock(ctx, ["crafting_table"], 24);
+    if (!authorized || !nearby.success || nearby.data.position.x !== authorized.x || nearby.data.position.y !== authorized.y || nearby.data.position.z !== authorized.z) {
+      return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
+    }
+  }
+  const obtained = await obtainItem(ctx, target, 1);
+  if (!obtained.success || target !== "crafting_table") return obtained;
+  if (knownCraftingTable(ctx, store)) return obtained;
+  const dimension = ctx.bot.game?.dimension;
+  if (typeof dimension !== "string" || !dimension.trim()) return fail("ACCESS_DENIED", "Workstation placement requires a known dimension", 0, false);
+  const pos = ctx.body.position();
+  if (!pos) return fail("NOT_CONNECTED", "No position to place workstation", 0, true);
+  const intent: PlacementIntent = { purpose: "temporary_worksite", item: "crafting_table", temporary: true, cleanupPolicy: "pickup_when_idle" };
+  for (const offset of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+    for (const dy of [0, 1]) {
+      const dest = { x: Math.floor(pos.x) + offset.x, y: Math.floor(pos.y) + dy, z: Math.floor(pos.z) + offset.z };
+      const placed = await placeBlock(ctx, "crafting_table", dest, intent);
+      if (!placed.success) continue;
+      const recorded = communityPhysicalState(store).forCitizen(ctx.citizenId).registerAsset("crafting_table", dimension.replace(/^minecraft:/, ""), dest);
+      if (!recorded) return fail("VERIFY_FAILED", "Placed workstation ownership could not be recorded", placed.durationMs, false);
+      events.emit(createEvent("WorkstationCreated", { kind: "crafting_table", position: dest, visibility: { class: "actor_private" } }, ctx.citizenId));
+      return placed;
+    }
+  }
+  return fail("PURPOSELESS_PLACEMENT", "No valid workstation placement context nearby", 0, true);
 }
 
 async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
