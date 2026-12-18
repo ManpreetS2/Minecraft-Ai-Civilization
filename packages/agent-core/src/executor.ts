@@ -1,4 +1,4 @@
-import { executeReturnHome, navigationBackend, type MinecraftBody } from "@civ/minecraft-adapter";
+import { alreadyInsideClaimedHome, cellCenter, executeReturnHome, navigationBackend, type MinecraftBody } from "@civ/minecraft-adapter";
 import {
   createEvent,
   fail,
@@ -7,6 +7,7 @@ import {
   ok,
   type ActionResult,
   type EventBus,
+  type ErrorCode,
   type Vec3,
 } from "@civ/shared";
 import {
@@ -217,6 +218,12 @@ export async function executePlan(
         })
         : await returnToSettlement(ctx, store.getSettlement().origin ?? store.getSettlement().storage);
       break;
+    case "seekSafety":
+      result = await executeScopedSafety(ctx, store);
+      break;
+    case "blocked":
+      result = fail(blockedCode(plan.blocked?.code), plan.reason, 0, false, plan.blocked);
+      break;
     case "wander":
       result = await wander(ctx, 28);
       break;
@@ -347,6 +354,11 @@ export async function executePlan(
   return result;
 }
 
+function blockedCode(code: string | undefined): ErrorCode {
+  const accepted = new Set<ErrorCode>(["HOME_MISSING", "ACCESS_DENIED", "SEARCH_EXHAUSTED", "MISSING_TOOL", "CLAIM_CONFLICT"]);
+  return code && accepted.has(code as ErrorCode) ? code as ErrorCode : "INVALID_ARGUMENT";
+}
+
 async function executeScopedHomeUse(ctx: SkillContext, action: "returnHome" | "waitInsideHome" | "sleep", store: CivilizationStore): Promise<ActionResult> {
   const scoped = store.hasCommunities();
   const initial = scoped ? scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension) : ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
@@ -380,6 +392,19 @@ async function executeScopedHousingTravel(ctx: SkillContext, plan: PlannedTask):
   if (!home) return fail("ACCESS_DENIED", "The selected housing destination is not in the citizen's observations", 0, false);
   const moved = await navigationBackend().navigateNear(ctx.bot, housingTravelTarget(home), 2, { timeoutMs: ctx.timeoutMs ?? 20_000, signal: ctx.signal });
   return travelTowardHousingResult({ home, position: ctx.body.position(), moved });
+}
+
+async function executeScopedSafety(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
+  const home = store.hasCommunities() ? scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension) : ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
+  if (!home || home.status !== "active") return fail("HOME_MISSING", "No authorized shelter is available", 0, true);
+  const arrived = await executeScopedHomeUse(ctx, "returnHome", store);
+  if (!arrived.success) return arrived;
+  if (ctx.signal?.aborted || (store.hasCommunities() && scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)?.homeId !== home.homeId)) return fail("CANCELLED", "Shelter access changed during travel", arrived.durationMs, false);
+  const here = ctx.body.position();
+  const roof = ctx.bot.blockAt(new Vec3Class(Math.floor(home.origin.x), Math.floor(home.origin.y) + 2, Math.floor(home.origin.z)));
+  if (!here || !alreadyInsideClaimedHome(here, cellCenter(home.origin)) || !roof || roof.boundingBox !== "block") return fail("TARGET_UNREACHABLE", "The authorized home does not provide verified cover", arrived.durationMs, true);
+  if (ctx.body.nearbyEntities(8).some((entity) => entity.hostile)) return fail("HOSTILE_NEARBY", "The authorized shelter is not currently safe", arrived.durationMs, true);
+  return ok({ verified: true, quality: "safe", position: here }, arrived.durationMs);
 }
 
 function foodResultMeta(result: ActionResult): { acquired: boolean; foodGained?: number; alreadyHadFood?: boolean } | undefined {

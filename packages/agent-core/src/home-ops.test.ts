@@ -210,6 +210,30 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
     store.close();
   });
 
+  it("reports safety only inside an authorized covered home without hostiles", async () => {
+    const store = tempStore();
+    const audit = { actor: "orchestrator-config" as const, reason: "shelter isolation regression" };
+    const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
+    store.upsertCommunity("north", "North", audit);
+    store.upsertCommunity("south", "South", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    store.addCommunityMember("south", "citizen_theo", audit);
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
+    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    const previousBlockAt = fixture.ctx.bot.blockAt.bind(fixture.ctx.bot);
+    fixture.ctx.bot.blockAt = ((position) => position.y === home.origin.y + 2 ? { name: "oak_planks", boundingBox: "block" } : previousBlockAt(position)) as SkillContext["bot"]["blockAt"];
+    const safety = { goal: "survive", task: "seek_shelter", action: "seekSafety", source: "planner" as const, reason: "night", priority: 1 };
+    expect((await executePlan(fixture.ctx, safety, store, new EventBus())).success).toBe(true);
+    fixture.ctx.body.nearbyEntities = () => [{ hostile: true } as never];
+    const hostile = await executePlan(fixture.ctx, safety, store, new EventBus());
+    expect(hostile.success).toBe(false);
+    if (!hostile.success) expect(hostile.code).toBe("HOSTILE_NEARBY");
+    fixture.ctx.citizenId = "citizen_theo";
+    expect((await executePlan(fixture.ctx, safety, store, new EventBus())).success).toBe(false);
+    store.close();
+  });
+
   it("walks from work, enters the claimed house, and sleeps in that citizen's bed", async () => {
     const store = tempStore();
     claimHome(store, {
