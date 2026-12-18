@@ -44,6 +44,7 @@ import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
+import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { executeSleepAtHome } from "./home-ops.js";
@@ -248,59 +249,15 @@ export async function executePlan(
         : plan.target ? await workFarmPlot(ctx, { origin: plan.target, size: 3, maxHarvest: plan.count }) : fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false);
       break;
     case "buildStructure": {
-      if (store.hasCommunities() && !ctx.citizenId) {
-        result = fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
-        break;
-      }
-      if (plan.source === "llm" && plan.goal === "contribute_to_project" && !store.hasCommunities()) {
-        result = fail("ACCESS_DENIED", "A community project and authenticated membership are required", 0, false);
-        break;
-      }
-      let constructionRuntime = runtime;
-      let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
-      if (store.hasCommunities()) {
-        try {
-          physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
-          const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId!);
-          constructionRuntime = runtime.forCitizen(JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId!)]));
-          const saved = physical.loadConstructionProject();
-          if (plan.source === "llm" && plan.goal === "contribute_to_project") {
-            const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string } : undefined;
-            if (!project || project.type !== "STRUCTURE_BUILD" || project.ownerCitizenId !== ctx.citizenId || !project.site || project.status === "COMPLETED" || project.status === "FAILED") {
-              result = fail("ACCESS_DENIED", "No authorized active community project is assigned to this citizen", 0, false);
-              break;
-            }
-            constructionRuntime.project = project;
-            plan = { ...plan, item: project.blueprintId, target: project.site };
-          } else if (!constructionRuntime.project && saved) {
-            constructionRuntime.project = JSON.parse(saved) as SettlementProject;
-          }
-        } catch {
-          result = fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
-          break;
-        }
-      }
-      result = await executeBuildStructurePlan({
-        ctx, plan, runtime: constructionRuntime,
-        persist: (project) => {
-          if (!store.isOpen()) return { ok: false, reason: "store_closed" };
-          const write = store.safeWrite("saveSettlement:structureProject", () => {
-            if (physical) {
-              physical.saveConstructionProject(JSON.stringify(project));
-              return;
-            }
-            const settlement = store.getSettlement();
-            settlement.projectJson = JSON.stringify(project);
-            if (project.site) settlement.origin = project.site;
-            store.saveSettlement(settlement);
-          });
-          return write.ok ? { ok: true } : { ok: false, reason: write.reason };
-        },
-      });
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, plan, store, runtime))
+        : await executeConstruction(ctx, plan, store, runtime);
       break;
     }
     case "buildShelter":
-      result = await buildShelter(ctx, store);
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, { ...plan, item: BASIC_SHELTER_ID, target: undefined }, store, runtime, true))
+        : await buildShelter(ctx, store);
       break;
     case "mineBlock":
       result = await gatherByTask(ctx, plan.task);
@@ -570,6 +527,50 @@ async function executeScopedFarm(ctx: SkillContext, plan: PlannedTask, store: Ci
       try { physical.releaseBlock(dimension, cell); } catch { /* Revoked claims expire and are cleaned on reuse. */ }
     }
   }
+}
+
+async function executeConstruction(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, runtime: SettlementRuntime, shelter = false): Promise<ActionResult> {
+  if (plan.source === "llm" && plan.goal === "contribute_to_project" && !store.hasCommunities()) return fail("ACCESS_DENIED", "A community project and authenticated membership are required", 0, false);
+  let constructionRuntime = runtime;
+  let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
+  if (store.hasCommunities()) {
+    if (!ctx.citizenId) return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
+    try {
+      physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+      const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId);
+      constructionRuntime = runtime.forCitizen(JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]));
+      const saved = physical.loadConstructionProject();
+      const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string } : undefined;
+      if (shelter && project && project.blueprintId !== BASIC_SHELTER_ID && project.status !== "COMPLETED" && project.status !== "FAILED") return fail("CLAIM_CONFLICT", "An active construction project must be resolved before starting a shelter", 0, false);
+      if (plan.source === "llm" && plan.goal === "contribute_to_project") {
+        if (!project || project.type !== "STRUCTURE_BUILD" || project.ownerCitizenId !== ctx.citizenId || !project.site || project.status === "COMPLETED" || project.status === "FAILED") return fail("ACCESS_DENIED", "No authorized active community project is assigned to this citizen", 0, false);
+        constructionRuntime.project = project;
+        plan = { ...plan, item: project.blueprintId, target: project.site };
+      } else if (!constructionRuntime.project && project) {
+        constructionRuntime.project = project;
+      }
+    } catch {
+      return fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
+    }
+  }
+  return executeBuildStructurePlan({
+    ctx, plan, runtime: constructionRuntime,
+    persist: (project) => {
+      if (ctx.signal?.aborted) return { ok: false, reason: "cancelled" };
+      if (!store.isOpen()) return { ok: false, reason: "store_closed" };
+      const write = store.safeWrite("saveSettlement:structureProject", () => {
+        if (physical) {
+          physical.saveConstructionProject(JSON.stringify(project));
+          return;
+        }
+        const settlement = store.getSettlement();
+        settlement.projectJson = JSON.stringify(project);
+        if (project.site) settlement.origin = project.site;
+        store.saveSettlement(settlement);
+      });
+      return write.ok ? { ok: true } : { ok: false, reason: write.reason };
+    },
+  });
 }
 
 async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus, requestedItem?: string, amount = 1): Promise<ActionResult> {
