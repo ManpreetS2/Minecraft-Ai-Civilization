@@ -155,7 +155,7 @@ export async function executePlan(
         break;
       }
       try {
-        result = await depositItems(ctx, undefined, chest);
+        result = await withMembershipAbort(ctx, store, (scopedCtx) => withScopedContainer(scopedCtx, store, chest, (containerCtx) => depositItems(containerCtx, undefined, chest)));
       } finally {
         runtime.claims.release("container", key, ctx.citizenId);
       }
@@ -178,7 +178,7 @@ export async function executePlan(
         result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
         break;
       }
-      try { result = await withdrawItems(ctx, plan.item, plan.count!, chest); }
+      try { result = await withMembershipAbort(ctx, store, (scopedCtx) => withScopedContainer(scopedCtx, store, chest, (containerCtx) => withdrawItems(containerCtx, plan.item!, plan.count!, chest))); }
       finally { runtime.claims.release("container", key, ctx.citizenId); }
       break;
     }
@@ -502,6 +502,31 @@ async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, 
     const result = await run({ ...ctx, signal: abort.signal });
     if (abort.signal.aborted && result.success) return fail("CANCELLED", "Action cancelled after membership or shutdown change", result.durationMs, false);
     return result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+  }
+}
+
+async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, chest: Vec3, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  if (!ctx.citizenId || !rawDimension) return fail("ACCESS_DENIED", "Container access requires a known identity and dimension", 0, false);
+  const dimension = rawDimension.replace(/^minecraft:/, "");
+  const key = physicalBlockKey(dimension, chest);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
+  const permitted = (position: Vec3) => {
+    if (abort.signal.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, position) !== key || !store.isOpen()) return false;
+    try { return assertMayUseChest(store, ctx.citizenId, position, "communal", rawDimension).success; }
+    catch { return false; }
+  };
+  try {
+    if (!permitted(chest)) return fail("ACCESS_DENIED", "Container access is no longer authorized", 0, false);
+    const result = await run({ ...ctx, signal: abort.signal, authorizeContainer: permitted });
+    return abort.signal.aborted && result.success ? fail("CANCELLED", "Container access changed", result.durationMs, false) : result;
   } finally {
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relay);
