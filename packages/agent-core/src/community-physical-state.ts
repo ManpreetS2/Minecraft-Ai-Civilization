@@ -333,9 +333,9 @@ export class CitizenPhysicalState {
       const rows = this.store.db
         .prepare(
           `SELECT a.* FROM physical_assets a WHERE
-        a.owner_id=? OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
+        (a.owner_id=? AND a.community_id=?) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
         )
-        .all(this.citizenId, this.citizenId) as Array<{
+        .all(this.citizenId, this.communityId, this.citizenId) as Array<{
         resource_key: string;
         kind: PhysicalAssetKind;
         owner_id: string;
@@ -354,13 +354,13 @@ export class CitizenPhysicalState {
   abandonAsset(key: string): boolean {
     return this.transaction(() => {
       const asset = this.store.db
-        .prepare("SELECT kind FROM physical_assets WHERE resource_key=? AND owner_id=?")
-        .get(key, this.citizenId) as { kind: PhysicalAssetKind } | undefined;
+        .prepare("SELECT kind FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?")
+        .get(key, this.citizenId, this.communityId) as { kind: PhysicalAssetKind } | undefined;
       if (!asset) return false;
       this.store.db.prepare("DELETE FROM physical_asset_grants WHERE resource_key=?").run(key);
       this.store.db
-        .prepare("DELETE FROM physical_assets WHERE resource_key=? AND owner_id=?")
-        .run(key, this.citizenId);
+        .prepare("DELETE FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?")
+        .run(key, this.citizenId, this.communityId);
       this.audit(`abandon_asset:${asset.kind}`, key);
       return true;
     });
@@ -371,9 +371,9 @@ export class CitizenPhysicalState {
       const result = this.store.db
         .prepare(
           `DELETE FROM physical_asset_grants WHERE resource_key=? AND citizen_id=?
-        AND EXISTS(SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.owner_id=?)`,
+        AND EXISTS(SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.owner_id=? AND a.community_id=?)`,
         )
-        .run(key, recipientId, key, this.citizenId);
+        .run(key, recipientId, key, this.citizenId, this.communityId);
       if (result.changes) this.audit("revoke_asset", JSON.stringify([key, recipientId]));
       return result.changes === 1;
     });
