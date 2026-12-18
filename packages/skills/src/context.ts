@@ -1,6 +1,7 @@
 import type { Bot } from "mineflayer";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
 import type { EventBus } from "@civ/shared";
+import type { ItemReservationBook } from "./inventory-reservations.js";
 
 export type SkillContext = {
   body: MinecraftBody;
@@ -9,6 +10,8 @@ export type SkillContext = {
   events?: EventBus;
   citizenId?: string;
   timeoutMs?: number;
+  skipBlock?: (position: { x: number; y: number; z: number }) => boolean;
+  reservations?: ItemReservationBook;
 };
 
 export function contextBot(ctx: SkillContext): Bot {
