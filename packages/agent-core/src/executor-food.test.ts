@@ -39,7 +39,7 @@ function fakeCtx(items: InvItem[], entities: Array<{ id: number; name: string }>
 }
 
 describe("truthful food gathering", () => {
-  it("does not credit already-owned food as newly gathered", async () => {
+  it("does not credit already-owned food as newly gathered when nothing new is found", async () => {
     const ctx = fakeCtx([{ name: "bread", count: 2 }]);
     const result = await gatherFood(ctx);
     expect(result.success).toBe(false);
@@ -47,6 +47,17 @@ describe("truthful food gathering", () => {
       expect(result.code).toBe("FOOD_NOT_ACQUIRED");
       expect(result.error).toMatch(/not credited as newly gathered/i);
     }
+  });
+
+  it("still attempts gathering while holding food and credits only the positive delta", async () => {
+    const items: InvItem[] = [{ name: "bread", count: 2 }];
+    const ctx = fakeCtx(items);
+    items.push({ name: "beef", count: 2 });
+    const gained = finalizeFoodGather(ctx, 2, ok({ attacked: true }, 20), "cow");
+    expect(gained.success).toBe(true);
+    if (gained.success) expect(gained.data).toMatchObject({ acquired: true, foodGained: 2, foodCount: 4 });
+    const held = await gatherFood(fakeCtx([{ name: "bread", count: 2 }], [{ id: 7, name: "cow" }]));
+    if (!held.success) expect(held.error).not.toMatch(/no new food source was found/i);
   });
 
   it("returns FOOD_NOT_FOUND when no food sources exist (does not mine logs)", async () => {
