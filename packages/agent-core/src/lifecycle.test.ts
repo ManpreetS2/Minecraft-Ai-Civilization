@@ -666,6 +666,9 @@ describe("community context across shutdown", () => {
     await (manager as unknown as TickableManager).tickCitizen(citizen, shared, ["NEED_FOOD"]);
     expect(getBot).not.toHaveBeenCalled();
     expect(manager.events.getRecent(20).some((event) => event.type === "TaskStarted")).toBe(false);
+    const refusal = manager.events.getRecent(20).find((event) => event.type === "TaskFailed");
+    expect(refusal?.payload.code).toBe("UNSUPPORTED_ACTION");
+    expect(refusal?.payload.error).toMatch(/not available/);
     expect(store.getSettlement()).toEqual(shared);
     await manager.stop();
   });
