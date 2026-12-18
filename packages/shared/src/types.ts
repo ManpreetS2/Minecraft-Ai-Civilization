@@ -62,6 +62,7 @@ export type BodyObservation = {
   players: PlayerInfo[];
   nearby: NearbyEntity[];
   heldItem?: string;
+  nearbyHousingBlocks?: Array<{ name: string; position: { x: number; y: number; z: number } }>;
   nearbyStructures?: Array<{
     id: string;
     structureType: string;

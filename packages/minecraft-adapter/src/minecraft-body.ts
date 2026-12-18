@@ -69,6 +69,7 @@ export class MinecraftBody extends EventEmitter {
   readonly unreachable = new TargetBlacklist();
   private deceased = false;
   private bot: Bot | null = null;
+  private readonly housingObservation = new HousingObservationCache();
   private declaredCommands: ReadonlySet<string> | undefined;
   private shuttingDown = false;
   private reconnectAttempt = 0;
@@ -355,6 +356,7 @@ export class MinecraftBody extends EventEmitter {
       players: this.nearbyPlayers(),
       nearby: this.nearbyEntities(),
       heldItem: bot?.heldItem?.name,
+      nearbyHousingBlocks: this.housingObservation.read(bot),
     };
   }
 
@@ -685,6 +687,36 @@ export class MinecraftBody extends EventEmitter {
       }
     }
     bot.removeAllListeners();
+  }
+}
+
+/** Nearby furnishings are observations only; they do not grant ownership or use. */
+export function observedHousingBlocks(bot: Bot | null): Array<{ name: string; position: Vec3 }> {
+  if (!bot?.entity || typeof bot.findBlocks !== "function") return [];
+  const names = Object.keys(bot.registry?.blocksByName ?? {}).filter((name) => name.endsWith("_bed") || name === "chest");
+  const ids = names.map((name) => bot.registry.blocksByName[name]?.id).filter((id): id is number => typeof id === "number");
+  if (!ids.length) return [];
+  try {
+    return bot.findBlocks({ matching: ids, maxDistance: 64, count: 128 }).flatMap((pos) => {
+      const block = bot.blockAt(pos);
+      if (!block || !(block.name.endsWith("_bed") || block.name === "chest")) return [];
+      return [{ name: block.name, position: { x: pos.x, y: pos.y, z: pos.z } }];
+    });
+  } catch { return []; }
+}
+
+/** Bound repeated world scans per body; claim execution rechecks live blocks. */
+export class HousingObservationCache {
+  private cached?: { bot: Bot; dimension: string | undefined; position: Vec3; at: number; blocks: Array<{ name: string; position: Vec3 }> };
+
+  read(bot: Bot | null, now = Date.now()): Array<{ name: string; position: Vec3 }> {
+    const pos = bot?.entity?.position;
+    if (!bot || !pos) { this.cached = undefined; return []; }
+    const previous = this.cached;
+    if (!previous || previous.bot !== bot || previous.dimension !== bot.game?.dimension || now < previous.at || now - previous.at >= 5_000 || distance(previous.position, pos) > 4) {
+      this.cached = { bot, dimension: bot.game?.dimension, position: { x: pos.x, y: pos.y, z: pos.z }, at: now, blocks: observedHousingBlocks(bot) };
+    }
+    return this.cached!.blocks.map((block) => ({ name: block.name, position: { ...block.position } }));
   }
 }
 
