@@ -550,6 +550,12 @@ function containerCounts(chest: { containerItems: () => Array<{ name: string; co
   return contents;
 }
 
+function containerAccessFailure(ctx: SkillContext, position: Vec3, started: number): ActionResult<never> | undefined {
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Container access cancelled", Date.now() - started, false);
+  if (ctx.authorizeContainer && !ctx.authorizeContainer(position)) return fail("ACCESS_DENIED", "Container access is no longer authorized", Date.now() - started, false);
+  return undefined;
+}
+
 export async function depositItem(
   ctx: SkillContext,
   itemName: string,
@@ -566,6 +572,8 @@ export async function depositItem(
   if (reserved) return { ...reserved, durationMs: Date.now() - started };
   const found = await resolveContainer(ctx, container);
   if (!found.success) return found;
+  const access = containerAccessFailure(ctx, found.data.position, started);
+  if (access) return access;
   const block = ctx.bot.blockAt(
     new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
   );
@@ -575,12 +583,16 @@ export async function depositItem(
   const citizenBefore = countItem(ctx, name);
   try {
     const chest = await ctx.bot.openContainer(block);
+    const afterOpen = containerAccessFailure(ctx, found.data.position, started);
+    if (afterOpen) { chest.close(); return afterOpen; }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = ctx.bot.inventory.items().find((item) => item.name === name);
     if (!stack) {
       chest.close();
       return fail("ITEM_NOT_FOUND", `No ${name} in inventory`, Date.now() - started, true);
     }
+    const beforeDeposit = containerAccessFailure(ctx, found.data.position, started);
+    if (beforeDeposit) { chest.close(); return beforeDeposit; }
     await chest.deposit(stack.type, null, Math.min(want, stack.count));
     const containerAfter = containerCounts(chest)[name] ?? 0;
     chest.close();
@@ -621,6 +633,8 @@ export async function withdrawItem(
   }
   const found = await resolveContainer(ctx, container);
   if (!found.success) return found;
+  const access = containerAccessFailure(ctx, found.data.position, started);
+  if (access) return access;
   const block = ctx.bot.blockAt(
     new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
   );
@@ -630,12 +644,16 @@ export async function withdrawItem(
   const citizenBefore = countItem(ctx, name);
   try {
     const chest = await ctx.bot.openContainer(block);
+    const afterOpen = containerAccessFailure(ctx, found.data.position, started);
+    if (afterOpen) { chest.close(); return afterOpen; }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = chest.containerItems().find((item) => item.name === name);
     if (!stack) {
       chest.close();
       return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true);
     }
+    const beforeWithdraw = containerAccessFailure(ctx, found.data.position, started);
+    if (beforeWithdraw) { chest.close(); return beforeWithdraw; }
     await chest.withdraw(stack.type, null, Math.min(count, stack.count));
     const containerAfter = containerCounts(chest)[name] ?? 0;
     chest.close();
