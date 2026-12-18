@@ -10,6 +10,7 @@ export type SkillContext = {
   events?: EventBus;
   citizenId?: string;
   timeoutMs?: number;
+  authorizeCraftingTable?: (position: { x: number; y: number; z: number }) => boolean;
   skipBlock?: (position: { x: number; y: number; z: number }) => boolean;
   reservations?: ItemReservationBook;
 };
