@@ -131,6 +131,7 @@ export async function sleep(
   }
   await lookAtPosition(ctx, target.position);
   if (ctx.signal?.aborted) return fail("CANCELLED", "Sleep cancelled before using the bed", Date.now() - started, false);
+  if (ctx.authorizeBed && !ctx.authorizeBed(target.position)) return fail("ACCESS_DENIED", "Bed access is no longer authorized", Date.now() - started, false);
   try {
     await bot.sleep(bed);
   } catch (error) {

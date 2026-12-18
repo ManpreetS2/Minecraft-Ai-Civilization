@@ -12,7 +12,7 @@ import { CivilizationStore } from "./store.js";
 import { claimHome } from "./homes.js";
 import { executeSleepAtHome } from "./home-ops.js";
 import type { SkillContext } from "@civ/skills";
-import { WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
+import { persistCitizenHomeClaim, WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
 import { claimScopedHome } from "./scoped-home.js";
 import { executePlan } from "./executor.js";
 
@@ -185,6 +185,40 @@ function fakeClock(bot: { time: { timeOfDay: number } }): {
 describe("executeSleepAtHome claimed-home bedtime", () => {
   afterEach(() => {
     setNavigationBackend(createNavigationBackend("pathfinder"));
+  });
+
+  it("refuses direct sleep for an unbound legacy home in community mode", async () => {
+    const store = tempStore();
+    const audit = { actor: "orchestrator-config" as const, reason: "direct sleep isolation regression" };
+    const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
+    store.upsertCommunity("north", "North", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    expect(persistCitizenHomeClaim(store, "citizen_atlas", home.id).success).toBe(true);
+    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    const result = await executeSleepAtHome(fixture.ctx, store);
+    expect(result.success).toBe(false);
+    expect(fixture.slept).toEqual([]);
+    store.close();
+  });
+
+  it("rechecks the bound bed immediately before use when direct sleep loses membership", async () => {
+    const store = tempStore();
+    const audit = { actor: "orchestrator-config" as const, reason: "direct sleep revocation regression" };
+    const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
+    store.upsertCommunity("north", "North", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
+    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    let removed = false;
+    fixture.ctx.bot.lookAt = async () => { removed = store.removeCommunityMember("north", "citizen_atlas", audit); };
+    setNavigationBackend(stubNav(fixture.ctx.bot).backend);
+    const result = await executeSleepAtHome(fixture.ctx, store);
+    expect(removed).toBe(true);
+    expect(result.success).toBe(false);
+    expect(fixture.slept).toEqual([]);
+    store.close();
   });
 
   it("uses only a home authorized for the current community membership", async () => {

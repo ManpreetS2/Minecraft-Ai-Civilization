@@ -12,6 +12,7 @@ export type SkillContext = {
   timeoutMs?: number;
   authorizeCraftingTable?: (position: { x: number; y: number; z: number }) => boolean;
   authorizeContainer?: (position: { x: number; y: number; z: number }) => boolean;
+  authorizeBed?: (position: { x: number; y: number; z: number }) => boolean;
   authorizeFarmCell?: (soil: { x: number; y: number; z: number }) => boolean;
   authorizeFishingSite?: (stand: { x: number; y: number; z: number }) => boolean;
   skipBlock?: (position: { x: number; y: number; z: number }) => boolean;
