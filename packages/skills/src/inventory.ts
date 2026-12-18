@@ -362,6 +362,9 @@ export async function craftItem(
         { item: name },
       );
     }
+    if (ctx.authorizeCraftingTable && !ctx.authorizeCraftingTable(found.data.position)) {
+      return fail("ACCESS_DENIED", "Crafting table is not authorized", Date.now() - started, false, { item: name });
+    }
     const move = await navigationBackend().navigateToInteractWithBlock(bot, found.data.position, {
       timeoutMs: ctx.timeoutMs ?? 18_000,
       signal: ctx.signal,
@@ -500,6 +503,9 @@ export async function craftItem(
           { item: name, missing: ingredientName, missingCount: need },
         );
       }
+    }
+    if (tableContext && ctx.authorizeCraftingTable && !ctx.authorizeCraftingTable(tableContext.position)) {
+      return fail("ACCESS_DENIED", "Crafting table authorization changed", Date.now() - started, false, { item: name });
     }
     const beforeNow = countItem(ctx, name);
     try {

@@ -34,7 +34,7 @@ import type { CivilizationStore } from "./store.js";
 import { knownChest, knownCraftingTable } from "./workstations.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
-import { communityPhysicalState } from "./community-physical-state.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import type { SettlementProject } from "./projects.js";
 import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
@@ -404,8 +404,17 @@ export function finalizeFoodGather(
 
 async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus): Promise<ActionResult> {
   if (!ctx.citizenId) return fail("ACCESS_DENIED", "Crafting requires an authenticated citizen", 0, false);
-  try { communityPhysicalState(store).forCitizen(ctx.citizenId); }
+  let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]>;
+  try { physical = communityPhysicalState(store).forCitizen(ctx.citizenId); }
   catch { return fail("ACCESS_DENIED", "Crafting requires active community membership", 0, false); }
+  const rawDimension = ctx.bot.game?.dimension;
+  const scopedContext: SkillContext = { ...ctx, authorizeCraftingTable: (position) => {
+    if (!store.isOpen() || typeof rawDimension !== "string" || !rawDimension.trim() || ctx.bot.game?.dimension !== rawDimension) return false;
+    try {
+      const key = physicalBlockKey(rawDimension.replace(/^minecraft:/, ""), position);
+      return physical.accessibleAssets().some((asset) => asset.kind === "crafting_table" && asset.key === key);
+    } catch { return false; }
+  } };
   const target = plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx);
   if (target !== "crafting_table") {
     let authorized = knownCraftingTable(ctx, store);
@@ -419,7 +428,7 @@ async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: C
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
-  const obtained = await obtainItem(ctx, target, 1);
+  const obtained = await obtainItem(scopedContext, target, 1);
   if (!obtained.success || target !== "crafting_table") return obtained;
   if (knownCraftingTable(ctx, store)) return obtained;
   const dimension = ctx.bot.game?.dimension;
