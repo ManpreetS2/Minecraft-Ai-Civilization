@@ -1,4 +1,4 @@
-import type { BodyObservation, DecisionSource, SettlementNeed, SettlementState } from "@civ/shared";
+import type { BodyObservation, DecisionSource, SettlementNeed, SettlementState, Vec3 } from "@civ/shared";
 import { dispatchCognitionGoal } from "./goal-dispatch.js";
 
 export type PlannedTask = {
@@ -9,6 +9,10 @@ export type PlannedTask = {
   reason: string;
   priority: number;
   occupation?: string;
+  item?: string;
+  count?: number;
+  target?: Vec3;
+  blocked?: { code: string; missing: string };
 };
 
 export type PlannerInput = {
