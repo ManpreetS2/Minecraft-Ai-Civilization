@@ -155,9 +155,11 @@ function isDesignatedChest(bot: SkillContext["bot"], pos: Vec3): boolean {
   return name === "chest" || name === "trapped_chest" || name === "barrel";
 }
 
-async function collectFarmDrops(ctx: SkillContext, kind: CropKind): Promise<void> {
+async function collectFarmDrops(ctx: SkillContext, kind: CropKind, authorized?: () => boolean): Promise<void> {
   await wait(700);
+  if (ctx.signal?.aborted || (authorized && !authorized())) return;
   await pickupDroppedItem(ctx, cropYieldItem(kind), 8);
+  if (ctx.signal?.aborted || (authorized && !authorized())) return;
   await pickupDroppedItem(ctx, CROP_BLOCKS[kind].seed, 8);
 }
 
@@ -364,6 +366,8 @@ export async function workFarmPlot(
     planted.push({ x: cell.soil.x, y: cell.soil.y + 1, z: cell.soil.z });
   }
 
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil))) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
   inspection = inspectFarm(ctx.bot, request.origin, size, kind, request.water);
   let remaining = request.maxHarvest ?? inspection.mature;
   for (const cell of inspection.cells) {
@@ -401,7 +405,11 @@ export async function workFarmPlot(
       );
     }
   }
-  await collectFarmDrops(ctx, kind);
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil))) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
+  await collectFarmDrops(ctx, kind, () => !ctx.authorizeFarmCell || inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil)));
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil))) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
 
   let deposited = 0;
   if (request.cropStorage && countItem(ctx, cropYieldItem(kind)) > 0) {
@@ -487,6 +495,8 @@ export async function tillSoil(
   if (!hoe) return fail("MISSING_TOOL", "Need a hoe to till farmland", Date.now() - started, true);
   const equipped = await equipItem(ctx, hoe.name);
   if (!equipped.success) return equipped;
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell(position)) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
   if (above && REPLACEABLE_ABOVE.has(above.name) && above.name !== "air" && above.name !== "cave_air") {
     try {
       if ((await digUnlessAborted(ctx, above)) === "aborted") {
@@ -499,6 +509,8 @@ export async function tillSoil(
   const move = await approachFarmBlock(ctx, position, ctx.timeoutMs ?? 10_000);
   if (!move.success) return move;
   await lookAtPosition(ctx, position);
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell(position)) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
   try {
     await ctx.bot.activateBlock(dirt);
   } catch (error) {
@@ -556,6 +568,8 @@ export async function harvestCropAt(
     });
   }
   await lookAtPosition(ctx, { x: block.position.x, y: block.position.y, z: block.position.z });
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell({ x: position.x, y: position.y - 1, z: position.z })) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
   const beforeSeed = countItem(ctx, spec.seed);
   const beforeCrop = countItem(ctx, cropYieldItem(kind));
   try {
@@ -641,6 +655,8 @@ export async function plantCrop(
   const move = await approachFarmBlock(ctx, position, ctx.timeoutMs ?? 10_000);
   if (!move.success) return move;
   await lookAtPosition(ctx, position);
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell({ x: position.x, y: position.y - 1, z: position.z })) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
   try {
     await ctx.bot.activateBlock(soil);
   } catch (error) {

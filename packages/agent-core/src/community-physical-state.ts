@@ -75,7 +75,7 @@ export function migratePhysicalState(db: Database.Database): void {
 }
 
 export type PhysicalSnapshot = { revision: number; state: SettlementState };
-export type PhysicalAssetKind = "home" | "bed" | "chest" | "crafting_table" | "furnace";
+export type PhysicalAssetKind = "home" | "bed" | "chest" | "crafting_table" | "furnace" | "farm";
 export type PhysicalAsset = {
   key: string;
   kind: PhysicalAssetKind;
