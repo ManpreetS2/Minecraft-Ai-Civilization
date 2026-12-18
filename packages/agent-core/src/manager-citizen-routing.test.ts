@@ -252,6 +252,37 @@ describe("AgentManager routes each citizen to its own session", () => {
 });
 
 describe("Routing lifecycle regressions", () => {
+  it("discards an in-flight decision after a citizen leaves and rejoins", async () => {
+    let release!: () => void;
+    const after = new Promise<void>((resolve) => (release = resolve));
+    const w = world((id) => id === "gpt-a" ? { after } : {});
+    await w.tickOnly("gpt-a");
+    await vi.waitFor(() => expect(w.fixture.registry.accounting().experiment.inFlight).toBe(1));
+    const audit = { actor: "orchestrator-config" as const, reason: "membership change" };
+    w.store.removeCommunityMember("north", "gpt-a", audit);
+    w.store.addCommunityMember("north", "gpt-a", audit);
+    release();
+    await vi.waitFor(() => expect(w.manager.pendingOps()).toBe(0));
+    expect(w.citizens.get("gpt-a")!.pendingLlm).toBeUndefined();
+    expect(w.skips().join()).toMatch(/cancelled/);
+  });
+
+  it("announces to the current community only and drops queued speech after membership changes", async () => {
+    const text = JSON.stringify({ goal: "explore", priority: 0.5, reason: "explore", communication: { kind: "announce_to_community", message: "NORTH-ONLY" } });
+    const w = world(() => ({ text }));
+    await w.tick("gpt-a");
+    await w.tick("gpt-a");
+    const announced = w.store.listAllEventsForObserver().filter((event) => event.type === "ConversationOccurred" && event.payload.message === "NORTH-ONLY");
+    expect(announced).toHaveLength(1);
+    expect(JSON.stringify(announced[0]!.payload)).toContain("north");
+    const audit = { actor: "orchestrator-config" as const, reason: "membership change" };
+    w.store.removeCommunityMember("north", "gpt-a", audit);
+    w.store.addCommunityMember("south", "gpt-a", audit);
+    await w.tick("gpt-a");
+    const after = w.store.listAllEventsForObserver().filter((event) => event.type === "ConversationOccurred" && event.payload.message === "NORTH-ONLY");
+    expect(after).toHaveLength(1);
+  });
+
   it("does not initialize an unused global paid provider when a citizen router is supplied", () => {
     const w = world();
     const config = loadConfig({ DEMO_PROFILE: "none", LLM_PROVIDER: "openai", LLM_ENABLED: "true", CLOUD_LLM_ENABLED: "true", OPENAI_API_KEY: "" });

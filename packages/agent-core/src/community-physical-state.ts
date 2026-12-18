@@ -116,7 +116,7 @@ export class CommunityPhysicalState {
     const communityId = this.store.getCommunityDirectory().communityOf(citizenId);
     if (!this.store.getCitizen(citizenId) || !communityId)
       throw new Error("authenticated community membership required");
-    return new CitizenPhysicalState(this.store, citizenId, communityId);
+    return new CitizenPhysicalState(this.store, citizenId, communityId, this.store.membershipRevision(citizenId));
   }
 }
 
@@ -125,10 +125,12 @@ export class CitizenPhysicalState {
     private readonly store: CivilizationStore,
     private readonly citizenId: string,
     private readonly communityId: string,
+    private readonly membershipRevision: number,
   ) {}
 
   private authorized(): void {
-    if (this.store.getCommunityDirectory().communityOf(this.citizenId) !== this.communityId) {
+    if (this.store.getCommunityDirectory().communityOf(this.citizenId) !== this.communityId ||
+        this.store.membershipRevision(this.citizenId) !== this.membershipRevision) {
       throw new Error("community affiliation changed; cancel old work and rebind");
     }
   }

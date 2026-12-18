@@ -25,7 +25,7 @@ import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } f
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { seedCommunitiesOnce } from "./community-config.js";
-import { scopeSettlementForCitizen } from "./community-comms.js";
+import { COMMUNICATION_GUIDE, performCommunicationIntent, scopeSettlementForCitizen } from "./community-comms.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
 
@@ -43,6 +43,7 @@ type RuntimeCitizen = {
   llmBusy?: boolean;
   llmEpoch?: number;
   pendingBulletinEventIds?: readonly string[];
+  pendingScope?: string;
   abort?: AbortController;
   lastLlmAt: number;
   lastChatAt: number;
@@ -147,6 +148,10 @@ export class AgentManager {
 
   pendingOps(): number { return this.ops.size; }
 
+  private cognitionScope(citizenId: string): string {
+    return JSON.stringify([this.store.hasCommunities(), this.store.getCommunityDirectory().communityOf(citizenId) ?? null, this.store.membershipRevision(citizenId)]);
+  }
+
   private cognitionFor(citizenId: string): CognitionProvider {
     return this.hooks.cognitionRouter?.providerFor(citizenId) ?? this.cognition;
   }
@@ -159,6 +164,7 @@ export class AgentManager {
     citizen.llmEpoch = (citizen.llmEpoch ?? 0) + 1;
     citizen.pendingLlm = undefined;
     citizen.pendingBulletinEventIds = undefined;
+    citizen.pendingScope = undefined;
     try {
       const provider = this.hooks.cognitionRouter?.providerFor(id);
       if (event.type === "CitizenDisconnected") provider?.suspend?.("disconnected");
@@ -537,8 +543,22 @@ export class AgentManager {
       return;
     }
 
-    const llmDecision: HighLevelDecision | undefined = citizen.pendingLlm;
+    const currentScope = this.cognitionScope(citizen.record.id);
+    const llmDecision: HighLevelDecision | undefined = citizen.pendingScope !== undefined && citizen.pendingScope !== currentScope ? undefined : citizen.pendingLlm;
+    const bulletinIds = llmDecision ? citizen.pendingBulletinEventIds ?? [] : [];
     citizen.pendingLlm = undefined;
+    citizen.pendingScope = undefined;
+    citizen.pendingBulletinEventIds = undefined;
+    if (llmDecision?.communication && scoped && this.ops.canAcceptWork()) {
+      performCommunicationIntent({
+        store: this.store, speakerId: citizen.record.id, body: citizen.body,
+        resolve: (username) => {
+          const other = [...this.citizens.values()].find((entry) => entry.record.minecraftUsername.toLowerCase() === username.toLowerCase() || entry.record.name.toLowerCase() === username.toLowerCase());
+          return other ? { id: other.record.id, alive: other.record.status !== "dead" && !other.body.isDeceased() } : undefined;
+        },
+        intent: llmDecision.communication, bulletinEventIds: bulletinIds, emit: (event) => this.emitIfLive(event),
+      });
+    }
     const now = Date.now();
     const llmDue =
       this.config.LLM_ENABLED &&
@@ -568,6 +588,7 @@ export class AgentManager {
         memories: [...memories.map((m) => m.content), ...persistentFacts],
         nearbyCitizens: observation.players.map((p) => p.username),
         ...contextPack?.promptExtras,
+        ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
       };
       llmInFlight += 1;
       citizen.llmBusy = true;
@@ -582,13 +603,14 @@ export class AgentManager {
         .then((decision) => {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
-          if ((citizen.llmEpoch ?? 0) !== epoch) {
+          if ((citizen.llmEpoch ?? 0) !== epoch || this.cognitionScope(citizen.record.id) !== currentScope) {
             this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it was cancelled", provider: providerName }, citizen.record.id));
             return;
           }
+          const acknowledged = new Set(contextPack?.acknowledge() ?? []);
           citizen.pendingLlm = decision;
-          contextPack?.acknowledge();
-          citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds;
+          citizen.pendingScope = currentScope;
+          citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds.map((id) => acknowledged.has(id) ? id : "");
           this.persistLlmCall({ citizenId: citizen.record.id, latencyMs: lastLlmMs, ok: true, goal: decision.goal, reason: decision.reason });
           this.emitIfLive(createEvent("LLMDecisionMade", { goal: decision.goal, reason: decision.reason, provider: providerName }, citizen.record.id));
         })

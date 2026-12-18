@@ -197,7 +197,7 @@ export async function executePlan(
         try {
           physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
           const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId!);
-          constructionRuntime = runtime.forCitizen(`${communityId}:${ctx.citizenId}`);
+          constructionRuntime = runtime.forCitizen(JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId!)]));
           const saved = physical.loadConstructionProject();
           if (plan.source === "llm" && plan.goal === "contribute_to_project") {
             const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string } : undefined;
