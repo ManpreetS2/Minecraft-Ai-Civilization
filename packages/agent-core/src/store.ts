@@ -697,6 +697,13 @@ export class CivilizationStore {
     return rows.map((r) => ({ seq: r.seq, at: r.at, action: r.action, communityId: r.community_id, citizenId: r.citizen_id ?? undefined, actor: r.actor, reason: r.reason }));
   }
 
+  /** Identity binding for work that must not survive membership changes, including leave-and-rejoin. */
+  membershipRevision(citizenId: string): number {
+    const row = this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS revision FROM community_audit WHERE citizen_id = ? AND action IN ('add_member','remove_member')`)
+      .get(citizenId) as { revision: number };
+    return row.revision;
+  }
+
   /** True when the most recent audited action for this (community, citizen) pair is an explicit removal. */
   wasMemberRemoved(communityId: string, citizenId: string): boolean {
     const row = this.db

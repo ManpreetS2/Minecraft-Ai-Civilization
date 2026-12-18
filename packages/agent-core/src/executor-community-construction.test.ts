@@ -101,6 +101,10 @@ describe("executor construction community scoping", () => {
     store.addCommunityMember("south", "citizen_atlas", audit);
     expect(() => oldScope.loadConstructionProject()).toThrow();
     expect(physical.forCitizen("citizen_atlas").loadConstructionProject()).toBeUndefined();
+    store.removeCommunityMember("south", "citizen_atlas", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    expect(() => oldScope.saveConstructionProject('{"id":"stale"}')).toThrow();
+    expect(physical.forCitizen("citizen_atlas").loadConstructionProject()).toBe('{"id":"north-project"}');
     store.close();
   });
   it("legacy single-settlement mode still persists the project (test sensitivity)", async () => {
