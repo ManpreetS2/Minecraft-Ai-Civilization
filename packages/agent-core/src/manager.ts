@@ -26,6 +26,7 @@ import { isDeferredGoal } from "./goal-dispatch.js";
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
+import { scopeSettlementForCitizen } from "./community-comms.js";
 
 type RuntimeCitizen = {
   record: CitizenRecord;
@@ -451,12 +452,14 @@ export class AgentManager {
 
   private async tickCitizen(
     citizen: RuntimeCitizen,
-    settlement: SettlementState,
-    assignedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
+    sharedSettlement: SettlementState,
+    sharedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
       ? V
       : never,
   ): Promise<void> {
     if (!this.ops.canAcceptWork()) return;
+    const { scoped, settlement } = scopeSettlementForCitizen(this.store, citizen.record.id, sharedSettlement);
+    const assignedNeeds = scoped ? [] : sharedNeeds;
     if (citizen.record.status === "dead" || citizen.body.isDeceased()) {
       citizen.record.status = "dead";
       return;
