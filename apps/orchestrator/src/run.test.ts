@@ -2,8 +2,14 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "@civ/shared";
 import type { DashboardHandle } from "./http-server.js";
+import type { PaperHandle } from "./paper.js";
 import { run, type ManagerLike } from "./run.js";
 import { EXIT_ABANDONED, EXIT_FAILURE, EXIT_FORCED, EXIT_OK, type ProcessLike } from "./signals.js";
+
+/** A Paper that was already running: we did not spawn it, so stop() must never matter. */
+function foreignPaper(ready = true): PaperHandle {
+  return { ready, spawned: false, keptRunning: false, stop: vi.fn(async () => undefined) };
+}
 
 class ExitCalled extends Error {
   constructor(readonly code: number) {
@@ -82,7 +88,7 @@ function launch(opts: {
     config,
     proc,
     logger: { log: vi.fn(), error: vi.fn() },
-    ensurePaper: async () => true,
+    ensurePaper: async () => foreignPaper(),
     createManager: () => manager,
     startDashboard: async () => {
       order.push("dashboard.start");
@@ -146,7 +152,7 @@ describe("run (production wiring)", () => {
       config,
       proc,
       logger: { log: vi.fn(), error: vi.fn() },
-      ensurePaper: async () => true,
+      ensurePaper: async () => foreignPaper(),
       createManager: () => manager,
       startDashboard: () => bind.promise,
     });
@@ -176,7 +182,7 @@ describe("run (production wiring)", () => {
       config,
       proc,
       logger: { log: vi.fn(), error: vi.fn() },
-      ensurePaper: async () => true,
+      ensurePaper: async () => foreignPaper(),
       createManager: () => manager,
       startDashboard: () => bind.promise,
     });
@@ -193,7 +199,7 @@ describe("run (production wiring)", () => {
 
   it("a signal during ensurePaper exits 130 without a manager", async () => {
     const proc = new FakeProcess();
-    const paper = deferred<boolean>();
+    const paper = deferred<PaperHandle>();
     const createManager = vi.fn();
     const done = run({
       config,
@@ -206,7 +212,7 @@ describe("run (production wiring)", () => {
     expect(proc.listenerCount("SIGINT")).toBe(1); // installed before ensurePaper resolves
     proc.emit("SIGINT");
     await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_FORCED]));
-    paper.resolve(true);
+    paper.resolve(foreignPaper());
     await done;
     expect(createManager).not.toHaveBeenCalled();
   });
@@ -298,12 +304,161 @@ describe("run (production wiring)", () => {
         config,
         proc,
         logger: { log: vi.fn(), error: vi.fn() },
-        ensurePaper: async () => false,
+        ensurePaper: async () => foreignPaper(false),
         createManager,
         startDashboard: vi.fn(),
       }),
     ).rejects.toBeInstanceOf(ExitCalled);
     expect(proc.exits).toEqual([EXIT_FAILURE]);
     expect(createManager).not.toHaveBeenCalled();
+  });
+
+  describe("spawned Paper ownership", () => {
+    function ownedPaper(
+      opts: { order?: string[]; stop?: () => Promise<void>; kept?: boolean } = {},
+    ) {
+      const stop = vi.fn(async () => {
+        opts.order?.push("paper.stop");
+        await opts.stop?.();
+      });
+      const paper: PaperHandle = {
+        ready: true,
+        spawned: true,
+        keptRunning: opts.kept ?? false,
+        pid: 99,
+        stop,
+      };
+      return { paper, stop };
+    }
+
+    async function runWith(paper: PaperHandle, report: { clean: boolean } = { clean: true }) {
+      const proc = new FakeProcess();
+      const order: string[] = [];
+      const manager = {
+        start: vi.fn(async () => undefined),
+        stop: vi.fn(async () => {
+          order.push("manager.stop", "db.close");
+        }),
+        shutdownReport: () => report,
+        list: () => [],
+      } satisfies ManagerLike;
+      const logger = { log: vi.fn(), error: vi.fn() };
+      await run({
+        config,
+        proc,
+        logger,
+        ensurePaper: async (_c, hooks) => {
+          hooks.onSpawned?.(paper);
+          return paper;
+        },
+        createManager: () => manager,
+        startDashboard: async () => ({
+          url: "x",
+          close: async () => {
+            order.push("dashboard.close");
+          },
+        }),
+      });
+      return { proc, order, manager, logger };
+    }
+
+    it("stops the Paper we spawned last, after the manager (citizens, SQLite) and dashboard", async () => {
+      const order: string[] = [];
+      const { paper, stop } = ownedPaper({ order });
+      const h = await runWith(paper);
+      h.proc.emit("SIGINT");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_OK]));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(h.order).toEqual(["manager.stop", "db.close", "dashboard.close"]);
+      expect(order).toEqual(["paper.stop"]);
+      expect(stop.mock.invocationCallOrder[0] ?? 0).toBeGreaterThan(
+        h.manager.stop.mock.invocationCallOrder[0] ?? Infinity,
+      );
+    });
+
+    it("a Paper stop failure exits 3 (unclean)", async () => {
+      const { paper } = ownedPaper({
+        stop: async () => {
+          throw new Error("still running after a forced kill");
+        },
+      });
+      const h = await runWith(paper);
+      h.proc.emit("SIGTERM");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_ABANDONED]));
+      expect(h.logger.error).toHaveBeenCalledWith("Paper stop failed:", expect.any(Error));
+    });
+
+    it("an unclean manager report plus a clean Paper stop is still 3", async () => {
+      const { paper, stop } = ownedPaper();
+      const h = await runWith(paper, { clean: false });
+      h.proc.emit("SIGINT");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_ABANDONED]));
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("manager.stop() rejecting still stops our Paper and exits 1", async () => {
+      const { paper, stop } = ownedPaper();
+      const h = await runWith(paper);
+      h.manager.stop.mockRejectedValueOnce(new Error("boom"));
+      h.proc.emit("SIGINT");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_FAILURE]));
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("PAPER_KEEP_RUNNING: a kept Paper is left alone and the exit is clean", async () => {
+      const { paper, stop } = ownedPaper({ kept: true });
+      const h = await runWith(paper);
+      h.proc.emit("SIGINT");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_OK]));
+      expect(stop).not.toHaveBeenCalled();
+      expect(h.logger.log).toHaveBeenCalledWith(expect.stringContaining("PAPER_KEEP_RUNNING"));
+    });
+
+    it("a Paper we did not spawn is never stopped", async () => {
+      const paper = foreignPaper();
+      const h = await runWith(paper);
+      h.proc.emit("SIGINT");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_OK]));
+      expect(paper.stop).not.toHaveBeenCalled();
+    });
+
+    it("a signal during the readiness wait stops the spawned Paper and exits 130", async () => {
+      const proc = new FakeProcess();
+      const { paper, stop } = ownedPaper();
+      const gate = deferred<PaperHandle>();
+      const done = run({
+        config,
+        proc,
+        logger: { log: vi.fn(), error: vi.fn() },
+        ensurePaper: (_c, hooks) => {
+          hooks.onSpawned?.({ ...paper, ready: false });
+          return gate.promise;
+        },
+        createManager: vi.fn(),
+        startDashboard: vi.fn(),
+      });
+      proc.emit("SIGINT");
+      await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_FORCED]));
+      expect(stop).toHaveBeenCalledTimes(1);
+      gate.resolve({ ...paper, ready: false });
+      await done;
+    });
+
+    it("a spawned Paper that never became ready is stopped before exit 1", async () => {
+      const proc = new FakeProcess();
+      const { paper, stop } = ownedPaper();
+      await expect(
+        run({
+          config,
+          proc,
+          logger: { log: vi.fn(), error: vi.fn() },
+          ensurePaper: async () => ({ ...paper, ready: false }),
+          createManager: vi.fn(),
+          startDashboard: vi.fn(),
+        }),
+      ).rejects.toBeInstanceOf(ExitCalled);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(proc.exits).toEqual([EXIT_FAILURE]);
+    });
   });
 });

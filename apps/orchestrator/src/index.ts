@@ -11,7 +11,7 @@ async function main(): Promise<void> {
     config: loadConfig(),
     proc: process,
     logger: console,
-    ensurePaper: (config) => ensurePaper(config),
+    ensurePaper: (config, hooks) => ensurePaper(config, undefined, hooks),
     createManager: (config) => new AgentManager(config),
     startDashboard: startDashboardServer,
   });

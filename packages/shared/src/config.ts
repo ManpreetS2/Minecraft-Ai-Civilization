@@ -15,6 +15,17 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  /** Owner decision: true = a Paper we spawn stays detached and survives shutdown. */
+  PAPER_KEEP_RUNNING: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /** Directory holding paper.jar; defaults to <repo>/server. */
+  PAPER_DIR: z.string().optional(),
+  PAPER_HEAP: z
+    .string()
+    .regex(/^\d+[MmGg]$/)
+    .default("4G"),
   LLM_PROVIDER: z.enum(["ollama", "llamacpp", "none"]).default("ollama"),
   LLM_ENABLED: z
     .enum(["true", "false"])
