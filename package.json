@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Autonomous artificial civilization in a shared Minecraft Java world",
+  "packageManager": "pnpm@10.13.1",
   "engines": {
     "node": ">=22"
   },
