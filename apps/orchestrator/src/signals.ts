@@ -10,7 +10,10 @@ export const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP"] as c
 
 export const EXIT_OK = 0;
 export const EXIT_FAILURE = 1;
-/** Conventional 128 + SIGINT, used when a repeated signal or timeout forces the exit. */
+/**
+ * Fixed policy: a forced exit (repeated signal or stop timeout) always reports 130, the
+ * conventional 128 + SIGINT, regardless of which signal started the shutdown.
+ */
 export const EXIT_FORCED = 130;
 /** stop() finished but reported abandoned in-flight work (e.g. drain timeout). */
 export const EXIT_ABANDONED = 3;
@@ -39,7 +42,15 @@ export interface ShutdownOptions {
 export interface ShutdownHandle {
   /** Idempotent: every caller shares one stop() and one exit. */
   shutdown(reason: string, exitCode?: number): Promise<void>;
+  /** True once any shutdown has been requested. */
+  isShuttingDown(): boolean;
   dispose(): void;
+}
+
+/** Higher wins: explicit/fatal codes outrank abandoned work, which outranks success. */
+function severity(code: number): number {
+  if (code === EXIT_OK) return 0;
+  return code === EXIT_ABANDONED ? 1 : 2;
 }
 
 export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandle {
@@ -52,6 +63,11 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
   let forceTimer: ReturnType<typeof setTimeout> | undefined;
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let exited = false;
+  // Most severe status requested so far; later fatal events upgrade it while stop() is pending.
+  let requested = EXIT_OK;
+  const escalate = (code: number): void => {
+    if (severity(code) > severity(requested)) requested = code;
+  };
 
   const exitOnce = (code: number): void => {
     if (exited) return;
@@ -62,6 +78,7 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
   };
 
   const shutdown = (reason: string, exitCode: number = EXIT_OK): Promise<void> => {
+    escalate(exitCode);
     if (shutdownPromise) return shutdownPromise;
     log(`Stopping simulation (${reason})...`);
     watchdog = setTimeout(() => {
@@ -70,15 +87,14 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
     }, stopTimeoutMs);
     watchdog.unref?.();
     shutdownPromise = (async () => {
-      let code = exitCode;
       try {
         const result = await stop();
-        if (result?.abandoned && code === EXIT_OK) code = EXIT_ABANDONED;
+        if (result?.abandoned) escalate(EXIT_ABANDONED);
       } catch (error) {
         console.error("Shutdown failed:", error);
-        code = EXIT_FAILURE;
+        escalate(EXIT_FAILURE);
       } finally {
-        exitOnce(code);
+        exitOnce(requested);
       }
     })();
     return shutdownPromise;
@@ -95,7 +111,9 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
     if (shutdownPromise) {
       // Repeated signal while stopping: do not stop again, just bound how long we wait.
       if (!forceTimer && !exited) {
-        log(`${signal} received again; forcing exit in ${forceGraceMs}ms if shutdown is still running.`);
+        log(
+          `${signal} received again; forcing exit in ${forceGraceMs}ms if shutdown is still running.`,
+        );
         forceTimer = setTimeout(() => exitOnce(EXIT_FORCED), forceGraceMs);
         forceTimer.unref?.();
       }
@@ -130,6 +148,7 @@ export function installShutdownHandlers(options: ShutdownOptions): ShutdownHandl
 
   return {
     shutdown,
+    isShuttingDown: () => shutdownPromise !== undefined,
     dispose() {
       for (const [event, listener] of listeners) proc.off(event, listener);
       listeners.clear();

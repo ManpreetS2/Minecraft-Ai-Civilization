@@ -13,8 +13,9 @@ import {
 
 class FakeProcess extends EventEmitter implements ProcessLike {
   exits: number[] = [];
-  exit(code?: number): void {
+  exit(code?: number): never {
     this.exits.push(code ?? 0);
+    throw new Error(`exit(${code ?? 0})`); // real process.exit never returns
   }
 }
 
@@ -43,9 +44,9 @@ describe("installShutdownHandlers", () => {
       order.push("stop");
     });
     const origExit = proc.exit.bind(proc);
-    proc.exit = (code?: number) => {
+    proc.exit = (code?: number): never => {
       order.push("exit");
-      origExit(code);
+      return origExit(code);
     };
     proc.emit(signal);
     await vi.waitFor(() => expect(proc.exits).toEqual([EXIT_OK]));
@@ -75,7 +76,7 @@ describe("installShutdownHandlers", () => {
     proc.emit("SIGINT"); // a third does not re-arm the timer
     vi.advanceTimersByTime(999);
     expect(proc.exits).toEqual([]);
-    vi.advanceTimersByTime(1);
+    expect(() => vi.advanceTimersByTime(1)).toThrow("exit(130)");
     expect(proc.exits).toEqual([EXIT_FORCED]);
     expect(stop).toHaveBeenCalledTimes(1);
   });
@@ -84,7 +85,7 @@ describe("installShutdownHandlers", () => {
     vi.useFakeTimers();
     const { proc } = setup(() => new Promise<void>(() => undefined), { stopTimeoutMs: 500 });
     proc.emit("SIGTERM");
-    vi.advanceTimersByTime(500);
+    expect(() => vi.advanceTimersByTime(500)).toThrow("exit(130)");
     expect(proc.exits).toEqual([EXIT_FORCED]);
   });
 
@@ -123,7 +124,7 @@ describe("installShutdownHandlers", () => {
 
   it("keeps an explicit exit code on clean stop", async () => {
     const { proc, handle } = setup(async () => undefined);
-    await handle.shutdown("test", 7);
+    await handle.shutdown("test", 7).catch(() => undefined); // fake exit throws, as the real one never returns
     expect(proc.exits).toEqual([7]);
   });
 
@@ -161,7 +162,12 @@ describe("installShutdownHandlers", () => {
   it("dispose removes all listeners", () => {
     const { proc, handle } = setup(async () => undefined);
     handle.dispose();
-    for (const s of [...SHUTDOWN_SIGNALS, "uncaughtException", "unhandledRejection", "beforeExit"]) {
+    for (const s of [
+      ...SHUTDOWN_SIGNALS,
+      "uncaughtException",
+      "unhandledRejection",
+      "beforeExit",
+    ]) {
       expect(proc.listenerCount(s)).toBe(0);
     }
   });
