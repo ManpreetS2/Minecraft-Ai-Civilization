@@ -21,6 +21,7 @@ import {
   fishAtShore,
   flee,
   mineBlock,
+  mineKnownOre,
   observeNearby,
   obtainItem,
   placeBlock,
@@ -50,7 +51,7 @@ import { catalogHomeById } from "./available-homes.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { executeSleepAtHome } from "./home-ops.js";
 import { housingTravelTarget, travelTowardHousingResult } from "./home-discovery.js";
-import { scopedFishingSites } from "./scoped-farm.js";
+import { scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
 
 export type FoodGatherSuccess = {
   acquired: true;
@@ -254,6 +255,11 @@ export async function executePlan(
       result = store.hasCommunities()
         ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedFishing(scopedCtx, plan, store))
         : plan.target ? await fishAtShore(ctx, { searchOrigin: plan.target, casts: plan.count }) : fail("INVALID_ARGUMENT", "Fishing requires a selected shore", 0, false);
+      break;
+    case "mineOre":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedMining(scopedCtx, plan, store))
+        : plan.target && plan.item ? await mineKnownOre(ctx, { searchOrigin: plan.target, resource: plan.item, amount: plan.count }) : fail("INVALID_ARGUMENT", "Mining requires a resource and selected site", 0, false);
       break;
     case "buildStructure": {
       result = store.hasCommunities()
@@ -559,6 +565,37 @@ async function executeScopedFishing(ctx: SkillContext, plan: PlannedTask, store:
   try {
     const result = await fishAtShore({ ...ctx, signal: abort.signal, authorizeFishingSite: permitted }, { searchOrigin: origin, searchRadius: 1, casts: plan.count, depositCaught: false });
     return abort.signal.aborted && result.success ? fail("CANCELLED", "Fishing access changed", result.durationMs, false) : result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+    try { physical.releaseBlock(dimension, origin); } catch { /* Revoked claims are cleaned on reuse. */ }
+  }
+}
+
+async function executeScopedMining(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  const dimension = rawDimension?.replace(/^minecraft:/, "");
+  const origin = plan.target;
+  if (!ctx.citizenId || !dimension || !plan.item || !origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || (plan.count !== undefined && (!Number.isSafeInteger(plan.count) || plan.count < 1))) return fail("INVALID_ARGUMENT", "Mining requires a valid resource, block, dimension and count", 0, false);
+  const citizenId = ctx.citizenId;
+  const key = physicalBlockKey(dimension, origin);
+  const permitted = (position: Vec3) => {
+    if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, position) !== key) return false;
+    try { return scopedMiningSites(store, citizenId, rawDimension).some((site) => physicalBlockKey(dimension, site.origin) === key); }
+    catch { return false; }
+  };
+  if (!permitted(origin)) return fail("ACCESS_DENIED", "The selected ore block is not authorized", 0, false);
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  if (!physical.claimBlock(dimension, origin, 300_000)) return fail("CLAIM_CONFLICT", "The selected ore block is busy", 0, true);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
+  try {
+    const scopedCtx = { ...ctx, signal: abort.signal, skipBlock: (position: Vec3) => Boolean(ctx.skipBlock?.(position)) || !permitted(position) };
+    const result = await mineKnownOre(scopedCtx, { searchOrigin: origin, searchRadius: 1, resource: plan.item, amount: plan.count, allowToolCreation: false });
+    return abort.signal.aborted && result.success ? fail("CANCELLED", "Mining access changed", result.durationMs, false) : result;
   } finally {
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relay);

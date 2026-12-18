@@ -215,6 +215,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
   const dropped = shared.dropped;
   const dropFor = (blockName: string): string | undefined => {
     if (blockName === "stone") return "cobblestone";
+    if (blockName === "coal_ore" || blockName === "deepslate_coal_ore") return "coal";
     // These fixture bushes are mature (age 3), with a deterministic legal minimum drop.
     if (blockName === "sweet_berry_bush") return "sweet_berries";
     if (blockName.endsWith("_log") || blockName === "cobblestone") return blockName;
