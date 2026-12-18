@@ -558,3 +558,152 @@ describe("startup connection/shutdown races", () => {
   });
 });
 
+
+class SpawnedBody extends MinecraftBody {
+  disconnectError?: Error;
+  disconnectCalls = 0;
+
+  override get connected(): boolean {
+    return true;
+  }
+
+  override observe(): ReturnType<MinecraftBody["observe"]> {
+    return {
+      username: this.username,
+      connected: true,
+      spawned: true,
+      position: { x: 0, y: 64, z: 0 },
+      health: 20,
+      food: 5,
+      isNight: false,
+      inventory: [],
+      players: [],
+      nearby: [],
+    } as ReturnType<MinecraftBody["observe"]>;
+  }
+
+  override async disconnect(reason = "shutdown"): Promise<void> {
+    this.disconnectCalls += 1;
+    if (this.disconnectError) throw this.disconnectError;
+    await super.disconnect(reason);
+  }
+}
+
+type TickableManager = {
+  citizens: Map<string, unknown>;
+  config: never;
+  tickCitizen: (citizen: unknown, settlement: unknown, needs: string[]) => Promise<void>;
+};
+
+function spawnedBody(manager: AgentManager, dir: string, name: string, id: string): SpawnedBody {
+  return new SpawnedBody({
+    username: name,
+    config: (manager as unknown as TickableManager).config,
+    events: manager.events,
+    citizenId: id,
+    reconnect: false,
+    allowRespawn: false,
+    lockDir: dir,
+  });
+}
+
+function seedCitizen(manager: AgentManager, dir: string, name: string, id: string) {
+  const citizen = {
+    record: { id, name, minecraftUsername: name, createdAt: new Date().toISOString(), occupation: "citizen", status: "online", health: 20, hunger: 20 },
+    body: spawnedBody(manager, dir, name, id),
+    busy: false,
+    lastLlmAt: 0,
+    lastChatAt: 0,
+  };
+  (manager as unknown as TickableManager).citizens.set(id, citizen);
+  return citizen;
+}
+
+function realTickManager(
+  dir: string,
+  file: string,
+  cognition: { name: string; decide: () => Promise<unknown> },
+  hooks: { drainTimeoutMs?: number } = {},
+) {
+  const path = join(dir, file);
+  const store = new CivilizationStore(path);
+  const config = loadConfig({
+    DATABASE_PATH: path,
+    LLM_ENABLED: "true",
+    LLM_COOLDOWN_MS: "0",
+    AUTO_START_PAPER: "false",
+    SIM_CITIZEN_COUNT: "0",
+  });
+  const manager = new AgentManager(config, store, cognition as never, hooks);
+  return { manager, store };
+}
+
+describe("real tickCitizen cognition callbacks across shutdown", () => {
+  const settlement = { needs: [] };
+
+  async function runCase(resolveBeforeTimeout: boolean, outcome: "resolve" | "reject") {
+    const dir = mkdtempSync(join(tmpdir(), "civ-realtick-"));
+    const gate = deferred<{ goal: "gather_food"; priority: number; reason: string }>();
+    const { manager, store } = realTickManager(
+      dir,
+      `${resolveBeforeTimeout}-${outcome}.sqlite`,
+      { name: "deferred", decide: () => gate.promise },
+      { drainTimeoutMs: resolveBeforeTimeout ? 2_000 : 40 },
+    );
+    const citizen = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      await (manager as unknown as TickableManager).tickCitizen(citizen, settlement, ["food"]);
+      expect(manager.pendingOperationCount()).toBeGreaterThan(0);
+
+      const stopP = manager.stop();
+      if (resolveBeforeTimeout) {
+        if (outcome === "resolve") gate.resolve({ goal: "gather_food", priority: 0.5, reason: "late" });
+        else gate.reject(new Error("llm timeout"));
+        await stopP;
+        expect(manager.shutdownReport()?.drain.fullyDrained).toBe(true);
+        expect(manager.shutdownReport()?.clean).toBe(true);
+      } else {
+        await stopP;
+        expect(manager.shutdownReport()?.drain.timedOut).toBe(true);
+        expect(manager.shutdownReport()?.clean).toBe(false);
+        expect(store.isOpen()).toBe(false);
+        if (outcome === "resolve") gate.resolve({ goal: "gather_food", priority: 0.5, reason: "after timeout" });
+        else gate.reject(new Error("llm timeout after close"));
+      }
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(store.isOpen()).toBe(false);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  }
+
+  it("drains a deferred decision that resolves before the timeout", () => runCase(true, "resolve"));
+  it("drains a deferred decision that rejects before the timeout", () => runCase(true, "reject"));
+  it("discards a decision that resolves after the drain timeout", () => runCase(false, "resolve"));
+  it("owns a rejection that arrives after the drain timeout", () => runCase(false, "reject"));
+});
+
+describe("disconnect failure during shutdown", () => {
+  it("disconnects remaining citizens, closes the store, and reports an unclean stop", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-disc-"));
+    const { manager, store } = realTickManager(dir, "disc.sqlite", {
+      name: "none",
+      decide: () => new Promise(() => undefined),
+    });
+    const first = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+    const second = seedCitizen(manager, dir, "Boreas", "citizen_boreas");
+    first.body.disconnectError = new Error("teardown exploded");
+
+    await expect(manager.stop()).resolves.toBeUndefined();
+    expect(first.body.disconnectCalls).toBe(1);
+    expect(second.body.disconnectCalls).toBe(1);
+    expect(store.isOpen()).toBe(false);
+    expect(manager.shutdownReport()).toMatchObject({ clean: false, disconnectFailures: ["citizen_atlas"] });
+    await expect(manager.stop()).resolves.toBeUndefined();
+  });
+});
