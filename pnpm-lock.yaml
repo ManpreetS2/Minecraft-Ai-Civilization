@@ -137,6 +137,15 @@ importers:
         specifier: ^0.1.10
         version: 0.1.10
 
+  packages/minecraft-knowledge:
+    dependencies:
+      '@civ/shared':
+        specifier: workspace:*
+        version: link:../shared
+      minecraft-data:
+        specifier: ^3.99.1
+        version: 3.116.0
+
   packages/psychology:
     dependencies:
       '@civ/memory':
