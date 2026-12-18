@@ -1,4 +1,4 @@
-import type { MinecraftBody } from "@civ/minecraft-adapter";
+import { executeReturnHome, type MinecraftBody } from "@civ/minecraft-adapter";
 import {
   createEvent,
   fail,
@@ -41,7 +41,8 @@ import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { catalogHomeById } from "./available-homes.js";
-import { claimScopedHome } from "./scoped-home.js";
+import { claimScopedHome, scopedHome } from "./scoped-home.js";
+import { executeSleepAtHome } from "./home-ops.js";
 
 export type FoodGatherSuccess = {
   acquired: true;
@@ -194,6 +195,11 @@ export async function executePlan(
       result = claimScopedHome(store, ctx.citizenId, ctx.bot.game?.dimension, plan.item, ctx.body.position());
       break;
     }
+    case "returnHome":
+    case "waitInsideHome":
+    case "sleep":
+      result = await executeScopedHomeUse(ctx, plan.action, store);
+      break;
     case "wander":
       result = await wander(ctx, 28);
       break;
@@ -308,6 +314,31 @@ export async function executePlan(
     }
   }
   return result;
+}
+
+async function executeScopedHomeUse(ctx: SkillContext, action: "returnHome" | "waitInsideHome" | "sleep", store: CivilizationStore): Promise<ActionResult> {
+  const scoped = store.hasCommunities();
+  const initial = scoped ? scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension) : ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
+  if (!initial || initial.status !== "active") return fail("HOME_MISSING", "No authorized active home is available", 0, false);
+  const stillAuthorized = () => !scoped || scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)?.homeId === initial.homeId;
+  const abort = new AbortController();
+  const relayAbort = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relayAbort, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = scoped ? store.onMembershipChange((citizenId) => {
+    if (citizenId === ctx.citizenId) abort.abort();
+  }) : () => {};
+  const scopedContext = { ...ctx, signal: abort.signal };
+  try {
+    if (abort.signal.aborted || !stillAuthorized()) return fail("ACCESS_DENIED", "Home access is no longer authorized", 0, false);
+    if (action === "returnHome") {
+      return await executeReturnHome(ctx.bot, { home: initial.origin, bed: initial.bed, entrance: initial.entrance, timeoutMs: ctx.timeoutMs, signal: abort.signal });
+    }
+    return await executeSleepAtHome(scopedContext, store, { authorized: stillAuthorized });
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relayAbort);
+  }
 }
 
 function foodResultMeta(result: ActionResult): { acquired: boolean; foodGained?: number; alreadyHadFood?: boolean } | undefined {
