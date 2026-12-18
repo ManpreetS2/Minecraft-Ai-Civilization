@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { EventBus } from "@civ/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { EventBus, fail } from "@civ/shared";
+import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
 import type { SkillContext } from "@civ/skills";
 import { WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
 import { executePlan } from "./executor.js";
@@ -9,6 +10,7 @@ import { CivilizationStore } from "./store.js";
 const audit = { actor: "orchestrator-config" as const, reason: "home isolation regression" };
 const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
 const plan = { goal: "claim_home", task: "claim_home", action: "claimHome", source: "planner" as const, reason: "chosen home", priority: 1, item: home.id };
+afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
 
 function context(citizenId: string, dimension = "minecraft:overworld"): SkillContext {
   return {
@@ -66,6 +68,34 @@ describe("community-scoped home claims", () => {
       expect(unknown.success).toBe(false);
       expect(wrongWorld.success).toBe(false);
       expect(store.getCitizenHome("citizen_atlas")).toBeUndefined();
+    } finally { store.close(); }
+  });
+
+  it("cancels an in-flight home journey when membership is removed", async () => {
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      expect((await executePlan(context("citizen_atlas"), plan, store, new EventBus())).success).toBe(true);
+      let started!: () => void;
+      const navigating = new Promise<void>((resolve) => { started = resolve; });
+      let destination: unknown;
+      const navigateToPosition: NavigationBackend["navigateToPosition"] = async (_bot, target, options) => {
+        destination = target;
+        started();
+        await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
+        return fail("CANCELLED", "membership removed", 0, false);
+      };
+      setNavigationBackend({ name: "revocation-test", navigateToPosition } as unknown as NavigationBackend);
+      const ctx = context("citizen_atlas");
+      Object.assign(ctx.bot, { entity: { position: { x: home.origin.x + 20, y: home.origin.y, z: home.origin.z } }, time: { timeOfDay: 13_000 } });
+      const journey = executePlan(ctx, { ...plan, action: "returnHome", target: { x: 0, y: 0, z: 0 } }, store, new EventBus());
+      await navigating;
+      store.removeCommunityMember("north", "citizen_atlas", audit);
+      const result = await journey;
+      expect(result.success).toBe(false);
+      expect(destination).toEqual(home.entrance);
+      expect(scopedHome(store, "citizen_atlas", "overworld")).toBeUndefined();
     } finally { store.close(); }
   });
 });

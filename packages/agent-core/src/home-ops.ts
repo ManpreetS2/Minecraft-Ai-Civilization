@@ -22,6 +22,7 @@ function isBedName(name: string | undefined): boolean {
 export type SleepAtHomeHooks = {
   delayMs?: (ms: number) => Promise<void>;
   now?: () => number;
+  authorized?: () => boolean;
 };
 
 export async function executeSleepAtHome(
@@ -29,6 +30,8 @@ export async function executeSleepAtHome(
   store: CivilizationStore,
   hooks?: SleepAtHomeHooks,
 ): Promise<ActionResult> {
+  const denied = () => fail("ACCESS_DENIED", "Home access is no longer authorized", 0, false);
+  if (hooks?.authorized && !hooks.authorized()) return denied();
   const target = resolveHomeSleepTarget(store, ctx.citizenId);
   if (!target.success) return target;
   const home = ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
@@ -74,6 +77,7 @@ export async function executeSleepAtHome(
     enteredInterior = Boolean(afterWalk && alreadyInsideClaimedHome(afterWalk, interior));
   }
 
+  if (hooks?.authorized && !hooks.authorized()) return denied();
   const entered = await enterClaimedHouse(ctx.bot, {
     interior,
     entrance,
@@ -95,6 +99,7 @@ export async function executeSleepAtHome(
   enteredInterior = entered.data.enteredInterior;
   doorToggled = Boolean(entered.data.door.toggled);
 
+  if (hooks?.authorized && !hooks.authorized()) return denied();
   const waited = await waitInsideHomeUntilSleepTime({
     timeOfDay: () => Number(ctx.bot.time?.timeOfDay ?? 0),
     thundering: () => Number((ctx.bot as { thunderState?: number }).thunderState ?? 0) > 0,
@@ -130,6 +135,7 @@ export async function executeSleepAtHome(
     });
   }
 
+  if (hooks?.authorized && !hooks.authorized()) return denied();
   const slept = await sleep(ctx, home.bed);
   const details = {
     homeId: home.homeId,

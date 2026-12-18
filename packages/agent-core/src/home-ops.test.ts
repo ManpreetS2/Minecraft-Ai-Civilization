@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fail, ok } from "@civ/shared";
+import { EventBus, fail, ok } from "@civ/shared";
 import {
   createNavigationBackend,
   setNavigationBackend,
@@ -12,6 +12,9 @@ import { CivilizationStore } from "./store.js";
 import { claimHome } from "./homes.js";
 import { executeSleepAtHome } from "./home-ops.js";
 import type { SkillContext } from "@civ/skills";
+import { WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
+import { claimScopedHome } from "./scoped-home.js";
+import { executePlan } from "./executor.js";
 
 const h7 = {
   origin: { x: -1089, y: 68, z: 817 },
@@ -182,6 +185,29 @@ function fakeClock(bot: { time: { timeOfDay: number } }): {
 describe("executeSleepAtHome claimed-home bedtime", () => {
   afterEach(() => {
     setNavigationBackend(createNavigationBackend("pathfinder"));
+  });
+
+  it("uses only a home authorized for the current community membership", async () => {
+    const store = tempStore();
+    const audit = { actor: "orchestrator-config" as const, reason: "sleep isolation regression" };
+    const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
+    store.upsertCommunity("north", "North", audit);
+    store.upsertCommunity("south", "South", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    store.addCommunityMember("south", "citizen_theo", audit);
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
+    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    setNavigationBackend(stubNav(fixture.ctx.bot).backend);
+    const planned = { goal: "rest", task: "sleep_at_home", action: "sleep", source: "planner" as const, reason: "bedtime", priority: 1 };
+    const result = await executePlan(fixture.ctx, planned, store, new EventBus());
+    expect(result.success).toBe(true);
+    expect(fixture.slept.map((entry) => entry.position)).toEqual([home.bed]);
+    fixture.ctx.citizenId = "citizen_theo";
+    const denied = await executePlan(fixture.ctx, planned, store, new EventBus());
+    expect(denied.success).toBe(false);
+    expect(fixture.slept).toHaveLength(1);
+    store.close();
   });
 
   it("walks from work, enters the claimed house, and sleeps in that citizen's bed", async () => {

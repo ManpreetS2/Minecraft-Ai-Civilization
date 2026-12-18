@@ -223,6 +223,7 @@ export class CivilizationStore {
   readonly db: Database.Database;
   private open = true;
   private readonly filePath: string;
+  private readonly membershipListeners = new Set<(citizenId: string) => void>();
   readonly knowledge: KnowledgeProvenance;
 
   constructor(filePath: string) {
@@ -244,6 +245,17 @@ export class CivilizationStore {
 
   isOpen(): boolean {
     return this.open;
+  }
+
+  onMembershipChange(listener: (citizenId: string) => void): () => void {
+    this.membershipListeners.add(listener);
+    return () => { this.membershipListeners.delete(listener); };
+  }
+
+  private notifyMembershipChange(citizenId: string): void {
+    for (const listener of this.membershipListeners) {
+      try { listener(citizenId); } catch { /* The membership change has already committed. */ }
+    }
   }
 
   /**
@@ -647,6 +659,7 @@ export class CivilizationStore {
         .run(citizenId, communityId, at);
       this.auditCommunity(audit, "add_member", communityId, citizenId, at);
     })();
+    this.notifyMembershipChange(citizenId);
     return true;
   }
 
@@ -687,6 +700,7 @@ export class CivilizationStore {
       this.flagMemories(this.findTaintedMemories(flaggedNow), `derived from a fact flagged when ${communityId} membership was removed`, at);
       this.auditCommunity(audit, "remove_member", communityId, citizenId, at);
     })();
+    this.notifyMembershipChange(citizenId);
     return true;
   }
 
