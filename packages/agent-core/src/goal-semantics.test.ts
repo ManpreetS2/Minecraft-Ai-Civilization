@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EventBus, type BodyObservation, type SettlementState } from "@civ/shared";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -155,6 +155,22 @@ describe("goal semantic honesty", () => {
   it("deferredCapabilityResult never reports success", () => {
     expect(deferredCapabilityResult("help_citizen").success).toBe(false);
     expect(deferredCapabilityResult("rest").success).toBe(false);
+  });
+
+  it("rejects a forged unsupported goal before community physical work", async () => {
+    const store = new CivilizationStore(":memory:");
+    const audit = { actor: "orchestrator-config" as const, reason: "dispatch regression" };
+    store.upsertCommunity("north", "North", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    const before = store.getSettlement();
+    const ctx = fakeCtx();
+    const physicalAction = vi.spyOn(ctx.body, "position");
+    const result = await executePlan(ctx, { source: "llm", goal: "summon_dragon", task: "build_structure", action: "buildStructure", reason: "request", priority: 1 }, store, new EventBus());
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("UNSUPPORTED_ACTION");
+    expect(store.getSettlement()).toEqual(before);
+    expect(physicalAction).not.toHaveBeenCalled();
+    store.close();
   });
 
   it("surfaces unknown goals as deferred failures, not observation success", () => {

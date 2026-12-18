@@ -20,13 +20,14 @@ import {
   type SimEvent,
   type Vec3,
 } from "@civ/shared";
-import { assignSettlementNeeds, planCitizen, type PlannedTask } from "./planner.js";
+import { assignSettlementNeeds, planCitizen, type LastOutcome, type PlannedTask } from "./planner.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { seedCommunitiesOnce } from "./community-config.js";
 import { scopeSettlementForCitizen } from "./community-comms.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
+import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
 
 export type CitizenCognitionRouter = {
   providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
@@ -46,6 +47,7 @@ type RuntimeCitizen = {
   lastLlmAt: number;
   lastChatAt: number;
   lastPlan?: PlannedTask;
+  lastOutcome?: LastOutcome;
   pendingLlm?: HighLevelDecision;
 };
 
@@ -611,6 +613,12 @@ export class AgentManager {
       assignedNeeds,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
+      lastOutcome: citizen.lastOutcome,
+      home: (() => {
+        const home = this.store.getCitizenHome(citizen.record.id);
+        return home ? { homeId: home.homeId, bed: home.bed, status: home.status, origin: home.origin, entrance: home.entrance, personalChest: home.personalChest } : undefined;
+      })(),
+      availableHomes: scoped ? [] : undefined,
     });
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
@@ -622,7 +630,7 @@ export class AgentManager {
     this.persistCitizen(citizen.record);
 
     // Only actions with a scoped executor may use community state.
-    if (scoped && plan.action !== "depositItems" && plan.action !== "withdrawItems" && plan.action !== "buildStructure") return;
+    if (scoped && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "flee", "attack", "observeNearby", "wander", "deferCapability"]).has(plan.action)) return;
 
     if (plan.task !== "observe") {
       this.emitIfLive(
@@ -647,12 +655,15 @@ export class AgentManager {
       .then((result) => {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
+        citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
+        this.reportWrite("lastOutcome", this.store.safeWrite("lastOutcome", () => persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!)));
         if (plan.task !== "observe") {
           this.emitIfLive(
             createEvent(
               result.success ? "TaskCompleted" : "TaskFailed",
               {
                 task: plan.task,
+                visibility: { class: "actor_private" },
                 success: result.success,
                 persisted: result.success ? persistConfirmed(result) : false,
                 code: result.success ? undefined : result.code,
