@@ -81,6 +81,8 @@ export class AgentManager {
   private stopPromise?: Promise<void>;
   private lastDrain?: DrainResult;
   private disconnectFailures: string[] = [];
+  /** Non-disconnect shutdown steps (persist, event emission, store close) that threw. */
+  private cleanupFailures: string[] = [];
   private readonly ops = new OperationTracker();
   private readonly hooks: AgentManagerHooks;
   private unsubscribeEvents?: () => void;
@@ -128,12 +130,23 @@ export class AgentManager {
    * Honest shutdown outcome for entry points: `clean` is false when in-flight work was
    * abandoned (drain timeout) or a citizen failed to disconnect. Undefined until stop() runs.
    */
-  shutdownReport(): { clean: boolean; drain: DrainResult; disconnectFailures: string[] } | undefined {
+  shutdownReport():
+    | {
+        clean: boolean;
+        drain: DrainResult;
+        disconnectFailures: string[];
+        cleanupFailures: string[];
+      }
+    | undefined {
     if (!this.lastDrain) return undefined;
     return {
-      clean: this.lastDrain.fullyDrained && this.disconnectFailures.length === 0,
+      clean:
+        this.lastDrain.fullyDrained &&
+        this.disconnectFailures.length === 0 &&
+        this.cleanupFailures.length === 0,
       drain: this.lastDrain,
       disconnectFailures: [...this.disconnectFailures],
+      cleanupFailures: [...this.cleanupFailures],
     };
   }
 
@@ -155,7 +168,9 @@ export class AgentManager {
   }
 
   get(name: string): RuntimeCitizen | undefined {
-    return [...this.citizens.values()].find((c) => c.record.name.toLowerCase() === name.toLowerCase());
+    return [...this.citizens.values()].find(
+      (c) => c.record.name.toLowerCase() === name.toLowerCase(),
+    );
   }
 
   async start(count = this.config.SIM_CITIZEN_COUNT): Promise<void> {
@@ -256,42 +271,57 @@ export class AgentManager {
     }
 
     this.disconnectFailures = [];
+    this.cleanupFailures = [];
     for (const citizen of this.citizens.values()) {
       citizen.abort?.abort();
     }
 
-    this.lastDrain = await this.ops.drainAndClose(this.hooks.drainTimeoutMs ?? 8_000);
-    if (!this.lastDrain.fullyDrained) {
+    // A retry after an unexpected failure must not replace the original (possibly unclean) drain
+    // outcome with the closed tracker's synthetic "nothing attempted" result.
+    this.lastDrain ??= await this.ops.drainAndClose(this.hooks.drainTimeoutMs ?? 8_000);
+    const drain = this.lastDrain;
+    if (!drain.fullyDrained) {
       console.warn(
-        `[shutdown] drain incomplete: attempted=${this.lastDrain.attempted} remaining=${this.lastDrain.remaining} timedOut=${this.lastDrain.timedOut}`,
+        `[shutdown] drain incomplete: attempted=${drain.attempted} remaining=${drain.remaining} timedOut=${drain.timedOut}`,
       );
     }
 
-    try {
-      for (const citizen of this.citizens.values()) {
-        if (citizen.body.isDeceased()) continue;
-        try {
-          await citizen.body.disconnect("simulation-stop");
-        } catch (error) {
-          this.disconnectFailures.push(citizen.record.id);
-          console.error(
-            `[shutdown] disconnect failed for ${citizen.record.id}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-        if (citizen.record.status !== "dead") citizen.record.status = "offline";
-        this.persistCitizen(citizen.record);
+    // Every step is isolated: one throwing disconnect/persist/emit/close must not skip the rest.
+    const guarded = (label: string, step: () => void): void => {
+      try {
+        step();
+      } catch (error) {
+        this.cleanupFailures.push(label);
+        console.error(
+          `[shutdown] ${label} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
-    } finally {
-      if (this.store.isOpen()) {
-        this.events.emit(createEvent("SimulationStopped", {
-          drain: this.lastDrain,
-          fullyDrained: this.lastDrain.fullyDrained,
-        }));
-        this.store.close();
+    };
+    for (const citizen of this.citizens.values()) {
+      if (citizen.body.isDeceased()) continue;
+      try {
+        await citizen.body.disconnect("simulation-stop");
+      } catch (error) {
+        this.disconnectFailures.push(citizen.record.id);
+        console.error(
+          `[shutdown] disconnect failed for ${citizen.record.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
+      if (citizen.record.status !== "dead") citizen.record.status = "offline";
+      guarded(`persist ${citizen.record.id}`, () => void this.persistCitizen(citizen.record));
+    }
+    if (this.store.isOpen()) {
+      guarded("emit SimulationStopped", () =>
+        this.events.emit(
+          createEvent("SimulationStopped", { drain, fullyDrained: drain.fullyDrained }),
+        ),
+      );
+    }
+    guarded("close store", () => this.store.close());
+    guarded("unsubscribe events", () => {
       this.unsubscribeEvents?.();
       this.unsubscribeEvents = undefined;
-    }
+    });
   }
 
   private reportWrite(label: string, result: StoreWriteResult): StoreWriteResult {
@@ -313,18 +343,29 @@ export class AgentManager {
   }
 
   private persistCitizen(record: CitizenRecord): StoreWriteResult {
-    return this.reportWrite("upsertCitizen", this.store.safeWrite("upsertCitizen", () => this.store.upsertCitizen(record)));
+    return this.reportWrite(
+      "upsertCitizen",
+      this.store.safeWrite("upsertCitizen", () => this.store.upsertCitizen(record)),
+    );
   }
 
   private persistMemory(...args: Parameters<CivilizationStore["addMemory"]>): StoreWriteResult {
-    return this.reportWrite("addMemory", this.store.safeWrite("addMemory", () => this.store.addMemory(...args)));
+    return this.reportWrite(
+      "addMemory",
+      this.store.safeWrite("addMemory", () => this.store.addMemory(...args)),
+    );
   }
 
   private persistLlmCall(...args: Parameters<CivilizationStore["logLlmCall"]>): StoreWriteResult {
-    return this.reportWrite("logLlmCall", this.store.safeWrite("logLlmCall", () => this.store.logLlmCall(...args)));
+    return this.reportWrite(
+      "logLlmCall",
+      this.store.safeWrite("logLlmCall", () => this.store.logLlmCall(...args)),
+    );
   }
 
-  private persistRelationship(...args: Parameters<CivilizationStore["saveRelationship"]>): StoreWriteResult {
+  private persistRelationship(
+    ...args: Parameters<CivilizationStore["saveRelationship"]>
+  ): StoreWriteResult {
     return this.reportWrite(
       "saveRelationship",
       this.store.safeWrite("saveRelationship", () => this.store.saveRelationship(...args)),
@@ -366,7 +407,9 @@ export class AgentManager {
     if (!this.running || !this.ops.canAcceptWork() || !this.store.isOpen()) return;
 
     const started = Date.now();
-    const online = [...this.citizens.values()].filter((c) => c.body.connected && !c.body.isDeceased());
+    const online = [...this.citizens.values()].filter(
+      (c) => c.body.connected && !c.body.isDeceased(),
+    );
     const settlementRead = this.store.safeRead("getSettlement", () => this.store.getSettlement());
     if (!settlementRead.ok) return;
     const settlement = settlementRead.value;
@@ -407,7 +450,9 @@ export class AgentManager {
   private async tickCitizen(
     citizen: RuntimeCitizen,
     settlement: SettlementState,
-    assignedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V> ? V : never,
+    assignedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
+      ? V
+      : never,
   ): Promise<void> {
     if (!this.ops.canAcceptWork()) return;
     if (citizen.record.status === "dead" || citizen.body.isDeceased()) {
@@ -419,7 +464,11 @@ export class AgentManager {
     citizen.record.lastKnownPosition = observation.position;
     citizen.record.health = observation.health;
     citizen.record.hunger = observation.food;
-    citizen.record.status = observation.spawned ? "online" : citizen.body.connected ? "connecting" : "offline";
+    citizen.record.status = observation.spawned
+      ? "online"
+      : citizen.body.connected
+        ? "connecting"
+        : "offline";
 
     if (citizen.busy || !observation.spawned) {
       this.persistCitizen(citizen.record);
@@ -433,13 +482,17 @@ export class AgentManager {
       this.config.LLM_ENABLED &&
       llmInFlight === 0 &&
       now - citizen.lastLlmAt > this.config.LLM_COOLDOWN_MS &&
-      (assignedNeeds.length > 1 || (observation.food ?? 20) < 12 || Boolean(observation.nearby.find((e) => e.hostile)));
+      (assignedNeeds.length > 1 ||
+        (observation.food ?? 20) < 12 ||
+        Boolean(observation.nearby.find((e) => e.hostile)));
 
     if (llmDue && this.ops.canAcceptWork()) {
       citizen.lastLlmAt = now;
       llmInFlight += 1;
       const started = Date.now();
-      const memoryRead = this.store.safeRead("getMemories", () => this.store.getMemories(citizen.record.id));
+      const memoryRead = this.store.safeRead("getMemories", () =>
+        this.store.getMemories(citizen.record.id),
+      );
       const memories = memoryRead.ok
         ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5)
         : [];
@@ -485,7 +538,10 @@ export class AgentManager {
           this.emitIfLive(
             createEvent(
               "LLMSkipped",
-              { error: error instanceof Error ? error.message : String(error), provider: this.cognition.name },
+              {
+                error: error instanceof Error ? error.message : String(error),
+                provider: this.cognition.name,
+              },
               citizen.record.id,
             ),
           );
@@ -553,15 +609,20 @@ export class AgentManager {
         }
         const memory = completionMemoryForTask(plan.task, result);
         if (memory) {
-          const completedClaim = memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
-          this.persistMemory(createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45));
+          const completedClaim =
+            memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
+          this.persistMemory(
+            createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+          );
         }
         this.maybeSocial(citizen, result.success);
       })
       .catch((error: unknown) => {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
-        this.emitIfLive(createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id));
+        this.emitIfLive(
+          createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id),
+        );
       })
       .finally(() => {
         citizen.busy = false;
@@ -640,9 +701,15 @@ export class AgentManager {
     citizen.lastChatAt = Date.now();
     void citizen.body.chat(decision.message);
     this.emitIfLive(
-      createEvent("ConversationOccurred", { message: decision.message, other: other.record.name, cause }, citizen.record.id),
+      createEvent(
+        "ConversationOccurred",
+        { message: decision.message, other: other.record.name, cause },
+        citizen.record.id,
+      ),
     );
-    this.persistMemory(createMemory(citizen.record.id, "social", decision.message, 0.5, other.record.id));
+    this.persistMemory(
+      createMemory(citizen.record.id, "social", decision.message, 0.5, other.record.id),
+    );
   }
 
   private chooseJointWorker(citizen: RuntimeCitizen): RuntimeCitizen | undefined {
@@ -731,7 +798,10 @@ export class AgentManager {
       llmInFlight,
       llmLastMs: lastLlmMs,
       eventsLastMinute: this.eventTimes.length,
-      reconnectAttempts: [...this.citizens.values()].reduce((sum, c) => sum + c.body.reconnectAttempts(), 0),
+      reconnectAttempts: [...this.citizens.values()].reduce(
+        (sum, c) => sum + c.body.reconnectAttempts(),
+        0,
+      ),
     };
   }
 
@@ -757,7 +827,9 @@ export class AgentManager {
     });
     const rawEvents = this.events.getRecent(80);
     const settlement = this.store.safeRead("snapshot.settlement", () => this.store.getSettlement());
-    const memories = this.store.safeRead("snapshot.memories", () => citizens.flatMap((c) => this.store.getMemories(c.id, 5)));
+    const memories = this.store.safeRead("snapshot.memories", () =>
+      citizens.flatMap((c) => this.store.getMemories(c.id, 5)),
+    );
     const relationships = this.store.safeRead("snapshot.relationships", () =>
       citizens.flatMap((c) => this.store.listRelationships(c.id)),
     );
@@ -783,7 +855,13 @@ export type DashboardSnapshot = {
   updatedAt: string;
   population: number;
   activeBots: number;
-  citizens: Array<CitizenRecord & { inventory: Array<{ name: string; count: number }>; connected: boolean; busy: boolean }>;
+  citizens: Array<
+    CitizenRecord & {
+      inventory: Array<{ name: string; count: number }>;
+      connected: boolean;
+      busy: boolean;
+    }
+  >;
   settlement: SettlementState;
   events: SimEvent[];
   presentedEvents: PresentedEvent[];
@@ -833,7 +911,8 @@ function emptySnapshot(): DashboardSnapshot {
 function asVec3(value: unknown): Vec3 | undefined {
   if (!value || typeof value !== "object") return undefined;
   const pos = value as { x?: unknown; y?: unknown; z?: unknown };
-  if (typeof pos.x !== "number" || typeof pos.y !== "number" || typeof pos.z !== "number") return undefined;
+  if (typeof pos.x !== "number" || typeof pos.y !== "number" || typeof pos.z !== "number")
+    return undefined;
   return { x: pos.x, y: pos.y, z: pos.z };
 }
 
@@ -842,4 +921,3 @@ function delay(ms: number): Promise<void> {
 }
 
 export { CivilizationStore } from "./store.js";
-
