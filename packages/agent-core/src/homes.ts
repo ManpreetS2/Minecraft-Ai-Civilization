@@ -2,6 +2,7 @@ import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import type { CivilizationStore } from "./store.js";
 import { isTestFixtureChest } from "./test-fixtures.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import { scopedHome } from "./scoped-home-binding.js";
 import type {
   CitizenHome,
   ClaimHomeRequest,
@@ -243,11 +244,17 @@ export function assertChestAccess(
       const permitted = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets().some((a) => a.kind === "chest" && a.key === key);
       return permitted ? ok({ position: cell, access: purpose }, 0) : denied();
     }
-    const home = store.getCitizenHome(citizenId);
+    // Legacy identity-only queries omit dimension; physical use must call assertMayUseChest with a dimension.
+    const home = dimension ? scopedHome(store, citizenId, dimension) : store.getCitizenHome(citizenId);
     const designated = purpose === "personal" ? home?.personalChest : home?.householdChest;
     if (!home || home.status !== "active" || !designated || !sameCell(designated, cell)) return denied();
     const owner = store.personalChestOwner(cell);
     if (owner && owner !== citizenId) return denied();
+    if (!dimension) return ok({ position: cell, access: purpose }, 0);
+    const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), cell);
+    const registered = store.db.prepare("SELECT 1 FROM physical_assets WHERE resource_key=?").get(key);
+    const granted = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets().some((asset) => asset.kind === "chest" && asset.key === key);
+    if ((purpose === "household" || registered) && !granted) return denied();
     return ok({ position: cell, access: purpose }, 0);
   }
   const personalOwner = store.personalChestOwner(cell);

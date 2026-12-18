@@ -7,6 +7,10 @@ import { communityPhysicalState, physicalBlockKey } from "./community-physical-s
 import { executePlan } from "./executor.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { loadCraftFixture } from "./testing/load-craft-fixture.js";
+import { claimScopedHome } from "./scoped-home.js";
+import { WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
+import { assertMayUseChest } from "./property-safety.js";
+import { claimHome } from "./homes.js";
 
 vi.mock("@civ/skills", async (original) => ({
   ...await original<typeof import("@civ/skills")>(),
@@ -39,6 +43,40 @@ async function ctx(id: string, dimension?: string): Promise<SkillContext> {
 const plan = { action: "depositItems", task: "deposit", goal: "storage", source: "planner" as const, reason: "test", priority: 1 };
 
 describe("executor scoped communal storage bridge", () => {
+  it("uses only the citizen's currently bound personal home chest", async () => {
+    const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
+    vi.mocked(depositItems).mockResolvedValue(ok({ deposited: 3, contents: { oak_log: 3 }, position: home.personalChest }, 1));
+    const own = await ctx("citizen_atlas", "overworld");
+    expect((await executePlan(own, { ...plan, task: "deposit_personal", item: "oak_log" }, store, new EventBus())).success).toBe(true);
+    expect(vi.mocked(depositItems).mock.calls[0]?.[2]).toEqual(home.personalChest);
+    expect((await executePlan(own, { ...plan, action: "withdrawItems", task: "withdraw_personal", item: "oak_log", count: 1 }, store, new EventBus())).success).toBe(true);
+    expect(vi.mocked(withdrawItems).mock.calls[0]?.[3]).toEqual(home.personalChest);
+    expect((await executePlan(await ctx("citizen_theo", "overworld"), { ...plan, task: "deposit_personal" }, store, new EventBus())).success).toBe(false);
+    expect(assertMayUseChest(store, "citizen_atlas", home.personalChest, "personal", "the_nether").success).toBe(false);
+    store.removeCommunityMember("north", "citizen_atlas", audit);
+    store.addCommunityMember("south", "citizen_atlas", audit);
+    expect(assertMayUseChest(store, "citizen_atlas", home.personalChest, "personal", "overworld").success).toBe(false);
+    expect((await executePlan(own, { ...plan, task: "deposit_personal" }, store, new EventBus())).success).toBe(false);
+    expect(depositItems).toHaveBeenCalledOnce();
+  });
+
+  it("requires both a bound household and explicit chest authorization", async () => {
+    const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
+    const shared = { x: home.origin.x + 4, y: home.origin.y, z: home.origin.z };
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
+    expect(claimHome(store, { citizenId: "citizen_atlas", homeId: home.id, origin: home.origin, entrance: home.entrance, bed: home.bed, personalChest: home.personalChest, householdChest: shared, storageAccess: "personal" }).success).toBe(true);
+    expect(assertMayUseChest(store, "citizen_atlas", shared, "household", "overworld").success).toBe(false);
+    const owner = communityPhysicalState(store).forCitizen("citizen_atlas");
+    expect(owner.registerAsset("chest", "overworld", shared)).toBe(true);
+    vi.mocked(depositItems).mockResolvedValue(ok({ deposited: 3, contents: { oak_log: 3 }, position: shared }, 1));
+    expect((await executePlan(await ctx("citizen_atlas", "overworld"), { ...plan, task: "deposit_household", item: "oak_log" }, store, new EventBus())).success).toBe(true);
+    expect(vi.mocked(depositItems).mock.calls[0]?.[2]).toEqual(shared);
+    expect((await executePlan(await ctx("citizen_atlas", "overworld"), { ...plan, action: "withdrawItems", task: "withdraw_household", item: "oak_log", count: 1 }, store, new EventBus())).success).toBe(true);
+    expect(vi.mocked(withdrawItems).mock.calls[0]?.[3]).toEqual(shared);
+    expect(owner.grantAsset(physicalBlockKey("overworld", shared), "citizen_theo")).toBe(true);
+    expect((await executePlan(await ctx("citizen_theo", "overworld"), { ...plan, task: "deposit_household" }, store, new EventBus())).success).toBe(false);
+  });
   it("allows an authorized withdrawal without publishing community inventory globally", async () => {
     const before = store.getSettlement();
     const withdrawal = { ...plan, action: "withdrawItems", item: "oak_log", count: 1 };
