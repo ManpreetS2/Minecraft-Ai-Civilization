@@ -652,7 +652,16 @@ export class AgentManager {
     this.persistCitizen(citizen.record);
 
     // Only actions with a scoped executor may use community state.
-    if (scoped && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "flee", "attack", "observeNearby", "wander", "deferCapability"]).has(plan.action)) return;
+    if (scoped && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "flee", "attack", "observeNearby", "wander", "deferCapability"]).has(plan.action)) {
+      citizen.record.currentAction = undefined;
+      citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
+      this.persistCitizen(citizen.record);
+      this.emitIfLive(createEvent("TaskFailed", {
+        task: plan.task, success: false, code: "UNSUPPORTED_ACTION", error: citizen.record.reason,
+        visibility: { class: "actor_private" },
+      }, citizen.record.id));
+      return;
+    }
 
     if (plan.task !== "observe") {
       this.emitIfLive(
