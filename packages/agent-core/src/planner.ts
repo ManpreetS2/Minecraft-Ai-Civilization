@@ -548,8 +548,8 @@ function resolveModelProposal(input: PlannerInput): ModelProposalResolution {
     mapped.task,
     mapped.action,
     "llm",
-    llmReason,
-    0.8,
+    mapped.deferred ? `${llmReason} (deferred: no verified ${mapped.task} capability in this build)` : llmReason,
+    mapped.deferred ? 0.2 : 0.8,
     mapped.occupation,
   );
   const enforced = enforceModelOriginatedPlan(attachDiscoveredTarget(planned, input));

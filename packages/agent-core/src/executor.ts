@@ -497,6 +497,8 @@ function updateSettlementFromInventory(
   store: CivilizationStore,
 ): ReturnType<CivilizationStore["safeWrite"]> | undefined {
   if (!store.isOpen()) return { ok: false, reason: "closed" };
+  // Personal inventory is not a transfer into a community store.
+  if (store.hasCommunities()) return undefined;
   return store.safeWrite("saveSettlement", () => {
     const settlement = store.getSettlement();
     const items = ctx.bot.inventory.items();
