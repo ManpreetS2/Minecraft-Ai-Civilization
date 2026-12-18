@@ -20,6 +20,19 @@ function context(citizenId: string, observed: boolean): SkillContext {
 }
 
 describe("scoped travel", () => {
+  it("reports blocked work without starting navigation or substituting another action", async () => {
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      const navigateNear = vi.fn();
+      setNavigationBackend({ name: "test", navigateNear } as unknown as NavigationBackend);
+      const result = await executePlan(context("citizen_atlas", false), { ...plan, action: "blocked", reason: "missing tool", blocked: { code: "MISSING_TOOL", missing: "pickaxe" } }, store, new EventBus());
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.code).toBe("MISSING_TOOL");
+      expect(navigateNear).not.toHaveBeenCalled();
+    } finally { store.close(); }
+  });
   it("travels only to the citizen's observed house and ignores a forged target", async () => {
     const store = new CivilizationStore(":memory:");
     try {
