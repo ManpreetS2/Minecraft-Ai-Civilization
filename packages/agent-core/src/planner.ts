@@ -159,7 +159,8 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
     if (shouldBackoffFoodSearch(input.lastOutcome)) {
       const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
-      const shore = input.visibleShores?.[0]?.stand;
+      const knownShore = nearestReachableSite(obs.position, input.knownSites ?? [], "shore");
+      const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
       const farm = nearestReachableSite(obs.position, input.knownSites ?? [], "farm");
       const animals = animalsNearby(obs);
       const canFish = Boolean(hasRod && shore);
@@ -864,7 +865,8 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
   }
   if (shouldBackoffFoodSearch(last)) {
     const hasRod = input.observation.inventory.some((item) => item.name === "fishing_rod");
-    const shore = input.visibleShores?.[0]?.stand;
+    const knownShore = nearestReachableSite(input.observation.position, input.knownSites ?? [], "shore");
+    const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
     const farm = nearestReachableSite(input.observation.position, input.knownSites ?? [], "farm");
     const animals = animalsNearby(input.observation);
     if (animals) {

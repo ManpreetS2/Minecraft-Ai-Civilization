@@ -18,6 +18,7 @@ import {
   eatFood,
   equipItem,
   findBlock,
+  fishAtShore,
   flee,
   mineBlock,
   observeNearby,
@@ -49,6 +50,7 @@ import { catalogHomeById } from "./available-homes.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { executeSleepAtHome } from "./home-ops.js";
 import { housingTravelTarget, travelTowardHousingResult } from "./home-discovery.js";
+import { scopedFishingSites } from "./scoped-farm.js";
 
 export type FoodGatherSuccess = {
   acquired: true;
@@ -247,6 +249,11 @@ export async function executePlan(
       result = store.hasCommunities()
         ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedFarm(scopedCtx, plan, store))
         : plan.target ? await workFarmPlot(ctx, { origin: plan.target, size: 3, maxHarvest: plan.count }) : fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false);
+      break;
+    case "fishShore":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedFishing(scopedCtx, plan, store))
+        : plan.target ? await fishAtShore(ctx, { searchOrigin: plan.target, casts: plan.count }) : fail("INVALID_ARGUMENT", "Fishing requires a selected shore", 0, false);
       break;
     case "buildStructure": {
       result = store.hasCommunities()
@@ -526,6 +533,36 @@ async function executeScopedFarm(ctx: SkillContext, plan: PlannedTask, store: Ci
     for (const cell of claimed) {
       try { physical.releaseBlock(dimension, cell); } catch { /* Revoked claims expire and are cleaned on reuse. */ }
     }
+  }
+}
+
+async function executeScopedFishing(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  const dimension = rawDimension?.replace(/^minecraft:/, "");
+  const origin = plan.target;
+  if (!ctx.citizenId || !dimension || !origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || (plan.count !== undefined && (!Number.isSafeInteger(plan.count) || plan.count < 1))) return fail("INVALID_ARGUMENT", "Fishing requires a valid shore, dimension and cast count", 0, false);
+  const citizenId = ctx.citizenId;
+  const key = physicalBlockKey(dimension, origin);
+  const permitted = (stand: Vec3) => {
+    if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, stand) !== key) return false;
+    try { return scopedFishingSites(store, citizenId, rawDimension).some((site) => physicalBlockKey(dimension, site.origin) === key); }
+    catch { return false; }
+  };
+  if (!permitted(origin)) return fail("ACCESS_DENIED", "The selected shore is not authorized", 0, false);
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  if (!physical.claimBlock(dimension, origin, 300_000)) return fail("CLAIM_CONFLICT", "The selected shore is busy", 0, true);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
+  try {
+    const result = await fishAtShore({ ...ctx, signal: abort.signal, authorizeFishingSite: permitted }, { searchOrigin: origin, searchRadius: 1, casts: plan.count, depositCaught: false });
+    return abort.signal.aborted && result.success ? fail("CANCELLED", "Fishing access changed", result.durationMs, false) : result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+    try { physical.releaseBlock(dimension, origin); } catch { /* Revoked claims are cleaned on reuse. */ }
   }
 }
 

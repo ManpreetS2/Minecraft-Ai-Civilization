@@ -312,6 +312,7 @@ export async function fishAtShore(
   if (!decision.ok) {
     return fail(decision.code, decision.error, Date.now() - started, decision.code !== "INVALID_ARGUMENT");
   }
+  if (ctx.authorizeFishingSite && !ctx.authorizeFishingSite(decision.shore.stand)) return fail("ACCESS_DENIED", "The selected shore is not authorized", Date.now() - started, false);
 
   const here = ctx.bot.entity?.position;
   const dist = here
@@ -382,6 +383,8 @@ export async function fishAtShore(
       }
     }
     await lookAtPosition(ctx, decision.shore.water);
+    if (ctx.signal?.aborted) return fail("CANCELLED", "Fishing cancelled before casting", Date.now() - started, false);
+    if (ctx.authorizeFishingSite && !ctx.authorizeFishingSite(decision.shore.stand)) return fail("ACCESS_DENIED", "Shore access is no longer authorized", Date.now() - started, false);
     const biteBudget = Math.min(FISHING_CAST_TIMEOUT_MS, bounds.timeoutMs - (Date.now() - started));
     const cycle = await runMineflayerFishCycle(ctx.bot as FishableBot, {
       timeoutMs: Math.max(1_000, biteBudget),

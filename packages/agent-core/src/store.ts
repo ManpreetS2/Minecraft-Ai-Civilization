@@ -224,6 +224,7 @@ export class CivilizationStore {
   private open = true;
   private readonly filePath: string;
   private readonly membershipListeners = new Set<(citizenId: string) => void>();
+  private readonly physicalAssetListeners = new Set<(key: string) => void>();
   readonly knowledge: KnowledgeProvenance;
 
   constructor(filePath: string) {
@@ -255,6 +256,17 @@ export class CivilizationStore {
   private notifyMembershipChange(citizenId: string): void {
     for (const listener of this.membershipListeners) {
       try { listener(citizenId); } catch { /* The membership change has already committed. */ }
+    }
+  }
+
+  onPhysicalAssetChange(listener: (key: string) => void): () => void {
+    this.physicalAssetListeners.add(listener);
+    return () => { this.physicalAssetListeners.delete(listener); };
+  }
+
+  notifyPhysicalAssetChange(key: string): void {
+    for (const listener of this.physicalAssetListeners) {
+      try { listener(key); } catch { /* The asset change has already committed. */ }
     }
   }
 
