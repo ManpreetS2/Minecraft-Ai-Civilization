@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "mineflayer";
-import { fail } from "@civ/shared";
+import { fail, ok } from "@civ/shared";
 import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
 import {
   CROP_BLOCKS,
@@ -13,6 +13,7 @@ import {
   selectHydratedPlot,
   soilHydratedByWater,
   TILLABLE_SOIL,
+  tillSoil,
   workFarmPlot,
 } from "./farm.js";
 import type { SkillContext } from "./context.js";
@@ -184,6 +185,20 @@ function farmWorld(kind: "untilled" | "immature"): {
 describe("workFarmPlot verified progress", () => {
   afterEach(() => {
     setNavigationBackend(createNavigationBackend("pathfinder"));
+  });
+
+  it("does not till a cell if farm authorization is revoked during the approach", async () => {
+    const { ctx } = farmWorld("untilled");
+    let authorized = true;
+    ctx.authorizeFarmCell = () => authorized;
+    const activate = vi.fn();
+    ctx.bot.activateBlock = activate;
+    ctx.bot.lookAt = async () => { authorized = false; };
+    setNavigationBackend({ ...failingNav(), navigateToInteractWithBlock: async (_bot, target) => ok({ position: target, distance: 1 }, 0) });
+    const result = await tillSoil(ctx, { x: 20, y: 68, z: 240 });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
+    expect(activate).not.toHaveBeenCalled();
   });
 
   it("does not report success when tilling cannot reach the plot", async () => {
