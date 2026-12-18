@@ -23,6 +23,10 @@ export function migratePhysicalState(db: Database.Database): void {
         community_id TEXT PRIMARY KEY REFERENCES communities(id), revision INTEGER NOT NULL,
         state_json TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS citizen_construction_projects (
+        citizen_id TEXT NOT NULL, community_id TEXT NOT NULL, project_json TEXT NOT NULL,
+        PRIMARY KEY(citizen_id, community_id)
+      );
       CREATE TABLE IF NOT EXISTS physical_resource_holds (
         id TEXT PRIMARY KEY, community_id TEXT NOT NULL, citizen_id TEXT NOT NULL,
         item TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), expires_at INTEGER NOT NULL
@@ -154,6 +158,23 @@ export class CitizenPhysicalState {
       return row
         ? { revision: row.revision, state: JSON.parse(row.state_json) as SettlementState }
         : { revision: 0, state: emptyState(this.communityId) };
+    });
+  }
+
+  loadConstructionProject(): string | undefined {
+    return this.transaction(() => {
+      const row = this.store.db.prepare("SELECT project_json FROM citizen_construction_projects WHERE citizen_id=? AND community_id=?")
+        .get(this.citizenId, this.communityId) as { project_json: string } | undefined;
+      return row?.project_json;
+    });
+  }
+
+  saveConstructionProject(projectJson: string): void {
+    this.transaction(() => {
+      this.store.db.prepare(`INSERT INTO citizen_construction_projects(citizen_id,community_id,project_json)
+        VALUES (?,?,?) ON CONFLICT(citizen_id,community_id) DO UPDATE SET project_json=excluded.project_json`)
+        .run(this.citizenId, this.communityId, projectJson);
+      this.audit("save_construction_project", this.citizenId);
     });
   }
 

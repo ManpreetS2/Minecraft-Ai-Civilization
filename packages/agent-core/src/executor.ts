@@ -22,12 +22,20 @@ import {
   observeNearby,
   placeBlock,
   wander,
+  withdrawItems,
   type SkillContext,
 } from "@civ/skills";
 import { materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
 import { deferredCapabilityResult } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
+import { knownChest } from "./workstations.js";
+import { executeBuildStructurePlan } from "./build-structure.js";
+import { communityPhysicalState } from "./community-physical-state.js";
+import type { SettlementProject } from "./projects.js";
+import { assertMayUseChest } from "./property-safety.js";
+import { cellClaimKey } from "./claims.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 
 export type FoodGatherSuccess = {
@@ -86,6 +94,7 @@ export async function executePlan(
   plan: PlannedTask,
   store: CivilizationStore,
   events: EventBus,
+  runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
   events.emit(
     createEvent(
@@ -109,9 +118,54 @@ export async function executePlan(
     case "attack":
       result = await attack(ctx);
       break;
-    case "depositItems":
-      result = await depositItems(ctx);
+    case "depositItems": {
+      if (!store.hasCommunities()) {
+        result = await depositItems(ctx);
+        break;
+      }
+      const chest = knownChest(ctx, store);
+      if (!chest) {
+        result = fail("CONTAINER_NOT_FOUND", "No authorized community chest is available", 0, true);
+        break;
+      }
+      const access = assertMayUseChest(store, ctx.citizenId, chest, "communal", ctx.bot.game?.dimension);
+      if (!access.success) {
+        result = access;
+        break;
+      }
+      const key = cellClaimKey(chest.x, chest.y, chest.z);
+      if (!ctx.citizenId || !runtime.claims.tryClaim("container", key, ctx.citizenId, 30_000)) {
+        result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
+        break;
+      }
+      try {
+        result = await depositItems(ctx, undefined, chest);
+      } finally {
+        runtime.claims.release("container", key, ctx.citizenId);
+      }
       break;
+    }
+    case "withdrawItems": {
+      if (!plan.item || !Number.isSafeInteger(plan.count) || (plan.count ?? 0) <= 0) {
+        result = fail("INVALID_ARGUMENT", "Withdrawal requires an item and positive count", 0, false);
+        break;
+      }
+      const chest = knownChest(ctx, store);
+      if (!chest) {
+        result = fail("CONTAINER_NOT_FOUND", "No authorized chest is available", 0, true);
+        break;
+      }
+      const access = assertMayUseChest(store, ctx.citizenId, chest, "communal", ctx.bot.game?.dimension);
+      if (!access.success) { result = access; break; }
+      const key = cellClaimKey(chest.x, chest.y, chest.z);
+      if (!ctx.citizenId || !runtime.claims.tryClaim("container", key, ctx.citizenId, 30_000)) {
+        result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
+        break;
+      }
+      try { result = await withdrawItems(ctx, plan.item, plan.count!, chest); }
+      finally { runtime.claims.release("container", key, ctx.citizenId); }
+      break;
+    }
     case "observeNearby":
       result = await observeNearby(ctx);
       break;
@@ -124,6 +178,46 @@ export async function executePlan(
     case "craftItem":
       result = await bootstrapTools(ctx);
       break;
+    case "buildStructure": {
+      if (store.hasCommunities() && !ctx.citizenId) {
+        result = fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
+        break;
+      }
+      let constructionRuntime = runtime;
+      let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
+      if (store.hasCommunities()) {
+        try {
+          physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
+          const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId!);
+          constructionRuntime = runtime.forCitizen(`${communityId}:${ctx.citizenId}`);
+          if (!constructionRuntime.project) {
+            const saved = physical.loadConstructionProject();
+            if (saved) constructionRuntime.project = JSON.parse(saved) as SettlementProject;
+          }
+        } catch {
+          result = fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
+          break;
+        }
+      }
+      result = await executeBuildStructurePlan({
+        ctx, plan, runtime: constructionRuntime,
+        persist: (project) => {
+          if (!store.isOpen()) return { ok: false, reason: "store_closed" };
+          const write = store.safeWrite("saveSettlement:structureProject", () => {
+            if (physical) {
+              physical.saveConstructionProject(JSON.stringify(project));
+              return;
+            }
+            const settlement = store.getSettlement();
+            settlement.projectJson = JSON.stringify(project);
+            if (project.site) settlement.origin = project.site;
+            store.saveSettlement(settlement);
+          });
+          return write.ok ? { ok: true } : { ok: false, reason: write.reason };
+        },
+      });
+      break;
+    }
     case "buildShelter":
       result = await buildShelter(ctx, store);
       break;
@@ -497,6 +591,8 @@ function updateSettlementFromInventory(
   store: CivilizationStore,
 ): ReturnType<CivilizationStore["safeWrite"]> | undefined {
   if (!store.isOpen()) return { ok: false, reason: "closed" };
+  // Personal inventory is not a transfer into a community store.
+  if (store.hasCommunities()) return undefined;
   return store.safeWrite("saveSettlement", () => {
     const settlement = store.getSettlement();
     const items = ctx.bot.inventory.items();

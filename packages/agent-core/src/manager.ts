@@ -26,6 +26,7 @@ import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { seedCommunitiesOnce } from "./community-config.js";
 import { scopeSettlementForCitizen } from "./community-comms.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
 
 export type CitizenCognitionRouter = {
   providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
@@ -96,6 +97,7 @@ export class AgentManager {
   /** Non-disconnect shutdown steps (persist, event emission, store close) that threw. */
   private cleanupFailures: string[] = [];
   private readonly ops = new OperationTracker();
+  private readonly runtime = new SettlementRuntime();
   private readonly hooks: AgentManagerHooks;
   private unsubscribeEvents?: () => void;
   private snapshot: DashboardSnapshot;
@@ -619,9 +621,8 @@ export class AgentManager {
     if (plan.occupation) citizen.record.occupation = plan.occupation;
     this.persistCitizen(citizen.record);
 
-    // The legacy executor writes the shared settlement row. Community work remains
-    // paused until it is wired to community-scoped construction and storage.
-    if (scoped) return;
+    // Only actions with a scoped executor may use community state.
+    if (scoped && plan.action !== "depositItems" && plan.action !== "withdrawItems" && plan.action !== "buildStructure") return;
 
     if (plan.task !== "observe") {
       this.emitIfLive(
@@ -642,7 +643,7 @@ export class AgentManager {
     ctx.signal = citizen.abort.signal;
 
     const taskStarted = Date.now();
-    const taskWork = executePlan(ctx, plan, this.store, this.events)
+    const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((result) => {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
