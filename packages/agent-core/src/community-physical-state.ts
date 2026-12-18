@@ -43,6 +43,10 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL REFERENCES physical_assets(resource_key), citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
+      CREATE TABLE IF NOT EXISTS community_home_bindings (
+        citizen_id TEXT PRIMARY KEY, home_id TEXT NOT NULL, community_id TEXT NOT NULL,
+        membership_revision INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS physical_state_audit (
         seq INTEGER PRIMARY KEY, at TEXT NOT NULL, citizen_id TEXT NOT NULL,
         community_id TEXT NOT NULL, action TEXT NOT NULL, record_id TEXT NOT NULL
@@ -62,6 +66,7 @@ export function migratePhysicalState(db: Database.Database): void {
       "SELECT resource_key,kind,community_id,owner_id,position_json FROM physical_assets LIMIT 0",
     ).all();
     db.prepare("SELECT resource_key,citizen_id FROM physical_asset_grants LIMIT 0").all();
+    db.prepare("SELECT citizen_id,home_id,community_id,membership_revision FROM community_home_bindings LIMIT 0").all();
     db.prepare(
       "SELECT seq,at,citizen_id,community_id,action,record_id FROM physical_state_audit LIMIT 0",
     ).all();
