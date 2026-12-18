@@ -650,6 +650,48 @@ function realTickManager(
   return { manager, store };
 }
 
+describe("community context across shutdown", () => {
+  it("does not start legacy shared-state actions for a community citizen", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-scope-action-"));
+    const { manager, store } = realTickManager(dir, "scope.sqlite", { name: "unused", decide: async () => ({ goal: "gather_food", priority: 0.5, reason: "food" }) }, {}, { LLM_ENABLED: "false" });
+    const citizen = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+    store.upsertCitizen(citizen.record as never);
+    const audit = { actor: "orchestrator-config" as const, reason: "test setup" };
+    store.upsertCommunity("north", "North", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    const getBot = vi.spyOn(citizen.body, "getBot");
+    const shared = store.getSettlement();
+    await (manager as unknown as TickableManager).tickCitizen(citizen, shared, ["NEED_FOOD"]);
+    expect(getBot).not.toHaveBeenCalled();
+    expect(manager.events.getRecent(20).some((event) => event.type === "TaskStarted")).toBe(false);
+    expect(store.getSettlement()).toEqual(shared);
+    await manager.stop();
+  });
+
+  it("does not expose shared settlement needs and drains the citizen decision", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-scope-shutdown-"));
+    const gate = deferred<{ goal: "gather_food"; priority: number; reason: string }>();
+    let seenNeeds: unknown;
+    const { manager, store } = realTickManager(dir, "scope.sqlite", {
+      name: "deferred",
+      decide: ((prompt: { settlementNeeds: unknown }) => { seenNeeds = prompt.settlementNeeds; return gate.promise; }) as never,
+    }, { drainTimeoutMs: 2_000 });
+    const citizen = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
+    store.upsertCitizen(citizen.record as never);
+    const audit = { actor: "orchestrator-config" as const, reason: "test setup" };
+    store.upsertCommunity("north", "North", audit);
+    store.addCommunityMember("north", "citizen_atlas", audit);
+    const shared = { ...store.getSettlement(), needs: ["NEED_FOOD", "NEED_WOOD"] };
+    await (manager as unknown as TickableManager).tickCitizen(citizen, shared, shared.needs);
+    expect(seenNeeds).toEqual([]);
+    const stop = manager.stop();
+    gate.resolve({ goal: "gather_food", priority: 0.5, reason: "food" });
+    await stop;
+    expect(manager.shutdownReport()?.drain.fullyDrained).toBe(true);
+    expect(store.isOpen()).toBe(false);
+  });
+});
+
 describe("real tickCitizen cognition callbacks across shutdown", () => {
   const settlement = { needs: [] };
 
