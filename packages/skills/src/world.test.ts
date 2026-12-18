@@ -129,4 +129,16 @@ describe("sleep uses a designated home bed", () => {
     expect(slept).toHaveLength(0);
     expect(navigated).toHaveLength(0);
   });
+
+  it("does not use the bed if cancellation arrives during the final look", async () => {
+    setNavigationBackend(stubNav([]));
+    const { ctx, slept } = fakeSleepCtx();
+    const abort = new AbortController();
+    ctx.signal = abort.signal;
+    ctx.bot.lookAt = async () => { abort.abort(); };
+    const result = await sleep(ctx, designated);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("CANCELLED");
+    expect(slept).toEqual([]);
+  });
 });
