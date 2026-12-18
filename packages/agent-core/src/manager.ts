@@ -656,7 +656,7 @@ export class AgentManager {
 
     // Only actions with a scoped executor may use community state.
     const scopedHomeUse = ["returnHome", "waitInsideHome", "sleep"].includes(plan.action) && Boolean(scoped && scopedHome(this.store, citizen.record.id, observation.dimension));
-    if (scoped && !scopedHomeUse && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "obtainItem", "workFarmPlot", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
+    if (scoped && !scopedHomeUse && !new Set(["depositItems", "withdrawItems", "buildStructure", "gatherFood", "eatFood", "mineBlock", "craftItem", "obtainItem", "workFarmPlot", "travelTowardHousing", "returnToSettlement", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
       citizen.record.currentAction = undefined;
       citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
       this.persistCitizen(citizen.record);
