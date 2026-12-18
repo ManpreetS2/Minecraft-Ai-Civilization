@@ -737,7 +737,7 @@ function planHomelessHousing(input: PlannerInput): PlannedTask | undefined {
       "claim_home",
       "claimHome",
       "planner",
-      `Unclaimed house ${opportunity.home.id} is in claim reach (${opportunity.distance.toFixed(1)} blocks); not assigned by roster`,
+      `Selected house ${opportunity.home.id} is in claim reach (${opportunity.distance.toFixed(1)} blocks); ownership must be checked`,
       0.82,
     );
     planned.item = opportunity.home.id;
@@ -750,7 +750,7 @@ function planHomelessHousing(input: PlannerInput): PlannedTask | undefined {
       "seek_housing",
       "travelTowardHousing",
       "planner",
-      `Unclaimed house ${opportunity.home.id} is a known catalog destination ${opportunity.distance.toFixed(1)} blocks away (outside claim reach ${HOME_CLAIM_REACH_BLOCKS}); walk toward it, do not claim yet`,
+      `Selected house ${opportunity.home.id} is a known catalog destination ${opportunity.distance.toFixed(1)} blocks away (outside claim reach ${HOME_CLAIM_REACH_BLOCKS}); walk toward it, do not claim yet`,
       0.81,
     );
     planned.item = opportunity.home.id;

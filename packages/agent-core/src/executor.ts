@@ -1,4 +1,4 @@
-import { executeReturnHome, type MinecraftBody } from "@civ/minecraft-adapter";
+import { executeReturnHome, navigationBackend, type MinecraftBody } from "@civ/minecraft-adapter";
 import {
   createEvent,
   fail,
@@ -23,6 +23,7 @@ import {
   obtainItem,
   placeBlock,
   plotCells,
+  returnToSettlement,
   wander,
   workFarmPlot,
   withdrawItems,
@@ -43,8 +44,9 @@ import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { catalogHomeById } from "./available-homes.js";
-import { claimScopedHome, scopedHome } from "./scoped-home.js";
+import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { executeSleepAtHome } from "./home-ops.js";
+import { housingTravelTarget, travelTowardHousingResult } from "./home-discovery.js";
 
 export type FoodGatherSuccess = {
   acquired: true;
@@ -202,6 +204,19 @@ export async function executePlan(
     case "sleep":
       result = await executeScopedHomeUse(ctx, plan.action, store);
       break;
+    case "travelTowardHousing":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedHousingTravel(scopedCtx, plan))
+        : fail("UNSUPPORTED_ACTION", "Housing travel requires an observed destination", 0, false);
+      break;
+    case "returnToSettlement":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, async (scopedCtx) => {
+          const chest = knownChest(scopedCtx, store);
+          return chest ? returnToSettlement(scopedCtx, chest) : fail("TARGET_UNREACHABLE", "No authorized settlement destination is available", 0, true);
+        })
+        : await returnToSettlement(ctx, store.getSettlement().origin ?? store.getSettlement().storage);
+      break;
     case "wander":
       result = await wander(ctx, 28);
       break;
@@ -347,14 +362,24 @@ async function executeScopedHomeUse(ctx: SkillContext, action: "returnHome" | "w
   const scopedContext = { ...ctx, signal: abort.signal };
   try {
     if (abort.signal.aborted || !stillAuthorized()) return fail("ACCESS_DENIED", "Home access is no longer authorized", 0, false);
-    if (action === "returnHome") {
-      return await executeReturnHome(ctx.bot, { home: initial.origin, bed: initial.bed, entrance: initial.entrance, timeoutMs: ctx.timeoutMs, signal: abort.signal });
-    }
-    return await executeSleepAtHome(scopedContext, store, { authorized: stillAuthorized });
+    const result = action === "returnHome"
+      ? await executeReturnHome(ctx.bot, { home: initial.origin, bed: initial.bed, entrance: initial.entrance, timeoutMs: ctx.timeoutMs, signal: abort.signal })
+      : await executeSleepAtHome(scopedContext, store, { authorized: stillAuthorized });
+    if (abort.signal.aborted && result.success) return fail("CANCELLED", "Home use cancelled after membership or shutdown change", result.durationMs, false);
+    return result;
   } finally {
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relayAbort);
   }
+}
+
+async function executeScopedHousingTravel(ctx: SkillContext, plan: PlannedTask): Promise<ActionResult> {
+  const observation = ctx.body.observe();
+  if (!ctx.bot.game?.dimension || observation.dimension?.replace(/^minecraft:/, "") !== ctx.bot.game.dimension.replace(/^minecraft:/, "")) return fail("ACCESS_DENIED", "Housing observation does not match the current dimension", 0, false);
+  const home = observedHomeCandidates(observation).find((candidate) => candidate.id === plan.item);
+  if (!home) return fail("ACCESS_DENIED", "The selected housing destination is not in the citizen's observations", 0, false);
+  const moved = await navigationBackend().navigateNear(ctx.bot, housingTravelTarget(home), 2, { timeoutMs: ctx.timeoutMs ?? 20_000, signal: ctx.signal });
+  return travelTowardHousingResult({ home, position: ctx.body.position(), moved });
 }
 
 function foodResultMeta(result: ActionResult): { acquired: boolean; foodGained?: number; alreadyHadFood?: boolean } | undefined {
@@ -479,7 +504,9 @@ async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, 
   const unsubscribe = store.onMembershipChange((id) => { if (id === ctx.citizenId) abort.abort(); });
   try {
     if (abort.signal.aborted) return fail("CANCELLED", "Action cancelled", 0, false);
-    return await run({ ...ctx, signal: abort.signal });
+    const result = await run({ ...ctx, signal: abort.signal });
+    if (abort.signal.aborted && result.success) return fail("CANCELLED", "Action cancelled after membership or shutdown change", result.durationMs, false);
+    return result;
   } finally {
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relay);
