@@ -924,6 +924,19 @@ describe("planCitizen without assigned jobs", () => {
     expect(planned.target).toEqual({ x: -1043, y: 63, z: 980 });
   });
 
+  it("uses an authorized remembered shore after food search is exhausted", () => {
+    const stand = { x: -1043, y: 63, z: 980 };
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: obs({ food: 6, inventory: [{ name: "fishing_rod", count: 1 }], position: { x: -1043.5, y: 63, z: 981.5 } }),
+      settlement: emptySettlement(), assignedNeeds: [],
+      knownSites: [{ kind: "shore", origin: stand, stand, citizenId: "citizen_atlas", seenAt: "2026-01-01T00:00:00.000Z" }],
+      lastOutcome: { task: "acquire_food", action: "gatherFood", success: false, code: "FOOD_NOT_FOUND", streak: 3, retryable: false },
+    });
+    expect(planned.action).toBe("fishShore");
+    expect(planned.target).toEqual(stand);
+  });
+
   it("backs off sleep_at_home after repeated STUCK on the same home route", () => {
     const planned = planCitizen({
       citizenId: "citizen_atlas",
