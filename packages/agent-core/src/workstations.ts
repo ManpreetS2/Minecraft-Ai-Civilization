@@ -98,6 +98,14 @@ export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | 
   return undefined;
 }
 
+/** Authorized metadata for planning; actual container use still verifies the live block. */
+export function scopedStorageCandidate(store: CivilizationStore, citizenId: string, rawDimension: string | undefined): Vec3 | undefined {
+  if (!rawDimension || !store.getCommunityDirectory().communityOf(citizenId)) return undefined;
+  const dimension = rawDimension.replace(/^minecraft:/, "");
+  const assets = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets();
+  return assets.find((asset) => asset.kind === "chest" && asset.key === physicalBlockKey(dimension, asset.position) && usableSettlementChest(store, asset.position))?.position;
+}
+
 /** Ownership/grants authorize metadata; checking a remote block alone does not prove the citizen learned its location. */
 function scopedKnownWorkstation(ctx: SkillContext, store: CivilizationStore, kind: WorkstationKind): Vec3 | undefined {
   const citizenId = ctx.citizenId;
