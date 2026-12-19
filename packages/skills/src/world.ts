@@ -167,6 +167,7 @@ export async function attack(
   entityId?: number,
 ): Promise<ActionResult<{ entityId: number }>> {
   const started = Date.now();
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Attack cancelled before targeting", Date.now() - started, false);
   const bot = ctx.bot;
   if (!bot.entity?.position) {
     return fail("NOT_CONNECTED", "Not spawned", Date.now() - started);
@@ -190,6 +191,10 @@ export async function attack(
   ctx.body.trackEntity(resolved, "combat");
   try {
     await ctx.bot.lookAt(resolved.position);
+    if (ctx.signal?.aborted) {
+      ctx.body.clearTrackedEntity("CANCELLED");
+      return fail("CANCELLED", "Attack cancelled before interaction", Date.now() - started, false);
+    }
     ctx.bot.attack(resolved);
   } catch (error) {
     const gone = classifyEntityPresence(bot.entities, bot.entities[resolved.id] ?? resolved);

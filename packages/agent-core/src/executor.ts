@@ -240,7 +240,7 @@ export async function executePlan(
       result = await wander(ctx, 28);
       break;
     case "gatherFood":
-      result = await gatherFood(ctx);
+      result = store.hasCommunities() ? await withScopedGather(ctx, store, gatherFood) : await gatherFood(ctx);
       break;
     case "craftItem":
       result = store.hasCommunities() ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedCraft(scopedCtx, plan, store, events)) : await bootstrapTools(ctx);
@@ -281,7 +281,7 @@ export async function executePlan(
         : await buildShelter(ctx, store);
       break;
     case "mineBlock":
-      result = await gatherByTask(ctx, plan.task);
+      result = store.hasCommunities() ? await withScopedGather(ctx, store, (scopedCtx) => gatherByTask(scopedCtx, plan.task)) : await gatherByTask(ctx, plan.task);
       break;
     case "deferCapability":
       result = deferredCapabilityResult(plan.task);
@@ -514,6 +514,40 @@ async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, 
     unsubscribe();
     ctx.signal?.removeEventListener("abort", relay);
   }
+}
+
+async function withScopedGather(ctx: SkillContext, store: CivilizationStore, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  if (!ctx.citizenId || !rawDimension) return fail("ACCESS_DENIED", "Gathering requires an authenticated citizen and dimension", 0, false);
+  return withMembershipAbort(ctx, store, async (memberCtx) => {
+    const dimension = rawDimension.replace(/^minecraft:/, "");
+    const physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
+    const abort = new AbortController();
+    const relay = () => abort.abort();
+    memberCtx.signal?.addEventListener("abort", relay, { once: true });
+    if (memberCtx.signal?.aborted) abort.abort();
+    const selectedKeys = new Set<string>();
+    const unsubscribe = store.onPhysicalAssetChange((key) => { if (selectedKeys.has(key)) abort.abort(); });
+    const permitted = (position: Vec3) => {
+      if (abort.signal.aborted || !store.isOpen() || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+      try {
+        const targetKey = physicalBlockKey(dimension, position);
+        const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
+        selectedKeys.add(targetKey);
+        selectedKeys.add(soilKey);
+        const protectedRows = store.db.prepare("SELECT resource_key FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm')").all(targetKey, soilKey) as Array<{ resource_key: string }>;
+        const accessible = new Set(physical.accessibleAssets().map((asset) => asset.key));
+        return protectedRows.every((row) => accessible.has(row.resource_key));
+      } catch { return false; }
+    };
+    try {
+      const result = await run({ ...memberCtx, signal: abort.signal, authorizeGatherBlock: permitted });
+      return abort.signal.aborted && result.success ? fail("CANCELLED", "Gathering access changed", result.durationMs, false) : result;
+    } finally {
+      unsubscribe();
+      memberCtx.signal?.removeEventListener("abort", relay);
+    }
+  });
 }
 
 async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, chest: Vec3, run: (ctx: SkillContext) => Promise<ActionResult>, purpose: "communal" | "personal" | "household" = "communal"): Promise<ActionResult> {
