@@ -94,7 +94,6 @@ describe("planCitizen", () => {
       workRole: "build",
     });
     expect(planned.task).not.toBe("gather_wood");
-    expect(planned.action).toBe("buildShelter");
   });
 
   it("does not treat empty settlement reserve as personal starvation when steak is carried", () => {
@@ -109,14 +108,36 @@ describe("planCitizen", () => {
     expect(planned.reason.toLowerCase()).not.toMatch(/no food|has no food|starv/);
   });
 
-  it("prefers existing shelter at night once it is verified", () => {
+  it("keeps the model's own decision at night when no hostile is near", () => {
     const planned = planCitizen({
       citizenId: "citizen_maya",
-      observation: obs({ isNight: true }),
+      observation: obs({ isNight: true, food: 20, inventory: [{ name: "wooden_pickaxe", count: 1 }] }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
+      llmGoal: "gather_food",
+      llmReason: "Stock up on food",
+    });
+    expect(planned.source).toBe("llm");
+    expect(planned.action).toBe("gatherFood");
+    expect(planned.reason).not.toMatch(/overridden/i);
+  });
+
+  it("still overrides the model to seek shelter at night with a nearby hostile", () => {
+    const planned = planCitizen({
+      citizenId: "citizen_maya",
+      observation: obs({
+        isNight: true,
+        food: 20,
+        inventory: [{ name: "wooden_pickaxe", count: 1 }],
+        nearby: [{ id: 1, name: "zombie", type: "mob", hostile: true, position: { x: 1, y: 64, z: 1 }, distance: 9 }],
+      }),
+      settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
+      assignedNeeds: [],
+      llmGoal: "gather_food",
+      llmReason: "Stock up on food",
     });
     expect(planned.action).toBe("seekSafety");
+    expect(planned.task).toBe("seek_shelter");
   });
 
   it("follows a human directive unless an emergency reflex fires", () => {
@@ -254,7 +275,6 @@ describe("planCitizen without assigned jobs", () => {
       settlement: { ...emptySettlement(), shelterComplete: true },
       assignedNeeds: [],
     });
-    expect(planned.action).toBe("seekSafety");
     expect(planned.action).not.toBe("sleep");
   });
 

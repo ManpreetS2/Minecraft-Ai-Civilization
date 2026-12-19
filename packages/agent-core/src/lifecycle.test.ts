@@ -660,7 +660,7 @@ describe("community context across shutdown", () => {
     store.upsertCommunity("north", "North", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
     const observe = citizen.body.observe.bind(citizen.body);
-    vi.spyOn(citizen.body, "observe").mockImplementation(() => ({ ...observe(), food: 20, inventory: [{ name: "oak_log", count: 8 }], isNight: true }));
+    vi.spyOn(citizen.body, "observe").mockImplementation(() => ({ ...observe(), food: 20, inventory: [{ name: "oak_log", count: 8 }], isNight: true, nearby: [{ id: 1, name: "zombie", type: "mob", hostile: true, position: { x: 1, y: 64, z: 1 }, distance: 9 }] }));
     const getBot = vi.spyOn(citizen.body, "getBot");
     const shared = store.getSettlement();
     await (manager as unknown as TickableManager).tickCitizen(citizen, shared, ["NEED_FOOD"]);
