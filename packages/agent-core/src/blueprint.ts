@@ -4,6 +4,7 @@ import {
   concreteBlock,
   expandBlueprint,
   getBlueprint,
+  PLANKS,
   resolveMaterials,
   type PlannedBlock,
 } from "@civ/minecraft-knowledge";
@@ -51,10 +52,15 @@ export function starterHutSize(): { width: number; depth: number; wallHeight: nu
   };
 }
 
-export function starterHut(): Blueprint {
+/** Plank type the citizen holds (oak first when several), so walls are not oak-only. */
+export function heldPlank(held: Record<string, number>): string {
+  return PLANKS.find((name) => (held[name] ?? 0) > 0) ?? "oak_planks";
+}
+
+export function starterHut(held: Record<string, number> = {}): Blueprint {
   const spec = getBlueprint(BASIC_SHELTER_ID)!;
   const materials = resolveMaterials(spec, {
-    oak_planks: 64,
+    [heldPlank(held)]: 64,
     oak_door: 1,
     chest: 1,
     torch: 1,

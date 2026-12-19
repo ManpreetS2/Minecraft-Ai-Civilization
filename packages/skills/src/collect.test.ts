@@ -44,7 +44,10 @@ function collectCtx(opts: {
     slots[item.slot] = item;
   });
   const bot = {
-    entity: { position: { x: 5.5, y: 64, z: 5.5 }, eyeHeight: 1.62 },
+    entity: {
+      position: { x: 5.5, y: 64, z: 5.5, distanceTo: () => 3.6 },
+      eyeHeight: 1.62,
+    },
     heldItem: { name: "wooden_axe", count: 1 },
     entities: {},
     registry: { blocksByName: { oak_log: { id: 17 } } },
@@ -179,6 +182,67 @@ describe("collectResource inventory truthfulness", () => {
     expect(result.success).toBe(false);
     if (result.success) throw new Error("full inventory should refuse");
     expect(result.code).toBe("INVENTORY_FULL");
+  });
+
+  it("walks to a dropped log that landed below the citizen and reports the real gain", async () => {
+    const nav = inReachNav();
+    const ctx = collectCtx({ removeOnDig: true });
+    const bot = ctx.bot as unknown as {
+      entities: Record<string, unknown>;
+      inventory: { items: () => Array<{ name: string; count: number; slot: number }> };
+      dig: () => Promise<void>;
+    };
+    const items = bot.inventory.items();
+    const dig = bot.dig;
+    bot.dig = async () => {
+      await dig.call(bot);
+      bot.entities["1"] = {
+        name: "item",
+        position: { x: 5.5, y: 61, z: 8.5, distanceTo: () => 3.6 },
+      };
+    };
+    nav.navigateNear = async (_bot, target) => {
+      delete bot.entities["1"];
+      items.push({ name: "oak_log", count: 1, slot: 9 });
+      return ok({ position: target, distance: 1 }, 1);
+    };
+    setNavigationBackend(nav);
+    const result = await collectResource(ctx, ["oak_log"], 1, 48);
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error(result.error);
+    expect(result.data.collected).toBe(1);
+  });
+
+  it("fails truthfully and stays within the wait bound when the drop cannot be reached", async () => {
+    const nav = inReachNav();
+    const ctx = collectCtx({ removeOnDig: true });
+    const bot = ctx.bot as unknown as {
+      entities: Record<string, unknown>;
+      dig: () => Promise<void>;
+    };
+    const dig = bot.dig;
+    bot.dig = async () => {
+      await dig.call(bot);
+      bot.entities["1"] = {
+        name: "item",
+        position: { x: 5.5, y: 61, z: 8.5, distanceTo: () => 3.6 },
+      };
+    };
+    nav.navigateNear = async () => ({
+      success: false,
+      code: "TARGET_UNREACHABLE",
+      error: "no path",
+      retryable: true,
+      durationMs: 1,
+    });
+    setNavigationBackend(nav);
+    const started = Date.now();
+    const result = await collectResource(ctx, ["oak_log"], 1, 48, undefined, { dropWaitMs: 300 });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("unreachable drop must not be reported as collected");
+    expect(result.code).toBe("ITEM_NOT_FOUND");
+    expect(result.details?.collected).toBe(0);
   });
 
   it("honours cancellation before digging", async () => {
