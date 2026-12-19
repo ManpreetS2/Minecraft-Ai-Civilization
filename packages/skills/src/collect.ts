@@ -3,7 +3,7 @@
  * SAFE approach, dig, pickup, inventory/world verification. Claims and
  * blacklists stay in this wrapper.
  */
-import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
+import { fail, ok, type ActionResult, type ErrorCode, type Vec3 } from "@civ/shared";
 import {
   equipToolForBlock,
   navigationBackend,
@@ -36,6 +36,7 @@ export async function collectResource(
   let lastName = names[0] ?? "block";
   let mined = 0;
   const skipped = new Set<string>();
+  let lastApproachFailure: { code: ErrorCode; error: string } | undefined;
 
   while (countMatching(ctx, names) - before < amount) {
     if (ctx.signal?.aborted) {
@@ -148,9 +149,12 @@ export async function collectResource(
       const reach = here
         ? Math.hypot(best.position.x - here.x, best.position.y - here.y, best.position.z - here.z)
         : 99;
-      if (!approach.success && reach > 4.5) {
+      // A VERIFY_FAILED approach ("eye-reach is not enough") means navigation gave up out of reach
+      // (e.g. a log high on a tall trunk): skip it and try a lower or other log instead.
+      if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED")) {
         if (shouldBlacklistTarget(approach.code)) ctx.body.unreachable.mark(best.position, 25_000);
         skipped.add(key);
+        lastApproachFailure = { code: approach.code, error: approach.error };
         continue;
       }
       let current = ctx.bot.blockAt(
@@ -257,6 +261,13 @@ export async function collectResource(
 
   const gained = countMatching(ctx, names) - before;
   if (gained <= 0) {
+    // Every candidate was skipped as unreachable: keep the truthful navigation failure.
+    if (mined === 0 && lastApproachFailure) {
+      return fail(lastApproachFailure.code, lastApproachFailure.error, Date.now() - started, true, {
+        collected: 0,
+        workComplete: false,
+      });
+    }
     return fail(
       mined > 0 ? "ITEM_NOT_FOUND" : "BLOCK_NOT_FOUND",
       mined > 0

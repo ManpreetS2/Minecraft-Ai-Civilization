@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "mineflayer";
-import { ok } from "@civ/shared";
+import { fail, ok } from "@civ/shared";
 import {
   createNavigationBackend,
   setNavigationBackend,
@@ -195,6 +195,61 @@ describe("collectResource inventory truthfulness", () => {
     if (result.success) throw new Error("aborted collect should fail");
     expect(result.code === "INTERRUPTED" || result.code === "CANCELLED").toBe(true);
     expect(result.details?.workComplete).toBe(false);
+  });
+});
+
+describe("collectResource logs out of eye-reach", () => {
+  afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
+
+  const high = { x: 6, y: 65, z: 5 };
+  const low = { x: 6, y: 64, z: 5 };
+
+  function twoLogCtx(): SkillContext {
+    const ctx = collectCtx({ removeOnDig: true, grantDrop: true });
+    const lowBlockAt = ctx.bot.blockAt.bind(ctx.bot);
+    vi.spyOn(ctx.bot, "findBlocks").mockImplementation((() => {
+      const gone = lowBlockAt(low as never)?.name !== "oak_log";
+      return gone ? [high] : [high, low];
+    }) as never);
+    vi.spyOn(ctx.bot, "blockAt").mockImplementation(((pos: { x: number; y: number; z: number }) => {
+      if (Math.floor(pos.y) === high.y && Math.floor(pos.x) === high.x)
+        return { name: "oak_log", position: high };
+      return lowBlockAt(pos as never);
+    }) as never);
+    return ctx;
+  }
+
+  function eyeReachNav(): NavigationBackend {
+    const nav = inReachNav();
+    nav.navigateToInteractWithBlock = async (_bot, block) =>
+      block.y === high.y
+        ? fail("VERIFY_FAILED", "eye-reach is not enough; finished 3.5 from 6 65 5", 1, true)
+        : ok({ position: { x: block.x, y: block.y, z: block.z }, distance: 1 }, 1);
+    return nav;
+  }
+
+  it("skips an unreachable log and mines a reachable one", async () => {
+    const ctx = twoLogCtx();
+    const dig = vi.spyOn(ctx.bot, "dig");
+    setNavigationBackend(eyeReachNav());
+    const result = await collectResource(ctx, ["oak_log"], 1, 48, undefined, { dropWaitMs: 0 });
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error(result.error);
+    expect(result.data.position).toEqual(low);
+    expect(dig).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the truthful VERIFY_FAILED when nothing is reachable", async () => {
+    const ctx = twoLogCtx();
+    vi.spyOn(ctx.bot, "findBlocks").mockImplementation((() => [high]) as never);
+    const dig = vi.spyOn(ctx.bot, "dig");
+    setNavigationBackend(eyeReachNav());
+    const result = await collectResource(ctx, ["oak_log"], 1, 48, undefined, { dropWaitMs: 0 });
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("unreachable log must not succeed");
+    expect(result.code).toBe("VERIFY_FAILED");
+    expect(result.error).toContain("eye-reach");
+    expect(dig).not.toHaveBeenCalled();
   });
 });
 
