@@ -39,7 +39,7 @@ import {
   type PlacementIntent,
   type SkillContext,
 } from "@civ/skills";
-import { materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
+import { heldPlank, materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
 import {
   deferredCapabilityResult,
   enforceModelOriginatedPlan,
@@ -1471,12 +1471,27 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
   return gatherWood(ctx);
 }
 
+function heldCounts(ctx: SkillContext): Record<string, number> {
+  const held: Record<string, number> = {};
+  for (const item of ctx.bot.inventory.items()) {
+    held[item.name] = (held[item.name] ?? 0) + item.count;
+  }
+  return held;
+}
+
+/** Any plank satisfies a planned plank cell, so a wall re-resolved to another plank type still counts. */
+function plankCellMatches(actual: string, planned: string): boolean {
+  if (actual === planned) return true;
+  return planned.endsWith("_planks") && actual.endsWith("_planks");
+}
+
 async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
   if (!store.isOpen()) {
     return fail("DATABASE_ERROR", "Store closed before shelter build", 0, true);
   }
   const settlement = store.getSettlement();
-  const hut = starterHut();
+  const held = heldCounts(ctx);
+  const hut = starterHut(held);
   let origin = settlement.origin;
   if (!origin) {
     const pos = ctx.body.position();
@@ -1536,7 +1551,7 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
     const found = bot.blockAt(
       new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
     );
-    return Boolean(found && found.name === block);
+    return Boolean(found && plankCellMatches(found.name, block));
   });
 
   if (!next) {
@@ -1571,10 +1586,10 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
     if (coal && ctx.bot.inventory.items().some((i) => i.name === "stick")) {
       const crafted = await craftItem(ctx, "torch", 1);
       if (!crafted.success) {
-        return placeBlock(ctx, "oak_planks", next.position);
+        return placeBlock(ctx, heldPlank(held), next.position);
       }
     } else {
-      return placeBlock(ctx, "oak_planks", {
+      return placeBlock(ctx, heldPlank(held), {
         x: next.position.x,
         y: next.position.y,
         z: next.position.z,
@@ -1610,7 +1625,7 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
             Math.floor(entry.position.z),
           ),
         );
-        return Boolean(found && found.name === entry.block);
+        return Boolean(found && plankCellMatches(found.name, entry.block));
       }).length;
       store.saveSettlement(current);
       return { placed: current.construction.placedBlocks, total: current.construction.totalBlocks };
