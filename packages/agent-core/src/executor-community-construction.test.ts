@@ -4,18 +4,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BASIC_SHELTER_ID, WORKSHOP_CABIN_ID } from "@civ/minecraft-knowledge";
-import { EventBus } from "@civ/shared";
-import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
+import { EventBus, loadConfig } from "@civ/shared";
+import { createNavigationBackend, setNavigationBackend, type MinecraftBody, type NavigationBackend } from "@civ/minecraft-adapter";
 import { CivilizationStore } from "./store.js";
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { createProductionHarness, stubNavOk } from "./construction-production-harness.js";
+import { planCitizen } from "./planner.js";
+import { AgentManager } from "./manager.js";
 
 afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
 const audit = { actor: "orchestrator-config" as const, reason: "construction scoping regression" };
 const plan = {
-  goal: "contribute_to_project", task: "build_structure", action: "buildStructure" as const,
+  goal: "build_structure", task: "build_structure", action: "buildStructure" as const,
   source: "planner" as const, reason: "scoping", priority: 1, item: WORKSHOP_CABIN_ID,
 };
 
@@ -97,7 +99,7 @@ describe("executor construction community scoping", () => {
       expect(store.getCommunityDirectory().communityOf("citizen_atlas")).toBeUndefined();
     } finally { store.close(); }
   });
-  it("refuses proposed project work even when a community project exists", async () => {
+  it("requires an assigned active project and refuses rival or stale membership", async () => {
     setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
     const store = new CivilizationStore(":memory:");
     store.upsertCommunity("north", "North", audit);
@@ -109,26 +111,138 @@ describe("executor construction community scoping", () => {
     harness.ctx.citizenId = "citizen_atlas";
     Object.assign(harness.ctx.bot, { entities: {} });
     const runtime = new SettlementRuntime();
-    const proposed = { ...plan, source: "llm" as const };
+    const proposed = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: { username: "Atlas", connected: true, spawned: true, health: 20, food: 20, inventory: [{ name: "wooden_pickaxe", count: 1 }, { name: "oak_log", count: 32 }], players: [], nearby: [] },
+      settlement: { ...store.getSettlement(), shelterComplete: true, needs: [] },
+      assignedNeeds: [],
+      home: { homeId: "home_h7", bed: { x: -1089, y: 68, z: 817 }, origin: { x: -1089, y: 68, z: 817 }, status: "active" },
+      llmGoal: "contribute_to_project", llmReason: "Help with the workshop",
+    });
+    expect(proposed.action).toBe("buildStructure");
     const denied = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
     expect(denied.success).toBe(false);
-    if (!denied.success) expect(denied.code).toBe("UNSUPPORTED_ACTION");
+    if (!denied.success) expect(denied.code).toBe("ACCESS_DENIED");
+    expect(harness.placeRequests).toEqual([]);
     expect(communityPhysicalState(store).forCitizen("citizen_atlas").loadConstructionProject()).toBeUndefined();
     await executePlan(harness.ctx, plan, store, new EventBus(), runtime);
+    const beforeContribution = harness.placeRequests.length;
     const accepted = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
-    expect(accepted.success).toBe(false);
-    if (!accepted.success) expect(accepted.code).toBe("UNSUPPORTED_ACTION");
+    expect(accepted.success).toBe(true);
+    expect(harness.placeRequests.length).toBeGreaterThan(beforeContribution);
+    const afterContribution = harness.placeRequests.length;
     harness.ctx.citizenId = "citizen_theo";
     const rival = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
     expect(rival.success).toBe(false);
-    if (!rival.success) expect(rival.code).toBe("UNSUPPORTED_ACTION");
+    if (!rival.success) expect(rival.code).toBe("ACCESS_DENIED");
     store.removeCommunityMember("north", "citizen_atlas", audit);
     store.addCommunityMember("south", "citizen_atlas", audit);
     harness.ctx.citizenId = "citizen_atlas";
     const moved = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
     expect(moved.success).toBe(false);
-    if (!moved.success) expect(moved.code).toBe("UNSUPPORTED_ACTION");
+    if (!moved.success) expect(moved.code).toBe("ACCESS_DENIED");
+    expect(harness.placeRequests).toHaveLength(afterContribution);
     store.close();
+  });
+  it.each(["membership", "shutdown"] as const)("stops a contribution before placement on %s", async (cause) => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      const harness = createProductionHarness({ inventory: [{ name: "oak_planks", count: 200 }, { name: "oak_door", count: 1 }, { name: "chest", count: 1 }, { name: "torch", count: 1 }, { name: "crafting_table", count: 1 }] });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      Object.assign(harness.ctx.bot, { entities: {} });
+      harness.ctx.citizenId = "citizen_atlas";
+      const runtime = new SettlementRuntime();
+      await executePlan(harness.ctx, plan, store, new EventBus(), runtime);
+      expect(communityPhysicalState(store).forCitizen("citizen_atlas").loadConstructionProject()).toBeDefined();
+      const placedBeforeCancellation = harness.placeRequests.length;
+      const abort = new AbortController();
+      harness.ctx.signal = abort.signal;
+      let stopped = false;
+      harness.ctx.bot.lookAt = async () => {
+        stopped = true;
+        if (cause === "membership") store.removeCommunityMember("north", "citizen_atlas", audit);
+        else abort.abort();
+      };
+      const proposed = { ...plan, goal: "contribute_to_project", task: "contribute_to_project", source: "llm" as const };
+      for (let i = 0; i < 6 && !stopped; i++) await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
+      expect(stopped).toBe(true);
+      expect(harness.placeRequests).toHaveLength(placedBeforeCancellation);
+    } finally { store.close(); }
+  });
+  it("refuses contribution without community membership regardless of plan origin", async () => {
+    const store = new CivilizationStore(":memory:");
+    try {
+      const harness = createProductionHarness();
+      harness.ctx.citizenId = "citizen_atlas";
+      for (const source of ["planner", "llm"] as const) {
+        const result = await executePlan(harness.ctx, { ...plan, goal: "contribute_to_project", task: "contribute_to_project", source }, store, new EventBus());
+        expect(result.success).toBe(false);
+        if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
+      }
+      expect(harness.placeRequests).toEqual([]);
+    } finally { store.close(); }
+  });
+  it("drains an in-flight contribution during manager shutdown without another placement", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    const manager = new AgentManager(loadConfig({ LLM_ENABLED: "false" }), store);
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      store.upsertCitizen({ id: "citizen_atlas", name: "Atlas", minecraftUsername: "Atlas", createdAt: "2026-01-01T00:00:00.000Z", status: "online" });
+      const harness = createProductionHarness({ inventory: [{ name: "oak_planks", count: 200 }, { name: "oak_door", count: 1 }, { name: "chest", count: 1 }, { name: "torch", count: 1 }, { name: "crafting_table", count: 1 }] });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      Object.assign(harness.ctx.bot, { entities: {} });
+      harness.ctx.citizenId = "citizen_atlas";
+      const runtime = new SettlementRuntime();
+      await executePlan(harness.ctx, plan, store, new EventBus(), runtime);
+      const placedBeforeShutdown = harness.placeRequests.length;
+      const abort = new AbortController();
+      harness.ctx.signal = abort.signal;
+      const body = { isDeceased: () => false, disconnect: async () => undefined } as unknown as MinecraftBody;
+      manager["citizens"].set("citizen_atlas", { record: store.getCitizen("citizen_atlas")!, body, busy: true, abort, lastLlmAt: 0, lastChatAt: 0 });
+      let shutdown: Promise<void> | undefined;
+      harness.ctx.bot.lookAt = async () => { shutdown ??= manager.stop(); };
+      const proposed = { ...plan, goal: "contribute_to_project", task: "contribute_to_project", source: "llm" as const };
+      for (let i = 0; i < 6 && !shutdown; i++) {
+        const operation = executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
+        manager["ops"].track(operation);
+        await operation;
+      }
+      expect(shutdown).toBeDefined();
+      await shutdown;
+      expect(manager.shutdownReport()?.clean).toBe(true);
+      expect(manager.shutdownReport()?.drain.attempted).toBeGreaterThan(0);
+      expect(harness.placeRequests).toHaveLength(placedBeforeShutdown);
+    } finally { await manager.stop(); }
+  });
+  it("refuses cancelled, finished, malformed or differently owned projects without dispatching placement", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      const harness = createProductionHarness({ inventory: [{ name: "oak_planks", count: 200 }, { name: "oak_door", count: 1 }, { name: "chest", count: 1 }, { name: "torch", count: 1 }, { name: "crafting_table", count: 1 }] });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      Object.assign(harness.ctx.bot, { entities: {} });
+      harness.ctx.citizenId = "citizen_atlas";
+      const runtime = new SettlementRuntime();
+      await executePlan(harness.ctx, plan, store, new EventBus(), runtime);
+      const physical = communityPhysicalState(store).forCitizen("citizen_atlas");
+      const original = JSON.parse(physical.loadConstructionProject()!) as Record<string, unknown>;
+      const before = harness.placeRequests.length;
+      const proposed = { ...plan, goal: "contribute_to_project", task: "contribute_to_project", source: "llm" as const };
+      for (const change of [{ cancelled: true }, { status: "COMPLETED" }, { status: "FAILED" }, { status: "unexpected" }, { ownerCitizenId: "citizen_theo" }, { site: undefined }, { site: { x: "bad", y: 70, z: 100 } }, { blueprintId: "" }]) {
+        physical.saveConstructionProject(JSON.stringify({ ...original, ...change }));
+        const result = await executePlan(harness.ctx, proposed, store, new EventBus(), runtime);
+        expect(result.success).toBe(false);
+        if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
+        expect(harness.placeRequests).toHaveLength(before);
+      }
+    } finally { store.close(); }
   });
   it("restores a scoped construction project after reopening the store", () => {
     const dir = mkdtempSync(join(tmpdir(), "civ-project-restart-"));
