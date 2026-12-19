@@ -121,6 +121,23 @@ describe("collectResource inventory truthfulness", () => {
     expect(result.data.name).toBe("oak_log");
   });
 
+  it("never digs a target whose authorization is revoked during approach", async () => {
+    const ctx = collectCtx({ grantDrop: true });
+    let allowed = true;
+    ctx.authorizeGatherBlock = () => allowed;
+    const dig = vi.spyOn(ctx.bot, "dig");
+    const nav = inReachNav();
+    nav.navigateToInteractWithBlock = async (_bot, position) => {
+      allowed = false;
+      return ok({ position, distance: 1 }, 1);
+    };
+    setNavigationBackend(nav);
+    const result = await collectResource(ctx, ["oak_log"], 1, 48, undefined, { dropWaitMs: 0 });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
+    expect(dig).not.toHaveBeenCalled();
+  });
+
   it("fails ITEM_NOT_FOUND when the block is removed but no drop is collected", async () => {
     setNavigationBackend(inReachNav());
     const result = await collectResource(

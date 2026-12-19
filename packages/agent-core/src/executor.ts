@@ -271,13 +271,13 @@ export async function executePlan(
       break;
     case "buildStructure": {
       result = store.hasCommunities()
-        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, plan, store, runtime))
+        ? await withScopedGather(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, plan, store, runtime))
         : await executeConstruction(ctx, plan, store, runtime);
       break;
     }
     case "buildShelter":
       result = store.hasCommunities()
-        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, { ...plan, item: BASIC_SHELTER_ID, target: undefined }, store, runtime, true))
+        ? await withScopedGather(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, { ...plan, item: BASIC_SHELTER_ID, target: undefined }, store, runtime, true))
         : await buildShelter(ctx, store);
       break;
     case "mineBlock":
@@ -518,9 +518,9 @@ async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, 
 
 async function withScopedGather(ctx: SkillContext, store: CivilizationStore, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
   const rawDimension = ctx.bot.game?.dimension;
-  if (!ctx.citizenId || !rawDimension) return fail("ACCESS_DENIED", "Gathering requires an authenticated citizen and dimension", 0, false);
+  if (!ctx.citizenId) return fail("ACCESS_DENIED", "Gathering requires an authenticated citizen", 0, false);
   return withMembershipAbort(ctx, store, async (memberCtx) => {
-    const dimension = rawDimension.replace(/^minecraft:/, "");
+    const dimension = rawDimension?.replace(/^minecraft:/, "");
     const physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
     const abort = new AbortController();
     const relay = () => abort.abort();
@@ -529,7 +529,7 @@ async function withScopedGather(ctx: SkillContext, store: CivilizationStore, run
     const selectedKeys = new Set<string>();
     const unsubscribe = store.onPhysicalAssetChange((key) => { if (selectedKeys.has(key)) abort.abort(); });
     const permitted = (position: Vec3) => {
-      if (abort.signal.aborted || !store.isOpen() || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+      if (!dimension || abort.signal.aborted || !store.isOpen() || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
       try {
         const targetKey = physicalBlockKey(dimension, position);
         const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
@@ -754,7 +754,7 @@ async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: C
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
-  const obtained = await obtainItem(scopedContext, target, amount);
+  const obtained = await withScopedGather(scopedContext, store, (gatherContext) => obtainItem(gatherContext, target, amount));
   if (!obtained.success || target !== "crafting_table") return obtained;
   if (knownCraftingTable(ctx, store)) return obtained;
   const dimension = ctx.bot.game?.dimension;
