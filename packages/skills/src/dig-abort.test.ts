@@ -247,6 +247,38 @@ describe("OPS-002 hung dig at every skill site", () => {
     }
   });
 
+  it.each(["authorized", "denied", "revoked", "shutdown"] as const)(
+    "checks site clearing authorization at interaction: %s",
+    async (mode) => {
+      setNavigationBackend(inReachNav());
+      const controller = new AbortController();
+      const counters = { digs: 0, stops: 0 };
+      const grass = { x: 0, y: 64, z: 0 };
+      let allowed = mode !== "denied";
+      const bot = {
+        food: 18, heldItem: undefined, entities: {},
+        entity: { position: { x: 0.5, y: 64, z: -2.5 }, eyeHeight: 1.62 },
+        inventory: { items: () => [], slots: [], inventoryStart: 9, inventoryEnd: 44 },
+        blockAt: (p: Pos) => Math.floor(p.x) === 0 && Math.floor(p.y) === 64 && Math.floor(p.z) === 0
+          ? { name: "short_grass", position: grass }
+          : { name: "air", position: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } },
+        lookAt: async () => { if (mode === "revoked") allowed = false; if (mode === "shutdown") controller.abort(); },
+        dig: hungDig(controller, counters),
+        stopDigging: () => void (counters.stops += 1),
+      };
+      const ctx = {
+        bot: bot as unknown as Bot, signal: controller.signal, timeoutMs: 2_000,
+        authorizeGatherBlock: () => allowed,
+        body: { position: () => ({ x: 0.5, y: 64, z: -2.5 }), nearbyEntities: () => [], unreachable: { has: () => false, mark: () => undefined } },
+      } as unknown as SkillContext;
+      const session = createBuildSession({ origin: grass });
+      const result = await settlesWithin(advanceBlueprintBuild(ctx, session, { known: [] }));
+      expect(result.settled).toBe(true);
+      expect(counters.digs).toBe(mode === "authorized" ? 1 : 0);
+      if (result.settled) expect(result.value.success).toBe(false);
+    },
+  );
+
   it("mine.ts mineKnownOre", async () => {
     setNavigationBackend(inReachNav());
     const controller = new AbortController();

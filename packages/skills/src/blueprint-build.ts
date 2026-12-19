@@ -287,6 +287,9 @@ async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
   if (!CLEARABLE.has(block.name) && !block.name.endsWith("_leaves")) {
     return fail("SITE_UNSUITABLE", `Will not terraform ${block.name} at site`, Date.now() - started, true);
   }
+  if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(pos)) {
+    return fail("ACCESS_DENIED", "Site clearing target is not authorized", Date.now() - started, false);
+  }
   const tool = await equipForBlock(ctx, block.name);
   if (!tool.success && tool.code === "MISSING_TOOL") return tool;
   const moved = await moveTo(ctx, { x: pos.x + 0.5, y: pos.y, z: pos.z + 0.5 }, 3);
@@ -294,8 +297,16 @@ async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
     // still try from here
   }
   await lookAtPosition(ctx, pos);
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Site clearing cancelled before digging", Date.now() - started, false);
+  if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(pos)) {
+    return fail("ACCESS_DENIED", "Site clearing access changed before digging", Date.now() - started, false);
+  }
+  const current = ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+  if (!current || current.name !== block.name) {
+    return fail("SITE_UNSUITABLE", "Site clearing target changed before digging", Date.now() - started, true);
+  }
   try {
-    if ((await digUnlessAborted(ctx, block)) === "aborted") {
+    if ((await digUnlessAborted(ctx, current)) === "aborted") {
       return fail("CANCELLED", "Site clearing cancelled during dig", Date.now() - started, false, { workComplete: false });
     }
   } catch (error) {
