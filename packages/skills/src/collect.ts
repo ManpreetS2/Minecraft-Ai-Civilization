@@ -244,13 +244,20 @@ export async function collectResource(
     mined += 1;
     lastPos = best.position;
     lastName = block.name;
-    await collectItem(ctx, undefined, 8);
-    // Drops can land a few ticks after the dig: poll the real inventory delta (bounded) before judging possession.
+    // Drops spawn a few ticks after the dig and can land below/away from the citizen (high trunk logs):
+    // retry pickup within a bounded radius and time, then judge by the real inventory delta.
+    const deadline = Date.now() + Math.max(0, opts.dropWaitMs ?? DROP_WAIT_MS);
+    do {
+      await collectItem(ctx, undefined, DROP_PICKUP_RADIUS);
+      if (countMatching(ctx, names) > countAtIterationStart) break;
+      if (ctx.signal?.aborted || Date.now() >= deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, DROP_POLL_MS));
+    } while (Date.now() < deadline);
     await waitForInventoryGain(
       ctx,
       () => countMatching(ctx, names),
       countAtIterationStart,
-      opts.dropWaitMs ?? DROP_WAIT_MS,
+      Math.max(0, deadline - Date.now()),
     );
     if (mined >= Math.max(1, amount)) break;
   }
@@ -282,6 +289,7 @@ function blockMissing(ctx: SkillContext, position: Vec3, expected: string): bool
 
 const DROP_WAIT_MS = 1_200;
 const DROP_POLL_MS = 40;
+const DROP_PICKUP_RADIUS = 8;
 
 async function waitForInventoryGain(
   ctx: SkillContext,
