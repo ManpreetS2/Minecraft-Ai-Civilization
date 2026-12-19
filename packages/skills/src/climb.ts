@@ -12,7 +12,8 @@ function wait(ms: number): Promise<void> {
 }
 
 async function waitTicks(bot: SkillContext["bot"], n: number): Promise<void> {
-  const fn = (bot as SkillContext["bot"] & { waitForTicks?: (ticks: number) => Promise<void> }).waitForTicks;
+  const fn = (bot as SkillContext["bot"] & { waitForTicks?: (ticks: number) => Promise<void> })
+    .waitForTicks;
   if (typeof fn === "function") {
     try {
       await fn.call(bot, n);
@@ -53,22 +54,31 @@ export async function climbLadder(
   const start = ctx.bot.entity?.position;
   if (!start) return fail("NOT_CONNECTED", "Not spawned", Date.now() - started);
   const alreadyNear =
-    Math.hypot(start.x - (found.data.position.x + 0.5), start.z - (found.data.position.z + 0.5)) < 1.6 &&
-    Math.abs(start.y - found.data.position.y) < 8;
+    Math.hypot(start.x - (found.data.position.x + 0.5), start.z - (found.data.position.z + 0.5)) <
+      1.6 && Math.abs(start.y - found.data.position.y) < 8;
   if (!alreadyNear) {
-    const approach = await navigationBackend().navigateToInteractWithBlock(ctx.bot, found.data.position, {
-      timeoutMs: ctx.timeoutMs ?? 12_000,
-      signal: ctx.signal,
-    });
+    const approach = await navigationBackend().navigateToInteractWithBlock(
+      ctx.bot,
+      found.data.position,
+      {
+        timeoutMs: ctx.timeoutMs ?? 12_000,
+        signal: ctx.signal,
+      },
+    );
     if (!approach.success) {
       const fallback = await navigationBackend().navigateToPosition(
         ctx.bot,
-        { x: found.data.position.x + 0.5, y: found.data.position.y, z: found.data.position.z + 0.5 },
+        {
+          x: found.data.position.x + 0.5,
+          y: found.data.position.y,
+          z: found.data.position.z + 0.5,
+        },
         { range: 1.2, timeoutMs: 6_000, signal: ctx.signal },
       );
       if (!fallback.success) {
         const here = ctx.bot.entity?.position;
-        const close = here && Math.hypot(here.x - found.data.position.x, here.z - found.data.position.z) < 2.5;
+        const close =
+          here && Math.hypot(here.x - found.data.position.x, here.z - found.data.position.z) < 2.5;
         if (!close) return fail("LADDER_FAILED", approach.error, Date.now() - started, true);
       }
     }

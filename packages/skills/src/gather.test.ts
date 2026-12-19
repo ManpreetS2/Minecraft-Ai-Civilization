@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
 import { ok } from "@civ/shared";
-import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
+import {
+  createNavigationBackend,
+  setNavigationBackend,
+  type NavigationBackend,
+} from "@civ/minecraft-adapter";
 import { collectItem, mineBlock } from "./gather.js";
 import type { SkillContext } from "./context.js";
 
 function ctxWith(items: Array<{ name: string; count: number }>, entityCount = 0): SkillContext {
-  const entities: Record<string, { name: string; position: { x: number; y: number; z: number } }> = {};
+  const entities: Record<string, { name: string; position: { x: number; y: number; z: number } }> =
+    {};
   for (let i = 0; i < entityCount; i += 1) {
     entities[`drop-${i}`] = { name: "item", position: { x: 1, y: 64, z: 1 } };
   }
@@ -63,10 +68,17 @@ function mineCtx(removeOnDig: boolean): SkillContext {
       return [logPos];
     },
     blockAt(pos: { x: number; y: number; z: number }) {
-      if (Math.floor(pos.x) === logPos.x && Math.floor(pos.y) === logPos.y && Math.floor(pos.z) === logPos.z) {
+      if (
+        Math.floor(pos.x) === logPos.x &&
+        Math.floor(pos.y) === logPos.y &&
+        Math.floor(pos.z) === logPos.z
+      ) {
         return { name: logName, position: logPos };
       }
-      return { name: "air", position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) } };
+      return {
+        name: "air",
+        position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) },
+      };
     },
     async lookAt() {
       return undefined;

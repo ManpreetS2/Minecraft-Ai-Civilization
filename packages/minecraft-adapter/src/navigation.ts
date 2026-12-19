@@ -2,16 +2,47 @@ import type { Bot } from "mineflayer";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { followPlayer, moveToGetToBlock, moveToLookAtBlock, moveToPosition } from "./pathing.js";
 import { probeReachability } from "./path-probe.js";
-import { blockInteractDistance, findReachablePlacementPosition, isWithinBlockReach, rankedInteractionPositions } from "./interaction.js";
+import {
+  blockInteractDistance,
+  findReachablePlacementPosition,
+  isWithinBlockReach,
+  rankedInteractionPositions,
+} from "./interaction.js";
 
 export type NavigationBackend = {
   readonly name: string;
-  navigateToPosition(bot: Bot, target: Vec3, options?: { range?: number; timeoutMs?: number; signal?: AbortSignal; recover?: boolean }): Promise<ActionResult<{ position: Vec3; distance: number }>>;
-  navigateNear(bot: Bot, target: Vec3, range?: number, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ActionResult<{ position: Vec3; distance: number }>>;
-  navigateToInteractWithBlock(bot: Bot, block: Vec3, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ActionResult<{ position: Vec3; distance: number }>>;
-  navigateToPlaceBlock(bot: Bot, target: Vec3, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ActionResult<{ position: Vec3; distance: number }>>;
-  followEntity(bot: Bot, username: string, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ActionResult<{ username: string; position: Vec3 }>>;
-  escapeFrom(bot: Bot, from: Vec3, distance?: number, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  navigateToPosition(
+    bot: Bot,
+    target: Vec3,
+    options?: { range?: number; timeoutMs?: number; signal?: AbortSignal; recover?: boolean },
+  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  navigateNear(
+    bot: Bot,
+    target: Vec3,
+    range?: number,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  navigateToInteractWithBlock(
+    bot: Bot,
+    block: Vec3,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  navigateToPlaceBlock(
+    bot: Bot,
+    target: Vec3,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  followEntity(
+    bot: Bot,
+    username: string,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<ActionResult<{ username: string; position: Vec3 }>>;
+  escapeFrom(
+    bot: Bot,
+    from: Vec3,
+    distance?: number,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
   probeReachability(bot: Bot, target: Vec3): { reachable: boolean; cost: number; reason?: string };
   stop(bot: Bot): void;
 };
@@ -20,10 +51,18 @@ function currentReachResult(bot: Bot, block: Vec3) {
   if (!isWithinBlockReach(bot, block)) return undefined;
   const pos = bot.entity?.position;
   if (!pos) return undefined;
-  return ok({ position: { x: pos.x, y: pos.y, z: pos.z }, distance: blockInteractDistance(bot, block) ?? 0 }, 0);
+  return ok(
+    {
+      position: { x: pos.x, y: pos.y, z: pos.z },
+      distance: blockInteractDistance(bot, block) ?? 0,
+    },
+    0,
+  );
 }
 
-function isAbortNavResult<T>(result: ActionResult<T>): result is Extract<ActionResult<T>, { success: false }> {
+function isAbortNavResult<T>(
+  result: ActionResult<T>,
+): result is Extract<ActionResult<T>, { success: false }> {
   return !result.success && (result.code === "CANCELLED" || result.code === "NOT_CONNECTED");
 }
 
@@ -38,13 +77,26 @@ function closeInteractResult(bot: Bot, block: Vec3) {
 
 export class MineflayerPathfinderBackend implements NavigationBackend {
   readonly name: string = "mineflayer-pathfinder";
-  navigateToPosition(bot: Bot, target: Vec3, options?: { range?: number; timeoutMs?: number; signal?: AbortSignal; recover?: boolean }) {
+  navigateToPosition(
+    bot: Bot,
+    target: Vec3,
+    options?: { range?: number; timeoutMs?: number; signal?: AbortSignal; recover?: boolean },
+  ) {
     return moveToPosition(bot, target, options);
   }
-  navigateNear(bot: Bot, target: Vec3, range = 3, options?: { timeoutMs?: number; signal?: AbortSignal }) {
+  navigateNear(
+    bot: Bot,
+    target: Vec3,
+    range = 3,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) {
     return moveToPosition(bot, target, { ...options, range });
   }
-  async navigateToInteractWithBlock(bot: Bot, block: Vec3, options?: { timeoutMs?: number; signal?: AbortSignal }) {
+  async navigateToInteractWithBlock(
+    bot: Bot,
+    block: Vec3,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) {
     const budget = options?.timeoutMs ?? 16_000;
     const started = Date.now();
     const already = closeInteractResult(bot, block);
@@ -53,19 +105,28 @@ export class MineflayerPathfinderBackend implements NavigationBackend {
     if (here && Math.hypot(here.x - block.x, here.z - block.z) > 6) {
       const remaining = budget - (Date.now() - started);
       if (remaining > 2_000) {
-        const approach = await moveToPosition(bot, { x: block.x, y: block.y, z: block.z }, {
-          range: 3,
-          timeoutMs: Math.max(1_000, remaining - 16_000),
-          signal: options?.signal,
-          recover: true,
-        });
+        const approach = await moveToPosition(
+          bot,
+          { x: block.x, y: block.y, z: block.z },
+          {
+            range: 3,
+            timeoutMs: Math.max(1_000, remaining - 16_000),
+            signal: options?.signal,
+            recover: true,
+          },
+        );
         const reached = closeInteractResult(bot, block);
         if (reached) return reached;
         if (isAbortNavResult(approach)) return approach;
       }
     }
     const cells = rankedInteractionPositions(bot, block, 2).slice(0, 6);
-    let last = fail("NO_INTERACTION_POSITION", "No standing cell for that block", 0, true) as ActionResult<{
+    let last = fail(
+      "NO_INTERACTION_POSITION",
+      "No standing cell for that block",
+      0,
+      true,
+    ) as ActionResult<{
       position: Vec3;
       distance: number;
     }>;
@@ -85,7 +146,10 @@ export class MineflayerPathfinderBackend implements NavigationBackend {
     }
     const remaining = budget - (Date.now() - started);
     if (remaining >= 800) {
-      last = await moveToLookAtBlock(bot, block, { timeoutMs: Math.min(8_000, remaining), signal: options?.signal });
+      last = await moveToLookAtBlock(bot, block, {
+        timeoutMs: Math.min(8_000, remaining),
+        signal: options?.signal,
+      });
       if (last.success) {
         const reached = closeInteractResult(bot, block);
         if (reached) return reached;
@@ -93,7 +157,10 @@ export class MineflayerPathfinderBackend implements NavigationBackend {
     }
     const leftover = budget - (Date.now() - started);
     if (leftover >= 800) {
-      last = await moveToGetToBlock(bot, block, { timeoutMs: Math.min(6_000, leftover), signal: options?.signal });
+      last = await moveToGetToBlock(bot, block, {
+        timeoutMs: Math.min(6_000, leftover),
+        signal: options?.signal,
+      });
     }
     const close = closeInteractResult(bot, block);
     if (close) return close;
@@ -109,14 +176,23 @@ export class MineflayerPathfinderBackend implements NavigationBackend {
     }
     return last;
   }
-  navigateToPlaceBlock(bot: Bot, target: Vec3, options?: { timeoutMs?: number; signal?: AbortSignal }) {
+  navigateToPlaceBlock(
+    bot: Bot,
+    target: Vec3,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) {
     const standing = findReachablePlacementPosition(bot, target) ?? target;
     return moveToPosition(bot, standing, { range: 2, ...options });
   }
   followEntity(bot: Bot, username: string, options?: { timeoutMs?: number; signal?: AbortSignal }) {
     return followPlayer(bot, username, options);
   }
-  escapeFrom(bot: Bot, from: Vec3, distanceBlocks = 16, options?: { timeoutMs?: number; signal?: AbortSignal }) {
+  escapeFrom(
+    bot: Bot,
+    from: Vec3,
+    distanceBlocks = 16,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ) {
     const pos = bot.entity?.position;
     if (!pos) return Promise.resolve(fail("NOT_CONNECTED", "Cannot flee without a body", 0));
     const dx = pos.x - from.x;

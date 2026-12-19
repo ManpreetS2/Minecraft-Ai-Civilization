@@ -13,15 +13,18 @@ export type WorldFeature =
 
 export function classifyBlockUse(blockName: string): WorldFeature {
   if (blockName === "crafting_table") return "crafting_table";
-  if (blockName === "furnace" || blockName === "blast_furnace" || blockName === "smoker") return "furnace";
-  if (blockName === "chest" || blockName === "barrel" || blockName === "trapped_chest") return "chest";
+  if (blockName === "furnace" || blockName === "blast_furnace" || blockName === "smoker")
+    return "furnace";
+  if (blockName === "chest" || blockName === "barrel" || blockName === "trapped_chest")
+    return "chest";
   if (blockName.endsWith("_bed")) return "bed";
   if (blockName.endsWith("_door")) return "door";
   if (blockName.includes("fence") || blockName === "cobblestone_wall") return "fence";
   if (blockName === "ladder" || blockName.includes("vine")) return "ladder";
   if (blockName === "water") return "water";
   if (blockName === "farmland") return "farmland";
-  if (["wheat", "carrots", "potatoes", "beetroots", "sweet_berry_bush"].includes(blockName)) return "crop";
+  if (["wheat", "carrots", "potatoes", "beetroots", "sweet_berry_bush"].includes(blockName))
+    return "crop";
   return "other";
 }
 

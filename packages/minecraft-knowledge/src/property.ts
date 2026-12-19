@@ -1,8 +1,7 @@
 import { normalizeBlockName } from "./names.js";
 
 export type PropertyBreakDecision =
-  | { ok: true }
-  | { ok: false; code: "ACCESS_DENIED"; error: string };
+  { ok: true } | { ok: false; code: "ACCESS_DENIED"; error: string };
 
 /**
  * House furniture that ordinary mining, path-clearing, and placement must not
@@ -32,7 +31,9 @@ export function refuseAccidentalPropertyBreak(name: string | undefined): Propert
   };
 }
 
-export function refuseAccidentalPropertyReplace(existingName: string | undefined): PropertyBreakDecision {
+export function refuseAccidentalPropertyReplace(
+  existingName: string | undefined,
+): PropertyBreakDecision {
   if (!isProtectedFurnitureName(existingName)) return { ok: true };
   const n = normalizeBlockName(existingName);
   return {

@@ -20,10 +20,14 @@ export function deriveBehaviorProfile(obs: BehaviorObservations): BehaviorProfil
   const riskDenom = obs.dangerousAttempts + obs.dangerousAvoided;
   const observedRiskTaking = ratio(obs.dangerousAttempts, riskDenom);
   const observedPersistence = ratio(obs.retriesAfterFailure, Math.max(1, obs.taskFailures));
-  const observedSociability = clamp01(obs.socialInteractions / Math.max(6, obs.totalTaskChoices + obs.socialInteractions));
+  const observedSociability = clamp01(
+    obs.socialInteractions / Math.max(6, obs.totalTaskChoices + obs.socialInteractions),
+  );
   const observedCooperation = clamp01(obs.cooperativeActs / Math.max(3, obs.socialInteractions));
   const observedExploration = clamp01(obs.explorationActs / Math.max(4, obs.totalTaskChoices));
-  const observedConflictTendency = clamp01(obs.conflictActs / Math.max(3, obs.socialInteractions + obs.conflictActs));
+  const observedConflictTendency = clamp01(
+    obs.conflictActs / Math.max(3, obs.socialInteractions + obs.conflictActs),
+  );
   const observedPreferenceForFamiliarTasks = ratio(obs.familiarTaskChoices, obs.totalTaskChoices);
 
   const phrases = [

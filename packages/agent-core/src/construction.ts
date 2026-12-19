@@ -18,7 +18,12 @@ import {
 } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import { starterHut } from "./blueprint.js";
-import { materialsReady, scanBlueprint, transitionProject, type SettlementProject } from "./projects.js";
+import {
+  materialsReady,
+  scanBlueprint,
+  transitionProject,
+  type SettlementProject,
+} from "./projects.js";
 import { bagFromItems, PLANKS } from "./recipes.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 import type { CivilizationStore } from "./store.js";
@@ -32,7 +37,9 @@ export function standingInWater(bot: SkillContext["bot"]): boolean {
   const feet = bot.blockAt(base);
   const head = bot.blockAt(base.offset(0, 1, 0));
   const names = [feet?.name, head?.name].filter(Boolean) as string[];
-  return names.some((name) => name === "water" || name === "bubble_column" || name.endsWith("_water"));
+  return names.some(
+    (name) => name === "water" || name === "bubble_column" || name.endsWith("_water"),
+  );
 }
 
 export async function buildShelter(
@@ -59,22 +66,39 @@ export async function buildShelter(
 
   if (project.status === "COMPLETED" || settlement.shelterComplete) {
     if (!store.isOpen()) {
-      return { success: true, data: { complete: true, persisted: false, persistReason: "closed" }, durationMs: 0 };
+      return {
+        success: true,
+        data: { complete: true, persisted: false, persistReason: "closed" },
+        durationMs: 0,
+      };
     }
     if (store.hasCommunities()) {
-      return { success: true, data: { complete: true, persisted: false, persistReason: "community_scoped" }, durationMs: 0 };
+      return {
+        success: true,
+        data: { complete: true, persisted: false, persistReason: "community_scoped" },
+        durationMs: 0,
+      };
     }
     settlement.shelterComplete = true;
     settlement.housingCapacity = Math.max(settlement.housingCapacity, 4);
-    const write = store.safeWrite("saveSettlement:shelterAlreadyComplete", () => store.saveSettlement(settlement));
+    const write = store.safeWrite("saveSettlement:shelterAlreadyComplete", () =>
+      store.saveSettlement(settlement),
+    );
     return {
       success: true,
-      data: { complete: true, persisted: write.ok, persistReason: write.ok ? undefined : write.reason },
+      data: {
+        complete: true,
+        persisted: write.ok,
+        persistReason: write.ok ? undefined : write.reason,
+      },
       durationMs: 0,
     };
   }
 
-  const known = mergeKnown(settlement.knownStructures, scanRecognizedStructures(ctx, toKnown(settlement.knownStructures), 24));
+  const known = mergeKnown(
+    settlement.knownStructures,
+    scanRecognizedStructures(ctx, toKnown(settlement.knownStructures), 24),
+  );
   let session =
     project.session ??
     createBuildSession({
@@ -84,7 +108,9 @@ export async function buildShelter(
     });
   if (project.site && !session.origin) session.origin = project.site;
 
-  const inv = bagFromItems(ctx.bot.inventory.items().map((item) => ({ name: item.name, count: item.count })));
+  const inv = bagFromItems(
+    ctx.bot.inventory.items().map((item) => ({ name: item.name, count: item.count })),
+  );
   const plankCount = PLANKS.reduce((sum, name) => sum + (inv[name] ?? 0), 0);
   const logCount = Object.entries(inv)
     .filter(([name]) => name.endsWith("_log"))
@@ -120,7 +146,9 @@ export async function buildShelter(
     liveValidate,
     forceNew: false,
   });
-  session = result.success ? result.data.session : ((result.details?.session as BuildSession | undefined) ?? session);
+  session = result.success
+    ? result.data.session
+    : ((result.details?.session as BuildSession | undefined) ?? session);
 
   const current = runtime.project ?? project;
   current.session = session;
@@ -142,7 +170,11 @@ export async function buildShelter(
     const persisted = persistProject(store, runtime);
     if (persisted) {
       events.emit(
-        createEvent("ConstructionCompleted", { blueprint: session.blueprintId, reused: true, persisted: true }, ctx.citizenId),
+        createEvent(
+          "ConstructionCompleted",
+          { blueprint: session.blueprintId, reused: true, persisted: true },
+          ctx.citizenId,
+        ),
       );
     }
     return {
@@ -153,19 +185,36 @@ export async function buildShelter(
   }
 
   if (session.origin && settlement.construction === undefined) {
-    events.emit(createEvent("ConstructionStarted", { origin: session.origin, blueprint: session.blueprintId }, ctx.citizenId));
+    events.emit(
+      createEvent(
+        "ConstructionStarted",
+        { origin: session.origin, blueprint: session.blueprintId },
+        ctx.citizenId,
+      ),
+    );
   }
 
   if (!result.success) {
     persistProject(store, runtime);
     if (result.code === "SITE_UNSUITABLE" || result.code === "INTERRUPTED") {
-      events.emit(createEvent("SettlementProjectBlocked", { reason: result.error, code: result.code }, ctx.citizenId));
+      events.emit(
+        createEvent(
+          "SettlementProjectBlocked",
+          { reason: result.error, code: result.code },
+          ctx.citizenId,
+        ),
+      );
       return result;
     }
     events.emit(
       createEvent(
         "ConstructionBlockFailed",
-        { block: result.details?.block, position: result.details?.position, error: result.error, code: result.code },
+        {
+          block: result.details?.block,
+          position: result.details?.position,
+          error: result.error,
+          code: result.code,
+        },
         ctx.citizenId,
       ),
     );
@@ -177,7 +226,13 @@ export async function buildShelter(
   }
 
   persistProject(store, runtime);
-  events.emit(createEvent("ConstructionProgress", { placed: session.placed, total: session.total, stage: session.stage }, ctx.citizenId));
+  events.emit(
+    createEvent(
+      "ConstructionProgress",
+      { placed: session.placed, total: session.total, stage: session.stage },
+      ctx.citizenId,
+    ),
+  );
   return result;
 }
 
@@ -192,10 +247,24 @@ function completeShelter(
   const settlement = store.getSettlement();
   const origin = session.origin;
   if (!origin) {
-    return { success: false, code: "UNKNOWN", error: "No site to verify", durationMs: 0, retryable: true };
+    return {
+      success: false,
+      code: "UNKNOWN",
+      error: "No site to verify",
+      durationMs: 0,
+      retryable: true,
+    };
   }
-  const scan = scanBlueprint(hut, origin, (pos) => ctx.bot.blockAt(new Vec3Class(pos.x, pos.y, pos.z))?.name);
-  runtime.project = transitionProject(runtime.project!, { type: "verified", verified: session.total, total: session.total });
+  const scan = scanBlueprint(
+    hut,
+    origin,
+    (pos) => ctx.bot.blockAt(new Vec3Class(pos.x, pos.y, pos.z))?.name,
+  );
+  runtime.project = transitionProject(runtime.project!, {
+    type: "verified",
+    verified: session.total,
+    total: session.total,
+  });
   runtime.project.session = session;
   settlement.shelterComplete = true;
   settlement.housingCapacity = Math.max(settlement.housingCapacity, 4);
@@ -208,11 +277,23 @@ function completeShelter(
     events.emit(
       createEvent(
         "SettlementProjectCompleted",
-        { expected: scan.expected, correct: scan.correct, missing: scan.missing, incorrect: scan.incorrect, persisted: true },
+        {
+          expected: scan.expected,
+          correct: scan.correct,
+          missing: scan.missing,
+          incorrect: scan.incorrect,
+          persisted: true,
+        },
         ctx.citizenId,
       ),
     );
-    events.emit(createEvent("ConstructionCompleted", { blueprint: session.blueprintId, persisted: true }, ctx.citizenId));
+    events.emit(
+      createEvent(
+        "ConstructionCompleted",
+        { blueprint: session.blueprintId, persisted: true },
+        ctx.citizenId,
+      ),
+    );
   }
   return { success: true, data: { ...scan, complete: true, persisted }, durationMs: 0 };
 }
@@ -221,9 +302,21 @@ function rememberWorkstations(store: CivilizationStore, session: BuildSession): 
   if (!session.origin) return;
   const blueprint = getBlueprint(session.blueprintId);
   if (!blueprint) return;
-  const expanded = expandBlueprint(blueprint, resolveMaterials(blueprint, {}, session.materials), session.facing, session.extras);
+  const expanded = expandBlueprint(
+    blueprint,
+    resolveMaterials(blueprint, {}, session.materials),
+    session.facing,
+    session.extras,
+  );
   for (const work of expanded.workstationLocal) {
-    const pos = worldPosition(session.origin, work.dx, work.dy, work.dz, blueprint.footprint, session.facing);
+    const pos = worldPosition(
+      session.origin,
+      work.dx,
+      work.dy,
+      work.dz,
+      blueprint.footprint,
+      session.facing,
+    );
     if (work.role === "chest") rememberWorkstation(store, "chest", pos);
     if (work.role === "crafting_table") rememberWorkstation(store, "crafting_table", pos);
     if (work.role === "furnace") rememberWorkstation(store, "furnace", pos);
@@ -231,7 +324,8 @@ function rememberWorkstations(store: CivilizationStore, session: BuildSession): 
 }
 
 function toKnown(
-  records: NonNullable<ReturnType<CivilizationStore["getSettlement"]>["knownStructures"]> | undefined,
+  records:
+    NonNullable<ReturnType<CivilizationStore["getSettlement"]>["knownStructures"]> | undefined,
 ): KnownStructureRecord[] {
   return (records ?? []).map((entry) => ({
     id: entry.id,
@@ -319,7 +413,11 @@ function persistProject(store: CivilizationStore, runtime: SettlementRuntime): b
   return write.ok;
 }
 
-export function emitProjectCreated(events: EventBus, project: SettlementProject, citizenId?: string): void {
+export function emitProjectCreated(
+  events: EventBus,
+  project: SettlementProject,
+  citizenId?: string,
+): void {
   events.emit(
     createEvent(
       "SettlementProjectCreated",

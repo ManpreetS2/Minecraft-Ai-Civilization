@@ -11,15 +11,24 @@ import { openDoor } from "./doors.js";
 import { pickupDroppedItem, transferItemToCitizen } from "./inventory-service.js";
 
 export async function navigateTo(ctx: SkillContext, target: Vec3) {
-  return navigationBackend().navigateToPosition(ctx.bot, target, { timeoutMs: ctx.timeoutMs, signal: ctx.signal });
+  return navigationBackend().navigateToPosition(ctx.bot, target, {
+    timeoutMs: ctx.timeoutMs,
+    signal: ctx.signal,
+  });
 }
 
 export async function navigateNear(ctx: SkillContext, target: Vec3, range = 3) {
-  return navigationBackend().navigateNear(ctx.bot, target, range, { timeoutMs: ctx.timeoutMs, signal: ctx.signal });
+  return navigationBackend().navigateNear(ctx.bot, target, range, {
+    timeoutMs: ctx.timeoutMs,
+    signal: ctx.signal,
+  });
 }
 
 export async function approachBlock(ctx: SkillContext, block: Vec3) {
-  return navigationBackend().navigateToInteractWithBlock(ctx.bot, block, { timeoutMs: ctx.timeoutMs, signal: ctx.signal });
+  return navigationBackend().navigateToInteractWithBlock(ctx.bot, block, {
+    timeoutMs: ctx.timeoutMs,
+    signal: ctx.signal,
+  });
 }
 
 export async function collectItemDrop(ctx: SkillContext, itemName?: string) {
@@ -38,7 +47,8 @@ export async function openContainer(ctx: SkillContext): Promise<ActionResult<{ p
   const found = await findBlock(ctx, ["chest", "barrel", "trapped_chest"], 16);
   if (!found.success) return found;
   const moved = await approachBlock(ctx, found.data.position);
-  if (!moved.success) return fail("CONTAINER_UNREACHABLE", moved.error, moved.durationMs, moved.retryable);
+  if (!moved.success)
+    return fail("CONTAINER_UNREACHABLE", moved.error, moved.durationMs, moved.retryable);
   return ok({ position: found.data.position }, moved.durationMs);
 }
 
@@ -74,12 +84,19 @@ export async function assistProject(ctx: SkillContext, next?: { position: Vec3; 
 
 export { eatFood, openDoor, placeBlock };
 
-export async function closeDoor(ctx: SkillContext, position?: Vec3): Promise<ActionResult<{ position: Vec3; opened: boolean }>> {
+export async function closeDoor(
+  ctx: SkillContext,
+  position?: Vec3,
+): Promise<ActionResult<{ position: Vec3; opened: boolean }>> {
   const started = Date.now();
   const opened = await openDoor(ctx, position);
   if (!opened.success) return opened;
   const block = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(opened.data.position.x), Math.floor(opened.data.position.y), Math.floor(opened.data.position.z)),
+    new Vec3Class(
+      Math.floor(opened.data.position.x),
+      Math.floor(opened.data.position.y),
+      Math.floor(opened.data.position.z),
+    ),
   );
   if (!block) return opened;
   try {

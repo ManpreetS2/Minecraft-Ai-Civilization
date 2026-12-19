@@ -28,7 +28,7 @@ export class OllamaProvider implements CognitionProvider {
             {
               role: "system",
               content:
-                "You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {\"goal\",\"priority\",\"reason\"}. Do not include hidden chain-of-thought. Reason must be one short sentence.",
+                'You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {"goal","priority","reason"}. Do not include hidden chain-of-thought. Reason must be one short sentence.',
             },
             {
               role: "user",
@@ -64,7 +64,9 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
     prompt.bulletin ?? "",
     `Relevant memories: ${prompt.memories.slice(0, MAX_PROMPT_MEMORIES).map(sanitizePromptText).join(" | ") || "none"}`,
-    prompt.gameFacts?.length ? `Relevant Minecraft facts:\n- ${prompt.gameFacts.slice(0, 8).join("\n- ")}` : "",
+    prompt.gameFacts?.length
+      ? `Relevant Minecraft facts:\n- ${prompt.gameFacts.slice(0, 8).join("\n- ")}`
+      : "",
     prompt.communicationGuide ?? "",
     "Choose the single most useful high-level goal.",
   ]

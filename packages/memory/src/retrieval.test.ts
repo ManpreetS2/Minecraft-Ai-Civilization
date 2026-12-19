@@ -3,7 +3,9 @@ import { cosineSimilarity, NoopEmbeddingProvider } from "./embeddings.js";
 import { retrieveMemories } from "./retrieval.js";
 import type { StoredMemory } from "./types.js";
 
-function memory(partial: Partial<StoredMemory> & Pick<StoredMemory, "id" | "summary" | "tags">): StoredMemory {
+function memory(
+  partial: Partial<StoredMemory> & Pick<StoredMemory, "id" | "summary" | "tags">,
+): StoredMemory {
   return {
     citizenId: "citizen_atlas",
     memoryType: "episodic",
@@ -40,7 +42,13 @@ describe("embeddings", () => {
 describe("retrieval", () => {
   it("returns creeper-relevant memories without dumping history", () => {
     const memories = [
-      memory({ id: "1", summary: "Chopped oak", tags: ["gather_wood"], importance: 0.2, eventType: "task_succeeded" }),
+      memory({
+        id: "1",
+        summary: "Chopped oak",
+        tags: ["gather_wood"],
+        importance: 0.2,
+        eventType: "task_succeeded",
+      }),
       memory({
         id: "2",
         summary: "A creeper destroyed my storage.",
@@ -48,7 +56,13 @@ describe("retrieval", () => {
         relatedEntityIds: ["creeper"],
         importance: 0.8,
       }),
-      memory({ id: "3", summary: "Found berries", tags: ["food"], importance: 0.3, eventType: "resource_discovered" }),
+      memory({
+        id: "3",
+        summary: "Found berries",
+        tags: ["food"],
+        importance: 0.3,
+        eventType: "resource_discovered",
+      }),
     ];
     const found = retrieveMemories(memories, {
       citizenId: "citizen_atlas",

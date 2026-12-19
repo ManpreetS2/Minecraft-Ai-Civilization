@@ -192,7 +192,9 @@ export class CognitiveStore {
     `);
     const applied = new Set(
       (
-        this.db.prepare(`SELECT name FROM cognitive_schema_migrations`).all() as Array<{ name: string }>
+        this.db.prepare(`SELECT name FROM cognitive_schema_migrations`).all() as Array<{
+          name: string;
+        }>
       ).map((row) => row.name),
     );
     for (const migration of COGNITIVE_MIGRATIONS) {
@@ -247,7 +249,9 @@ export class CognitiveStore {
   }
 
   listIdentities(): CognitiveIdentity[] {
-    const rows = this.db.prepare(`SELECT * FROM cognitive_identities ORDER BY citizen_id`).all() as Array<{
+    const rows = this.db
+      .prepare(`SELECT * FROM cognitive_identities ORDER BY citizen_id`)
+      .all() as Array<{
       citizen_id: string;
       name: string | null;
       deceased: number;
@@ -307,7 +311,9 @@ export class CognitiveStore {
   }
 
   listObjectiveEvents(): ObjectiveWorldEvent[] {
-    const rows = this.db.prepare(`SELECT * FROM objective_events ORDER BY timestamp`).all() as Array<{
+    const rows = this.db
+      .prepare(`SELECT * FROM objective_events ORDER BY timestamp`)
+      .all() as Array<{
       id: string;
       category: ObjectiveWorldEvent["category"];
       timestamp: string;
@@ -382,13 +388,18 @@ export class CognitiveStore {
   }
 
   getMemory(id: string): StoredMemory | undefined {
-    const row = this.db.prepare(`SELECT * FROM citizen_memories WHERE id = ?`).get(id) as MemorySqlRow | undefined;
+    const row = this.db.prepare(`SELECT * FROM citizen_memories WHERE id = ?`).get(id) as
+      MemorySqlRow | undefined;
     return row ? mapMemory(row) : undefined;
   }
 
   listMemories(
     citizenId: string,
-    opts: { memoryType?: StoredMemory["memoryType"]; limit?: number; includeCompressed?: boolean } = {},
+    opts: {
+      memoryType?: StoredMemory["memoryType"];
+      limit?: number;
+      includeCompressed?: boolean;
+    } = {},
   ): StoredMemory[] {
     const limit = opts.limit ?? 200;
     const rows = this.db
@@ -453,7 +464,9 @@ export class CognitiveStore {
 
   getPsych(citizenId: string): PsychRow {
     this.upsertIdentity(citizenId);
-    const row = this.db.prepare(`SELECT * FROM citizen_psych_state WHERE citizen_id = ?`).get(citizenId) as
+    const row = this.db
+      .prepare(`SELECT * FROM citizen_psych_state WHERE citizen_id = ?`)
+      .get(citizenId) as
       | {
           citizen_id: string;
           mood_valence: number;
@@ -706,7 +719,9 @@ export class CognitiveStore {
 
   getBelief(observerId: string, targetId: string): BeliefRow | undefined {
     const row = this.db
-      .prepare(`SELECT * FROM social_beliefs WHERE observer_citizen_id = ? AND target_citizen_id = ?`)
+      .prepare(
+        `SELECT * FROM social_beliefs WHERE observer_citizen_id = ? AND target_citizen_id = ?`,
+      )
       .get(observerId, targetId) as
       | {
           observer_citizen_id: string;
@@ -807,7 +822,9 @@ export class CognitiveStore {
             )
             .all(observerId, targetId)
         : this.db
-            .prepare(`SELECT * FROM social_evidence WHERE observer_citizen_id = ? ORDER BY created_at`)
+            .prepare(
+              `SELECT * FROM social_evidence WHERE observer_citizen_id = ? ORDER BY created_at`,
+            )
             .all(observerId)
     ) as Array<{
       id: string;
@@ -839,7 +856,9 @@ export class CognitiveStore {
 
   getObservations(citizenId: string): BehaviorObservations {
     this.upsertIdentity(citizenId);
-    const row = this.db.prepare(`SELECT * FROM behavior_observations WHERE citizen_id = ?`).get(citizenId) as
+    const row = this.db
+      .prepare(`SELECT * FROM behavior_observations WHERE citizen_id = ?`)
+      .get(citizenId) as
       | {
           citizen_id: string;
           dangerous_attempts: number;
@@ -903,7 +922,13 @@ export class CognitiveStore {
       .run(row);
   }
 
-  bumpRoutine(citizenId: string, bucketKey: string, period: string, success: boolean, at: string): RoutineAggregate {
+  bumpRoutine(
+    citizenId: string,
+    bucketKey: string,
+    period: string,
+    success: boolean,
+    at: string,
+  ): RoutineAggregate {
     this.upsertIdentity(citizenId);
     this.db
       .prepare(
@@ -979,8 +1004,17 @@ export class CognitiveStore {
   }
 
   getEmbedding(memoryId: string): EmbeddingRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM memory_embeddings WHERE memory_id = ?`).get(memoryId) as
-      | { memory_id: string; citizen_id: string; model: string; dims: number; vector: Buffer; created_at: string }
+    const row = this.db
+      .prepare(`SELECT * FROM memory_embeddings WHERE memory_id = ?`)
+      .get(memoryId) as
+      | {
+          memory_id: string;
+          citizen_id: string;
+          model: string;
+          dims: number;
+          vector: Buffer;
+          created_at: string;
+        }
       | undefined;
     if (!row) return undefined;
     return {
@@ -994,7 +1028,9 @@ export class CognitiveStore {
   }
 
   listEmbeddings(citizenId: string): EmbeddingRecord[] {
-    const rows = this.db.prepare(`SELECT * FROM memory_embeddings WHERE citizen_id = ?`).all(citizenId) as Array<{
+    const rows = this.db
+      .prepare(`SELECT * FROM memory_embeddings WHERE citizen_id = ?`)
+      .all(citizenId) as Array<{
       memory_id: string;
       citizen_id: string;
       model: string;
@@ -1019,12 +1055,22 @@ export class CognitiveStore {
         `INSERT INTO reflection_triggers (id, citizen_id, kind, event_id, salience, created_at, consumed)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(row.id, row.citizenId, row.kind, row.eventId ?? null, row.salience, row.createdAt, row.consumed ? 1 : 0);
+      .run(
+        row.id,
+        row.citizenId,
+        row.kind,
+        row.eventId ?? null,
+        row.salience,
+        row.createdAt,
+        row.consumed ? 1 : 0,
+      );
   }
 
   listPendingReflections(citizenId: string): ReflectionRow[] {
     const rows = this.db
-      .prepare(`SELECT * FROM reflection_triggers WHERE citizen_id = ? AND consumed = 0 ORDER BY created_at`)
+      .prepare(
+        `SELECT * FROM reflection_triggers WHERE citizen_id = ? AND consumed = 0 ORDER BY created_at`,
+      )
       .all(citizenId) as Array<{
       id: string;
       citizen_id: string;
@@ -1088,18 +1134,26 @@ export class CognitiveStore {
   }
 
   getFailureEpisode(id: string): FailureEpisode | undefined {
-    const row = this.db.prepare(`SELECT * FROM failure_episodes WHERE id = ?`).get(id) as FailureEpisodeSql | undefined;
+    const row = this.db.prepare(`SELECT * FROM failure_episodes WHERE id = ?`).get(id) as
+      FailureEpisodeSql | undefined;
     return row ? mapFailureEpisode(row) : undefined;
   }
 
   listFailureEpisodes(citizenId: string, limit = 40): FailureEpisode[] {
     const rows = this.db
-      .prepare(`SELECT * FROM failure_episodes WHERE citizen_id = ? ORDER BY timestamp DESC LIMIT ?`)
+      .prepare(
+        `SELECT * FROM failure_episodes WHERE citizen_id = ? ORDER BY timestamp DESC LIMIT ?`,
+      )
       .all(citizenId, limit) as FailureEpisodeSql[];
     return rows.map(mapFailureEpisode);
   }
 
-  listSimilarFailures(citizenId: string, goal?: string, errorCode?: string, limit = 12): FailureEpisode[] {
+  listSimilarFailures(
+    citizenId: string,
+    goal?: string,
+    errorCode?: string,
+    limit = 12,
+  ): FailureEpisode[] {
     const rows = this.db
       .prepare(
         `SELECT * FROM failure_episodes
@@ -1108,7 +1162,14 @@ export class CognitiveStore {
            AND (? IS NULL OR error_code = ?)
          ORDER BY timestamp DESC LIMIT ?`,
       )
-      .all(citizenId, goal ?? null, goal ?? null, errorCode ?? null, errorCode ?? null, limit) as FailureEpisodeSql[];
+      .all(
+        citizenId,
+        goal ?? null,
+        goal ?? null,
+        errorCode ?? null,
+        errorCode ?? null,
+        limit,
+      ) as FailureEpisodeSql[];
     return rows.map(mapFailureEpisode);
   }
 
@@ -1201,7 +1262,8 @@ export class CognitiveStore {
   }
 
   getLesson(id: string): LearningLesson | undefined {
-    const row = this.db.prepare(`SELECT * FROM learning_lessons WHERE id = ?`).get(id) as LessonSql | undefined;
+    const row = this.db.prepare(`SELECT * FROM learning_lessons WHERE id = ?`).get(id) as
+      LessonSql | undefined;
     return row ? mapLesson(row) : undefined;
   }
 
@@ -1229,7 +1291,15 @@ export class CognitiveStore {
         `INSERT INTO lesson_applications (id, lesson_id, citizen_id, decision_id, goal, outcome, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(row.id, row.lessonId, row.citizenId, row.decisionId ?? null, row.goal ?? null, row.outcome ?? null, row.createdAt);
+      .run(
+        row.id,
+        row.lessonId,
+        row.citizenId,
+        row.decisionId ?? null,
+        row.goal ?? null,
+        row.outcome ?? null,
+        row.createdAt,
+      );
   }
 
   listLessonApplications(lessonId: string): LessonApplication[] {
@@ -1266,7 +1336,15 @@ export class CognitiveStore {
            episode_ids_json = excluded.episode_ids_json,
            updated_at = excluded.updated_at`,
       )
-      .run(chain.id, chain.citizenId, chain.goal ?? null, chain.status, toJson(chain.episodeIds), chain.createdAt, chain.updatedAt);
+      .run(
+        chain.id,
+        chain.citizenId,
+        chain.goal ?? null,
+        chain.status,
+        toJson(chain.episodeIds),
+        chain.createdAt,
+        chain.updatedAt,
+      );
   }
 
   getOpenChain(citizenId: string, goal?: string): EpisodeChain | undefined {
@@ -1280,7 +1358,8 @@ export class CognitiveStore {
   }
 
   getEpisodeChain(id: string): EpisodeChain | undefined {
-    const row = this.db.prepare(`SELECT * FROM episode_chains WHERE id = ?`).get(id) as EpisodeChainSql | undefined;
+    const row = this.db.prepare(`SELECT * FROM episode_chains WHERE id = ?`).get(id) as
+      EpisodeChainSql | undefined;
     return row ? mapChain(row) : undefined;
   }
 
@@ -1309,27 +1388,42 @@ export class CognitiveStore {
 
   listDecisionEvaluations(citizenId: string, limit = 20): DecisionEvaluation[] {
     const rows = this.db
-      .prepare(`SELECT * FROM decision_evaluations WHERE citizen_id = ? ORDER BY created_at DESC LIMIT ?`)
+      .prepare(
+        `SELECT * FROM decision_evaluations WHERE citizen_id = ? ORDER BY created_at DESC LIMIT ?`,
+      )
       .all(citizenId, limit) as DecisionEvalSql[];
     return rows.map(mapEvaluation);
   }
 
   learningCounts(): Omit<LearningMetrics, "lessonsRetrieved" | "repeatedMistakeCount"> {
-    const failures = (this.db.prepare(`SELECT COUNT(*) AS n FROM failure_episodes`).get() as { n: number }).n;
-    const citizen = (
-      this.db.prepare(`SELECT COUNT(*) AS n FROM failure_episodes WHERE track = 'CITIZEN'`).get() as { n: number }
+    const failures = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM failure_episodes`).get() as { n: number }
     ).n;
-    const incidents = (this.db.prepare(`SELECT COUNT(*) AS n FROM system_incidents`).get() as { n: number }).n;
-    const lessons = (this.db.prepare(`SELECT COUNT(*) AS n FROM learning_lessons`).get() as { n: number }).n;
-    const applied = (this.db.prepare(`SELECT COUNT(*) AS n FROM lesson_applications`).get() as { n: number }).n;
+    const citizen = (
+      this.db
+        .prepare(`SELECT COUNT(*) AS n FROM failure_episodes WHERE track = 'CITIZEN'`)
+        .get() as { n: number }
+    ).n;
+    const incidents = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM system_incidents`).get() as { n: number }
+    ).n;
+    const lessons = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM learning_lessons`).get() as { n: number }
+    ).n;
+    const applied = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM lesson_applications`).get() as { n: number }
+    ).n;
     const assisted = (
-      this.db.prepare(`SELECT COUNT(*) AS n FROM lesson_applications WHERE outcome = 'SUCCESS'`).get() as { n: number }
+      this.db
+        .prepare(`SELECT COUNT(*) AS n FROM lesson_applications WHERE outcome = 'SUCCESS'`)
+        .get() as { n: number }
     ).n;
     const contradicted = this.db
       .prepare(`SELECT contradicted_by_ids_json FROM learning_lessons`)
       .all() as Array<{ contradicted_by_ids_json: string }>;
-    const contradictedCount = contradicted.filter((row) => parseJson<string[]>(row.contradicted_by_ids_json, []).length > 0)
-      .length;
+    const contradictedCount = contradicted.filter(
+      (row) => parseJson<string[]>(row.contradicted_by_ids_json, []).length > 0,
+    ).length;
     return {
       failuresObserved: failures,
       citizenLearningFailures: citizen,
@@ -1423,7 +1517,10 @@ function mapFailureEpisode(row: FailureEpisodeSql): FailureEpisode {
     targetType: row.target_type ?? undefined,
     targetId: row.target_id ?? undefined,
     targetPosition: row.target_position_json
-      ? parseJson<{ x: number; y: number; z: number } | undefined>(row.target_position_json, undefined)
+      ? parseJson<{ x: number; y: number; z: number } | undefined>(
+          row.target_position_json,
+          undefined,
+        )
       : undefined,
     contextSummary: row.context_summary,
     expectedOutcome: row.expected_outcome ?? undefined,

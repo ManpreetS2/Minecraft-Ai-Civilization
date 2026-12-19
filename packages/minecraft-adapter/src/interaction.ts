@@ -38,14 +38,14 @@ export function isWalkSurface(name: string | undefined): boolean {
 function isHazardName(name: string | undefined): boolean {
   return Boolean(
     name &&
-      (name === "lava" ||
-        name === "flowing_lava" ||
-        name === "fire" ||
-        name === "soul_fire" ||
-        name === "magma_block" ||
-        name === "cactus" ||
-        name === "campfire" ||
-        name === "soul_campfire"),
+    (name === "lava" ||
+      name === "flowing_lava" ||
+      name === "fire" ||
+      name === "soul_fire" ||
+      name === "magma_block" ||
+      name === "cactus" ||
+      name === "campfire" ||
+      name === "soul_campfire"),
   );
 }
 
@@ -55,8 +55,10 @@ export function canOccupyFeet(bot: Bot, pos: Vec3): boolean {
   if (isHazardName(feet.name)) return false;
   if (isAirLike(feet.name, feet.boundingBox)) return true;
   if (isWalkSurface(feet.name)) return true;
-  if (feet.name === "water" || feet.name.endsWith("_slab") || feet.name.includes("stairs")) return true;
-  if (feet.name.endsWith("_door") || feet.name.endsWith("_gate") || feet.name.endsWith("_carpet")) return true;
+  if (feet.name === "water" || feet.name.endsWith("_slab") || feet.name.includes("stairs"))
+    return true;
+  if (feet.name.endsWith("_door") || feet.name.endsWith("_gate") || feet.name.endsWith("_carpet"))
+    return true;
   return feet.boundingBox !== "block";
 }
 
@@ -102,8 +104,16 @@ function isFarmPlotStanding(bot: Bot, pos: Vec3): boolean {
 export function canStandOn(bot: Bot, pos: Vec3): boolean {
   const below = botBlock(bot, pos.x, pos.y - 1, pos.z);
   if (!below) return false;
-  if (isHazardName(below.name) || below.name === "air" || below.name === "cave_air" || below.name === "water") return false;
-  return below.boundingBox === "block" || below.name.endsWith("_slab") || below.name.includes("stairs");
+  if (
+    isHazardName(below.name) ||
+    below.name === "air" ||
+    below.name === "cave_air" ||
+    below.name === "water"
+  )
+    return false;
+  return (
+    below.boundingBox === "block" || below.name.endsWith("_slab") || below.name.includes("stairs")
+  );
 }
 
 export function isWalkableStanding(bot: Bot, pos: Vec3): boolean {
@@ -166,7 +176,11 @@ export function rankedInteractionPositions(bot: Bot, block: Vec3, radius = 2): V
     .map((entry) => entry.pos);
 }
 
-export function findReachableInteractionPosition(bot: Bot, block: Vec3, radius = 2): Vec3 | undefined {
+export function findReachableInteractionPosition(
+  bot: Bot,
+  block: Vec3,
+  radius = 2,
+): Vec3 | undefined {
   return rankedInteractionPositions(bot, block, radius)[0];
 }
 
@@ -187,7 +201,11 @@ export function findReachablePlacementPosition(bot: Bot, position: Vec3): Vec3 |
       const key = `${pos.x},${pos.y},${pos.z}`;
       if (seen.has(key)) continue;
       if (!isWalkableStanding(bot, pos)) continue;
-      const reach = Math.hypot(pos.x + 0.5 - (bx + 0.5), pos.y + 1.6 - (by + 0.5), pos.z + 0.5 - (bz + 0.5));
+      const reach = Math.hypot(
+        pos.x + 0.5 - (bx + 0.5),
+        pos.y + 1.6 - (by + 0.5),
+        pos.z + 0.5 - (bz + 0.5),
+      );
       if (reach > 4.5) continue;
       seen.add(key);
       const dx = origin ? pos.x - origin.x : 0;

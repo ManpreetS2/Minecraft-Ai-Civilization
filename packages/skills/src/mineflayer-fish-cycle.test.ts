@@ -140,7 +140,14 @@ describe("upstream first-bobber vs owner-aware bind", () => {
   it("does not fall back to a known-foreign hook when this bot's bobber is missing", () => {
     expect(
       chooseBoundBobber(
-        [{ id: 11, name: "fishing_bobber", position: { x: -1045, y: 62, z: 981 }, ownerEntityId: 2 }],
+        [
+          {
+            id: 11,
+            name: "fishing_bobber",
+            position: { x: -1045, y: 62, z: 981 },
+            ownerEntityId: 2,
+          },
+        ],
         { id: 1, uuid: "kai", position: { x: -1042.5, y: 63, z: 980.5 } },
         { allowNearestFallback: true },
       ),
@@ -235,8 +242,16 @@ describe("two independent mineflayer clients", () => {
     const atlas = makeBot("Atlas", atlasPos, "atlas", 2);
     const kaiOwner = { uuid: "kai", entityId: 1 };
     const atlasOwner = { uuid: "atlas", entityId: 2 };
-    const kaiRun = runMineflayerFishCycle(kai, { timeoutMs: 1500, ownerId: "Kai", attemptId: "k1" });
-    const atlasRun = runMineflayerFishCycle(atlas, { timeoutMs: 1500, ownerId: "Atlas", attemptId: "a1" });
+    const kaiRun = runMineflayerFishCycle(kai, {
+      timeoutMs: 1500,
+      ownerId: "Kai",
+      attemptId: "k1",
+    });
+    const atlasRun = runMineflayerFishCycle(atlas, {
+      timeoutMs: 1500,
+      ownerId: "Atlas",
+      attemptId: "a1",
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     spawnCross(kai, atlas, 11, atlasHook, atlasOwner);
     spawnCross(kai, atlas, 10, kaiHook, kaiOwner);
@@ -262,8 +277,16 @@ describe("two independent mineflayer clients", () => {
   it("handles staggered bites without retracting the waiting rod", async () => {
     const kai = makeBot("Kai", kaiPos, "kai", 1);
     const atlas = makeBot("Atlas", atlasPos, "atlas", 2);
-    const kaiRun = runMineflayerFishCycle(kai, { timeoutMs: 1500, ownerId: "Kai", attemptId: "k2" });
-    const atlasRun = runMineflayerFishCycle(atlas, { timeoutMs: 1500, ownerId: "Atlas", attemptId: "a2" });
+    const kaiRun = runMineflayerFishCycle(kai, {
+      timeoutMs: 1500,
+      ownerId: "Kai",
+      attemptId: "k2",
+    });
+    const atlasRun = runMineflayerFishCycle(atlas, {
+      timeoutMs: 1500,
+      ownerId: "Atlas",
+      attemptId: "a2",
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     spawnCross(kai, atlas, 20, kaiHook, { uuid: "kai", entityId: 1 });
     spawnCross(kai, atlas, 21, atlasHook, { uuid: "atlas", entityId: 2 });
@@ -285,7 +308,11 @@ describe("two independent mineflayer clients", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     spawnSeen(kai, 30, kaiHook, { uuid: "kai", entityId: 1 });
     await new Promise((resolve) => setTimeout(resolve, 40));
-    const second = await runMineflayerFishCycle(kai, { timeoutMs: 400, ownerId: "Kai", attemptId: "k3b" });
+    const second = await runMineflayerFishCycle(kai, {
+      timeoutMs: 400,
+      ownerId: "Kai",
+      attemptId: "k3b",
+    });
     expect(second.result).toBe("already-fishing");
     expect(kai.activations).toEqual(["Kai"]);
     biteAt(kai, kaiHook);
@@ -298,7 +325,11 @@ describe("two independent mineflayer clients", () => {
     const kai = makeBot("Kai", kaiPos, "kai", 1);
     const atlas = makeBot("Atlas", atlasPos, "atlas", 2);
     const kaiRun = runMineflayerFishCycle(kai, { timeoutMs: 250, ownerId: "Kai", attemptId: "k4" });
-    const atlasRun = runMineflayerFishCycle(atlas, { timeoutMs: 1200, ownerId: "Atlas", attemptId: "a4" });
+    const atlasRun = runMineflayerFishCycle(atlas, {
+      timeoutMs: 1200,
+      ownerId: "Atlas",
+      attemptId: "a4",
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     spawnCross(kai, atlas, 40, kaiHook, { uuid: "kai", entityId: 1 });
     spawnCross(kai, atlas, 41, atlasHook, { uuid: "atlas", entityId: 2 });
@@ -322,7 +353,11 @@ describe("two independent mineflayer clients", () => {
       attemptId: "k5",
       signal: abort.signal,
     });
-    const atlasRun = runMineflayerFishCycle(atlas, { timeoutMs: 1500, ownerId: "Atlas", attemptId: "a5" });
+    const atlasRun = runMineflayerFishCycle(atlas, {
+      timeoutMs: 1500,
+      ownerId: "Atlas",
+      attemptId: "a5",
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     spawnCross(kai, atlas, 50, kaiHook, { uuid: "kai", entityId: 1 });
     spawnCross(kai, atlas, 51, atlasHook, { uuid: "atlas", entityId: 2 });
@@ -351,8 +386,16 @@ describe("two independent mineflayer clients", () => {
   it("reels on own biting metadata and ignores the other bot's biting packet", async () => {
     const kai = makeBot("Kai", kaiPos, "kai", 1);
     const atlas = makeBot("Atlas", atlasPos, "atlas", 2);
-    const kaiRun = runMineflayerFishCycle(kai, { timeoutMs: 1500, ownerId: "Kai", attemptId: "k7" });
-    const atlasRun = runMineflayerFishCycle(atlas, { timeoutMs: 1500, ownerId: "Atlas", attemptId: "a7" });
+    const kaiRun = runMineflayerFishCycle(kai, {
+      timeoutMs: 1500,
+      ownerId: "Kai",
+      attemptId: "k7",
+    });
+    const atlasRun = runMineflayerFishCycle(atlas, {
+      timeoutMs: 1500,
+      ownerId: "Atlas",
+      attemptId: "a7",
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     spawnCross(kai, atlas, 70, kaiHook, { uuid: "kai", entityId: 1 });
     spawnCross(kai, atlas, 71, atlasHook, { uuid: "atlas", entityId: 2 });
@@ -372,11 +415,25 @@ describe("two independent mineflayer clients", () => {
   it("does not bind the first unlabeled foreign hook the way stock bot.fish lastBobber would", async () => {
     const kai = makeBot("Kai", kaiPos, "kai", 1);
     const atlas = makeBot("Atlas", atlasPos, "atlas", 2);
-    const kaiRun = runMineflayerFishCycle(kai, { timeoutMs: 1500, ownerId: "Kai", attemptId: "k8" });
-    const atlasRun = runMineflayerFishCycle(atlas, { timeoutMs: 1500, ownerId: "Atlas", attemptId: "a8" });
+    const kaiRun = runMineflayerFishCycle(kai, {
+      timeoutMs: 1500,
+      ownerId: "Kai",
+      attemptId: "k8",
+    });
+    const atlasRun = runMineflayerFishCycle(atlas, {
+      timeoutMs: 1500,
+      ownerId: "Atlas",
+      attemptId: "a8",
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     kai.entities[81] = { id: 81, name: "fishing_bobber", position: atlasHook };
-    kai.client.emit("spawn_entity", { type: 156, entityId: 81, x: atlasHook.x, y: atlasHook.y, z: atlasHook.z });
+    kai.client.emit("spawn_entity", {
+      type: 156,
+      entityId: 81,
+      x: atlasHook.x,
+      y: atlasHook.y,
+      z: atlasHook.z,
+    });
     atlas.entities[81] = { id: 81, name: "fishing_bobber", position: atlasHook };
     atlas.client.emit("spawn_entity", {
       type: 156,
@@ -398,7 +455,13 @@ describe("two independent mineflayer clients", () => {
       z: kaiHook.z,
     });
     atlas.entities[80] = { id: 80, name: "fishing_bobber", position: kaiHook };
-    atlas.client.emit("spawn_entity", { type: 156, entityId: 80, x: kaiHook.x, y: kaiHook.y, z: kaiHook.z });
+    atlas.client.emit("spawn_entity", {
+      type: 156,
+      entityId: 80,
+      x: kaiHook.x,
+      y: kaiHook.y,
+      z: kaiHook.z,
+    });
     await new Promise((resolve) => setTimeout(resolve, 40));
     biteAt(kai, kaiHook);
     biteAt(atlas, atlasHook);

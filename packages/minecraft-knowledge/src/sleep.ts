@@ -19,14 +19,16 @@ export type SleepFacts = {
 };
 
 export function sleepFacts(query: SleepQuery): SleepFacts {
-  const period = typeof query.timeOfDay === "number" ? classifyTimeOfDay(query.timeOfDay) : "unknown";
+  const period =
+    typeof query.timeOfDay === "number" ? classifyTimeOfDay(query.timeOfDay) : "unknown";
   const night = period === "night" || query.thundering === true;
   const reasons: string[] = [];
   if (!query.bedPresent) reasons.push("No bed is present.");
   if (query.bedOccupied) reasons.push("That bed is already occupied.");
   if (query.bedPresent && query.bedReachable === false) reasons.push("The bed is not reachable.");
   if (query.hostilesNearby) reasons.push("Hostiles are too close to sleep.");
-  if (query.dimensionOverworld === false) reasons.push("Beds explode or fail outside the Overworld.");
+  if (query.dimensionOverworld === false)
+    reasons.push("Beds explode or fail outside the Overworld.");
   if (!night && !query.thundering) reasons.push("It is not night or a thunderstorm.");
   const validSleepTime = night || Boolean(query.thundering);
   const canAttempt =

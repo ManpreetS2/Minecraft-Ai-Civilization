@@ -2,13 +2,7 @@ export const CITIZEN_NAMES = ["Atlas", "Maya", "Theo", "Ava", "Kai"] as const;
 export type CitizenName = (typeof CITIZEN_NAMES)[number];
 
 export type CitizenStatus =
-  | "offline"
-  | "connecting"
-  | "online"
-  | "dead"
-  | "error"
-  | "idle"
-  | "respawning";
+  "offline" | "connecting" | "online" | "dead" | "error" | "idle" | "respawning";
 
 export type ConnectionHealth = "CONNECTED" | "DEGRADED" | "RECONNECTING" | "OFFLINE";
 

@@ -52,14 +52,22 @@ export async function executeReturnHome(
   const started = Date.now();
   if (alreadyInsideClaimedHome(departure.position, input.home)) {
     return ok(
-      { plan, home: input.home, bed: input.bed, entrance: input.entrance, departure, arrival: { ...departure } },
+      {
+        plan,
+        home: input.home,
+        bed: input.bed,
+        entrance: input.entrance,
+        departure,
+        arrival: { ...departure },
+      },
       0,
     );
   }
   const legs: Vec3[] = input.entrance ? [input.entrance, input.home] : [input.home];
   let moved: ActionResult<{ position: Vec3; distance: number }> | undefined;
   for (const dest of legs) {
-    if (input.signal?.aborted) return fail("CANCELLED", "return home cancelled", Date.now() - started, true);
+    if (input.signal?.aborted)
+      return fail("CANCELLED", "return home cancelled", Date.now() - started, true);
     const remaining = timeoutMs - (Date.now() - started);
     if (remaining < 800) break;
     moved = await navigationBackend().navigateToPosition(bot, dest, {
@@ -74,7 +82,12 @@ export async function executeReturnHome(
     ) {
       const mid = bot.entity?.position;
       const remaining2 = timeoutMs - (Date.now() - started);
-      if (mid && remaining2 > 2_000 && !input.signal?.aborted && movedEnough(departure.position, mid, 0.8)) {
+      if (
+        mid &&
+        remaining2 > 2_000 &&
+        !input.signal?.aborted &&
+        movedEnough(departure.position, mid, 0.8)
+      ) {
         moved = await navigationBackend().navigateToPosition(bot, dest, {
           recover: true,
           timeoutMs: remaining2,
@@ -129,7 +142,11 @@ export async function executeReturnHome(
         workComplete: false,
         position: end ? { x: end.x, y: end.y, z: end.z } : departure.position,
         arrival: end
-          ? { position: { x: end.x, y: end.y, z: end.z }, timeOfDay: arrivalClock.timeOfDay, worldTick: arrivalClock.worldTick }
+          ? {
+              position: { x: end.x, y: end.y, z: end.z },
+              timeOfDay: arrivalClock.timeOfDay,
+              worldTick: arrivalClock.worldTick,
+            }
           : departure,
       });
     }
@@ -172,7 +189,16 @@ export async function executeReturnHome(
     );
   }
   return ok(
-    { plan, home: input.home, bed: input.bed, entrance: input.entrance, departure, arrival, arrived: true, teleported: false },
+    {
+      plan,
+      home: input.home,
+      bed: input.bed,
+      entrance: input.entrance,
+      departure,
+      arrival,
+      arrived: true,
+      teleported: false,
+    },
     Date.now() - started,
   );
 }

@@ -22,7 +22,9 @@ describe("failure backoff (Day 2 loops)", () => {
     expect(
       shouldBackoffFoodSearch(outcome({ code: "FOOD_NOT_FOUND", streak: FAILURE_BACKOFF_STREAK })),
     ).toBe(true);
-    expect(foodSearchBackoffReason(outcome({ code: "FOOD_NOT_FOUND", streak: 3 }))).toMatch(/exhausted/i);
+    expect(foodSearchBackoffReason(outcome({ code: "FOOD_NOT_FOUND", streak: 3 }))).toMatch(
+      /exhausted/i,
+    );
   });
 
   it("backs off sleep_at_home after repeated STUCK/TIMEOUT", () => {

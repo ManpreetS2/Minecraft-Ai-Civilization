@@ -1,12 +1,20 @@
 import { createMockAdapter, type WireShape } from "./mock-core.js";
 import { sha256Hex } from "./snapshot.js";
-import type { MockAdapter, MockAdapterOptions, ProviderRequest, ProviderResponse } from "./types.js";
+import type {
+  MockAdapter,
+  MockAdapterOptions,
+  ProviderRequest,
+  ProviderResponse,
+} from "./types.js";
 
 /** Anthropic Messages-shaped request (mock; shape NOT re-verified against current Anthropic docs). */
 export interface ClaudeWireRequest {
   readonly model: string;
   readonly system: string;
-  readonly messages: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly content: string }>;
+  readonly messages: ReadonlyArray<{
+    readonly role: "user" | "assistant";
+    readonly content: string;
+  }>;
   readonly max_tokens: number;
 }
 
@@ -53,5 +61,10 @@ const claudeShape: WireShape<ClaudeWireRequest, ClaudeWireResponse> = {
 };
 
 export function createMockClaudeAdapter(options?: MockAdapterOptions): MockAdapter {
-  return createMockAdapter("claude", ["claude-sonnet-4-5", "claude-haiku-4-5"], claudeShape, options);
+  return createMockAdapter(
+    "claude",
+    ["claude-sonnet-4-5", "claude-haiku-4-5"],
+    claudeShape,
+    options,
+  );
 }

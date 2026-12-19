@@ -9,7 +9,10 @@ function vec(x: number, y: number, z: number): Vec3 {
 }
 
 function combatCtx(over: {
-  entities?: Record<number, { id: number; name: string; position: Vec3; health?: number; isValid?: boolean }>;
+  entities?: Record<
+    number,
+    { id: number; name: string; position: Vec3; health?: number; isValid?: boolean }
+  >;
   attack?: (entity: { id: number }) => void;
   onTrack?: () => void;
 }): { ctx: SkillContext; attacks: number[]; tracked: string[] } {

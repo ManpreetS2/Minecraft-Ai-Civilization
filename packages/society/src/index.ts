@@ -95,10 +95,7 @@ const VARIANTS: Record<SocialEvent, (other: string, topic: string) => string[]> 
     `${other}, that ${topic} was easier with you here.`,
     `${other} — thanks. I was stuck on ${topic}.`,
   ],
-  shared_food: (other, _topic) => [
-    `${other}, here. Eat.`,
-    `${other}, take this food.`,
-  ],
+  shared_food: (other, _topic) => [`${other}, here. Eat.`, `${other}, take this food.`],
   cooperated: (other, topic) => [
     `${other}, we both worked that ${topic}.`,
     `${other}, same job, same place.`,
@@ -121,12 +118,24 @@ export class SocialDirector {
   considerConversation(request: ConversationRequest): ConversationDecision {
     const now = request.now ?? Date.now();
     if (request.cause === "item_transfer" && request.trigger !== "shared_food") {
-      return { shouldSpeak: false, applyRelationship: false, suppressedReason: "item_transfer_mismatch" };
+      return {
+        shouldSpeak: false,
+        applyRelationship: false,
+        suppressedReason: "item_transfer_mismatch",
+      };
     }
     if (request.trigger === "shared_food" && request.cause !== "item_transfer") {
-      return { shouldSpeak: false, applyRelationship: false, suppressedReason: "no_actual_transfer" };
+      return {
+        shouldSpeak: false,
+        applyRelationship: false,
+        suppressedReason: "no_actual_transfer",
+      };
     }
-    if (request.trigger === "cooperated" && request.cause !== "joint_work" && request.cause !== "settlement_event") {
+    if (
+      request.trigger === "cooperated" &&
+      request.cause !== "joint_work" &&
+      request.cause !== "settlement_event"
+    ) {
       return { shouldSpeak: false, applyRelationship: false, suppressedReason: "not_joint_work" };
     }
 
@@ -168,8 +177,17 @@ export class SocialDirector {
     return { shouldSpeak: true, message, applyRelationship };
   }
 
-  noteRelationshipApplied(speaker: string, other: string, trigger: SocialEvent, topic: string, now = Date.now()): void {
-    this.lastRelationshipAt.set(`${pairId(speaker, other)}:${trigger}:${normalizeTopic(topic)}`, now);
+  noteRelationshipApplied(
+    speaker: string,
+    other: string,
+    trigger: SocialEvent,
+    topic: string,
+    now = Date.now(),
+  ): void {
+    this.lastRelationshipAt.set(
+      `${pairId(speaker, other)}:${trigger}:${normalizeTopic(topic)}`,
+      now,
+    );
   }
 
   private canApplyRelationship(pairKey: string, eventKey: string, now: number): boolean {

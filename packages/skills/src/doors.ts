@@ -58,37 +58,74 @@ async function activateBarrier(
     ? { success: true as const, data: { name: kind, position } }
     : await findBlock(ctx, names, 8);
   if (!target.success) return target;
-  const moved = await navigationBackend().navigateToInteractWithBlock(ctx.bot, target.data.position, {
-    timeoutMs: ctx.timeoutMs ?? 12_000,
-    signal: ctx.signal,
-  });
+  const moved = await navigationBackend().navigateToInteractWithBlock(
+    ctx.bot,
+    target.data.position,
+    {
+      timeoutMs: ctx.timeoutMs ?? 12_000,
+      signal: ctx.signal,
+    },
+  );
   if (!moved.success) return moved;
   const block = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(target.data.position.x), Math.floor(target.data.position.y), Math.floor(target.data.position.z)),
+    new Vec3Class(
+      Math.floor(target.data.position.x),
+      Math.floor(target.data.position.y),
+      Math.floor(target.data.position.z),
+    ),
   );
   if (!block) {
     return fail("BLOCK_NOT_FOUND", `${kind} vanished`, Date.now() - started, true);
   }
   if (knowledge.isIronDoor(block.name)) {
-    return fail("INVALID_ARGUMENT", "Iron doors cannot be opened by hand", Date.now() - started, false, {
-      item: block.name,
-    });
+    return fail(
+      "INVALID_ARGUMENT",
+      "Iron doors cannot be opened by hand",
+      Date.now() - started,
+      false,
+      {
+        item: block.name,
+      },
+    );
   }
-  const matches = kind === "door" ? knowledge.isWoodenDoor(block.name) : knowledge.isFenceGate(block.name);
+  const matches =
+    kind === "door" ? knowledge.isWoodenDoor(block.name) : knowledge.isFenceGate(block.name);
   if (!matches) {
-    return fail("BLOCK_NOT_FOUND", `Expected a wooden ${kind}, found ${block.name}`, Date.now() - started, true);
+    return fail(
+      "BLOCK_NOT_FOUND",
+      `Expected a wooden ${kind}, found ${block.name}`,
+      Date.now() - started,
+      true,
+    );
   }
   await lookAtPosition(ctx, target.data.position);
   try {
     const props = (block as { getProperties?: () => { open?: boolean } }).getProperties?.();
-    if (props?.open) return ok({ position: target.data.position, opened: true, kind: block.name }, Date.now() - started);
+    if (props?.open)
+      return ok(
+        { position: target.data.position, opened: true, kind: block.name },
+        Date.now() - started,
+      );
     await ctx.bot.activateBlock(block);
   } catch (error) {
-    return fail("PLACE_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "PLACE_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   const after = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(target.data.position.x), Math.floor(target.data.position.y), Math.floor(target.data.position.z)),
+    new Vec3Class(
+      Math.floor(target.data.position.x),
+      Math.floor(target.data.position.y),
+      Math.floor(target.data.position.z),
+    ),
   );
-  const opened = (after as { getProperties?: () => { open?: boolean } } | null)?.getProperties?.()?.open;
-  return ok({ position: target.data.position, opened: opened !== false, kind: after?.name ?? block.name }, Date.now() - started);
+  const opened = (after as { getProperties?: () => { open?: boolean } } | null)?.getProperties?.()
+    ?.open;
+  return ok(
+    { position: target.data.position, opened: opened !== false, kind: after?.name ?? block.name },
+    Date.now() - started,
+  );
 }

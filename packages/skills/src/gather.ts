@@ -1,5 +1,9 @@
 import { fail, ok, retry, type ActionResult, type ErrorCode, type Vec3 } from "@civ/shared";
-import { navigationBackend, retreatFromHazard, shouldBlacklistTarget } from "@civ/minecraft-adapter";
+import {
+  navigationBackend,
+  retreatFromHazard,
+  shouldBlacklistTarget,
+} from "@civ/minecraft-adapter";
 import { refuseAccidentalPropertyBreak } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
@@ -11,14 +15,17 @@ import { isStandingInLiquid } from "./fish.js";
 
 function botWorldGetter(bot: SkillContext["bot"]) {
   return (pos: Vec3) => {
-    const block = bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+    const block = bot.blockAt(
+      new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+    );
     if (!block) return undefined;
     return { name: block.name, boundingBox: block.boundingBox };
   };
 }
 
 export function classifyStaleTarget(expected?: string, actual?: string): ErrorCode | undefined {
-  if (!actual || actual === "air" || actual === "cave_air" || actual === "void_air") return "TARGET_GONE";
+  if (!actual || actual === "air" || actual === "cave_air" || actual === "void_air")
+    return "TARGET_GONE";
   if (expected && actual !== expected) return "TARGET_CHANGED";
   return undefined;
 }
@@ -31,18 +38,27 @@ export async function mineBlock(
   ctx: SkillContext,
   names: string[],
   maxDistance = 32,
-): Promise<ActionResult<{ name: string; position: Vec3; excavated: true; resourceAcquired: false }>> {
+): Promise<
+  ActionResult<{ name: string; position: Vec3; excavated: true; resourceAcquired: false }>
+> {
   return retry(
     async () => {
       const started = Date.now();
       if (ctx.signal?.aborted) {
-        return fail("CANCELLED", "Cancelled before mining", Date.now() - started, false, { workComplete: false });
+        return fail("CANCELLED", "Cancelled before mining", Date.now() - started, false, {
+          workComplete: false,
+        });
       }
       const found = await findBlock(ctx, names, maxDistance);
       if (!found.success) return found;
       const target = found.data.position;
       if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(target)) {
-        return fail("ACCESS_DENIED", "Gathering target is not authorized", Date.now() - started, false);
+        return fail(
+          "ACCESS_DENIED",
+          "Gathering target is not authorized",
+          Date.now() - started,
+          false,
+        );
       }
       const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, target, {
         timeoutMs: ctx.timeoutMs ?? 18_000,
@@ -58,14 +74,20 @@ export async function mineBlock(
       const bot = ctx.bot;
       // Day 2: Atlas drowned while gathering. Refuse dig while feet/head are in liquid.
       const stand = bot.entity?.position;
-      if (stand && isStandingInLiquid({ x: stand.x, y: stand.y, z: stand.z }, botWorldGetter(bot))) {
+      if (
+        stand &&
+        isStandingInLiquid({ x: stand.x, y: stand.y, z: stand.z }, botWorldGetter(bot))
+      ) {
         const away = {
           dx: Math.sign(stand.x - target.x) || 1,
           dz: Math.sign(stand.z - target.z) || 0,
         };
         await retreatFromHazard(bot, away, ctx.signal);
         const after = bot.entity?.position;
-        if (after && isStandingInLiquid({ x: after.x, y: after.y, z: after.z }, botWorldGetter(bot))) {
+        if (
+          after &&
+          isStandingInLiquid({ x: after.x, y: after.y, z: after.z }, botWorldGetter(bot))
+        ) {
           ctx.body.unreachable.mark(target, 20_000);
           return fail(
             "HAZARD_BLOCKED",
@@ -80,10 +102,20 @@ export async function mineBlock(
       const stale = classifyStaleTarget(found.data.name, block?.name);
       if (stale) {
         ctx.body.unreachable.mark(target, 8_000);
-        return fail(stale, "Target block disappeared or changed before mining", Date.now() - started, true);
+        return fail(
+          stale,
+          "Target block disappeared or changed before mining",
+          Date.now() - started,
+          true,
+        );
       }
       if (!block || block.name === "air") {
-        return fail("TARGET_GONE", "Target block disappeared before mining", Date.now() - started, true);
+        return fail(
+          "TARGET_GONE",
+          "Target block disappeared before mining",
+          Date.now() - started,
+          true,
+        );
       }
       const protectedBlock = refuseAccidentalPropertyBreak(block.name);
       if (!protectedBlock.ok) {
@@ -92,13 +124,22 @@ export async function mineBlock(
       await lookAtPosition(ctx, target);
       try {
         if (ctx.signal?.aborted) {
-          return fail("CANCELLED", "Cancelled before dig", Date.now() - started, false, { workComplete: false });
+          return fail("CANCELLED", "Cancelled before dig", Date.now() - started, false, {
+            workComplete: false,
+          });
         }
         if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(target)) {
-          return fail("ACCESS_DENIED", "Gathering authorization changed before digging", Date.now() - started, false);
+          return fail(
+            "ACCESS_DENIED",
+            "Gathering authorization changed before digging",
+            Date.now() - started,
+            false,
+          );
         }
         if ((await digUnlessAborted(ctx, block)) === "aborted") {
-          return fail("CANCELLED", "Cancelled during dig", Date.now() - started, false, { workComplete: false });
+          return fail("CANCELLED", "Cancelled during dig", Date.now() - started, false, {
+            workComplete: false,
+          });
         }
       } catch (error) {
         ctx.body.unreachable.mark(target, 20_000);
@@ -111,11 +152,21 @@ export async function mineBlock(
       }
       const after = bot.blockAt(new Vec3Class(target.x, target.y, target.z));
       if (after && after.name === block.name) {
-        return fail("VERIFY_FAILED", `Block ${block.name} still present after dig`, Date.now() - started, true);
+        return fail(
+          "VERIFY_FAILED",
+          `Block ${block.name} still present after dig`,
+          Date.now() - started,
+          true,
+        );
       }
       // Excavation verified only — callers must not treat this as inventory gain.
       return ok(
-        { name: block.name, position: target, excavated: true as const, resourceAcquired: false as const },
+        {
+          name: block.name,
+          position: target,
+          excavated: true as const,
+          resourceAcquired: false as const,
+        },
         Date.now() - started,
       );
     },
@@ -148,10 +199,16 @@ export async function collectItem(
     return origin.distanceTo(entity.position) <= maxDistance;
   });
   if (nearby.length === 0) {
-    return fail("ITEM_NOT_FOUND", `No dropped items nearby${itemName ? ` matching ${itemName}` : ""}`, Date.now() - started, true, {
-      collected: 0,
-      workComplete: false,
-    });
+    return fail(
+      "ITEM_NOT_FOUND",
+      `No dropped items nearby${itemName ? ` matching ${itemName}` : ""}`,
+      Date.now() - started,
+      true,
+      {
+        collected: 0,
+        workComplete: false,
+      },
+    );
   }
 
   let reached = 0;
@@ -173,16 +230,24 @@ export async function collectItem(
     });
   }
   if (ctx.signal?.aborted) {
-    return fail("INTERRUPTED", "Pickup interrupted after partial inventory gain", Date.now() - started, true, {
-      collected,
-      reached,
-      workComplete: false,
-    });
+    return fail(
+      "INTERRUPTED",
+      "Pickup interrupted after partial inventory gain",
+      Date.now() - started,
+      true,
+      {
+        collected,
+        reached,
+        workComplete: false,
+      },
+    );
   }
   if (collected === 0) {
     return fail(
       "ITEM_NOT_FOUND",
-      reached === 0 ? "Could not reach dropped items" : "Reached drops but inventory did not increase",
+      reached === 0
+        ? "Could not reach dropped items"
+        : "Reached drops but inventory did not increase",
       Date.now() - started,
       true,
       {

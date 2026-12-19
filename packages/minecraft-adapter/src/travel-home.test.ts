@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { estimateTravelMs, evaluateReturnHome, evaluateLateDayBedtime, msUntilBedtime, msUntilVanillaSleep, vanillaMorning, vanillaNightWindowEnded, vanillaSleepTimeValid, STALL_RECOVERY_BUFFER_MS, curfewWorkInterrupted } from "./travel-home.js";
+import {
+  estimateTravelMs,
+  evaluateReturnHome,
+  evaluateLateDayBedtime,
+  msUntilBedtime,
+  msUntilVanillaSleep,
+  vanillaMorning,
+  vanillaNightWindowEnded,
+  vanillaSleepTimeValid,
+  STALL_RECOVERY_BUFFER_MS,
+  curfewWorkInterrupted,
+} from "./travel-home.js";
 
 describe("return-home travel estimate", () => {
   it("includes stall recovery time in the walk estimate", () => {

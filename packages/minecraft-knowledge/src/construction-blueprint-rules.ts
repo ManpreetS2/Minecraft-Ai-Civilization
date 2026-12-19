@@ -74,7 +74,11 @@ export function validateBlueprintFootprint(blueprint: StructureBlueprint): Bluep
     issues.push({ code: "NOT_IMPLEMENTED", detail: `${blueprint.id} is not implemented` });
   }
   const { width, depth, wallHeight } = blueprint.footprint;
-  if (width > BLUEPRINT_MAX_WIDTH || depth > BLUEPRINT_MAX_DEPTH || wallHeight > BLUEPRINT_MAX_WALL_HEIGHT) {
+  if (
+    width > BLUEPRINT_MAX_WIDTH ||
+    depth > BLUEPRINT_MAX_DEPTH ||
+    wallHeight > BLUEPRINT_MAX_WALL_HEIGHT
+  ) {
     issues.push({
       code: "FOOTPRINT_TOO_LARGE",
       detail: `Footprint ${width}x${depth}x${wallHeight} exceeds ${BLUEPRINT_MAX_WIDTH}x${BLUEPRINT_MAX_DEPTH}x${BLUEPRINT_MAX_WALL_HEIGHT}`,
@@ -120,7 +124,12 @@ export function validateBlueprintPipeline(
   const cellCount = expanded.blocks.filter((b) => !b.skipIfSolid && !b.impliedBySibling).length;
   const sizeIssues: BlueprintSchemaIssue[] =
     cellCount > BLUEPRINT_MAX_CELLS
-      ? [{ code: "TOO_MANY_CELLS", detail: `${cellCount} cells exceeds cap ${BLUEPRINT_MAX_CELLS}` }]
+      ? [
+          {
+            code: "TOO_MANY_CELLS",
+            detail: `${cellCount} cells exceeds cap ${BLUEPRINT_MAX_CELLS}`,
+          },
+        ]
       : [];
   const bom = materialRequirementsMatchExpanded(blueprint, expanded);
   const bomIssues: BlueprintSchemaIssue[] = bom.ok

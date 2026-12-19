@@ -31,7 +31,10 @@ export function deriveSettlementInventory(
   storageContents: IngredientBag | undefined,
   reservations: ReservationBook,
 ): SettlementInventoryView {
-  const physical = bagFromInventories([...(storageContents ? [objectToItems(storageContents)] : []), ...citizenInventories]);
+  const physical = bagFromInventories([
+    ...(storageContents ? [objectToItems(storageContents)] : []),
+    ...citizenInventories,
+  ]);
   const reserved: Record<string, number> = {};
   for (const hold of reservations.list()) {
     reserved[hold.item] = (reserved[hold.item] ?? 0) + hold.quantity;
@@ -76,4 +79,3 @@ export function containerDelta(
   }
   return { deposited, withdrawn };
 }
-

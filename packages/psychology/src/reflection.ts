@@ -27,10 +27,19 @@ export function detectReflectionTrigger(args: {
   };
 }
 
-function classify(event: ObjectiveWorldEvent, salience: number, belief?: SocialBelief): ReflectionKind | undefined {
+function classify(
+  event: ObjectiveWorldEvent,
+  salience: number,
+  belief?: SocialBelief,
+): ReflectionKind | undefined {
   if (event.category === "citizen_death" && salience >= 0.45) return "close_citizen_death";
-  if (event.category === "citizen_attacked_citizen" && (belief?.trustEvidence ?? 0) > 0.2) return "major_betrayal";
-  if (event.category === "danger_encountered" && event.facts.destroyed === "storage" && salience >= 0.5) {
+  if (event.category === "citizen_attacked_citizen" && (belief?.trustEvidence ?? 0) > 0.2)
+    return "major_betrayal";
+  if (
+    event.category === "danger_encountered" &&
+    event.facts.destroyed === "storage" &&
+    salience >= 0.5
+  ) {
     return "large_resource_loss";
   }
   if (event.category === "construction_completed" && salience >= 0.5) return "major_achievement";

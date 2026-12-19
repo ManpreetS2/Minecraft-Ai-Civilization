@@ -20,7 +20,16 @@ const knowledge = createMinecraftKnowledge();
 describe("ore knowledge 1.21.x", () => {
   it("covers the eight Overworld ores", () => {
     const ids = listOreProfiles().map((profile) => profile.resource);
-    expect(ids).toEqual(["coal", "iron", "copper", "gold", "redstone", "lapis", "diamond", "emerald"]);
+    expect(ids).toEqual([
+      "coal",
+      "iron",
+      "copper",
+      "gold",
+      "redstone",
+      "lapis",
+      "diamond",
+      "emerald",
+    ]);
   });
 
   it("resolves items, blocks, and aliases without inventing deposits", () => {
@@ -100,7 +109,16 @@ describe("ore harvest tiers vs minecraft-data 1.21.x", () => {
 
   it("loads a 1.21 family dataset that contains the ore blocks", () => {
     expect(knowledge.version.startsWith("1.21")).toBe(true);
-    for (const block of ["coal_ore", "iron_ore", "copper_ore", "gold_ore", "redstone_ore", "lapis_ore", "diamond_ore", "emerald_ore"]) {
+    for (const block of [
+      "coal_ore",
+      "iron_ore",
+      "copper_ore",
+      "gold_ore",
+      "redstone_ore",
+      "lapis_ore",
+      "diamond_ore",
+      "emerald_ore",
+    ]) {
       expect(knowledge.getBlock(block)?.name).toBe(block);
     }
   });

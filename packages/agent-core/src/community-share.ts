@@ -1,4 +1,10 @@
-import { createCommunityShareEvent, createEvent, withAudience, type CommunityShareResult, type SimEvent } from "@civ/shared";
+import {
+  createCommunityShareEvent,
+  createEvent,
+  withAudience,
+  type CommunityShareResult,
+  type SimEvent,
+} from "@civ/shared";
 import type { CivilizationStore } from "./store.js";
 
 /** Trusted runtime context: who is actually acting. Comes from the runtime that owns the citizen, not from input. */
@@ -54,10 +60,14 @@ export function announceToOwnCommunity(
   if (!communityId) return { ok: false, reason: "acting citizen belongs to no community" };
   const event = createEvent(
     "ConversationOccurred",
-    withAudience({ message, speakerId: ctx.actingCitizenId, cause: "community_announcement" }, "settlement_public", {
-      scope: "community",
-      communityId,
-    }),
+    withAudience(
+      { message, speakerId: ctx.actingCitizenId, cause: "community_announcement" },
+      "settlement_public",
+      {
+        scope: "community",
+        communityId,
+      },
+    ),
     ctx.actingCitizenId,
   );
   emit(event);

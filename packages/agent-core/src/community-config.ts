@@ -12,10 +12,17 @@ import type { CivilizationStore, CommunityAudit } from "./store.js";
  *
  * `community-audit-guard.test.ts` fails if any other production file calls the store's community mutators.
  */
-export type CommunitySeedResult = { communitiesTouched: number; membersAdded: number; membersRemoved: number };
+export type CommunitySeedResult = {
+  communitiesTouched: number;
+  membersAdded: number;
+  membersRemoved: number;
+};
 
 const AUDIT: CommunityAudit = { actor: "orchestrator-config", reason: "COMMUNITIES_JSON seed" };
-const REVOKE_AUDIT: CommunityAudit = { actor: "orchestrator-config", reason: "member removed from COMMUNITIES_JSON" };
+const REVOKE_AUDIT: CommunityAudit = {
+  actor: "orchestrator-config",
+  reason: "member removed from COMMUNITIES_JSON",
+};
 
 export function applyCommunityConfig(
   store: CivilizationStore,
@@ -28,7 +35,9 @@ export function applyCommunityConfig(
     for (const memberId of entry.memberIds) {
       const current = directory.communityOf(memberId);
       if (current !== undefined && current !== entry.id) {
-        throw new Error(`COMMUNITIES_JSON conflict: ${memberId} is already in community ${current}, not ${entry.id}`);
+        throw new Error(
+          `COMMUNITIES_JSON conflict: ${memberId} is already in community ${current}, not ${entry.id}`,
+        );
       }
     }
   }
@@ -40,7 +49,8 @@ export function applyCommunityConfig(
     // membership through the AUDITED removal path (which also flags the facts that membership authorized).
     const listed = new Set(entry.memberIds);
     for (const current of store.getCommunityDirectory().membersOf(entry.id)) {
-      if (!listed.has(current) && store.removeCommunityMember(entry.id, current, REVOKE_AUDIT, at)) membersRemoved += 1;
+      if (!listed.has(current) && store.removeCommunityMember(entry.id, current, REVOKE_AUDIT, at))
+        membersRemoved += 1;
     }
     for (const memberId of entry.memberIds) {
       // An explicit audited removal is a tombstone: the config seed must not silently undo it on the next start.
@@ -59,13 +69,18 @@ const seeded = new WeakMap<CivilizationStore, string>();
  * built, without any manager.ts change. A bad or conflicting config is logged and the existing directory is left
  * as it is (fail closed: unknown audiences reach nobody).
  */
-export function seedCommunitiesOnce(store: CivilizationStore, config: Pick<AppConfig, "COMMUNITIES_JSON">): void {
+export function seedCommunitiesOnce(
+  store: CivilizationStore,
+  config: Pick<AppConfig, "COMMUNITIES_JSON">,
+): void {
   const key = config.COMMUNITIES_JSON ?? "";
   if (seeded.get(store) === key) return;
   seeded.set(store, key);
   try {
     applyCommunityConfig(store, config);
   } catch (error) {
-    console.error(`[communities] ignoring COMMUNITIES_JSON: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(
+      `[communities] ignoring COMMUNITIES_JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }

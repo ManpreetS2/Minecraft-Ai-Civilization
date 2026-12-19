@@ -23,8 +23,14 @@ export type CraftFixtureFacade = {
   bot: { entity: { position: { x: number; y: number; z: number } } };
 };
 
-export async function loadCraftFixture(options: { trees: Array<{ x: number; z: number; height: number }> }): Promise<CraftFixtureFacade> {
-  const path = fileURLToPath(new URL("../../../skills/src/testing/mineflayer-craft-fixture.ts", import.meta.url));
-  const mod = (await import(/* @vite-ignore */ path)) as { createMineflayerCraftFixture(options: unknown): CraftFixtureFacade };
+export async function loadCraftFixture(options: {
+  trees: Array<{ x: number; z: number; height: number }>;
+}): Promise<CraftFixtureFacade> {
+  const path = fileURLToPath(
+    new URL("../../../skills/src/testing/mineflayer-craft-fixture.ts", import.meta.url),
+  );
+  const mod = (await import(/* @vite-ignore */ path)) as {
+    createMineflayerCraftFixture(options: unknown): CraftFixtureFacade;
+  };
   return mod.createMineflayerCraftFixture(options);
 }

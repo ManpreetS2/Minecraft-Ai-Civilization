@@ -4,7 +4,10 @@ import type { Bot } from "mineflayer";
 const require = createRequire(import.meta.url);
 
 type ToolApi = {
-  equipForBlock: (block: unknown, options?: { requireHarvest?: boolean; getFromChest?: boolean }) => Promise<void>;
+  equipForBlock: (
+    block: unknown,
+    options?: { requireHarvest?: boolean; getFromChest?: boolean },
+  ) => Promise<void>;
 };
 
 function wait(ms: number): Promise<void> {

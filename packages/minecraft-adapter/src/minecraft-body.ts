@@ -23,12 +23,25 @@ import {
 import { BodyLock, DuplicateBodyError } from "./body-lock.js";
 import { patchMineflayerCrafting } from "./craft-patch.js";
 import { TargetBlacklist } from "./path-recovery.js";
-import { deriveConnectionHealth, emptyTelemetry, keepalivePolicy, armShutdownClient, type ConnectionTelemetry } from "./connection-health.js";
+import {
+  deriveConnectionHealth,
+  emptyTelemetry,
+  keepalivePolicy,
+  armShutdownClient,
+  type ConnectionTelemetry,
+} from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
 import { loadPathfinder } from "./pathing.js";
-import { declaredRootCommands, sanitizeWhisperText, VALID_USERNAME, WHISPER_COMMAND } from "./server-commands.js";
+import {
+  declaredRootCommands,
+  sanitizeWhisperText,
+  VALID_USERNAME,
+  WHISPER_COMMAND,
+} from "./server-commands.js";
 
-type DeclaredCommandSource = { _client?: { on(event: string, listener: (packet: unknown) => void): void } };
+type DeclaredCommandSource = {
+  _client?: { on(event: string, listener: (packet: unknown) => void): void };
+};
 
 const activeBodies = new Map<string, MinecraftBody>();
 
@@ -55,7 +68,9 @@ export type MinecraftBodyOptions = {
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
 export class MinecraftBody extends EventEmitter {
@@ -81,7 +96,8 @@ export class MinecraftBody extends EventEmitter {
   private reconnecting = false;
   private telemetry: ConnectionTelemetry = emptyTelemetry();
   private readonly eventLoopLag?: () => number;
-  private activeTarget: { id: number; name?: string; username?: string; kind: string } | null = null;
+  private activeTarget: { id: number; name?: string; username?: string; kind: string } | null =
+    null;
   perceptionEpoch = 0;
   lastEntityResult?: { code: EntityPresence | string; id?: number; name?: string };
 
@@ -161,14 +177,22 @@ export class MinecraftBody extends EventEmitter {
   private async connectInternal(): Promise<ActionResult<{ username: string }>> {
     const started = Date.now();
     if (this.deceased) {
-      return fail("DEAD", `${this.username} is deceased and cannot reconnect`, Date.now() - started);
+      return fail(
+        "DEAD",
+        `${this.username} is deceased and cannot reconnect`,
+        Date.now() - started,
+      );
     }
     if (this.shuttingDown) {
       return fail("CANCELLED", "Body is shutting down", Date.now() - started);
     }
     const existing = activeBodies.get(this.username.toLowerCase());
     if (existing && existing !== this && existing.connected) {
-      return fail("DUPLICATE_BODY", `Body ${this.username} already connected in this process`, Date.now() - started);
+      return fail(
+        "DUPLICATE_BODY",
+        `Body ${this.username} already connected in this process`,
+        Date.now() - started,
+      );
     }
     try {
       this.lock.acquire();
@@ -200,7 +224,9 @@ export class MinecraftBody extends EventEmitter {
         if (settled) return;
         settled = true;
         this.teardownBot("timeout");
-        resolve(fail("TIMEOUT", `Connect timed out for ${this.username}`, Date.now() - started, true));
+        resolve(
+          fail("TIMEOUT", `Connect timed out for ${this.username}`, Date.now() - started, true),
+        );
       }, 45_000);
 
       const bot = mineflayer.createBot(options);
@@ -248,7 +274,14 @@ export class MinecraftBody extends EventEmitter {
 
       bot.once("end", (reason) => {
         if (!this.spawned) {
-          finish(fail("NOT_CONNECTED", `Disconnected before spawn: ${reason}`, Date.now() - started, true));
+          finish(
+            fail(
+              "NOT_CONNECTED",
+              `Disconnected before spawn: ${reason}`,
+              Date.now() - started,
+              true,
+            ),
+          );
         }
       });
     });
@@ -300,10 +333,16 @@ export class MinecraftBody extends EventEmitter {
     };
     if (typeof client["on"] === "function") {
       (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)("error", onError);
-      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)("packet", onPacket);
-      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)("keep_alive", () => {
-        this.telemetry.lastKeepaliveAt = Date.now();
-      });
+      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)(
+        "packet",
+        onPacket,
+      );
+      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)(
+        "keep_alive",
+        () => {
+          this.telemetry.lastKeepaliveAt = Date.now();
+        },
+      );
     }
     bot.on("physicsTick", () => {
       this.telemetry.lastPhysicsAt = Date.now();
@@ -452,11 +491,19 @@ export class MinecraftBody extends EventEmitter {
         : `${resolved}: ${name} is gone, not out of range.`;
     if (resolved === "TARGET_DEAD") {
       this.events?.emit(
-        createEvent("ActionCompleted", { code: resolved, entityId: prev.id, name, ...extra }, this.citizenId),
+        createEvent(
+          "ActionCompleted",
+          { code: resolved, entityId: prev.id, name, ...extra },
+          this.citizenId,
+        ),
       );
     } else {
       this.events?.emit(
-        createEvent("ActionFailed", { code: resolved, error: message, entityId: prev.id, name, ...extra }, this.citizenId),
+        createEvent(
+          "ActionFailed",
+          { code: resolved, error: message, entityId: prev.id, name, ...extra },
+          this.citizenId,
+        ),
       );
     }
   }
@@ -468,7 +515,11 @@ export class MinecraftBody extends EventEmitter {
       bot.chat(message.slice(0, 256));
       return ok({ message }, Date.now() - started);
     } catch (error) {
-      return fail("NOT_CONNECTED", error instanceof Error ? error.message : String(error), Date.now() - started);
+      return fail(
+        "NOT_CONNECTED",
+        error instanceof Error ? error.message : String(error),
+        Date.now() - started,
+      );
     }
   }
 
@@ -487,7 +538,11 @@ export class MinecraftBody extends EventEmitter {
     try {
       const bot = this.requireBot();
       if (!this.canWhisper()) {
-        return fail("COMMAND_UNAVAILABLE", `server has not declared /${WHISPER_COMMAND} for ${this.username}`, Date.now() - started);
+        return fail(
+          "COMMAND_UNAVAILABLE",
+          `server has not declared /${WHISPER_COMMAND} for ${this.username}`,
+          Date.now() - started,
+        );
       }
       const text = sanitizeWhisperText(message);
       if (!text) return fail("EMPTY_MESSAGE", "nothing to say", Date.now() - started);
@@ -495,7 +550,11 @@ export class MinecraftBody extends EventEmitter {
       for (const name of sent) bot.whisper(name, text);
       return ok({ sent }, Date.now() - started);
     } catch (error) {
-      return fail("NOT_CONNECTED", error instanceof Error ? error.message : String(error), Date.now() - started);
+      return fail(
+        "NOT_CONNECTED",
+        error instanceof Error ? error.message : String(error),
+        Date.now() - started,
+      );
     }
   }
 
@@ -510,7 +569,9 @@ export class MinecraftBody extends EventEmitter {
     });
     bot.on("login", () => {
       this.emit("connected");
-      this.events?.emit(createEvent("CitizenConnected", { username: this.username }, this.citizenId));
+      this.events?.emit(
+        createEvent("CitizenConnected", { username: this.username }, this.citizenId),
+      );
     });
 
     bot.on("health", () => {
@@ -525,7 +586,13 @@ export class MinecraftBody extends EventEmitter {
         this.events?.emit(
           createEvent(
             "CitizenDied",
-            { username: this.username, position: this.position(), terminal: true, inventory: this.inventory(), droppedByMinecraft: true },
+            {
+              username: this.username,
+              position: this.position(),
+              terminal: true,
+              inventory: this.inventory(),
+              droppedByMinecraft: true,
+            },
             this.citizenId,
           ),
         );
@@ -538,7 +605,13 @@ export class MinecraftBody extends EventEmitter {
       this.events?.emit(
         createEvent(
           "CitizenBodyDied",
-          { username: this.username, position: this.position(), terminal: false, inventory: this.inventory(), droppedByMinecraft: true },
+          {
+            username: this.username,
+            position: this.position(),
+            terminal: false,
+            inventory: this.inventory(),
+            droppedByMinecraft: true,
+          },
           this.citizenId,
         ),
       );
@@ -562,7 +635,11 @@ export class MinecraftBody extends EventEmitter {
       if (this.awaitingRespawn) {
         this.awaitingRespawn = false;
         this.events?.emit(
-          createEvent("CitizenRespawned", { username: this.username, position: this.position(), terminal: false }, this.citizenId),
+          createEvent(
+            "CitizenRespawned",
+            { username: this.username, position: this.position(), terminal: false },
+            this.citizenId,
+          ),
         );
       }
     });
@@ -583,7 +660,11 @@ export class MinecraftBody extends EventEmitter {
       this.lastKick = stringifyKick(reason);
       this.emit("kicked", this.lastKick);
       this.events?.emit(
-        createEvent("CitizenKicked", { username: this.username, reason: this.lastKick }, this.citizenId),
+        createEvent(
+          "CitizenKicked",
+          { username: this.username, reason: this.lastKick },
+          this.citizenId,
+        ),
       );
     });
 
@@ -612,16 +693,24 @@ export class MinecraftBody extends EventEmitter {
         );
         try {
           // Observable disconnect — must not become an unhandled EventEmitter error.
-          bot.emit("end", error.message.includes("ECONNRESET") || (error as NodeJS.ErrnoException).code === "ECONNRESET"
-            ? "transport-reset"
-            : "keepalive-timeout");
+          bot.emit(
+            "end",
+            error.message.includes("ECONNRESET") ||
+              (error as NodeJS.ErrnoException).code === "ECONNRESET"
+              ? "transport-reset"
+              : "keepalive-timeout",
+          );
         } catch {
           // ignore
         }
         return;
       }
       this.events?.emit(
-        createEvent("ErrorOccurred", { username: this.username, error: error.message }, this.citizenId),
+        createEvent(
+          "ErrorOccurred",
+          { username: this.username, error: error.message },
+          this.citizenId,
+        ),
       );
       // Node crashes on EventEmitter 'error' with zero listeners; keep it observable instead.
       if (this.listenerCount("error") > 0) {
@@ -638,7 +727,11 @@ export class MinecraftBody extends EventEmitter {
       this.telemetry.disconnects += 1;
       this.emit("disconnected", String(reason));
       this.events?.emit(
-        createEvent("CitizenDisconnected", { username: this.username, reason: String(reason) }, this.citizenId),
+        createEvent(
+          "CitizenDisconnected",
+          { username: this.username, reason: String(reason) },
+          this.citizenId,
+        ),
       );
       if (!this.shuttingDown && this.shouldReconnect && !this.deceased) {
         this.scheduleReconnect();
@@ -674,7 +767,13 @@ export class MinecraftBody extends EventEmitter {
       // plugin may already be gone
     }
     const client = (
-      bot as unknown as { _client?: { removeAllListeners?: () => void; on?: (event: string, listener: (error: unknown) => void) => void; end?: (r?: string) => void } }
+      bot as unknown as {
+        _client?: {
+          removeAllListeners?: () => void;
+          on?: (event: string, listener: (error: unknown) => void) => void;
+          end?: (r?: string) => void;
+        };
+      }
     )._client;
     armShutdownClient(client, reason);
     try {
@@ -693,8 +792,12 @@ export class MinecraftBody extends EventEmitter {
 /** Nearby furnishings are observations only; they do not grant ownership or use. */
 export function observedHousingBlocks(bot: Bot | null): Array<{ name: string; position: Vec3 }> {
   if (!bot?.entity || typeof bot.findBlocks !== "function") return [];
-  const names = Object.keys(bot.registry?.blocksByName ?? {}).filter((name) => name.endsWith("_bed") || name === "chest");
-  const ids = names.map((name) => bot.registry.blocksByName[name]?.id).filter((id): id is number => typeof id === "number");
+  const names = Object.keys(bot.registry?.blocksByName ?? {}).filter(
+    (name) => name.endsWith("_bed") || name === "chest",
+  );
+  const ids = names
+    .map((name) => bot.registry.blocksByName[name]?.id)
+    .filter((id): id is number => typeof id === "number");
   if (!ids.length) return [];
   try {
     return bot.findBlocks({ matching: ids, maxDistance: 64, count: 128 }).flatMap((pos) => {
@@ -702,21 +805,48 @@ export function observedHousingBlocks(bot: Bot | null): Array<{ name: string; po
       if (!block || !(block.name.endsWith("_bed") || block.name === "chest")) return [];
       return [{ name: block.name, position: { x: pos.x, y: pos.y, z: pos.z } }];
     });
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 
 /** Bound repeated world scans per body; claim execution rechecks live blocks. */
 export class HousingObservationCache {
-  private cached?: { bot: Bot; dimension: string | undefined; position: Vec3; at: number; blocks: Array<{ name: string; position: Vec3 }> };
+  private cached?: {
+    bot: Bot;
+    dimension: string | undefined;
+    position: Vec3;
+    at: number;
+    blocks: Array<{ name: string; position: Vec3 }>;
+  };
 
   read(bot: Bot | null, now = Date.now()): Array<{ name: string; position: Vec3 }> {
     const pos = bot?.entity?.position;
-    if (!bot || !pos) { this.cached = undefined; return []; }
-    const previous = this.cached;
-    if (!previous || previous.bot !== bot || previous.dimension !== bot.game?.dimension || now < previous.at || now - previous.at >= 5_000 || distance(previous.position, pos) > 4) {
-      this.cached = { bot, dimension: bot.game?.dimension, position: { x: pos.x, y: pos.y, z: pos.z }, at: now, blocks: observedHousingBlocks(bot) };
+    if (!bot || !pos) {
+      this.cached = undefined;
+      return [];
     }
-    return this.cached!.blocks.map((block) => ({ name: block.name, position: { ...block.position } }));
+    const previous = this.cached;
+    if (
+      !previous ||
+      previous.bot !== bot ||
+      previous.dimension !== bot.game?.dimension ||
+      now < previous.at ||
+      now - previous.at >= 5_000 ||
+      distance(previous.position, pos) > 4
+    ) {
+      this.cached = {
+        bot,
+        dimension: bot.game?.dimension,
+        position: { x: pos.x, y: pos.y, z: pos.z },
+        at: now,
+        blocks: observedHousingBlocks(bot),
+      };
+    }
+    return this.cached!.blocks.map((block) => ({
+      name: block.name,
+      position: { ...block.position },
+    }));
   }
 }
 

@@ -1,5 +1,9 @@
 import { CloudAdmissionError, type CloudBudget, type CloudUsageReport } from "../cloud-budget.js";
-import { boundCloudAttemptCostUsd, hasCloudModelPrice, isAllowedClaudeModel } from "../cloud-prices.js";
+import {
+  boundCloudAttemptCostUsd,
+  hasCloudModelPrice,
+  isAllowedClaudeModel,
+} from "../cloud-prices.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
 import { GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
@@ -40,7 +44,10 @@ export type ClaudeMessagesResponse = {
 export type ClaudeMessagesTransport = {
   /** Set by a transport that can spend money. A registry refuses it unless paid requests were enabled. */
   paid?: boolean;
-  create(request: ClaudeMessagesRequest, options: { signal: AbortSignal }): Promise<ClaudeMessagesResponse>;
+  create(
+    request: ClaudeMessagesRequest,
+    options: { signal: AbortSignal },
+  ): Promise<ClaudeMessagesResponse>;
 };
 
 export type ClaudeTransportOutcome =
@@ -169,10 +176,14 @@ export class ClaudeMessagesProvider implements CognitionProvider {
   constructor(private readonly config: ClaudeMessagesConfig) {
     this.ledger = config.ledger ?? new CloudDecisionLedger();
     if (!isAllowedClaudeModel(config.model)) {
-      throw new Error(`Unsupported Claude model '${config.model}' — update allowlist intentionally`);
+      throw new Error(
+        `Unsupported Claude model '${config.model}' — update allowlist intentionally`,
+      );
     }
     if (!hasCloudModelPrice(config.model)) {
-      throw new Error(`No configured price for model '${config.model}'; its cost cannot be bounded`);
+      throw new Error(
+        `No configured price for model '${config.model}'; its cost cannot be bounded`,
+      );
     }
     if (!config.apiKey.trim()) throw new Error("A Claude API key is required");
     for (const [name, value, min] of [
@@ -180,7 +191,8 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       ["maxInputTokens", config.maxInputTokens, 1],
       ["maxRetries", config.maxRetries, 0],
     ] as const) {
-      if (!Number.isSafeInteger(value) || value < min) throw new RangeError(`${name} must be an integer >= ${min}`);
+      if (!Number.isSafeInteger(value) || value < min)
+        throw new RangeError(`${name} must be an integer >= ${min}`);
     }
   }
 
@@ -191,7 +203,11 @@ export class ClaudeMessagesProvider implements CognitionProvider {
   permitsLocalFallback(error: unknown): boolean {
     if (this.closed) return false;
     if (this.config.budget.snapshot.closedReason) return true;
-    return error instanceof CloudAdmissionError && error.code !== "concurrency" && error.code !== "closed";
+    return (
+      error instanceof CloudAdmissionError &&
+      error.code !== "concurrency" &&
+      error.code !== "closed"
+    );
   }
 
   /** Aborts this provider's requests only. It stays usable. */
@@ -206,11 +222,15 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     this.inflight.clear();
   }
 
-  async decide(prompt: CognitionPrompt, timeoutMs = this.config.timeoutMs): Promise<HighLevelDecision> {
+  async decide(
+    prompt: CognitionPrompt,
+    timeoutMs = this.config.timeoutMs,
+  ): Promise<HighLevelDecision> {
     if (this.closed) throw new Error("Claude cognition provider is shut down");
 
     const request = this.buildRequest(prompt);
-    const inputTokenBound = Buffer.byteLength(JSON.stringify(request), "utf8") + CLAUDE_REQUEST_FRAMING_TOKENS;
+    const inputTokenBound =
+      Buffer.byteLength(JSON.stringify(request), "utf8") + CLAUDE_REQUEST_FRAMING_TOKENS;
     if (inputTokenBound > this.config.maxInputTokens) {
       const reason = `cloud request input bound ${inputTokenBound} exceeds the input limit ${this.config.maxInputTokens}`;
       this.recordRefusal(prompt, reason);
@@ -245,7 +265,12 @@ export class ClaudeMessagesProvider implements CognitionProvider {
         try {
           if (controller.signal.aborted || this.closed) throw new Error("Claude request cancelled");
           attemptSent = true;
-          const response = await this.sendOnce(request, controller.signal, admission.reservationId, settlement);
+          const response = await this.sendOnce(
+            request,
+            controller.signal,
+            admission.reservationId,
+            settlement,
+          );
           settlement.billedStatus = 200;
           this.settleBilledResponse(admission.reservationId, response, settlement);
           const decision = this.parseDecision(response);
@@ -265,11 +290,19 @@ export class ClaudeMessagesProvider implements CognitionProvider {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
           const waitMs = this.retryWaitMs(status, retryAfterOf(error), attempt, deadlineMs);
-          if (waitMs === undefined || attempt >= maxAttempts || !this.config.budget.tryChargeRetry()) {
+          if (
+            waitMs === undefined ||
+            attempt >= maxAttempts ||
+            !this.config.budget.tryChargeRetry()
+          ) {
             if (settlement.billedStatus === undefined) {
               this.config.budget.reconcile(admission.reservationId, undefined, true);
             }
-            this.push(prompt, startedAt, startedMs, settlement, { ok: false, failureReason: message, httpStatus: status });
+            this.push(prompt, startedAt, startedMs, settlement, {
+              ok: false,
+              failureReason: message,
+              httpStatus: status,
+            });
             throw error instanceof Error ? error : new Error(message);
           }
           await abortableDelay(waitMs, controller.signal);
@@ -282,7 +315,12 @@ export class ClaudeMessagesProvider implements CognitionProvider {
   }
 
   /** How long to wait before retrying, or undefined if this failure should not be retried. */
-  private retryWaitMs(status: number | undefined, retryAfterMs: number | undefined, attempt: number, deadlineMs: number): number | undefined {
+  private retryWaitMs(
+    status: number | undefined,
+    retryAfterMs: number | undefined,
+    attempt: number,
+    deadlineMs: number,
+  ): number | undefined {
     if (status === undefined || !RETRYABLE_STATUSES.has(status)) return undefined;
     // A 429 with no retry-after can be a spend cap, which keeps failing until access resumes.
     if (status === 429 && retryAfterMs === undefined) return undefined;
@@ -305,7 +343,10 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       if (error instanceof ClaudeTransportError && error.outcome === "unreadable_success") {
         settlement.billedStatus = error.status ?? 200;
         const reason = `cloud admissions closed for this run: ${error.message}, so its usage is unknown`;
-        settlement.unverifiedHoldUsd += this.config.budget.settleUnknownUsage(reservationId, reason);
+        settlement.unverifiedHoldUsd += this.config.budget.settleUnknownUsage(
+          reservationId,
+          reason,
+        );
         throw new Error(reason);
       }
       throw error;
@@ -326,18 +367,26 @@ export class ClaudeMessagesProvider implements CognitionProvider {
   }
 
   /** Settles the reservation exactly once, before the output is interpreted. */
-  private settleBilledResponse(reservationId: string, response: ClaudeMessagesResponse, settlement: Settlement): void {
+  private settleBilledResponse(
+    reservationId: string,
+    response: ClaudeMessagesResponse,
+    settlement: Settlement,
+  ): void {
     const closeFor = (detail: string): Error => {
       const reason = `cloud admissions closed for this run: Claude response ${detail}`;
       settlement.unverifiedHoldUsd += this.config.budget.settleUnknownUsage(reservationId, reason);
       return new Error(reason);
     };
     // A different model would mean a silent provider change, and this price would not apply to it.
-    if (response.model !== this.config.model) throw closeFor("was served by a different model than requested");
+    if (response.model !== this.config.model)
+      throw closeFor("was served by a different model than requested");
     const usage = readClaudeUsage(response, this.config.model);
     if (usage === "missing") throw closeFor("had missing token usage");
     if (usage === "invalid") throw closeFor("had invalid token usage");
-    if (usage === "nonstandard") throw closeFor("was billed at a non-standard tier or speed, so the price table does not apply");
+    if (usage === "nonstandard")
+      throw closeFor(
+        "was billed at a non-standard tier or speed, so the price table does not apply",
+      );
     settlement.usage = usage;
     settlement.estimatedCostUsd = this.config.budget.reconcile(reservationId, usage, false);
   }
@@ -348,17 +397,32 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     }
     if (response.stop_reason === "refusal") {
       const category = refusalCategory(response.stop_details);
-      throw new ClaudeResponseError("refusal", `Claude declined the request (stop_reason refusal${category ? `, category ${category}` : ""})`, category);
+      throw new ClaudeResponseError(
+        "refusal",
+        `Claude declined the request (stop_reason refusal${category ? `, category ${category}` : ""})`,
+        category,
+      );
     }
     if (response.stop_reason === "max_tokens") {
-      throw new ClaudeResponseError("max_tokens", "Claude reply was cut off at max_tokens; raise this citizen's output limit");
+      throw new ClaudeResponseError(
+        "max_tokens",
+        "Claude reply was cut off at max_tokens; raise this citizen's output limit",
+      );
     }
-    if (response.stop_reason !== "end_turn") throw new ClaudeResponseError("unexpected_stop", "Claude response had an unexpected stop_reason");
+    if (response.stop_reason !== "end_turn")
+      throw new ClaudeResponseError(
+        "unexpected_stop",
+        "Claude response had an unexpected stop_reason",
+      );
     const text = (Array.isArray(response.content) ? response.content : []).find(
       (block): block is { type: "text"; text: string } =>
-        Boolean(block) && block.type === "text" && typeof block.text === "string" && Boolean(block.text.trim()),
+        Boolean(block) &&
+        block.type === "text" &&
+        typeof block.text === "string" &&
+        Boolean(block.text.trim()),
     );
-    if (!text) throw new ClaudeResponseError("no_text", "Claude response contained no decision text");
+    if (!text)
+      throw new ClaudeResponseError("no_text", "Claude response contained no decision text");
     return validateDecisionForLogging(extractJson(text.text));
   }
 
@@ -367,7 +431,10 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     startedAt: string,
     startedMs: number,
     settlement: Settlement,
-    outcome: Pick<CloudDecisionRecord, "ok" | "acceptedGoal" | "requestId" | "failureReason" | "httpStatus">,
+    outcome: Pick<
+      CloudDecisionRecord,
+      "ok" | "acceptedGoal" | "requestId" | "failureReason" | "httpStatus"
+    >,
   ): void {
     this.ledger.push({
       id: crypto.randomUUID(),
@@ -441,23 +508,38 @@ function statusOf(error: unknown): number | undefined {
  * cache counts should be zero. If any appear, they are charged at or above their real rate: a cache write costs 1.25
  * times input, and a cache read costs less than input.
  */
-function readClaudeUsage(response: ClaudeMessagesResponse, model: string): CloudUsageReport | "missing" | "invalid" | "nonstandard" {
+function readClaudeUsage(
+  response: ClaudeMessagesResponse,
+  model: string,
+): CloudUsageReport | "missing" | "invalid" | "nonstandard" {
   const usage = response.usage;
   if (usage === undefined || usage === null) return "missing";
   if (typeof usage !== "object") return "invalid";
   const raw = usage as Record<string, unknown>;
   const count = (value: unknown, fallback?: number): number | undefined => {
     if (value === undefined || value === null) return fallback;
-    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : undefined;
   };
   const input = count(raw.input_tokens);
   const output = count(raw.output_tokens);
   const cacheWrite = count(raw.cache_creation_input_tokens, 0);
   const cacheRead = count(raw.cache_read_input_tokens, 0);
-  if (input === undefined || output === undefined || cacheWrite === undefined || cacheRead === undefined) {
+  if (
+    input === undefined ||
+    output === undefined ||
+    cacheWrite === undefined ||
+    cacheRead === undefined
+  ) {
     return "invalid";
   }
   // These requests ask for neither, but an account setting could apply one, and the price table covers neither.
-  if ((raw.service_tier ?? "standard") !== "standard" || (raw.speed ?? "standard") !== "standard") return "nonstandard";
-  return { model, inputTokens: input + Math.ceil(cacheWrite * 1.25) + cacheRead, outputTokens: output };
+  if ((raw.service_tier ?? "standard") !== "standard" || (raw.speed ?? "standard") !== "standard")
+    return "nonstandard";
+  return {
+    model,
+    inputTokens: input + Math.ceil(cacheWrite * 1.25) + cacheRead,
+    outputTokens: output,
+  };
 }

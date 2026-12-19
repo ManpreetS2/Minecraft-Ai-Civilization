@@ -11,7 +11,11 @@ export async function observeNearby(
     const players = ctx.body.nearbyPlayers(64).map((p) => p.username);
     return ok({ entities, players }, Date.now() - started);
   } catch (error) {
-    return fail("NOT_CONNECTED", error instanceof Error ? error.message : String(error), Date.now() - started);
+    return fail(
+      "NOT_CONNECTED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+    );
   }
 }
 
@@ -27,7 +31,11 @@ export async function findBlock(
     .map((name) => bot.registry.blocksByName[name]?.id)
     .filter((id): id is number => typeof id === "number");
   if (ids.length === 0) {
-    return fail("BLOCK_NOT_FOUND", `Unknown block names: ${names.join(", ")}`, Date.now() - started);
+    return fail(
+      "BLOCK_NOT_FOUND",
+      `Unknown block names: ${names.join(", ")}`,
+      Date.now() - started,
+    );
   }
   const positions = bot.findBlocks({
     matching: ids,
@@ -42,7 +50,12 @@ export async function findBlock(
     if (skip?.(position) || ctx.skipBlock?.(position)) continue;
     return ok({ name: block.name, position }, Date.now() - started);
   }
-  return fail("BLOCK_NOT_FOUND", `No ${names.join("/")} within ${maxDistance} blocks`, Date.now() - started, true);
+  return fail(
+    "BLOCK_NOT_FOUND",
+    `No ${names.join("/")} within ${maxDistance} blocks`,
+    Date.now() - started,
+    true,
+  );
 }
 
 export function findBlockCandidates(

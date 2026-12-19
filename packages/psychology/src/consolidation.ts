@@ -29,7 +29,10 @@ export function consolidateCitizen(
         (memory.tags.includes(activity) || memory.eventType.startsWith("task_")),
     );
     const already = existing.some(
-      (memory) => memory.memoryType === "semantic" && memory.tags.includes(activity) && memory.tags.includes("summary"),
+      (memory) =>
+        memory.memoryType === "semantic" &&
+        memory.tags.includes(activity) &&
+        memory.tags.includes("summary"),
     );
     if (already) continue;
     const success = routine.successCount >= routine.count * 0.6;

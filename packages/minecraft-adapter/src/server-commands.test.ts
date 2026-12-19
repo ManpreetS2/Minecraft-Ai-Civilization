@@ -16,7 +16,14 @@ const protocol = fromMineflayer("minecraft-protocol") as {
 };
 
 function flags(type: number) {
-  return { unused: 0, allows_restricted: 0, has_custom_suggestions: 0, has_redirect_node: 0, has_command: 0, command_node_type: type };
+  return {
+    unused: 0,
+    allows_restricted: 0,
+    has_custom_suggestions: 0,
+    has_redirect_node: 0,
+    has_command: 0,
+    command_node_type: type,
+  };
 }
 
 function tree(...names: string[]) {
@@ -40,7 +47,13 @@ function bodyWithClient(players: Record<string, unknown> = {}) {
     chat: vi.fn(),
     whisper: vi.fn(),
   });
-  const body = new MinecraftBody({ username: "Speaker", config: loadConfig({}), citizenId: "speaker", reconnect: false, allowRespawn: true });
+  const body = new MinecraftBody({
+    username: "Speaker",
+    config: loadConfig({}),
+    citizenId: "speaker",
+    reconnect: false,
+    allowRespawn: true,
+  });
   (body as unknown as { bindBot(b: unknown): void }).bindBot(bot);
   (body as unknown as { bot: unknown }).bot = bot;
   return { body, bot, client };
@@ -49,20 +62,29 @@ function bodyWithClient(players: Record<string, unknown> = {}) {
 describe("SEC-001 server command contract", () => {
   // Offline evidence that the parser matches what Mineflayer's own protocol stack decodes. Whether a real Paper server
   // offers /tell to a given player is NOT shown here; that needs a live check.
-  it.each(["1.21.6", "1.21.11"])("reads a real %s declare_commands packet round-tripped through minecraft-protocol", (version) => {
-    const buffer = protocol
-      .createSerializer({ state: "play", version, isServer: true })
-      .createPacketBuffer({ name: "declare_commands", params: tree("tell", "me") });
-    const decoded = protocol.createDeserializer({ state: "play", version, isServer: false }).parsePacketBuffer(buffer);
-    expect([...(declaredRootCommands(decoded.data.params) ?? [])].sort()).toEqual(["me", "tell"]);
-  });
-
-  it.each([[undefined], [null], ["x"], [{}], [{ nodes: [], rootIndex: 0 }], [{ nodes: "no", rootIndex: 0 }]])(
-    "an unreadable packet (%j) declares nothing",
-    (packet) => {
-      expect(declaredRootCommands(packet)).toBeUndefined();
+  it.each(["1.21.6", "1.21.11"])(
+    "reads a real %s declare_commands packet round-tripped through minecraft-protocol",
+    (version) => {
+      const buffer = protocol
+        .createSerializer({ state: "play", version, isServer: true })
+        .createPacketBuffer({ name: "declare_commands", params: tree("tell", "me") });
+      const decoded = protocol
+        .createDeserializer({ state: "play", version, isServer: false })
+        .parsePacketBuffer(buffer);
+      expect([...(declaredRootCommands(decoded.data.params) ?? [])].sort()).toEqual(["me", "tell"]);
     },
   );
+
+  it.each([
+    [undefined],
+    [null],
+    ["x"],
+    [{}],
+    [{ nodes: [], rootIndex: 0 }],
+    [{ nodes: "no", rootIndex: 0 }],
+  ])("an unreadable packet (%j) declares nothing", (packet) => {
+    expect(declaredRootCommands(packet)).toBeUndefined();
+  });
 
   it("only literal root children count: an argument node named tell is not the command", () => {
     const packet = tree("me");
@@ -72,7 +94,9 @@ describe("SEC-001 server command contract", () => {
   });
 
   it("neutralizes selectors and control characters; a leading slash stays an argument", () => {
-    expect(sanitizeWhisperText("hello @a and @e[type=player]")).toBe("hello @ a and @ e[type=player]");
+    expect(sanitizeWhisperText("hello @a and @e[type=player]")).toBe(
+      "hello @ a and @ e[type=player]",
+    );
     expect(sanitizeWhisperText("line\nbreak\u0000x")).toBe("line break x");
     expect(sanitizeWhisperText("mail me@example.com")).toBe("mail me@example.com");
     expect(sanitizeWhisperText("  \n ")).toBe("");
@@ -92,15 +116,24 @@ describe("SEC-001 MinecraftBody directed speech", () => {
     const { body, bot, client } = bodyWithClient();
     client.emit("declare_commands", tree("me", "help"));
     expect(body.canWhisper()).toBe(false);
-    expect(body.whisperTo(["Friend"], "hi")).toMatchObject({ success: false, code: "COMMAND_UNAVAILABLE" });
+    expect(body.whisperTo(["Friend"], "hi")).toMatchObject({
+      success: false,
+      code: "COMMAND_UNAVAILABLE",
+    });
     expect(bot.chat).not.toHaveBeenCalled();
   });
 
   it("whispers to each recipient once /tell is declared, and revokes when a later tree removes it", () => {
     const { body, bot, client } = bodyWithClient();
     client.emit("declare_commands", tree("tell"));
-    expect(body.whisperTo(["Friend", "Other_2"], "hi")).toMatchObject({ success: true, data: { sent: ["Friend", "Other_2"] } });
-    expect(bot.whisper.mock.calls).toEqual([["Friend", "hi"], ["Other_2", "hi"]]);
+    expect(body.whisperTo(["Friend", "Other_2"], "hi")).toMatchObject({
+      success: true,
+      data: { sent: ["Friend", "Other_2"] },
+    });
+    expect(bot.whisper.mock.calls).toEqual([
+      ["Friend", "hi"],
+      ["Other_2", "hi"],
+    ]);
     expect(bot.chat).not.toHaveBeenCalled();
     client.emit("declare_commands", tree("me"));
     expect(body.canWhisper()).toBe(false);
@@ -109,7 +142,10 @@ describe("SEC-001 MinecraftBody directed speech", () => {
   it("a username that could alter the command line is not sent to", () => {
     const { body, bot, client } = bodyWithClient();
     client.emit("declare_commands", tree("tell"));
-    expect(body.whisperTo(["ok_name", "bad name", "@a"], "hi")).toMatchObject({ success: true, data: { sent: ["ok_name"] } });
+    expect(body.whisperTo(["ok_name", "bad name", "@a"], "hi")).toMatchObject({
+      success: true,
+      data: { sent: ["ok_name"] },
+    });
     expect(bot.whisper).toHaveBeenCalledTimes(1);
   });
 

@@ -1,5 +1,10 @@
 export { MinecraftBody, type MinecraftBodyOptions } from "./minecraft-body.js";
-export { declaredRootCommands, sanitizeWhisperText, VALID_USERNAME, WHISPER_COMMAND } from "./server-commands.js";
+export {
+  declaredRootCommands,
+  sanitizeWhisperText,
+  VALID_USERNAME,
+  WHISPER_COMMAND,
+} from "./server-commands.js";
 export { patchMineflayerCrafting } from "./craft-patch.js";
 export { BodyLock, DuplicateBodyError, pidAlive } from "./body-lock.js";
 export {
@@ -28,8 +33,21 @@ export {
   type LocalTerrainReport,
   type TerrainKind,
 } from "./local-escape.js";
-export { TargetBlacklist, cellKey, isProtectedFromPathfinder, movedEnough, nearbyOffsets, recoveryAttempts, shouldBlacklistTarget } from "./path-recovery.js";
-export { occupancyYieldCount, occupantNear, registerOccupancy, clearOccupancy } from "./occupancy.js";
+export {
+  TargetBlacklist,
+  cellKey,
+  isProtectedFromPathfinder,
+  movedEnough,
+  nearbyOffsets,
+  recoveryAttempts,
+  shouldBlacklistTarget,
+} from "./path-recovery.js";
+export {
+  occupancyYieldCount,
+  occupantNear,
+  registerOccupancy,
+  clearOccupancy,
+} from "./occupancy.js";
 export {
   deriveConnectionHealth,
   emptyTelemetry,
@@ -169,5 +187,10 @@ export {
 } from "./enter-home.js";
 export { probeReachability, scoreResourceTarget } from "./path-probe.js";
 export { rankResourceTargets, pickBestResourceTarget, type ResourceCandidate } from "./targets.js";
-export { NAV_SCENARIOS, backendsUnderTest, describeHarness, type NavBenchmarkRow } from "./nav-benchmark.js";
+export {
+  NAV_SCENARIOS,
+  backendsUnderTest,
+  describeHarness,
+  type NavBenchmarkRow,
+} from "./nav-benchmark.js";
 export { loadToolPlugin, equipToolForBlock } from "./tool-plugin.js";

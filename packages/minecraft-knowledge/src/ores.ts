@@ -26,7 +26,8 @@ export type OreResource = (typeof ORE_RESOURCES)[number];
 
 export type PickaxeTier = "wooden" | "stone" | "iron";
 
-export type OreSearchApproach = "surface_exposures" | "cave_explore" | "mountain_cliffs" | "deepslate_caves";
+export type OreSearchApproach =
+  "surface_exposures" | "cave_explore" | "mountain_cliffs" | "deepslate_caves";
 
 export type OreGenerationBatch = {
   /** Inclusive Y range from worldgen, not a promised vein. */
@@ -83,8 +84,20 @@ const PROFILES: Record<OreResource, OreProfile> = {
     silkTouchDrops: ["coal_ore", "deepslate_coal_ore"],
     requiredPickaxeTier: "wooden",
     generation: [
-      { minY: 136, maxY: 320, peakY: 136, shape: "triangle", note: "Upper mountain batch; air exposure often culls surface veins." },
-      { minY: 0, maxY: 192, peakY: 45, shape: "uniform", note: "Lower batch; wiki empirical peak near Y=45. Does not generate below Y=0." },
+      {
+        minY: 136,
+        maxY: 320,
+        peakY: 136,
+        shape: "triangle",
+        note: "Upper mountain batch; air exposure often culls surface veins.",
+      },
+      {
+        minY: 0,
+        maxY: 192,
+        peakY: 45,
+        shape: "uniform",
+        note: "Lower batch; wiki empirical peak near Y=45. Does not generate below Y=0.",
+      },
     ],
     totalMinY: 0,
     totalMaxY: 320,
@@ -92,7 +105,10 @@ const PROFILES: Record<OreResource, OreProfile> = {
     preferredSearchMaxY: 96,
     approaches: ["surface_exposures", "cave_explore", "mountain_cliffs"],
     hazards: ["falling_gravel", "hostile_mobs"],
-    observable: ["exposed coal on cliff faces, cave walls, and river cuts", "stone/deepslate terrain in the search band"],
+    observable: [
+      "exposed coal on cliff faces, cave walls, and river cuts",
+      "stone/deepslate terrain in the search band",
+    ],
     searchNotes: [
       "Walk hills and cave mouths near Y=45–96 looking for exposed coal.",
       "A mountain batch exists above Y=136; still not a guaranteed deposit.",
@@ -107,9 +123,27 @@ const PROFILES: Record<OreResource, OreProfile> = {
     silkTouchDrops: ["iron_ore", "deepslate_iron_ore"],
     requiredPickaxeTier: "stone",
     generation: [
-      { minY: -24, maxY: 56, peakY: 16, shape: "triangle", note: "Small underground batch; wiki empirical peak near Y=14–16." },
-      { minY: -64, maxY: 72, peakY: 16, shape: "triangle", note: "Medium batch spanning into deepslate." },
-      { minY: 80, maxY: 320, peakY: 232, shape: "triangle", note: "Mountain batch; look at high stone cliffs, not underground." },
+      {
+        minY: -24,
+        maxY: 56,
+        peakY: 16,
+        shape: "triangle",
+        note: "Small underground batch; wiki empirical peak near Y=14–16.",
+      },
+      {
+        minY: -64,
+        maxY: 72,
+        peakY: 16,
+        shape: "triangle",
+        note: "Medium batch spanning into deepslate.",
+      },
+      {
+        minY: 80,
+        maxY: 320,
+        peakY: 232,
+        shape: "triangle",
+        note: "Mountain batch; look at high stone cliffs, not underground.",
+      },
     ],
     totalMinY: -64,
     totalMaxY: 320,
@@ -131,7 +165,15 @@ const PROFILES: Record<OreResource, OreProfile> = {
     drops: ["raw_copper"],
     silkTouchDrops: ["copper_ore", "deepslate_copper_ore"],
     requiredPickaxeTier: "stone",
-    generation: [{ minY: -16, maxY: 112, peakY: 48, shape: "triangle", note: "Triangle peaking near Y=48; larger blobs in dripstone caves." }],
+    generation: [
+      {
+        minY: -16,
+        maxY: 112,
+        peakY: 48,
+        shape: "triangle",
+        note: "Triangle peaking near Y=48; larger blobs in dripstone caves.",
+      },
+    ],
     totalMinY: -16,
     totalMaxY: 112,
     preferredSearchMinY: 32,
@@ -153,8 +195,20 @@ const PROFILES: Record<OreResource, OreProfile> = {
     silkTouchDrops: ["gold_ore", "deepslate_gold_ore"],
     requiredPickaxeTier: "iron",
     generation: [
-      { minY: -64, maxY: 32, peakY: -16, shape: "triangle", note: "All biomes; wiki empirical peak near Y=-18." },
-      { minY: 32, maxY: 256, peakY: 32, shape: "uniform", note: "Extra Badlands batch from Y=32 to 256." },
+      {
+        minY: -64,
+        maxY: 32,
+        peakY: -16,
+        shape: "triangle",
+        note: "All biomes; wiki empirical peak near Y=-18.",
+      },
+      {
+        minY: 32,
+        maxY: 256,
+        peakY: 32,
+        shape: "uniform",
+        note: "Extra Badlands batch from Y=32 to 256.",
+      },
     ],
     totalMinY: -64,
     totalMaxY: 256,
@@ -178,7 +232,13 @@ const PROFILES: Record<OreResource, OreProfile> = {
     requiredPickaxeTier: "iron",
     generation: [
       { minY: -64, maxY: 15, peakY: -59, shape: "uniform", note: "Uniform deep batch." },
-      { minY: -64, maxY: -32, peakY: -64, shape: "triangle", note: "Extra deep triangle; shares the diamond floor." },
+      {
+        minY: -64,
+        maxY: -32,
+        peakY: -64,
+        shape: "triangle",
+        note: "Extra deep triangle; shares the diamond floor.",
+      },
     ],
     totalMinY: -64,
     totalMaxY: 16,
@@ -200,8 +260,20 @@ const PROFILES: Record<OreResource, OreProfile> = {
     silkTouchDrops: ["lapis_ore", "deepslate_lapis_ore"],
     requiredPickaxeTier: "stone",
     generation: [
-      { minY: -32, maxY: 32, peakY: 0, shape: "triangle", note: "Exposed-friendly triangle peaking near Y=0." },
-      { minY: -64, maxY: 64, peakY: -2, shape: "uniform", note: "Buried batch; air-exposed copies are often discarded." },
+      {
+        minY: -32,
+        maxY: 32,
+        peakY: 0,
+        shape: "triangle",
+        note: "Exposed-friendly triangle peaking near Y=0.",
+      },
+      {
+        minY: -64,
+        maxY: 64,
+        peakY: -2,
+        shape: "uniform",
+        note: "Buried batch; air-exposed copies are often discarded.",
+      },
     ],
     totalMinY: -64,
     totalMaxY: 64,
@@ -223,8 +295,20 @@ const PROFILES: Record<OreResource, OreProfile> = {
     silkTouchDrops: ["diamond_ore", "deepslate_diamond_ore"],
     requiredPickaxeTier: "iron",
     generation: [
-      { minY: -64, maxY: 16, peakY: -59, shape: "triangle", note: "Main triangle peaking at bedrock. Air exposure reduces cave diamonds." },
-      { minY: -64, maxY: -4, peakY: -59, shape: "uniform", note: "Extra buried diamonds added in 1.20.2; still not a coordinate leak." },
+      {
+        minY: -64,
+        maxY: 16,
+        peakY: -59,
+        shape: "triangle",
+        note: "Main triangle peaking at bedrock. Air exposure reduces cave diamonds.",
+      },
+      {
+        minY: -64,
+        maxY: -4,
+        peakY: -59,
+        shape: "uniform",
+        note: "Extra buried diamonds added in 1.20.2; still not a coordinate leak.",
+      },
     ],
     totalMinY: -64,
     totalMaxY: 16,
@@ -245,7 +329,15 @@ const PROFILES: Record<OreResource, OreProfile> = {
     drops: ["emerald"],
     silkTouchDrops: ["emerald_ore", "deepslate_emerald_ore"],
     requiredPickaxeTier: "iron",
-    generation: [{ minY: -16, maxY: 320, peakY: 85, shape: "triangle", note: "Scattered mountain blocks; frequency rises with height." }],
+    generation: [
+      {
+        minY: -16,
+        maxY: 320,
+        peakY: 85,
+        shape: "triangle",
+        note: "Scattered mountain blocks; frequency rises with height.",
+      },
+    ],
     totalMinY: -16,
     totalMaxY: 320,
     preferredSearchMinY: 64,
@@ -271,7 +363,10 @@ export function isOreResource(value: string): value is OreResource {
 }
 
 export function resolveOreResource(name: string): OreResource | undefined {
-  const n = name.trim().toLowerCase().replace(/^minecraft:/, "");
+  const n = name
+    .trim()
+    .toLowerCase()
+    .replace(/^minecraft:/, "");
   if (n === "lapis_lazuli" || n === "lapis_ore" || n === "deepslate_lapis_ore") return "lapis";
   if (n === "raw_iron" || n === "iron_ingot") return "iron";
   if (n === "raw_copper" || n === "copper_ingot") return "copper";

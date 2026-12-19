@@ -85,7 +85,12 @@ export async function collectResource(
       );
     }
     if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(best.position)) {
-      return fail("ACCESS_DENIED", "Gathering target is not authorized", Date.now() - started, false);
+      return fail(
+        "ACCESS_DENIED",
+        "Gathering target is not authorized",
+        Date.now() - started,
+        false,
+      );
     }
     const key = `${best.position.x},${best.position.y},${best.position.z}`;
     const block = ctx.bot.blockAt(
@@ -181,7 +186,12 @@ export async function collectResource(
           continue;
         }
         if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(best.position)) {
-          return fail("ACCESS_DENIED", "Gathering access changed before digging", Date.now() - started, false);
+          return fail(
+            "ACCESS_DENIED",
+            "Gathering access changed before digging",
+            Date.now() - started,
+            false,
+          );
         }
         if (ctx.signal?.aborted) {
           return fail(

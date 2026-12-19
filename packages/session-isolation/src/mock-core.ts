@@ -15,7 +15,10 @@ import type {
 
 /** Default reply: a pure function of the request, `ack:<8 hex of sha256(model|system|messages)>:<messages.length>`. */
 export function defaultScript(req: ProviderRequest): MockReply {
-  const digest = sha256Hex(`${req.model}|${req.system}|${JSON.stringify(req.messages)}`).slice(0, 8);
+  const digest = sha256Hex(`${req.model}|${req.system}|${JSON.stringify(req.messages)}`).slice(
+    0,
+    8,
+  );
   return { text: `ack:${digest}:${req.messages.length}` };
 }
 
@@ -24,7 +27,8 @@ export function estimateTokens(text: string): number {
 }
 
 export function defaultUsage(req: ProviderRequest, text: string): Usage {
-  const input = req.system.length + req.messages.reduce((sum, message) => sum + message.content.length, 0);
+  const input =
+    req.system.length + req.messages.reduce((sum, message) => sum + message.content.length, 0);
   return { inputTokens: estimateTokens("x".repeat(input)), outputTokens: estimateTokens(text) };
 }
 
@@ -62,10 +66,18 @@ export function createMockAdapter<Req, Raw>(
     },
     validateConfig(config: SessionConfig): void {
       if (config.provider !== id) {
-        throw new SessionError("CONFIG_INVALID", `provider '${String(config.provider)}' is not '${id}'`, { sessionId: config.sessionId });
+        throw new SessionError(
+          "CONFIG_INVALID",
+          `provider '${String(config.provider)}' is not '${id}'`,
+          { sessionId: config.sessionId },
+        );
       }
       if (!allowedModels.includes(config.model)) {
-        throw new SessionError("CONFIG_INVALID", `model '${String(config.model)}' is not allowed for ${id}`, { sessionId: config.sessionId });
+        throw new SessionError(
+          "CONFIG_INVALID",
+          `model '${String(config.model)}' is not allowed for ${id}`,
+          { sessionId: config.sessionId },
+        );
       }
       validateLimits(config.limits, config.sessionId);
     },
@@ -80,8 +92,11 @@ export function createMockAdapter<Req, Raw>(
       }
       if (options.failWithStatus !== undefined) {
         const status = options.failWithStatus;
-        if (status === 401 || status === 403) throw new SessionError("AUTH_FAILED", `mock provider status ${status}`);
-        throw new SessionError("PROVIDER_ERROR", `mock provider status ${status}`, { retryable: status >= 500 || status === 429 });
+        if (status === 401 || status === 403)
+          throw new SessionError("AUTH_FAILED", `mock provider status ${status}`);
+        throw new SessionError("PROVIDER_ERROR", `mock provider status ${status}`, {
+          retryable: status >= 500 || status === 429,
+        });
       }
       const reply = script(req);
       const usage = reply.usage ?? defaultUsage(req, reply.text);

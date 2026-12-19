@@ -47,8 +47,12 @@ export function isKeepaliveTimeout(error: unknown): boolean {
 export function isTransportReset(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   const code =
-    error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code ?? "") : "";
-  return /ECONNRESET|EPIPE|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTCONN/i.test(`${code} ${message}`);
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+  return /ECONNRESET|EPIPE|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTCONN/i.test(
+    `${code} ${message}`,
+  );
 }
 
 export type KeepalivePolicy = "swallow_shutdown" | "fail_active_task" | "propagate";

@@ -40,7 +40,8 @@ export type CognitionConfig = {
 export function resolveCognitionConfig(config: AppConfig): CognitionConfig {
   const provider = config.LLM_PROVIDER;
   const cloudRequested = provider === "openai";
-  const cloudEnabled = cloudRequested && config.CLOUD_LLM_ENABLED === true && config.LLM_ENABLED === true;
+  const cloudEnabled =
+    cloudRequested && config.CLOUD_LLM_ENABLED === true && config.LLM_ENABLED === true;
   const localEnabled =
     !cloudRequested && provider !== "none" && Boolean(config.LLM_ENABLED || config.OLLAMA_ENABLED);
 

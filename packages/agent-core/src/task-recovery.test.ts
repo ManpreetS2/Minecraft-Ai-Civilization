@@ -29,7 +29,10 @@ const plan = (over: Partial<PlannedTask> = {}): PlannedTask => ({
 
 describe("physical vs planner results", () => {
   it("does not mark CURFEW_STOP or cancelled work complete", () => {
-    const interrupted = fail("CURFEW_STOP", "leave for bed", 10, true, { collected: 1, workComplete: false });
+    const interrupted = fail("CURFEW_STOP", "leave for bed", 10, true, {
+      collected: 1,
+      workComplete: false,
+    });
     expect(physicalWorkComplete(interrupted)).toBe(false);
     const outcome = lastOutcomeFrom(plan(), interrupted);
     expect(outcome.success).toBe(false);
@@ -102,10 +105,21 @@ describe("physical vs planner results", () => {
 
 describe("repeated failure limits", () => {
   it("backs off after consecutive retryable failures of the same task", () => {
-    let previous = lastOutcomeFrom(plan({ task: "gather_wood", action: "mineBlock" }), fail("TIMEOUT", "stuck", 1, true));
+    let previous = lastOutcomeFrom(
+      plan({ task: "gather_wood", action: "mineBlock" }),
+      fail("TIMEOUT", "stuck", 1, true),
+    );
     expect(shouldBackoffToObserve(previous)).toBe(false);
-    previous = lastOutcomeFrom(plan({ task: "gather_wood", action: "mineBlock" }), fail("TIMEOUT", "stuck", 1, true), previous);
-    previous = lastOutcomeFrom(plan({ task: "gather_wood", action: "mineBlock" }), fail("TIMEOUT", "stuck", 1, true), previous);
+    previous = lastOutcomeFrom(
+      plan({ task: "gather_wood", action: "mineBlock" }),
+      fail("TIMEOUT", "stuck", 1, true),
+      previous,
+    );
+    previous = lastOutcomeFrom(
+      plan({ task: "gather_wood", action: "mineBlock" }),
+      fail("TIMEOUT", "stuck", 1, true),
+      previous,
+    );
     expect(previous.streak).toBe(RETRYABLE_FAILURE_LIMIT);
     expect(shouldBackoffToObserve(previous)).toBe(true);
   });

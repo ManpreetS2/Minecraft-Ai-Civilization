@@ -12,7 +12,11 @@ describe("settlement project transitions", () => {
     expect(["READY_TO_BUILD", "BUILDING"]).toContain(project.status);
     project = transitionProject(project, { type: "build_progress", placed: 10, verified: 10 });
     expect(project.status).toBe("BUILDING");
-    project = transitionProject(project, { type: "verified", verified: project.total, total: project.total });
+    project = transitionProject(project, {
+      type: "verified",
+      verified: project.total,
+      total: project.total,
+    });
     expect(project.status).toBe("COMPLETED");
   });
 });

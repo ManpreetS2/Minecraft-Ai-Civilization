@@ -13,7 +13,10 @@ function clientOf(bot: Bot): ClientBot["_client"] {
   return (bot as unknown as ClientBot)._client;
 }
 
-function control(bot: Bot, name: "forward" | "back" | "left" | "right" | "jump" | "sprint" | "sneak"): boolean {
+function control(
+  bot: Bot,
+  name: "forward" | "back" | "left" | "right" | "jump" | "sprint" | "sneak",
+): boolean {
   try {
     return Boolean(bot.getControlState?.(name) ?? bot.controlState?.[name]);
   } catch {
@@ -49,7 +52,8 @@ export function writePlayerInput(bot: Bot, inputs?: Record<string, boolean>): vo
 export function writeTickEnd(bot: Bot): void {
   const feature = (bot as FeatureBot).supportFeature;
   const client = clientOf(bot);
-  if (typeof feature !== "function" || !feature("sendsClientTickEndPacket") || !client?.write) return;
+  if (typeof feature !== "function" || !feature("sendsClientTickEndPacket") || !client?.write)
+    return;
   if (client.state && client.state !== "play") return;
   try {
     client.write("tick_end", {});
@@ -61,7 +65,8 @@ export function writeTickEnd(bot: Bot): void {
 export function writePlayerLoaded(bot: Bot): void {
   const feature = (bot as FeatureBot).supportFeature;
   const client = clientOf(bot);
-  if (typeof feature !== "function" || !feature("sendsPlayerLoadedPacket") || !client?.write) return;
+  if (typeof feature !== "function" || !feature("sendsPlayerLoadedPacket") || !client?.write)
+    return;
   try {
     client.write("player_loaded");
   } catch {

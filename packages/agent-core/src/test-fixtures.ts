@@ -5,7 +5,11 @@ function floorCell(pos: Vec3): Vec3 {
 }
 
 export function sameStorageCell(a: Vec3, b: Vec3): boolean {
-  return Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
+  return (
+    Math.floor(a.x) === Math.floor(b.x) &&
+    Math.floor(a.y) === Math.floor(b.y) &&
+    Math.floor(a.z) === Math.floor(b.z)
+  );
 }
 
 /**

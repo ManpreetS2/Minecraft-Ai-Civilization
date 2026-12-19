@@ -71,7 +71,10 @@ describe("property access and destruction", () => {
     if (fixture.success) throw new Error("must not break fixture chest");
     expect(fixture.code).toBe("ACCESS_DENIED");
 
-    const ore = assertMayBreakBlock(store, { name: "coal_ore", position: { x: -954, y: 58, z: 943 } });
+    const ore = assertMayBreakBlock(store, {
+      name: "coal_ore",
+      position: { x: -954, y: 58, z: 943 },
+    });
     expect(ore.success).toBe(true);
     store.close();
   });
@@ -91,7 +94,10 @@ describe("property access and destruction", () => {
     expect(smashChest.success).toBe(false);
     const smashBed = assertMayBreakBlock(store, { name: "yellow_bed", position: h1Bed });
     expect(smashBed.success).toBe(false);
-    const smashDoor = assertMayBreakBlock(store, { name: "oak_door", position: { x: -1096, y: 69, z: 731 } });
+    const smashDoor = assertMayBreakBlock(store, {
+      name: "oak_door",
+      position: { x: -1096, y: 69, z: 731 },
+    });
     expect(smashDoor.success).toBe(false);
 
     expect(skipProtectedPropertyCell(store, h1Chest)).toBe(true);
@@ -111,7 +117,9 @@ describe("property access and destruction", () => {
     store.saveSettlement(settlement);
 
     expect(classifyChestKnowledge(store, WORLD_LAB_COMMUNAL_CHEST).access).toBe("communal");
-    expect(classifyChestKnowledge(store, WORLD_LAB_COMMUNAL_CHEST).kind).toBe("designated_communal");
+    expect(classifyChestKnowledge(store, WORLD_LAB_COMMUNAL_CHEST).kind).toBe(
+      "designated_communal",
+    );
 
     const shared = assertMayUseChest(store, "citizen_atlas", WORLD_LAB_COMMUNAL_CHEST, "communal");
     expect(shared.success).toBe(true);
@@ -119,7 +127,10 @@ describe("property access and destruction", () => {
     expect(shared.data.access).toBe("communal");
 
     expect(skipProtectedPropertyCell(store, WORLD_LAB_COMMUNAL_CHEST)).toBe(false);
-    const smashShared = assertMayBreakBlock(store, { name: "chest", position: WORLD_LAB_COMMUNAL_CHEST });
+    const smashShared = assertMayBreakBlock(store, {
+      name: "chest",
+      position: WORLD_LAB_COMMUNAL_CHEST,
+    });
     expect(smashShared.success).toBe(false);
     if (smashShared.success) throw new Error("communal use is not permission to break");
     store.close();
@@ -139,7 +150,9 @@ describe("property access and destruction", () => {
       expect(use.code).toBe("ACCESS_DENIED");
       expect(use.error).toMatch(/TEST_CONTROL|fixture/i);
       expect(skipProtectedPropertyCell(store, fixture)).toBe(true);
-      expect(assertMayBreakBlock(store, { name: "oak_planks", position: fixture }).success).toBe(false);
+      expect(assertMayBreakBlock(store, { name: "oak_planks", position: fixture }).success).toBe(
+        false,
+      );
     }
     store.close();
   });

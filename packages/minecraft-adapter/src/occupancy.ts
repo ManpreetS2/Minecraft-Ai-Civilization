@@ -12,13 +12,23 @@ export function occupancyYieldCount(): number {
 export function noteYield(): void {
   yieldCount += 1;
 }
-export function registerOccupancy(username: string, position: Vec3, ttlMs = 2500, now = Date.now()): void {
+export function registerOccupancy(
+  username: string,
+  position: Vec3,
+  ttlMs = 2500,
+  now = Date.now(),
+): void {
   occupied.set(username.toLowerCase(), { username, position, until: now + ttlMs });
 }
 export function clearOccupancy(username: string): void {
   occupied.delete(username.toLowerCase());
 }
-export function occupantNear(position: Vec3, exceptUsername?: string, radius = 1.15, now = Date.now()): OccupiedCell | undefined {
+export function occupantNear(
+  position: Vec3,
+  exceptUsername?: string,
+  radius = 1.15,
+  now = Date.now(),
+): OccupiedCell | undefined {
   const except = exceptUsername?.toLowerCase();
   for (const entry of occupied.values()) {
     if (entry.until <= now) continue;

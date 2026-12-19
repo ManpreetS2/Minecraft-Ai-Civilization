@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { WORKSHOP_CABIN_ID, expandBlueprint, getBlueprint, resolveMaterials, worldPosition } from "@civ/minecraft-knowledge";
+import {
+  WORKSHOP_CABIN_ID,
+  expandBlueprint,
+  getBlueprint,
+  resolveMaterials,
+  worldPosition,
+} from "@civ/minecraft-knowledge";
 import { createBuildSession } from "@civ/skills";
 import { applyWorldReconcileToSession, planBuildStructure } from "./build-structure.js";
 
@@ -53,8 +59,18 @@ describe("planBuildStructure project integration", () => {
 describe("interrupted build world reconcile", () => {
   it("does not mark COMPLETE from a checkpoint alone — requires world match", () => {
     const cabin = getBlueprint(WORKSHOP_CABIN_ID)!;
-    const materials = resolveMaterials(cabin, { oak_planks: 200, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 });
-    const expanded = expandBlueprint(cabin, materials, "south", ["chest", "lighting", "crafting_table"]);
+    const materials = resolveMaterials(cabin, {
+      oak_planks: 200,
+      oak_door: 1,
+      chest: 1,
+      torch: 1,
+      crafting_table: 1,
+    });
+    const expanded = expandBlueprint(cabin, materials, "south", [
+      "chest",
+      "lighting",
+      "crafting_table",
+    ]);
     const origin = { x: 5, y: 64, z: 5 };
     const world = new Map<string, string>();
     // Place only half the non-foundation plan
@@ -74,7 +90,12 @@ describe("interrupted build world reconcile", () => {
     });
     session.placed = 99; // dishonest checkpoint
     session.status = "COMPLETE";
-    const reconciled = applyWorldReconcileToSession(session, origin, "south", (pos) => world.get(`${pos.x},${pos.y},${pos.z}`) ?? "air");
+    const reconciled = applyWorldReconcileToSession(
+      session,
+      origin,
+      "south",
+      (pos) => world.get(`${pos.x},${pos.y},${pos.z}`) ?? "air",
+    );
     expect(reconciled.complete).toBe(false);
     expect(reconciled.session.status).toBe("IN_PROGRESS");
     expect(reconciled.session.placed).toBeLessThan(99);

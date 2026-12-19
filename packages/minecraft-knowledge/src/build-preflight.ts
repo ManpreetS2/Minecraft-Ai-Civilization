@@ -119,7 +119,7 @@ const CARDINAL_ORDER: Cardinal[] = ["south", "west", "north", "east"];
 
 export function facingFromRotation(degrees: RotationDegrees, base: Cardinal = "south"): Cardinal {
   const start = CARDINAL_ORDER.indexOf(base);
-  const steps = ((degrees / 90) % 4 + 4) % 4;
+  const steps = (((degrees / 90) % 4) + 4) % 4;
   return CARDINAL_ORDER[(start + steps) % 4]!;
 }
 
@@ -167,7 +167,10 @@ export function bedProperties(facing: Cardinal, part: "foot" | "head"): BlockPro
   };
 }
 
-export function stairProperties(facing: Cardinal, half: "bottom" | "top" = "bottom"): BlockProperties {
+export function stairProperties(
+  facing: Cardinal,
+  half: "bottom" | "top" = "bottom",
+): BlockProperties {
   return {
     facing,
     half,
@@ -245,7 +248,14 @@ export function validateExpandedCells(expanded: ExpandedBlueprint): BlueprintCel
   const seen = new Map<string, PlannedBlock>();
   for (const block of expanded.blocks) {
     const key = `${block.dx},${block.dy},${block.dz}`;
-    if (block.dx < 0 || block.dz < 0 || block.dx >= width || block.dz >= depth || block.dy < -1 || block.dy > maxY) {
+    if (
+      block.dx < 0 ||
+      block.dz < 0 ||
+      block.dx >= width ||
+      block.dz >= depth ||
+      block.dy < -1 ||
+      block.dy > maxY
+    ) {
       issues.push({
         code: "OUT_OF_BOUNDS",
         cell: key,
@@ -274,7 +284,14 @@ export function expandPlannedWorldCells(
   rotationDegrees: RotationDegrees = 0,
 ): PlannedWorldCell[] {
   return expanded.blocks.map((block) => {
-    const world = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
+    const world = worldPosition(
+      origin,
+      block.dx,
+      block.dy,
+      block.dz,
+      expanded.blueprint.footprint,
+      expanded.facing,
+    );
     return {
       local: { dx: block.dx, dy: block.dy, dz: block.dz },
       world,
@@ -307,7 +324,14 @@ export function comparePlanToWorld(
 
   for (const block of expanded.blocks) {
     if (block.skipIfSolid) continue;
-    const world = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
+    const world = worldPosition(
+      origin,
+      block.dx,
+      block.dy,
+      block.dz,
+      expanded.blueprint.footprint,
+      expanded.facing,
+    );
     const actual = getBlock(world);
     const expected = concreteBlock(block, expanded.materials);
     const properties = propertiesForPlannedBlock(block, expanded.facing, rotationDegrees);
@@ -392,7 +416,9 @@ export function inventoryShortfall(
     // Plank family soft substitute for BOM accounting only
     if (name.endsWith("_planks")) {
       const planks =
-        (inventory.oak_planks ?? 0) + (inventory.spruce_planks ?? 0) + (inventory.birch_planks ?? 0);
+        (inventory.oak_planks ?? 0) +
+        (inventory.spruce_planks ?? 0) +
+        (inventory.birch_planks ?? 0);
       if (planks < need) short[name] = need - planks;
       continue;
     }
@@ -401,7 +427,9 @@ export function inventoryShortfall(
   return short;
 }
 
-export function resolveBlueprintForIntention(intention: BuildStructureIntention): StructureBlueprint | undefined {
+export function resolveBlueprintForIntention(
+  intention: BuildStructureIntention,
+): StructureBlueprint | undefined {
   if (intention.blueprintId) {
     const byId = getBlueprint(intention.blueprintId);
     if (byId) return byId;
@@ -509,7 +537,11 @@ export function preflightBuildStructure(
     for (let dx = 0; dx < size.width; dx += 1) {
       for (let dz = 0; dz < size.depth; dz += 1) {
         for (let dy = 0; dy <= blueprint.footprint.wallHeight + 1; dy += 1) {
-          const name = getBlock({ x: intention.origin.x + dx, y: intention.origin.y + dy, z: intention.origin.z + dz });
+          const name = getBlock({
+            x: intention.origin.x + dx,
+            y: intention.origin.y + dy,
+            z: intention.origin.z + dz,
+          });
           if (isProtectedFurnitureName(name)) {
             siteOk = false;
             siteReason = `protected furniture ${name} in build volume`;
@@ -604,5 +636,10 @@ export function rotateLocalOffset(
   degrees: RotationDegrees,
 ): { dx: number; dz: number } {
   const facing = facingFromRotation(degrees);
-  return rotateOffset(dx, dz, { width: footprint.width, depth: footprint.depth, wallHeight: footprint.wallHeight ?? 0 }, facing);
+  return rotateOffset(
+    dx,
+    dz,
+    { width: footprint.width, depth: footprint.depth, wallHeight: footprint.wallHeight ?? 0 },
+    facing,
+  );
 }

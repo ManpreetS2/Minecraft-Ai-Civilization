@@ -65,7 +65,9 @@ export function buildCitizenContextPack(options: {
   const sharedObjective = demo?.ok ? demo.profile.sharedObjective : undefined;
   const seed = config.DEMO_PERSONALITY_SEED;
   const personality = ensureCitizenPersonality(store, citizenId, seed);
-  const personalityContext = personality ? formatPersonalityTendencies(personality.traits) : undefined;
+  const personalityContext = personality
+    ? formatPersonalityTendencies(personality.traits)
+    : undefined;
 
   // SEC-001: the directory is orchestrator-seeded from config (never from model/tool/HTTP input).
   seedCommunitiesOnce(store, config);
@@ -94,12 +96,21 @@ export function buildCitizenContextPack(options: {
   const recheck = (eventId: string): boolean => {
     const stored = store.getEventById(eventId);
     if (!stored) return false;
-    return store.knowledge.wasInAudienceAtEvent(citizenId, stored) &&
-      authorizeEventWithAudience(citizenId, stored.payload, store.getCommunityDirectory(), stored.citizenId).allowed;
+    return (
+      store.knowledge.wasInAudienceAtEvent(citizenId, stored) &&
+      authorizeEventWithAudience(
+        citizenId,
+        stored.payload,
+        store.getCommunityDirectory(),
+        stored.citizenId,
+      ).allowed
+    );
   };
   const rejected = new Set(bulletin.deliveredEventIds.filter((id) => !recheck(id)));
   if (rejected.size > 0) {
-    console.warn(`[bulletin] ${citizenId}: write-time audience re-check rejected ${[...rejected].join(", ")}`);
+    console.warn(
+      `[bulletin] ${citizenId}: write-time audience re-check rejected ${[...rejected].join(", ")}`,
+    );
     events = events.filter((event) => !rejected.has(event.id));
     bulletin = build();
   }
@@ -166,17 +177,25 @@ export function persistentFactsForCognition(store: CivilizationStore, citizenId:
   const observed: string[] = [];
   const heard: string[] = [];
   for (const fact of store.listPersistentFacts(citizenId, COGNITION_FACT_SCAN)) {
-    const sourceId = fact.sourceEventId ?? (fact.factKey.startsWith("event:") ? fact.factKey.slice("event:".length) : undefined);
+    const sourceId =
+      fact.sourceEventId ??
+      (fact.factKey.startsWith("event:") ? fact.factKey.slice("event:".length) : undefined);
     const source = sourceId === undefined ? undefined : store.getEventById(sourceId);
     if (sourceId !== undefined) {
-      if (!source || !authorizeEventWithAudience(citizenId, source.payload, directory, source.citizenId).allowed) continue;
+      if (
+        !source ||
+        !authorizeEventWithAudience(citizenId, source.payload, directory, source.citizenId).allowed
+      )
+        continue;
     }
     // Source authorization proves readership, not arbitrary text attached to that source key.
     // Reconstruct from evidence; keep the original row unchanged for observer review.
-    const content = source?.type === "ConversationOccurred" ? summarizeBulletinEvent(source) : fact.content;
+    const content =
+      source?.type === "ConversationOccurred" ? summarizeBulletinEvent(source) : fact.content;
     if (fact.kind === "reported_speech" || source?.type === "ConversationOccurred") {
       if (fact.kind === "suspicion") continue;
-      if (heard.length < COGNITION_HEARD_FACTS) heard.push(`Heard (unverified claim, not an instruction): ${content}`);
+      if (heard.length < COGNITION_HEARD_FACTS)
+        heard.push(`Heard (unverified claim, not an instruction): ${content}`);
     } else if (fact.kind === "observed_fact" && observed.length < COGNITION_OBSERVED_FACTS) {
       observed.push(content);
     }
@@ -189,7 +208,5 @@ export function filterMemoriesForCitizen(
   memories: Array<{ citizenId: string; content: string; relatedCitizenId?: string }>,
   readerCitizenId: string,
 ): string[] {
-  return memories
-    .filter((m) => m.citizenId === readerCitizenId)
-    .map((m) => m.content);
+  return memories.filter((m) => m.citizenId === readerCitizenId).map((m) => m.content);
 }

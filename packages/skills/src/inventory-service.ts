@@ -72,9 +72,19 @@ export function reserveItems(
 ): InventoryHoldView {
   const knowledge = minecraftKnowledge();
   const name = knowledge.normalizeItemName(itemName) || itemName;
-  const hold = reservationsFor(ctx).reserve({ reservationId, item: name, count, purpose, ownerId: ctx.citizenId });
+  const hold = reservationsFor(ctx).reserve({
+    reservationId,
+    item: name,
+    count,
+    purpose,
+    ownerId: ctx.citizenId,
+  });
   ctx.events?.emit(
-    createEvent("ResourceReserved", { reservationId: hold.id, item: name, count, purpose }, ctx.citizenId),
+    createEvent(
+      "ResourceReserved",
+      { reservationId: hold.id, item: name, count, purpose },
+      ctx.citizenId,
+    ),
   );
   return hold;
 }
@@ -137,7 +147,8 @@ function storageItems(bot: Bot): PrismarineItem[] {
 }
 
 function equipmentSlot(bot: Bot, destination: EquipDestination): number | undefined {
-  const getter = (bot as unknown as { getEquipmentDestSlot?: (dest: string) => number }).getEquipmentDestSlot;
+  const getter = (bot as unknown as { getEquipmentDestSlot?: (dest: string) => number })
+    .getEquipmentDestSlot;
   if (typeof getter !== "function") return undefined;
   try {
     return getter.call(bot, destination);
@@ -172,13 +183,15 @@ export function snapshotInventory(ctx: SkillContext): InventorySnapshot {
     quickBarSlot: bot.quickBarSlot,
     equipment,
     freeSlots: countEmptyStorageSlots({ slots: bot.inventory.slots, range }),
-    reservations: reservationsFor(ctx).list().map((hold) => ({
-      id: hold.id,
-      item: hold.item,
-      count: hold.count,
-      purpose: hold.purpose,
-      ownerId: hold.ownerId,
-    })),
+    reservations: reservationsFor(ctx)
+      .list()
+      .map((hold) => ({
+        id: hold.id,
+        item: hold.item,
+        count: hold.count,
+        purpose: hold.purpose,
+        ownerId: hold.ownerId,
+      })),
   };
 }
 
@@ -201,7 +214,11 @@ export function freeCapacity(ctx: SkillContext, itemName: string): number {
   const bot = ctx.bot;
   const range = storageSlotRange(bot.inventory);
   return computeFreeCapacity({
-    slots: bot.inventory.slots as Array<{ name?: string; count?: number; stackSize?: number } | null>,
+    slots: bot.inventory.slots as Array<{
+      name?: string;
+      count?: number;
+      stackSize?: number;
+    } | null>,
     range,
     itemName: n,
     stackSize: stackSizeFor(n),
@@ -275,7 +292,11 @@ async function waitForCount(
   return current;
 }
 
-function assertUnreserved(ctx: SkillContext, name: string, count: number): ActionResult<never> | undefined {
+function assertUnreserved(
+  ctx: SkillContext,
+  name: string,
+  count: number,
+): ActionResult<never> | undefined {
   const available = availableUnreservedCount(ctx, name);
   if (available < count) {
     return fail(
@@ -285,7 +306,12 @@ function assertUnreserved(ctx: SkillContext, name: string, count: number): Actio
         : `Need ${count} unreserved ${name}, have ${available}`,
       0,
       true,
-      { item: name, requested: count, available, reserved: reservationsFor(ctx).reservedOf(normalizeName(name)) },
+      {
+        item: name,
+        requested: count,
+        available,
+        reserved: reservationsFor(ctx).reservedOf(normalizeName(name)),
+      },
     );
   }
   return undefined;
@@ -305,17 +331,32 @@ export async function equipItem(
   try {
     await ctx.bot.equip(item, destination);
   } catch (error) {
-    return fail("EQUIP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "EQUIP_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   if (destination === "hand") {
     const held = ctx.bot.heldItem?.name;
     if (held !== name) {
-      return fail("VERIFY_FAILED", `Expected to hold ${name}, holding ${held ?? "nothing"}`, Date.now() - started, true);
+      return fail(
+        "VERIFY_FAILED",
+        `Expected to hold ${name}, holding ${held ?? "nothing"}`,
+        Date.now() - started,
+        true,
+      );
     }
   } else {
     const equipped = slotStack(ctx.bot, equipmentSlot(ctx.bot, destination));
     if (equipped?.name !== name) {
-      return fail("VERIFY_FAILED", `Expected ${name} in ${destination}`, Date.now() - started, true);
+      return fail(
+        "VERIFY_FAILED",
+        `Expected ${name} in ${destination}`,
+        Date.now() - started,
+        true,
+      );
     }
   }
   return ok({ item: name, destination }, Date.now() - started);
@@ -326,20 +367,39 @@ export async function unequip(
   destination: EquipDestination = "hand",
 ): Promise<ActionResult<{ destination: EquipDestination }>> {
   const started = Date.now();
-  const before = destination === "hand" ? ctx.bot.heldItem?.name : slotStack(ctx.bot, equipmentSlot(ctx.bot, destination))?.name;
+  const before =
+    destination === "hand"
+      ? ctx.bot.heldItem?.name
+      : slotStack(ctx.bot, equipmentSlot(ctx.bot, destination))?.name;
   try {
     await ctx.bot.unequip(destination);
   } catch (error) {
-    return fail("EQUIP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "EQUIP_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
-  const after = destination === "hand" ? ctx.bot.heldItem?.name : slotStack(ctx.bot, equipmentSlot(ctx.bot, destination))?.name;
+  const after =
+    destination === "hand"
+      ? ctx.bot.heldItem?.name
+      : slotStack(ctx.bot, equipmentSlot(ctx.bot, destination))?.name;
   if (before && after === before) {
-    return fail("VERIFY_FAILED", `Still equipped ${after} in ${destination}`, Date.now() - started, true);
+    return fail(
+      "VERIFY_FAILED",
+      `Still equipped ${after} in ${destination}`,
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ destination }, Date.now() - started);
 }
 
-export async function setQuickBarSlot(ctx: SkillContext, slot: number): Promise<ActionResult<{ slot: number }>> {
+export async function setQuickBarSlot(
+  ctx: SkillContext,
+  slot: number,
+): Promise<ActionResult<{ slot: number }>> {
   const started = Date.now();
   if (slot < 0 || slot > 8) {
     return fail("INVALID_ARGUMENT", "quickBar slot must be 0-8", Date.now() - started, false);
@@ -347,10 +407,20 @@ export async function setQuickBarSlot(ctx: SkillContext, slot: number): Promise<
   try {
     ctx.bot.setQuickBarSlot(slot);
   } catch (error) {
-    return fail("EQUIP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "EQUIP_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   if (ctx.bot.quickBarSlot !== slot) {
-    return fail("VERIFY_FAILED", `quickBarSlot is ${ctx.bot.quickBarSlot}, expected ${slot}`, Date.now() - started, true);
+    return fail(
+      "VERIFY_FAILED",
+      `quickBarSlot is ${ctx.bot.quickBarSlot}, expected ${slot}`,
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ slot }, Date.now() - started);
 }
@@ -363,7 +433,8 @@ function findDroppedEntities(bot: Bot, itemName: string | undefined, maxDistance
     if (!entity.position || origin.distanceTo(entity.position) > maxDistance) return false;
     const dropped = (entity as { getDroppedItem?: () => PrismarineItem | null }).getDroppedItem?.();
     const nested = (entity as { item?: { name?: string } }).item;
-    const raw = `${entity.name ?? ""} ${entity.displayName ?? ""} ${dropped?.name ?? ""} ${nested?.name ?? ""}`.toLowerCase();
+    const raw =
+      `${entity.name ?? ""} ${entity.displayName ?? ""} ${dropped?.name ?? ""} ${nested?.name ?? ""}`.toLowerCase();
     const isItem = raw.includes("item") || Boolean(dropped) || Boolean(nested);
     if (!isItem) return false;
     if (!wanted) return true;
@@ -379,7 +450,9 @@ export async function dropItem(
   itemName: string,
   count: number,
   purpose: DropPurpose,
-): Promise<ActionResult<{ item: string; count: number; purpose: DropPurpose; droppedEntityId?: number }>> {
+): Promise<
+  ActionResult<{ item: string; count: number; purpose: DropPurpose; droppedEntityId?: number }>
+> {
   const started = Date.now();
   const name = normalizeName(itemName);
   if (count <= 0) {
@@ -390,7 +463,12 @@ export async function dropItem(
   const stacks = findStacks(ctx, name);
   const physical = stacks.reduce((sum, stack) => sum + stack.count, 0);
   if (physical < count) {
-    return fail("ITEM_NOT_FOUND", `Have ${physical} ${name}, cannot drop ${count}`, Date.now() - started, true);
+    return fail(
+      "ITEM_NOT_FOUND",
+      `Have ${physical} ${name}, cannot drop ${count}`,
+      Date.now() - started,
+      true,
+    );
   }
   const before = physical;
   const whole = stacks.find((stack) => stack.count === count);
@@ -416,19 +494,31 @@ export async function dropItem(
       await ctx.bot.toss(type, null, count);
     }
   } catch (error) {
-    return fail("DROP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true, {
-      item: name,
-      purpose,
-    });
+    return fail(
+      "DROP_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+      {
+        item: name,
+        purpose,
+      },
+    );
   }
   const after = await waitForCount(ctx, name, (value) => value === before - count);
   if (!confirmDrop({ item: name, requested: count, before, after })) {
-    return fail("VERIFY_FAILED", `Drop of ${count} ${name} left count ${after} (was ${before})`, Date.now() - started, true, {
-      item: name,
-      purpose,
-      before,
-      after,
-    });
+    return fail(
+      "VERIFY_FAILED",
+      `Drop of ${count} ${name} left count ${after} (was ${before})`,
+      Date.now() - started,
+      true,
+      {
+        item: name,
+        purpose,
+        before,
+        after,
+      },
+    );
   }
   const nearby = findDroppedEntities(ctx.bot, name, 6);
   const droppedEntityId = nearby[0]?.id;
@@ -458,9 +548,16 @@ export async function pickupDroppedItem(
   const started = Date.now();
   const name = itemName ? normalizeName(itemName) : undefined;
   if (name && !canReceive(ctx, name, 1)) {
-    return fail("INVENTORY_FULL", `Cannot pick up ${name}; inventory is full`, Date.now() - started, true);
+    return fail(
+      "INVENTORY_FULL",
+      `Cannot pick up ${name}; inventory is full`,
+      Date.now() - started,
+      true,
+    );
   }
-  const before = name ? countItem(ctx, name) : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  const before = name
+    ? countItem(ctx, name)
+    : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
   const nearby = findDroppedEntities(ctx.bot, name, maxDistance);
   if (nearby.length === 0) {
     await wait(400);
@@ -470,9 +567,15 @@ export async function pickupDroppedItem(
     const sample = Object.values(ctx.bot.entities)
       .slice(0, 12)
       .map((entity) => entity.name ?? entity.displayName ?? String(entity.id));
-    return fail("ITEM_NOT_FOUND", `No dropped items nearby${name ? ` matching ${name}` : ""}`, Date.now() - started, true, {
-      entities: sample,
-    });
+    return fail(
+      "ITEM_NOT_FOUND",
+      `No dropped items nearby${name ? ` matching ${name}` : ""}`,
+      Date.now() - started,
+      true,
+      {
+        entities: sample,
+      },
+    );
   }
   let reached = 0;
   const origin = ctx.bot.entity?.position;
@@ -487,11 +590,15 @@ export async function pickupDroppedItem(
     }
     reached += 1;
     await wait(600);
-    let mid = name ? countItem(ctx, name) : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+    let mid = name
+      ? countItem(ctx, name)
+      : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
     if (mid <= before) {
       await wait(1_800);
       await syncInventory(ctx.bot);
-      mid = name ? countItem(ctx, name) : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+      mid = name
+        ? countItem(ctx, name)
+        : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
     }
     if (mid > before) break;
   }
@@ -501,11 +608,19 @@ export async function pickupDroppedItem(
     : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
   const collected = Math.max(0, after - before);
   if (collected <= 0) {
-    return fail("PICKUP_FAILED", "Walked to drops but inventory did not increase", Date.now() - started, true, {
-      reached,
-    });
+    return fail(
+      "PICKUP_FAILED",
+      "Walked to drops but inventory did not increase",
+      Date.now() - started,
+      true,
+      {
+        reached,
+      },
+    );
   }
-  ctx.events?.emit(createEvent("ItemPickedUp", { item: name, collected, gift: false }, ctx.citizenId));
+  ctx.events?.emit(
+    createEvent("ItemPickedUp", { item: name, collected, gift: false }, ctx.citizenId),
+  );
   return ok({ item: name, collected }, Date.now() - started);
 }
 
@@ -516,10 +631,19 @@ async function resolveContainer(
 ): Promise<ActionResult<{ position: Vec3 }>> {
   const started = Date.now();
   if (preferred) {
-    const cell = { x: Math.floor(preferred.x), y: Math.floor(preferred.y), z: Math.floor(preferred.z) };
+    const cell = {
+      x: Math.floor(preferred.x),
+      y: Math.floor(preferred.y),
+      z: Math.floor(preferred.z),
+    };
     const existing = ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
     if (existing && !names.includes(existing.name)) {
-      return fail("CONTAINER_NOT_FOUND", "Preferred container is missing", Date.now() - started, true);
+      return fail(
+        "CONTAINER_NOT_FOUND",
+        "Preferred container is missing",
+        Date.now() - started,
+        true,
+      );
     }
     const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, cell, {
       timeoutMs: ctx.timeoutMs ?? 12_000,
@@ -528,7 +652,12 @@ async function resolveContainer(
     if (!move.success) return move;
     const after = ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
     if (!after || !names.includes(after.name)) {
-      return fail("CONTAINER_NOT_FOUND", "Preferred container is missing after navigation", Date.now() - started, true);
+      return fail(
+        "CONTAINER_NOT_FOUND",
+        "Preferred container is missing after navigation",
+        Date.now() - started,
+        true,
+      );
     }
     return ok({ position: cell }, Date.now() - started);
   }
@@ -542,7 +671,9 @@ async function resolveContainer(
   return ok({ position: found.data.position }, Date.now() - started);
 }
 
-function containerCounts(chest: { containerItems: () => Array<{ name: string; count: number }> }): Record<string, number> {
+function containerCounts(chest: {
+  containerItems: () => Array<{ name: string; count: number }>;
+}): Record<string, number> {
   const contents: Record<string, number> = {};
   for (const item of chest.containerItems()) {
     contents[item.name] = (contents[item.name] ?? 0) + item.count;
@@ -550,9 +681,20 @@ function containerCounts(chest: { containerItems: () => Array<{ name: string; co
   return contents;
 }
 
-function containerAccessFailure(ctx: SkillContext, position: Vec3, started: number): ActionResult<never> | undefined {
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Container access cancelled", Date.now() - started, false);
-  if (ctx.authorizeContainer && !ctx.authorizeContainer(position)) return fail("ACCESS_DENIED", "Container access is no longer authorized", Date.now() - started, false);
+function containerAccessFailure(
+  ctx: SkillContext,
+  position: Vec3,
+  started: number,
+): ActionResult<never> | undefined {
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Container access cancelled", Date.now() - started, false);
+  if (ctx.authorizeContainer && !ctx.authorizeContainer(position))
+    return fail(
+      "ACCESS_DENIED",
+      "Container access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
   return undefined;
 }
 
@@ -561,7 +703,15 @@ export async function depositItem(
   itemName: string,
   count?: number,
   container?: ContainerTarget,
-): Promise<ActionResult<{ deposited: number; item: string; citizenAfter: number; containerAfter: number; position: Vec3 }>> {
+): Promise<
+  ActionResult<{
+    deposited: number;
+    item: string;
+    citizenAfter: number;
+    containerAfter: number;
+    position: Vec3;
+  }>
+> {
   const started = Date.now();
   const name = normalizeName(itemName);
   const want = count ?? availableUnreservedCount(ctx, name);
@@ -575,7 +725,11 @@ export async function depositItem(
   const access = containerAccessFailure(ctx, found.data.position, started);
   if (access) return access;
   const block = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
+    new Vec3Class(
+      Math.floor(found.data.position.x),
+      Math.floor(found.data.position.y),
+      Math.floor(found.data.position.z),
+    ),
   );
   if (!block) {
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
@@ -584,7 +738,10 @@ export async function depositItem(
   try {
     const chest = await ctx.bot.openContainer(block);
     const afterOpen = containerAccessFailure(ctx, found.data.position, started);
-    if (afterOpen) { chest.close(); return afterOpen; }
+    if (afterOpen) {
+      chest.close();
+      return afterOpen;
+    }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = ctx.bot.inventory.items().find((item) => item.name === name);
     if (!stack) {
@@ -592,7 +749,10 @@ export async function depositItem(
       return fail("ITEM_NOT_FOUND", `No ${name} in inventory`, Date.now() - started, true);
     }
     const beforeDeposit = containerAccessFailure(ctx, found.data.position, started);
-    if (beforeDeposit) { chest.close(); return beforeDeposit; }
+    if (beforeDeposit) {
+      chest.close();
+      return beforeDeposit;
+    }
     await chest.deposit(stack.type, null, Math.min(want, stack.count));
     const containerAfter = containerCounts(chest)[name] ?? 0;
     chest.close();
@@ -600,10 +760,19 @@ export async function depositItem(
     const depositedCitizen = citizenBefore - citizenAfter;
     const depositedContainer = containerAfter - containerBefore;
     if (depositedCitizen <= 0 || depositedContainer <= 0) {
-      return fail("DEPOSIT_FAILED", `Deposit of ${name} did not move items (citizen ${citizenBefore}->${citizenAfter}, chest ${containerBefore}->${containerAfter})`, Date.now() - started, true);
+      return fail(
+        "DEPOSIT_FAILED",
+        `Deposit of ${name} did not move items (citizen ${citizenBefore}->${citizenAfter}, chest ${containerBefore}->${containerAfter})`,
+        Date.now() - started,
+        true,
+      );
     }
     ctx.events?.emit(
-      createEvent("ItemDeposited", { item: name, count: depositedCitizen, position: found.data.position }, ctx.citizenId),
+      createEvent(
+        "ItemDeposited",
+        { item: name, count: depositedCitizen, position: found.data.position },
+        ctx.citizenId,
+      ),
     );
     return ok(
       {
@@ -616,7 +785,12 @@ export async function depositItem(
       Date.now() - started,
     );
   } catch (error) {
-    return fail("CONTAINER_BUSY", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "CONTAINER_BUSY",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
 }
 
@@ -625,18 +799,29 @@ export async function withdrawItem(
   itemName: string,
   count = 1,
   container?: ContainerTarget,
-): Promise<ActionResult<{ item: string; count: number; citizenAfter: number; containerAfter: number }>> {
+): Promise<
+  ActionResult<{ item: string; count: number; citizenAfter: number; containerAfter: number }>
+> {
   const started = Date.now();
   const name = normalizeName(itemName);
   if (!canReceive(ctx, name, count)) {
-    return fail("INVENTORY_FULL", `Cannot withdraw ${count} ${name}; not enough capacity`, Date.now() - started, true);
+    return fail(
+      "INVENTORY_FULL",
+      `Cannot withdraw ${count} ${name}; not enough capacity`,
+      Date.now() - started,
+      true,
+    );
   }
   const found = await resolveContainer(ctx, container);
   if (!found.success) return found;
   const access = containerAccessFailure(ctx, found.data.position, started);
   if (access) return access;
   const block = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
+    new Vec3Class(
+      Math.floor(found.data.position.x),
+      Math.floor(found.data.position.y),
+      Math.floor(found.data.position.z),
+    ),
   );
   if (!block) {
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
@@ -645,7 +830,10 @@ export async function withdrawItem(
   try {
     const chest = await ctx.bot.openContainer(block);
     const afterOpen = containerAccessFailure(ctx, found.data.position, started);
-    if (afterOpen) { chest.close(); return afterOpen; }
+    if (afterOpen) {
+      chest.close();
+      return afterOpen;
+    }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = chest.containerItems().find((item) => item.name === name);
     if (!stack) {
@@ -653,7 +841,10 @@ export async function withdrawItem(
       return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true);
     }
     const beforeWithdraw = containerAccessFailure(ctx, found.data.position, started);
-    if (beforeWithdraw) { chest.close(); return beforeWithdraw; }
+    if (beforeWithdraw) {
+      chest.close();
+      return beforeWithdraw;
+    }
     await chest.withdraw(stack.type, null, Math.min(count, stack.count));
     const containerAfter = containerCounts(chest)[name] ?? 0;
     chest.close();
@@ -661,12 +852,22 @@ export async function withdrawItem(
     const gained = citizenAfter - citizenBefore;
     const removed = containerBefore - containerAfter;
     if (gained <= 0 || removed <= 0) {
-      return fail("VERIFY_FAILED", `Withdraw of ${name} did not move items`, Date.now() - started, true);
+      return fail(
+        "VERIFY_FAILED",
+        `Withdraw of ${name} did not move items`,
+        Date.now() - started,
+        true,
+      );
     }
     ctx.events?.emit(createEvent("ItemWithdrawn", { item: name, count: gained }, ctx.citizenId));
     return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
   } catch (error) {
-    return fail("WITHDRAW_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "WITHDRAW_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
 }
 
@@ -689,16 +890,30 @@ export async function transferItemToCitizen(
   const reserved = assertUnreserved(giver, name, count);
   if (reserved) return { ...reserved, durationMs: Date.now() - started };
   if (!canReceive(receiver, name, count)) {
-    return fail("RECIPIENT_FULL", `Recipient cannot receive ${count} ${name}`, Date.now() - started, true);
+    return fail(
+      "RECIPIENT_FULL",
+      `Recipient cannot receive ${count} ${name}`,
+      Date.now() - started,
+      true,
+    );
   }
   reserveItems(giver, reservationId, name, count, "TRANSFER");
   const giverPos = giver.body.position();
   const receiverPos = receiver.body.position();
   if (!giverPos || !receiverPos) {
     releaseReservation(giver, reservationId);
-    return fail("NOT_CONNECTED", "Both bodies must be spawned for a transfer", Date.now() - started, true);
+    return fail(
+      "NOT_CONNECTED",
+      "Both bodies must be spawned for a transfer",
+      Date.now() - started,
+      true,
+    );
   }
-  const distApart = Math.hypot(giverPos.x - receiverPos.x, giverPos.y - receiverPos.y, giverPos.z - receiverPos.z);
+  const distApart = Math.hypot(
+    giverPos.x - receiverPos.x,
+    giverPos.y - receiverPos.y,
+    giverPos.z - receiverPos.z,
+  );
   if (distApart > 3.5) {
     const meet = {
       x: (giverPos.x + receiverPos.x) / 2,
@@ -709,7 +924,12 @@ export async function transferItemToCitizen(
     const movedReceiver = await moveTo(receiver, meet, 2.5);
     if (!movedGiver.success && !movedReceiver.success) {
       releaseReservation(giver, reservationId);
-      return fail("TARGET_UNREACHABLE", "Could not bring both bodies into transfer range", Date.now() - started, true);
+      return fail(
+        "TARGET_UNREACHABLE",
+        "Could not bring both bodies into transfer range",
+        Date.now() - started,
+        true,
+      );
     }
   }
   const giverNow = giver.body.position();
@@ -771,7 +991,9 @@ export async function transferItemToCitizen(
     return ok({ item: name, count, giverAfter, receiverAfter }, Date.now() - started);
   }
   const otherCollector = Boolean(
-    findDroppedEntities(giver.bot, name, 12).length === 0 && receiverAfter === receiverBefore && giverAfter === giverBefore - count,
+    findDroppedEntities(giver.bot, name, 12).length === 0 &&
+    receiverAfter === receiverBefore &&
+    giverAfter === giverBefore - count,
   );
   const cause = classifyIncompleteTransfer({
     giverLost: giverBefore - giverAfter,
@@ -781,17 +1003,27 @@ export async function transferItemToCitizen(
     otherCollector,
     dropFailed: !dropped.success,
     pickupFailed: !picked.success,
-    recipientMoved: Boolean(receiver.body.position() && giver.body.position() && distance3(receiver.body.position()!, giver.body.position()!) > 8),
+    recipientMoved: Boolean(
+      receiver.body.position() &&
+      giver.body.position() &&
+      distance3(receiver.body.position()!, giver.body.position()!) > 8,
+    ),
   });
-  return fail("TRANSFER_INCOMPLETE", `Physical transfer of ${count} ${name} did not complete (${cause})`, Date.now() - started, true, {
-    cause,
-    gift: false,
-    giverBefore,
-    giverAfter,
-    receiverBefore,
-    receiverAfter,
-    pickupCode: picked.success ? undefined : picked.code,
-  });
+  return fail(
+    "TRANSFER_INCOMPLETE",
+    `Physical transfer of ${count} ${name} did not complete (${cause})`,
+    Date.now() - started,
+    true,
+    {
+      cause,
+      gift: false,
+      giverBefore,
+      giverAfter,
+      receiverBefore,
+      receiverAfter,
+      pickupCode: picked.success ? undefined : picked.code,
+    },
+  );
 }
 
 function distance3(a: Vec3, b: Vec3): number {
@@ -818,7 +1050,11 @@ export type ToolDurabilityFact = {
   known: boolean;
 };
 
-export function durabilityFromItem(item: { name: string; durabilityUsed?: number; maxDurability?: number }): ToolDurabilityFact {
+export function durabilityFromItem(item: {
+  name: string;
+  durabilityUsed?: number;
+  maxDurability?: number;
+}): ToolDurabilityFact {
   const max = item.maxDurability;
   const used = item.durabilityUsed;
   if (typeof max !== "number" || typeof used !== "number" || max <= 0) {
@@ -831,7 +1067,9 @@ export function durabilityFromItem(item: { name: string; durabilityUsed?: number
 export function toolDurabilityFacts(ctx: SkillContext): ToolDurabilityFact[] {
   return ctx.bot.inventory
     .items()
-    .filter((item) => /_(pickaxe|axe|sword|hoe|shovel|helmet|chestplate|leggings|boots)$/.test(item.name))
+    .filter((item) =>
+      /_(pickaxe|axe|sword|hoe|shovel|helmet|chestplate|leggings|boots)$/.test(item.name),
+    )
     .map((item) => durabilityFromItem(item));
 }
 
@@ -847,7 +1085,10 @@ export function buildingItems(ctx: SkillContext): Array<{ name: string; count: n
   );
 }
 
-export function findInventoryItem(ctx: SkillContext, name: string): { name: string; count: number } | undefined {
+export function findInventoryItem(
+  ctx: SkillContext,
+  name: string,
+): { name: string; count: number } | undefined {
   const n = normalizeName(name);
   const count = countItem(ctx, n);
   return count > 0 ? { name: n, count } : undefined;

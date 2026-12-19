@@ -36,7 +36,11 @@ describe("curfew does not complete optional work", () => {
       plan,
       durationMs: 8_000,
       inventory: { stone_pickaxe: 1, coal: 1 },
-      extra: { mined: [{ name: "coal_ore", position: { x: -953, y: 58, z: 946 } }], collected: { coal: 1 }, quotaProgress: "1/2" },
+      extra: {
+        mined: [{ name: "coal_ore", position: { x: -953, y: 58, z: 946 } }],
+        collected: { coal: 1 },
+        quotaProgress: "1/2",
+      },
     });
     expect(stopped.success).toBe(false);
     expect(stopped.code).toBe("CURFEW_STOP");

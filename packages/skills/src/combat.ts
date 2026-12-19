@@ -1,4 +1,11 @@
-import { fail, ok, HOSTILE_MOB_NAMES, classifyEntityPresence, entityGoneMessage, type ActionResult } from "@civ/shared";
+import {
+  fail,
+  ok,
+  HOSTILE_MOB_NAMES,
+  classifyEntityPresence,
+  entityGoneMessage,
+  type ActionResult,
+} from "@civ/shared";
 import type { SkillContext } from "./context.js";
 import { flee, moveTo } from "./movement.js";
 import { pickupDroppedItem } from "./inventory-service.js";
@@ -29,7 +36,17 @@ const FORBIDDEN = new Set([
   "allay",
 ]);
 
-const ANIMALS = new Set(["cow", "pig", "chicken", "sheep", "horse", "donkey", "llama", "goat", "rabbit"]);
+const ANIMALS = new Set([
+  "cow",
+  "pig",
+  "chicken",
+  "sheep",
+  "horse",
+  "donkey",
+  "llama",
+  "goat",
+  "rabbit",
+]);
 
 export function entityKey(name: string | undefined): string {
   return (name ?? "").toLowerCase().replace(/^minecraft:/, "");
@@ -39,7 +56,8 @@ export function isAttackAllowed(name: string | undefined, kind: "hostile" | "ani
   const key = entityKey(name);
   if (!key) return false;
   if (FORBIDDEN.has(key)) return false;
-  if (["atlas", "maya", "theo", "ava", "kai", "mechprobe", "mechprobeb"].includes(key)) return false;
+  if (["atlas", "maya", "theo", "ava", "kai", "mechprobe", "mechprobeb"].includes(key))
+    return false;
   if (kind === "hostile") return HOSTILE_MOB_NAMES.has(key) && key !== "creeper";
   return ANIMALS.has(key);
 }
@@ -94,7 +112,12 @@ export async function attackHostile(
     return fail("ENTITY_NOT_FOUND", `No ${allowed.join("/")} nearby`, Date.now() - started, true);
   }
   if (entityKey(target.name) === "creeper") {
-    return fail("INVALID_ARGUMENT", "Creeper is flee-only unless a later intent permits combat", Date.now() - started, false);
+    return fail(
+      "INVALID_ARGUMENT",
+      "Creeper is flee-only unless a later intent permits combat",
+      Date.now() - started,
+      false,
+    );
   }
   const healthBefore = ctx.bot.health ?? 20;
   const weapon = await equipWeapon(ctx);
@@ -112,26 +135,48 @@ export async function attackHostile(
     if (presence !== "PRESENT") {
       if (presence === "TARGET_DEAD") break;
       ctx.body.clearTrackedEntity(presence);
-      return fail(presence, entityGoneMessage(presence, target.name), Date.now() - started, true, { hits, weapon });
+      return fail(presence, entityGoneMessage(presence, target.name), Date.now() - started, true, {
+        hits,
+        weapon,
+      });
     }
     if (!live) {
       ctx.body.clearTrackedEntity("ENTITY_REMOVED");
-      return fail("ENTITY_REMOVED", entityGoneMessage("ENTITY_REMOVED", target.name), Date.now() - started, true, { hits, weapon });
+      return fail(
+        "ENTITY_REMOVED",
+        entityGoneMessage("ENTITY_REMOVED", target.name),
+        Date.now() - started,
+        true,
+        { hits, weapon },
+      );
     }
     const pos = live.position;
     if (!pos) {
       ctx.body.clearTrackedEntity("ENTITY_REMOVED");
-      return fail("ENTITY_REMOVED", entityGoneMessage("ENTITY_REMOVED", target.name), Date.now() - started, true);
+      return fail(
+        "ENTITY_REMOVED",
+        entityGoneMessage("ENTITY_REMOVED", target.name),
+        Date.now() - started,
+        true,
+      );
     }
     const here = ctx.bot.entity?.position;
     const dist = here ? here.distanceTo(pos) : 99;
     if (dist > meleeRange) {
       const moved = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, meleeRange);
-      const afterMove = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target);
+      const afterMove = classifyEntityPresence(
+        ctx.bot.entities,
+        ctx.bot.entities[target.id] ?? target,
+      );
       if (afterMove !== "PRESENT") {
         if (afterMove === "TARGET_DEAD") break;
         ctx.body.clearTrackedEntity(afterMove);
-        return fail(afterMove, entityGoneMessage(afterMove, target.name), Date.now() - started, true);
+        return fail(
+          afterMove,
+          entityGoneMessage(afterMove, target.name),
+          Date.now() - started,
+          true,
+        );
       }
       if (!moved.success && dist > 6) {
         ctx.body.clearTrackedEntity();
@@ -150,7 +195,12 @@ export async function attackHostile(
         return fail(gone, entityGoneMessage(gone, target.name), Date.now() - started, true);
       }
       ctx.body.clearTrackedEntity();
-      return fail("ATTACK_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+      return fail(
+        "ATTACK_FAILED",
+        error instanceof Error ? error.message : String(error),
+        Date.now() - started,
+        true,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 450));
   }
@@ -160,10 +210,16 @@ export async function attackHostile(
   const killed = endPresence !== "PRESENT";
   if (!killed) {
     ctx.body.clearTrackedEntity("ENTITY_ESCAPED");
-    return fail("ENTITY_ESCAPED", `${target.name ?? "hostile"} still present after combat`, Date.now() - started, true, {
-      hits,
-      weapon,
-    });
+    return fail(
+      "ENTITY_ESCAPED",
+      `${target.name ?? "hostile"} still present after combat`,
+      Date.now() - started,
+      true,
+      {
+        hits,
+        weapon,
+      },
+    );
   }
   ctx.body.clearTrackedEntity(endPresence === "TARGET_DEAD" ? "TARGET_DEAD" : "ENTITY_REMOVED");
   if (options.collect !== false) {
@@ -182,7 +238,9 @@ export async function attackHostile(
   );
 }
 
-export async function fleeCreeper(ctx: SkillContext): Promise<ActionResult<{ distanceBefore: number; distanceAfter: number }>> {
+export async function fleeCreeper(
+  ctx: SkillContext,
+): Promise<ActionResult<{ distanceBefore: number; distanceAfter: number }>> {
   const started = Date.now();
   const origin = ctx.bot.entity?.position;
   if (!origin) return fail("NOT_CONNECTED", "Not spawned", Date.now() - started);
@@ -191,10 +249,16 @@ export async function fleeCreeper(ctx: SkillContext): Promise<ActionResult<{ dis
     return fail("ENTITY_NOT_FOUND", "No creeper nearby", Date.now() - started, true);
   }
   const before = origin.distanceTo(creeper.position);
-  const fled = await flee(ctx, { x: creeper.position.x, y: creeper.position.y, z: creeper.position.z }, 14);
+  const fled = await flee(
+    ctx,
+    { x: creeper.position.x, y: creeper.position.y, z: creeper.position.z },
+    14,
+  );
   let afterPos = ctx.bot.entity?.position ?? origin;
   let live = ctx.bot.entities[creeper.id];
-  let after = live?.position ? afterPos.distanceTo(live.position) : afterPos.distanceTo(creeper.position);
+  let after = live?.position
+    ? afterPos.distanceTo(live.position)
+    : afterPos.distanceTo(creeper.position);
   let moved = Math.hypot(afterPos.x - origin.x, afterPos.z - origin.z);
   if (!fled.success || moved < 2 || after <= before) {
     const dx = origin.x - creeper.position.x;
@@ -211,11 +275,18 @@ export async function fleeCreeper(ctx: SkillContext): Promise<ActionResult<{ dis
     ctx.bot.clearControlStates();
     afterPos = ctx.bot.entity?.position ?? origin;
     live = ctx.bot.entities[creeper.id];
-    after = live?.position ? afterPos.distanceTo(live.position) : afterPos.distanceTo(creeper.position);
+    after = live?.position
+      ? afterPos.distanceTo(live.position)
+      : afterPos.distanceTo(creeper.position);
     moved = Math.hypot(afterPos.x - origin.x, afterPos.z - origin.z);
   }
   if (moved < 2 || after <= before) {
-    return fail("FLEE_FAILED", `creeper distance ${before.toFixed(1)} -> ${after.toFixed(1)} moved=${moved.toFixed(1)}`, Date.now() - started, true);
+    return fail(
+      "FLEE_FAILED",
+      `creeper distance ${before.toFixed(1)} -> ${after.toFixed(1)} moved=${moved.toFixed(1)}`,
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ distanceBefore: before, distanceAfter: after }, Date.now() - started);
 }
@@ -226,7 +297,12 @@ export async function huntAnimal(
 ): Promise<ActionResult<{ target: string; collected: number; killed: boolean }>> {
   const started = Date.now();
   if (!isAttackAllowed(type, "animal")) {
-    return fail("INVALID_ARGUMENT", `${type} is not a huntable animal`, Date.now() - started, false);
+    return fail(
+      "INVALID_ARGUMENT",
+      `${type} is not a huntable animal`,
+      Date.now() - started,
+      false,
+    );
   }
   const target = findTarget(ctx, [type], 24);
   if (!target?.position) {
@@ -246,7 +322,11 @@ export async function huntAnimal(
     const here = ctx.bot.entity?.position;
     if (here && here.distanceTo(pos) > 3) {
       await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 2.4);
-      if (classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target) !== "PRESENT") break;
+      if (
+        classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target) !==
+        "PRESENT"
+      )
+        break;
     }
     try {
       await ctx.bot.lookAt(pos.offset(0, 0.6, 0), true);
@@ -255,11 +335,19 @@ export async function huntAnimal(
       const gone = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target);
       if (gone !== "PRESENT") break;
       ctx.body.clearTrackedEntity();
-      return fail("ATTACK_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+      return fail(
+        "ATTACK_FAILED",
+        error instanceof Error ? error.message : String(error),
+        Date.now() - started,
+        true,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
-  const endPresence = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target);
+  const endPresence = classifyEntityPresence(
+    ctx.bot.entities,
+    ctx.bot.entities[target.id] ?? target,
+  );
   const killed = endPresence !== "PRESENT";
   if (!killed) {
     ctx.body.clearTrackedEntity("ENTITY_ESCAPED");
@@ -273,5 +361,8 @@ export async function huntAnimal(
     picked = await pickupDroppedItem(ctx, undefined, 12);
   }
   const afterFood = ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
-  return ok({ target: type, collected: Math.max(0, afterFood - beforeFood), killed: true }, Date.now() - started);
+  return ok(
+    { target: type, collected: Math.max(0, afterFood - beforeFood), killed: true },
+    Date.now() - started,
+  );
 }

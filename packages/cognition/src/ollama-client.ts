@@ -61,7 +61,9 @@ export async function ollamaTags(host: string, timeoutMs = 3000): Promise<string
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`${host.replace(/\/$/, "")}/api/tags`, { signal: controller.signal });
+    const response = await fetch(`${host.replace(/\/$/, "")}/api/tags`, {
+      signal: controller.signal,
+    });
     if (!response.ok) return [];
     const body = (await response.json()) as { models?: Array<{ name?: string }> };
     return (body.models ?? []).map((m) => m.name).filter((name): name is string => Boolean(name));

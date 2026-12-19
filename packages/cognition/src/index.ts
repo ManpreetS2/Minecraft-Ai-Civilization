@@ -17,7 +17,10 @@ export type CreateCognitionOptions = {
   budget?: CloudBudgetGate;
 };
 
-export function createCognition(config: AppConfig, options: CreateCognitionOptions = {}): CognitionProvider {
+export function createCognition(
+  config: AppConfig,
+  options: CreateCognitionOptions = {},
+): CognitionProvider {
   const cog = resolveCognitionConfig(config);
   if (!cog.enabled) {
     return new HeuristicProvider();
@@ -50,7 +53,10 @@ export function createCognition(config: AppConfig, options: CreateCognitionOptio
       return new LocalFallbackCognitionProvider(provider, new HeuristicProvider());
     }
     if (cog.cloud.fallbackProvider === "ollama") {
-      return new LocalFallbackCognitionProvider(provider, createLoopbackOllama(cog.host, cog.routineModel));
+      return new LocalFallbackCognitionProvider(
+        provider,
+        createLoopbackOllama(cog.host, cog.routineModel),
+      );
     }
     return provider;
   }
@@ -105,7 +111,12 @@ export {
   type CommunicationIntent,
   type HighLevelDecision,
 } from "./schema.js";
-export { GOALS as COGNITION_GOALS, GOAL_ALIASES, GOAL_SET, type Goal as CognitionGoal } from "./goals.js";
+export {
+  GOALS as COGNITION_GOALS,
+  GOAL_ALIASES,
+  GOAL_SET,
+  type Goal as CognitionGoal,
+} from "./goals.js";
 
 /**
  * Goals the executor can dispatch on this branch (goal dispatch is keyed by exactly these). The wider reference goal
@@ -133,8 +144,17 @@ export function normalizeGoal(raw: unknown): Goal | undefined {
   const goal = normalizeCognitionGoal(raw);
   return goal && EXECUTOR_GOAL_SET.has(goal) ? (goal as Goal) : undefined;
 }
-export { resolveCognitionConfig, type CognitionConfig, type CloudCognitionConfig } from "./config.js";
-export { ModelRouter, isRareReflection, type CognitionMode, type DeliberationTrigger } from "./router.js";
+export {
+  resolveCognitionConfig,
+  type CognitionConfig,
+  type CloudCognitionConfig,
+} from "./config.js";
+export {
+  ModelRouter,
+  isRareReflection,
+  type CognitionMode,
+  type DeliberationTrigger,
+} from "./router.js";
 export { detectEmergencyReflex, type ReflexDecision, type WorldView } from "./reflex.js";
 export {
   CognitionContextBuilder,
@@ -144,7 +164,13 @@ export {
 } from "./context-builder.js";
 export { trimCognitionContext, estimateTokens } from "./trim.js";
 export { buildDeliberationMessages, promptContainsPersonalityInjection } from "./prompt.js";
-export { CognitionService, assumptionsFrom, type DecideRequest, type DecideResult, type Deliberator } from "./service.js";
+export {
+  CognitionService,
+  assumptionsFrom,
+  type DecideRequest,
+  type DecideResult,
+  type Deliberator,
+} from "./service.js";
 export { InferenceQueue } from "./queue.js";
 export { isDecisionStale, type DecisionAssumptions } from "./stale.js";
 export { shouldDeliberate, createCooldownState, markDeliberated } from "./cooldown.js";
@@ -154,6 +180,14 @@ export { heuristicDeliberation } from "./heuristic-deliberation.js";
 export { DecisionLogBuffer, type DecisionLog } from "./observability.js";
 export { classifyFailure, isSystemFailure, type FailureSignal } from "./classify.js";
 export { ExperienceLedger, type AttemptInput } from "./experience-ledger.js";
-export { validateLessonProposal, validateDecisionEvaluation, type LessonProposal } from "./lesson-schema.js";
-export { adaptMinecraftKnowledge, decisionContradictsMechanics, type GameKnowledgeProvider } from "./game-knowledge.js";
+export {
+  validateLessonProposal,
+  validateDecisionEvaluation,
+  type LessonProposal,
+} from "./lesson-schema.js";
+export {
+  adaptMinecraftKnowledge,
+  decisionContradictsMechanics,
+  type GameKnowledgeProvider,
+} from "./game-knowledge.js";
 export { renderLearningJournal, writeLearningJournal } from "./journal.js";

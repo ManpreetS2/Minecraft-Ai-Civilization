@@ -17,7 +17,9 @@
         --social: #8fb7d4;
         --line: #2c3426;
       }
-      * { box-sizing: border-box; }
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
         font-family: "Segoe UI", system-ui, sans-serif;
@@ -32,8 +34,15 @@
         gap: 16px;
         align-items: baseline;
       }
-      h1 { font-size: 18px; margin: 0; font-weight: 650; }
-      .sub { color: var(--muted); font-size: 13px; }
+      h1 {
+        font-size: 18px;
+        margin: 0;
+        font-weight: 650;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 13px;
+      }
       main {
         display: grid;
         grid-template-columns: 1.4fr 1fr;
@@ -47,14 +56,42 @@
         padding: 12px;
         min-height: 180px;
       }
-      h2 { margin: 0 0 8px; font-size: 13px; color: var(--accent); letter-spacing: 0.04em; text-transform: uppercase; }
-      table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
-      .ok { color: var(--ok); }
-      .bad { color: var(--bad); }
-      .log { font-size: 13px; max-height: 360px; overflow: auto; }
-      .log article { padding: 8px 0; border-bottom: 1px dashed var(--line); }
-      .needs span, .pill {
+      h2 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        color: var(--accent);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 4px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      .ok {
+        color: var(--ok);
+      }
+      .bad {
+        color: var(--bad);
+      }
+      .log {
+        font-size: 13px;
+        max-height: 360px;
+        overflow: auto;
+      }
+      .log article {
+        padding: 8px 0;
+        border-bottom: 1px dashed var(--line);
+      }
+      .needs span,
+      .pill {
         display: inline-block;
         margin: 2px 4px 2px 0;
         padding: 2px 8px;
@@ -62,17 +99,60 @@
         background: #2a3322;
         font-size: 12px;
       }
-      .kind-success { border-left: 3px solid var(--ok); padding-left: 8px; }
-      .kind-failure { border-left: 3px solid var(--bad); padding-left: 8px; }
-      .kind-warning { border-left: 3px solid var(--warn); padding-left: 8px; }
-      .kind-social { border-left: 3px solid var(--social); padding-left: 8px; }
-      .kind-info { border-left: 3px solid #4a5640; padding-left: 8px; }
-      details { margin-top: 4px; color: var(--muted); font-size: 12px; }
-      details pre { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; margin: 4px 0 0; }
-      .rel { margin: 10px 0; padding: 8px; background: #181d14; border-radius: 8px; }
-      .rel strong { display: block; margin-bottom: 4px; }
-      .meters span { display: inline-block; min-width: 110px; margin: 2px 12px 2px 0; font-size: 12px; color: var(--muted); }
-      .perf { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+      .kind-success {
+        border-left: 3px solid var(--ok);
+        padding-left: 8px;
+      }
+      .kind-failure {
+        border-left: 3px solid var(--bad);
+        padding-left: 8px;
+      }
+      .kind-warning {
+        border-left: 3px solid var(--warn);
+        padding-left: 8px;
+      }
+      .kind-social {
+        border-left: 3px solid var(--social);
+        padding-left: 8px;
+      }
+      .kind-info {
+        border-left: 3px solid #4a5640;
+        padding-left: 8px;
+      }
+      details {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      details pre {
+        white-space: pre-wrap;
+        font-family: ui-monospace, Consolas, monospace;
+        margin: 4px 0 0;
+      }
+      .rel {
+        margin: 10px 0;
+        padding: 8px;
+        background: #181d14;
+        border-radius: 8px;
+      }
+      .rel strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .meters span {
+        display: inline-block;
+        min-width: 110px;
+        margin: 2px 12px 2px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .perf {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
     </style>
   </head>
   <body>
@@ -89,7 +169,12 @@
         <table>
           <thead>
             <tr>
-              <th>Name</th><th>Body</th><th>HP/Food</th><th>Goal</th><th>Task</th><th>Why</th>
+              <th>Name</th>
+              <th>Body</th>
+              <th>HP/Food</th>
+              <th>Goal</th>
+              <th>Task</th>
+              <th>Why</th>
             </tr>
           </thead>
           <tbody id="citizens"></tbody>
@@ -98,9 +183,9 @@
       <section>
         <h2>Settlement</h2>
         <div id="settlement"></div>
-        <h2 style="margin-top:16px">Performance</h2>
+        <h2 style="margin-top: 16px">Performance</h2>
         <div class="perf" id="perf"></div>
-        <h2 style="margin-top:16px">LLM</h2>
+        <h2 style="margin-top: 16px">LLM</h2>
         <div class="log" id="llm"></div>
       </section>
       <section>
@@ -150,23 +235,35 @@
           <div>Events / min ${p.eventsLastMinute ?? 0}</div>
           <div>Reconnect attempts ${p.reconnectAttempts ?? 0}</div>
         `;
-        const presented = (snap.presentedEvents && snap.presentedEvents.length)
-          ? snap.presentedEvents
-          : (snap.events || []).map((e) => fallbackPresent(e, snap));
-        $("events").innerHTML = presented
-          .slice()
-          .reverse()
-          .filter((e) => !NOISY.has((e.technical && e.technical.type) || e.type))
-          .map((e) => eventCard(e))
-          .join("") || "<div class='sub'>No events yet</div>";
-        $("llm").innerHTML = (snap.llmCalls || [])
-          .map((c) => `<div>${c.ok ? "ok" : "fail"} ${c.latency_ms}ms ${escapeHtml(c.goal || "")} ${escapeHtml(c.reason || c.error || "")}</div>`)
-          .join("") || "<div class='sub'>No LLM calls yet (disabled or unavailable)</div>";
+        const presented =
+          snap.presentedEvents && snap.presentedEvents.length
+            ? snap.presentedEvents
+            : (snap.events || []).map((e) => fallbackPresent(e, snap));
+        $("events").innerHTML =
+          presented
+            .slice()
+            .reverse()
+            .filter((e) => !NOISY.has((e.technical && e.technical.type) || e.type))
+            .map((e) => eventCard(e))
+            .join("") || "<div class='sub'>No events yet</div>";
+        $("llm").innerHTML =
+          (snap.llmCalls || [])
+            .map(
+              (c) =>
+                `<div>${c.ok ? "ok" : "fail"} ${c.latency_ms}ms ${escapeHtml(c.goal || "")} ${escapeHtml(c.reason || c.error || "")}</div>`,
+            )
+            .join("") || "<div class='sub'>No LLM calls yet (disabled or unavailable)</div>";
         const names = Object.fromEntries((snap.citizens || []).map((c) => [c.id, c.name]));
-        const mem = (snap.memories || []).map((m) => `<div class="sub">${escapeHtml(names[m.citizenId] || m.citizenId)}: ${escapeHtml(m.content)}</div>`).join("");
+        const mem = (snap.memories || [])
+          .map(
+            (m) =>
+              `<div class="sub">${escapeHtml(names[m.citizenId] || m.citizenId)}: ${escapeHtml(m.content)}</div>`,
+          )
+          .join("");
         const rel = (snap.relationships || [])
           .filter((r) => r.trust || r.affection || r.respect || r.resentment || r.familiarity)
-          .map((r) => `
+          .map(
+            (r) => `
             <div class="rel">
               <strong>${escapeHtml(names[r.citizenId] || r.citizenId)} → ${escapeHtml(names[r.otherId] || r.otherId)}</strong>
               <div class="meters">
@@ -176,7 +273,8 @@
                 <span>Resentment ${pct(r.resentment)}</span>
                 <span>Familiarity ${pct(r.familiarity)}</span>
               </div>
-            </div>`)
+            </div>`,
+          )
           .join("");
         $("social").innerHTML = mem + rel || "<div class='sub'>None yet</div>";
       }
@@ -214,16 +312,22 @@
         };
         return labels[task] || String(task).replaceAll("_", " ");
       }
-      function pct(n) { return typeof n === "number" ? `${Math.round(n * 100)}%` : "0%"; }
-      function fmt(n) { return typeof n === "number" ? n.toFixed(0) : "—"; }
-      function pos(p) { return p ? `${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)}` : ""; }
+      function pct(n) {
+        return typeof n === "number" ? `${Math.round(n * 100)}%` : "0%";
+      }
+      function fmt(n) {
+        return typeof n === "number" ? n.toFixed(0) : "—";
+      }
+      function pos(p) {
+        return p ? `${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)}` : "";
+      }
       function localTime(s) {
         const d = new Date(s);
         if (Number.isNaN(d.getTime())) return s || "";
         return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
       }
       function escapeHtml(s) {
-        return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+        return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
       }
       async function poll() {
         try {

@@ -83,7 +83,8 @@ function wait(ms: number): Promise<void> {
 }
 
 function blockName(ctx: SkillContext, pos: Vec3): string | undefined {
-  return ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name;
+  return ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))
+    ?.name;
 }
 
 function inventoryBag(ctx: SkillContext): Record<string, number> {
@@ -116,7 +117,11 @@ export function createBuildSession(args: {
     (args.blueprintId ? getBlueprint(args.blueprintId) : undefined) ??
     defaultBlueprintFor(args.structureType ?? "BASIC_SHELTER") ??
     getBlueprint(BASIC_SHELTER_ID)!;
-  const extras = args.extras ?? (blueprint.structureType === "SMALL_HOUSE" ? ["chest", "lighting", "crafting_table"] : ["chest", "lighting"]);
+  const extras =
+    args.extras ??
+    (blueprint.structureType === "SMALL_HOUSE"
+      ? ["chest", "lighting", "crafting_table"]
+      : ["chest", "lighting"]);
   const materials = args.materials ?? resolveMaterials(blueprint, {});
   const expanded = expandBlueprint(blueprint, materials, args.facing ?? "south", extras);
   return {
@@ -137,7 +142,8 @@ export function createBuildSession(args: {
 }
 
 export function expandedFromSession(session: BuildSession): ExpandedBlueprint {
-  const blueprint = getBlueprint(session.blueprintId) ?? defaultBlueprintFor(session.structureType)!;
+  const blueprint =
+    getBlueprint(session.blueprintId) ?? defaultBlueprintFor(session.structureType)!;
   return expandBlueprint(blueprint, session.materials, session.facing, session.extras);
 }
 
@@ -147,11 +153,19 @@ export function revalidateSession(ctx: SkillContext, session: BuildSession): Bui
   let placed = 0;
   let firstIncomplete: BuildStage | undefined;
   for (const stage of expanded.blueprint.stages) {
-    if (stage === "SITE_SELECTION" || stage === "SITE_CLEARING" || stage === "FINAL_VALIDATION") continue;
+    if (stage === "SITE_SELECTION" || stage === "SITE_CLEARING" || stage === "FINAL_VALIDATION")
+      continue;
     const blocks = blocksForStage(expanded, stage);
     if (blocks.length === 0) continue;
     const incomplete = blocks.some((block) => {
-      const pos = worldPosition(session.origin!, block.dx, block.dy, block.dz, expanded.blueprint.footprint, session.facing);
+      const pos = worldPosition(
+        session.origin!,
+        block.dx,
+        block.dy,
+        block.dz,
+        expanded.blueprint.footprint,
+        session.facing,
+      );
       const actual = blockName(ctx, pos);
       const okBlock = blockMatchesPlan(block, actual, session.materials);
       if (okBlock || (block.skipIfSolid && actual && !isReplaceableName(actual))) {
@@ -166,7 +180,10 @@ export function revalidateSession(ctx: SkillContext, session: BuildSession): Bui
   session.placed = placed;
   session.total = expanded.blocks.filter((block) => !block.skipIfSolid).length;
   if (firstIncomplete) {
-    if (session.stage === "FINAL_VALIDATION" || stageOrder(session.stage) > stageOrder(firstIncomplete)) {
+    if (
+      session.stage === "FINAL_VALIDATION" ||
+      stageOrder(session.stage) > stageOrder(firstIncomplete)
+    ) {
       session.stage = firstIncomplete;
     }
     session.status = "IN_PROGRESS";
@@ -176,7 +193,18 @@ export function revalidateSession(ctx: SkillContext, session: BuildSession): Bui
 
 function stageOrder(stage: BuildStage | string): number {
   const migrated = migrateLegacyStage(String(stage));
-  return ["SITE_SELECTION", "SITE_CLEARING", "FOUNDATION", "FLOOR", "WALLS", "DOOR_ACCESS", "ROOF", "INTERIOR", "WORKSTATIONS", "FINAL_VALIDATION"].indexOf(migrated);
+  return [
+    "SITE_SELECTION",
+    "SITE_CLEARING",
+    "FOUNDATION",
+    "FLOOR",
+    "WALLS",
+    "DOOR_ACCESS",
+    "ROOF",
+    "INTERIOR",
+    "WORKSTATIONS",
+    "FINAL_VALIDATION",
+  ].indexOf(migrated);
 }
 
 export function selectBlueprintSite(
@@ -187,10 +215,14 @@ export function selectBlueprintSite(
 ): ActionResult<{ origin: Vec3; score: number }> {
   const started = Date.now();
   const from = ctx.body.position();
-  if (!from) return fail("NOT_CONNECTED", "No body position for site selection", Date.now() - started, true);
-  const blueprint = getBlueprint(session.blueprintId) ?? defaultBlueprintFor(session.structureType)!;
+  if (!from)
+    return fail("NOT_CONNECTED", "No body position for site selection", Date.now() - started, true);
+  const blueprint =
+    getBlueprint(session.blueprintId) ?? defaultBlueprintFor(session.structureType)!;
   const getBlock = (pos: Vec3) => blockName(ctx, pos);
-  const candidates: Vec3[] = [{ x: Math.floor(from.x) + 2, y: Math.floor(from.y), z: Math.floor(from.z) + 2 }];
+  const candidates: Vec3[] = [
+    { x: Math.floor(from.x) + 2, y: Math.floor(from.y), z: Math.floor(from.z) + 2 },
+  ];
   for (let ring = 4; ring <= radius; ring += 4) {
     for (let i = 0; i < 8; i += 1) {
       const angle = (i / 8) * Math.PI * 2;
@@ -202,14 +234,29 @@ export function selectBlueprintSite(
     }
   }
   const scored = candidates
-    .map((origin) => ({ origin, check: evaluateBlueprintSite({ blueprint, origin, facing: session.facing, getBlock, knownStructures: known }) }))
+    .map((origin) => ({
+      origin,
+      check: evaluateBlueprintSite({
+        blueprint,
+        origin,
+        facing: session.facing,
+        getBlock,
+        knownStructures: known,
+      }),
+    }))
     .filter((entry) => entry.check.ok)
     .sort((a, b) => b.check.score - a.check.score);
   const best = scored[0];
   if (!best) {
-    return fail("SITE_UNSUITABLE", "No suitable footprint nearby; choose another site instead of terraforming", Date.now() - started, true, {
-      radius,
-    });
+    return fail(
+      "SITE_UNSUITABLE",
+      "No suitable footprint nearby; choose another site instead of terraforming",
+      Date.now() - started,
+      true,
+      {
+        radius,
+      },
+    );
   }
   return ok({ origin: best.origin, score: best.check.score }, Date.now() - started);
 }
@@ -236,18 +283,25 @@ export function scanRecognizedStructures(
   const found: KnownStructureRecord[] = known.map((entry) => {
     const distance = from
       ? Math.hypot(entry.origin.x - from.x, entry.origin.y - from.y, entry.origin.z - from.z)
-      : entry.distance ?? 0;
+      : (entry.distance ?? 0);
     return { ...entry, distance };
   });
   const bot = ctx.bot;
   const ids = ["oak_door", "spruce_door", "birch_door"]
     .map((name) => bot.registry.blocksByName[name]?.id)
     .filter((id): id is number => typeof id === "number");
-  if (ids.length === 0 || !from) return found.filter((entry) => (entry.distance ?? 99) <= maxDistance);
+  if (ids.length === 0 || !from)
+    return found.filter((entry) => (entry.distance ?? 99) <= maxDistance);
   const doors = bot.findBlocks({ matching: ids, maxDistance, count: 12 });
   for (const pos of doors) {
     const origin = { x: pos.x - 1, y: pos.y - 1, z: pos.z };
-    if (found.some((entry) => Math.abs(entry.origin.x - origin.x) < 3 && Math.abs(entry.origin.z - origin.z) < 3)) continue;
+    if (
+      found.some(
+        (entry) =>
+          Math.abs(entry.origin.x - origin.x) < 3 && Math.abs(entry.origin.z - origin.z) < 3,
+      )
+    )
+      continue;
     const interior = blockName(ctx, { x: pos.x, y: pos.y, z: pos.z + 1 });
     const roof = blockName(ctx, { x: pos.x, y: pos.y + 2, z: pos.z + 1 });
     const usable = isReplaceableName(interior) && roof && !isReplaceableName(roof);
@@ -273,7 +327,9 @@ async function collectNearbyDrops(ctx: SkillContext): Promise<void> {
 
 async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
   const started = Date.now();
-  const block = ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+  const block = ctx.bot.blockAt(
+    new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+  );
   if (!block || block.name === "air" || block.name === "cave_air") return ok({ skipped: true }, 0);
   // Never dig house furniture / doors / beds — discovering them is not permission to clear.
   if (isProtectedFurnitureName(block.name)) {
@@ -285,10 +341,20 @@ async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
     );
   }
   if (!CLEARABLE.has(block.name) && !block.name.endsWith("_leaves")) {
-    return fail("SITE_UNSUITABLE", `Will not terraform ${block.name} at site`, Date.now() - started, true);
+    return fail(
+      "SITE_UNSUITABLE",
+      `Will not terraform ${block.name} at site`,
+      Date.now() - started,
+      true,
+    );
   }
   if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(pos)) {
-    return fail("ACCESS_DENIED", "Site clearing target is not authorized", Date.now() - started, false);
+    return fail(
+      "ACCESS_DENIED",
+      "Site clearing target is not authorized",
+      Date.now() - started,
+      false,
+    );
   }
   const tool = await equipForBlock(ctx, block.name);
   if (!tool.success && tool.code === "MISSING_TOOL") return tool;
@@ -297,20 +363,40 @@ async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
     // still try from here
   }
   await lookAtPosition(ctx, pos);
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Site clearing cancelled before digging", Date.now() - started, false);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Site clearing cancelled before digging", Date.now() - started, false);
   if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(pos)) {
-    return fail("ACCESS_DENIED", "Site clearing access changed before digging", Date.now() - started, false);
+    return fail(
+      "ACCESS_DENIED",
+      "Site clearing access changed before digging",
+      Date.now() - started,
+      false,
+    );
   }
-  const current = ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+  const current = ctx.bot.blockAt(
+    new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+  );
   if (!current || current.name !== block.name) {
-    return fail("SITE_UNSUITABLE", "Site clearing target changed before digging", Date.now() - started, true);
+    return fail(
+      "SITE_UNSUITABLE",
+      "Site clearing target changed before digging",
+      Date.now() - started,
+      true,
+    );
   }
   try {
     if ((await digUnlessAborted(ctx, current)) === "aborted") {
-      return fail("CANCELLED", "Site clearing cancelled during dig", Date.now() - started, false, { workComplete: false });
+      return fail("CANCELLED", "Site clearing cancelled during dig", Date.now() - started, false, {
+        workComplete: false,
+      });
     }
   } catch (error) {
-    return fail("DIG_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "DIG_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   await wait(250);
   await collectNearbyDrops(ctx);
@@ -325,7 +411,11 @@ async function clearSite(ctx: SkillContext, session: BuildSession): Promise<Acti
   for (let dx = 0; dx < size.width; dx += 1) {
     for (let dz = 0; dz < size.depth; dz += 1) {
       for (let dy = 0; dy <= blueprint.footprint.wallHeight + 1; dy += 1) {
-        const pos = { x: session.origin.x + dx, y: session.origin.y + dy, z: session.origin.z + dz };
+        const pos = {
+          x: session.origin.x + dx,
+          y: session.origin.y + dy,
+          z: session.origin.z + dz,
+        };
         const name = blockName(ctx, pos);
         if (!name || name === "air" || name === "cave_air") continue;
         if (isProtectedFurnitureName(name)) {
@@ -340,7 +430,12 @@ async function clearSite(ctx: SkillContext, session: BuildSession): Promise<Acti
           const cleared = await clearCell(ctx, pos);
           if (!cleared.success) return cleared;
         } else if (!isReplaceableName(name)) {
-          return fail("SITE_UNSUITABLE", `Site blocked by ${name}; choose another site`, Date.now() - started, true);
+          return fail(
+            "SITE_UNSUITABLE",
+            `Site blocked by ${name}; choose another site`,
+            Date.now() - started,
+            true,
+          );
         }
       }
     }
@@ -349,13 +444,23 @@ async function clearSite(ctx: SkillContext, session: BuildSession): Promise<Acti
   return ok({ cleared: true }, Date.now() - started);
 }
 
-function nextUnplacedBlock(ctx: SkillContext, session: BuildSession): { block: PlannedBlock; position: Vec3; item: string } | undefined {
+function nextUnplacedBlock(
+  ctx: SkillContext,
+  session: BuildSession,
+): { block: PlannedBlock; position: Vec3; item: string } | undefined {
   if (!session.origin) return undefined;
   const expanded = expandedFromSession(session);
   const stageBlocks = blocksForStage(expanded, session.stage);
   for (const block of stageBlocks) {
     if (block.impliedBySibling) continue;
-    const position = worldPosition(session.origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, session.facing);
+    const position = worldPosition(
+      session.origin,
+      block.dx,
+      block.dy,
+      block.dz,
+      expanded.blueprint.footprint,
+      session.facing,
+    );
     const actual = blockName(ctx, position);
     if (blockMatchesPlan(block, actual, session.materials)) continue;
     if (block.skipIfSolid && actual && !isReplaceableName(actual)) continue;
@@ -367,13 +472,23 @@ function nextUnplacedBlock(ctx: SkillContext, session: BuildSession): { block: P
 export async function advanceBlueprintBuild(
   ctx: SkillContext,
   session: BuildSession,
-  opts?: { maxPlacements?: number; known?: KnownStructureRecord[]; liveValidate?: boolean; forceNew?: boolean },
+  opts?: {
+    maxPlacements?: number;
+    known?: KnownStructureRecord[];
+    liveValidate?: boolean;
+    forceNew?: boolean;
+  },
 ): Promise<ActionResult<BuildAdvance>> {
   const started = Date.now();
   session.stage = migrateLegacyStage(session.stage);
   const blueprint = getBlueprint(session.blueprintId) ?? defaultBlueprintFor(session.structureType);
   if (!blueprint?.implemented) {
-    return fail("INVALID_ARGUMENT", `${session.structureType} has no live blueprint yet`, Date.now() - started, false);
+    return fail(
+      "INVALID_ARGUMENT",
+      `${session.structureType} has no live blueprint yet`,
+      Date.now() - started,
+      false,
+    );
   }
   const from = ctx.body.position();
   const known = opts?.known ?? scanRecognizedStructures(ctx, [], 24);
@@ -383,7 +498,10 @@ export async function advanceBlueprintBuild(
       session.status = "COMPLETE";
       session.origin = decision.structure.origin;
       session.stage = "FINAL_VALIDATION";
-      return ok({ session, stage: session.stage, placedThisCall: 0, reused: decision.structure }, Date.now() - started);
+      return ok(
+        { session, stage: session.stage, placedThisCall: 0, reused: decision.structure },
+        Date.now() - started,
+      );
     }
   }
 
@@ -394,7 +512,13 @@ export async function advanceBlueprintBuild(
 
   while (session.status === "IN_PROGRESS") {
     if (ctx.signal?.aborted) {
-      return fail("INTERRUPTED", "Build interrupted; progress is persisted", Date.now() - started, true, { session });
+      return fail(
+        "INTERRUPTED",
+        "Build interrupted; progress is persisted",
+        Date.now() - started,
+        true,
+        { session },
+      );
     }
     if (session.stage === "SITE_SELECTION") {
       const site = await Promise.resolve(selectBlueprintSite(ctx, session, known));
@@ -411,7 +535,13 @@ export async function advanceBlueprintBuild(
       const cleared = await clearSite(ctx, session);
       if (!cleared.success && cleared.code === "CANCELLED") {
         // a cancel is not an unsuitable site: leave the session IN_PROGRESS at SITE_CLEARING so the build resumes
-        return fail("INTERRUPTED", "Build interrupted; progress is persisted", Date.now() - started, true, { session });
+        return fail(
+          "INTERRUPTED",
+          "Build interrupted; progress is persisted",
+          Date.now() - started,
+          true,
+          { session },
+        );
       }
       if (!cleared.success) {
         session.status = "BLOCKED";
@@ -427,10 +557,16 @@ export async function advanceBlueprintBuild(
       if (!report.ok) {
         session.status = "BLOCKED";
         const code = (report.failures[0] ?? "STRUCTURE_INCOMPLETE") as ErrorCode;
-        return fail(code, `Structure validation failed: ${report.failures.join(",")}`, Date.now() - started, true, {
-          session,
-          failures: report.failures,
-        });
+        return fail(
+          code,
+          `Structure validation failed: ${report.failures.join(",")}`,
+          Date.now() - started,
+          true,
+          {
+            session,
+            failures: report.failures,
+          },
+        );
       }
       session.status = "COMPLETE";
       return ok({ session, stage: session.stage, placedThisCall }, Date.now() - started);
@@ -445,8 +581,21 @@ export async function advanceBlueprintBuild(
     if (placedThisCall >= maxPlacements) {
       return ok({ session, stage: session.stage, placedThisCall }, Date.now() - started);
     }
-    if (!ctx.bot.inventory.items().some((item) => item.name === next.item || (next.item.endsWith("_door") && item.name.endsWith("_door")))) {
-      return fail("ITEM_NOT_FOUND", `Need ${next.item} to continue ${session.stage}`, Date.now() - started, true, { item: next.item, session });
+    if (
+      !ctx.bot.inventory
+        .items()
+        .some(
+          (item) =>
+            item.name === next.item || (next.item.endsWith("_door") && item.name.endsWith("_door")),
+        )
+    ) {
+      return fail(
+        "ITEM_NOT_FOUND",
+        `Need ${next.item} to continue ${session.stage}`,
+        Date.now() - started,
+        true,
+        { item: next.item, session },
+      );
     }
     const placed = await placeBlock(ctx, next.item, next.position, {
       ...purposeFor(next.block),
@@ -455,11 +604,17 @@ export async function advanceBlueprintBuild(
     });
     if (!placed.success) {
       session.status = "BLOCKED";
-      return fail(placed.code === "PURPOSELESS_PLACEMENT" ? placed.code : "BUILD_BLOCKED", placed.error, Date.now() - started, true, {
-        block: next.item,
-        position: next.position,
-        session,
-      });
+      return fail(
+        placed.code === "PURPOSELESS_PLACEMENT" ? placed.code : "BUILD_BLOCKED",
+        placed.error,
+        Date.now() - started,
+        true,
+        {
+          block: next.item,
+          position: next.position,
+          session,
+        },
+      );
     }
     placedThisCall += 1;
     session.placed += 1;
@@ -482,43 +637,89 @@ export async function validateBuiltStructure(
   ctx: SkillContext,
   session: BuildSession,
   live = true,
-): Promise<{ ok: boolean; failures: StructureValidationCode[]; entered?: boolean; exited?: boolean; usedWorkstation?: boolean }> {
+): Promise<{
+  ok: boolean;
+  failures: StructureValidationCode[];
+  entered?: boolean;
+  exited?: boolean;
+  usedWorkstation?: boolean;
+}> {
   const failures: StructureValidationCode[] = [];
   if (!session.origin) return { ok: false, failures: ["STRUCTURE_INCOMPLETE"] };
   const expanded = expandedFromSession(session);
-  const staticReport = validateExpandedStructure(expanded, session.origin, (pos) => blockName(ctx, pos));
+  const staticReport = validateExpandedStructure(expanded, session.origin, (pos) =>
+    blockName(ctx, pos),
+  );
   failures.push(...staticReport.failures);
   if (!live) return { ok: failures.length === 0, failures: [...new Set(failures)] };
 
   const origin = session.origin;
-  const entrance = worldPosition(origin, expanded.entranceLocal.dx, expanded.entranceLocal.dy, expanded.entranceLocal.dz, expanded.blueprint.footprint, session.facing);
-  const approach = worldPosition(origin, expanded.entranceLocal.dx, 0, expanded.entranceLocal.dz - 1, expanded.blueprint.footprint, session.facing);
-  const standing = expanded.interiorLocal.find((cell) => {
-    const occupied = expanded.workstationLocal.some((work) => work.dx === cell.dx && work.dz === cell.dz && work.dy === 1);
-    return !occupied;
-  }) ?? expanded.interiorLocal[0];
+  const entrance = worldPosition(
+    origin,
+    expanded.entranceLocal.dx,
+    expanded.entranceLocal.dy,
+    expanded.entranceLocal.dz,
+    expanded.blueprint.footprint,
+    session.facing,
+  );
+  const approach = worldPosition(
+    origin,
+    expanded.entranceLocal.dx,
+    0,
+    expanded.entranceLocal.dz - 1,
+    expanded.blueprint.footprint,
+    session.facing,
+  );
+  const standing =
+    expanded.interiorLocal.find((cell) => {
+      const occupied = expanded.workstationLocal.some(
+        (work) => work.dx === cell.dx && work.dz === cell.dz && work.dy === 1,
+      );
+      return !occupied;
+    }) ?? expanded.interiorLocal[0];
   if (!standing) failures.push("INTERIOR_UNREACHABLE");
 
-  const toApproach = await moveTo(ctx, { x: approach.x + 0.5, y: approach.y, z: approach.z + 0.5 }, 1.6);
+  const toApproach = await moveTo(
+    ctx,
+    { x: approach.x + 0.5, y: approach.y, z: approach.z + 0.5 },
+    1.6,
+  );
   if (!toApproach.success) failures.push("ENTRANCE_BLOCKED");
   const door = await openDoor(ctx, entrance);
   if (!door.success) failures.push("ENTRANCE_BLOCKED");
 
   let entered = false;
   if (standing) {
-    const inside = worldPosition(origin, standing.dx, standing.dy, standing.dz, expanded.blueprint.footprint, session.facing);
+    const inside = worldPosition(
+      origin,
+      standing.dx,
+      standing.dy,
+      standing.dz,
+      expanded.blueprint.footprint,
+      session.facing,
+    );
     const movedIn = await moveTo(ctx, { x: inside.x + 0.5, y: inside.y, z: inside.z + 0.5 }, 1.2);
     if (!movedIn.success) failures.push("INTERIOR_UNREACHABLE");
     else entered = true;
     const head = blockName(ctx, { x: inside.x, y: inside.y + 1, z: inside.z });
-    if (head && !isReplaceableName(head) && !head.includes("torch")) failures.push("INTERIOR_UNREACHABLE");
+    if (head && !isReplaceableName(head) && !head.includes("torch"))
+      failures.push("INTERIOR_UNREACHABLE");
   }
 
   let usedWorkstation = false;
   const chest = expanded.workstationLocal.find((entry) => entry.role === "chest");
   if (chest) {
-    const chestPos = worldPosition(origin, chest.dx, chest.dy, chest.dz, expanded.blueprint.footprint, session.facing);
-    const have = ["oak_planks", "spruce_planks", "birch_planks"].find((name) => inventoryCount(ctx, name) > 0);
+    const chestPos = worldPosition(
+      origin,
+      chest.dx,
+      chest.dy,
+      chest.dz,
+      expanded.blueprint.footprint,
+      session.facing,
+    );
+    const have = ["oak_planks", "spruce_planks", "birch_planks"].find(
+      (name) => inventoryCount(ctx, name) > 0,
+    );
     if (!have) failures.push("WORKSTATION_UNREACHABLE");
     else {
       const deposited = await depositItem(ctx, have, 1, chestPos);
@@ -527,7 +728,11 @@ export async function validateBuiltStructure(
     }
   }
 
-  const movedOut = await moveTo(ctx, { x: approach.x + 0.5, y: approach.y, z: approach.z + 0.5 }, 1.6);
+  const movedOut = await moveTo(
+    ctx,
+    { x: approach.x + 0.5, y: approach.y, z: approach.z + 0.5 },
+    1.6,
+  );
   const exited = movedOut.success;
   if (!exited) failures.push("ENTRANCE_BLOCKED");
 
@@ -540,7 +745,10 @@ export async function validateBuiltStructure(
   };
 }
 
-export function knownFromSession(session: BuildSession, quality: KnownStructureRecord["quality"] = "usable"): KnownStructureRecord | undefined {
+export function knownFromSession(
+  session: BuildSession,
+  quality: KnownStructureRecord["quality"] = "usable",
+): KnownStructureRecord | undefined {
   if (!session.origin) return undefined;
   return {
     id: session.instanceId,

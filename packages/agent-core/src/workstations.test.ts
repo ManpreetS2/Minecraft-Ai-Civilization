@@ -58,7 +58,9 @@ describe("settlement storage permission", () => {
     const store = tempStore();
     rememberWorkstation(store, "chest", WORLD_LAB_COMMUNAL_CHEST);
     expect(store.getSettlement().storage).toEqual(WORLD_LAB_COMMUNAL_CHEST);
-    expect(knownChest(chestCtx([WORLD_LAB_COMMUNAL_CHEST]), store)).toEqual(WORLD_LAB_COMMUNAL_CHEST);
+    expect(knownChest(chestCtx([WORLD_LAB_COMMUNAL_CHEST]), store)).toEqual(
+      WORLD_LAB_COMMUNAL_CHEST,
+    );
     store.close();
   });
 

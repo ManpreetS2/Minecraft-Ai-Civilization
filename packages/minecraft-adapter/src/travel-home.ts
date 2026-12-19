@@ -15,7 +15,9 @@ export function estimateTravelMs(
   options: { expectedRecoveries?: number } = {},
 ): number {
   const recoveries = Math.max(0, options.expectedRecoveries ?? 1);
-  return Math.ceil(Math.max(0, distanceBlocks) * WALK_MS_PER_BLOCK + recoveries * STALL_RECOVERY_BUFFER_MS);
+  return Math.ceil(
+    Math.max(0, distanceBlocks) * WALK_MS_PER_BLOCK + recoveries * STALL_RECOVERY_BUFFER_MS,
+  );
 }
 
 export function msUntilBedtime(timeOfDay: number, bedtime = NIGHT_START_TICK): number {
@@ -73,7 +75,9 @@ export function vanillaNightWindowEnded(startedTick: number, nowTick: number): b
   return startedInTravelOrNight && nowDay && !vanillaSleepTimeValid(b);
 }
 
-function returnHomePlan(partial: Omit<ReturnHomePlan, "etaKind" | "routeGuaranteed">): ReturnHomePlan {
+function returnHomePlan(
+  partial: Omit<ReturnHomePlan, "etaKind" | "routeGuaranteed">,
+): ReturnHomePlan {
   return {
     ...partial,
     etaKind: "straight_line_plus_recovery_buffer",
@@ -94,7 +98,9 @@ export function evaluateReturnHome(input: {
     input.position.y - input.home.y,
     input.position.z - input.home.z,
   );
-  const estimateMs = estimateTravelMs(distanceBlocks, { expectedRecoveries: input.expectedRecoveries ?? 1 });
+  const estimateMs = estimateTravelMs(distanceBlocks, {
+    expectedRecoveries: input.expectedRecoveries ?? 1,
+  });
   const remainingMs = msUntilBedtime(input.timeOfDay);
   const safetyMarginMs = input.safetyMarginMs ?? CURFEW_SAFETY_MARGIN_MS;
   if (input.routeImpassable) {

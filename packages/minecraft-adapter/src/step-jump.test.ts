@@ -36,7 +36,16 @@ function fakeBot(
       const cell = cells[key] ?? { name: "air", boundingBox: "empty" };
       return {
         ...cell,
-        position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z), offset: (x: number, y: number, z: number) => ({ x: Math.floor(pos.x) + x, y: Math.floor(pos.y) + y, z: Math.floor(pos.z) + z }) },
+        position: {
+          x: Math.floor(pos.x),
+          y: Math.floor(pos.y),
+          z: Math.floor(pos.z),
+          offset: (x: number, y: number, z: number) => ({
+            x: Math.floor(pos.x) + x,
+            y: Math.floor(pos.y) + y,
+            z: Math.floor(pos.z) + z,
+          }),
+        },
         getProperties: () => ({ open: Boolean(cell.open) }),
       };
     },
@@ -143,43 +152,97 @@ describe("one-block step jump eligibility", () => {
 describe("stall detection", () => {
   it("detects a stall only while pathing with an active goal and no progress", () => {
     expect(
-      isMovementStall({ activity: "pathing", pathStarted: true, progressed: true, msSinceMove: 1_000 }),
+      isMovementStall({
+        activity: "pathing",
+        pathStarted: true,
+        progressed: true,
+        msSinceMove: 1_000,
+      }),
     ).toBe(true);
     expect(
-      isMovementStall({ activity: "pathing", pathStarted: true, progressed: true, msSinceMove: 900 }),
+      isMovementStall({
+        activity: "pathing",
+        pathStarted: true,
+        progressed: true,
+        msSinceMove: 900,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "pathing", pathStarted: true, progressed: false, msSinceMove: 1_200 }),
+      isMovementStall({
+        activity: "pathing",
+        pathStarted: true,
+        progressed: false,
+        msSinceMove: 1_200,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "pathing", pathStarted: true, progressed: false, msSinceMove: 1_500 }),
+      isMovementStall({
+        activity: "pathing",
+        pathStarted: true,
+        progressed: false,
+        msSinceMove: 1_500,
+      }),
     ).toBe(true);
     expect(
-      isMovementStall({ activity: "sleeping", pathStarted: true, progressed: true, msSinceMove: 8_000 }),
+      isMovementStall({
+        activity: "sleeping",
+        pathStarted: true,
+        progressed: true,
+        msSinceMove: 8_000,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "container", pathStarted: true, progressed: true, msSinceMove: 8_000 }),
+      isMovementStall({
+        activity: "container",
+        pathStarted: true,
+        progressed: true,
+        msSinceMove: 8_000,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "idle", pathStarted: false, progressed: false, msSinceMove: 8_000 }),
+      isMovementStall({
+        activity: "idle",
+        pathStarted: false,
+        progressed: false,
+        msSinceMove: 8_000,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "loading", pathStarted: true, progressed: false, msSinceMove: 8_000 }),
+      isMovementStall({
+        activity: "loading",
+        pathStarted: true,
+        progressed: false,
+        msSinceMove: 8_000,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "pathing", pathStarted: false, progressed: false, msSinceMove: 8_000 }),
+      isMovementStall({
+        activity: "pathing",
+        pathStarted: false,
+        progressed: false,
+        msSinceMove: 8_000,
+      }),
     ).toBe(false);
     expect(
-      isMovementStall({ activity: "busy", pathStarted: true, progressed: true, msSinceMove: 8_000 }),
+      isMovementStall({
+        activity: "busy",
+        pathStarted: true,
+        progressed: true,
+        msSinceMove: 8_000,
+      }),
     ).toBe(false);
   });
 
   it("classifies sleep, chest, loading and idle separately from pathing", () => {
     const cells = openGrass();
     expect(movementActivity(fakeBot(cells))).toBe("pathing");
-    expect(movementActivity(fakeBot(cells, undefined, { isSleeping: true } as Partial<Bot>))).toBe("sleeping");
+    expect(movementActivity(fakeBot(cells, undefined, { isSleeping: true } as Partial<Bot>))).toBe(
+      "sleeping",
+    );
     expect(
-      movementActivity(fakeBot(cells, undefined, { currentWindow: { id: 1 } } as unknown as Partial<Bot>)),
+      movementActivity(
+        fakeBot(cells, undefined, { currentWindow: { id: 1 } } as unknown as Partial<Bot>),
+      ),
     ).toBe("container");
     const idle = fakeBot(cells);
     (idle as unknown as { pathfinder: { goal: unknown } }).pathfinder.goal = undefined;
@@ -197,11 +260,19 @@ describe("retry exhaustion and cancellation cleanup", () => {
   });
 
   it("does not treat a same-cell Y-miss as arriving on the one-block rise", () => {
-    expect(arrivalAccepted({ x: 200.7, y: 67, z: 400.4 }, { x: 201.5, y: 68, z: 400.5 }, 1.2)).toBe(false);
-    expect(arrivalAccepted({ x: 200.7, y: 67, z: 400.5 }, { x: 201.5, y: 68, z: 400.5 }, 4)).toBe(false);
-    expect(arrivalAccepted({ x: 201.5, y: 68, z: 400.5 }, { x: 201.5, y: 68, z: 400.5 }, 1.2)).toBe(true);
+    expect(arrivalAccepted({ x: 200.7, y: 67, z: 400.4 }, { x: 201.5, y: 68, z: 400.5 }, 1.2)).toBe(
+      false,
+    );
+    expect(arrivalAccepted({ x: 200.7, y: 67, z: 400.5 }, { x: 201.5, y: 68, z: 400.5 }, 4)).toBe(
+      false,
+    );
+    expect(arrivalAccepted({ x: 201.5, y: 68, z: 400.5 }, { x: 201.5, y: 68, z: 400.5 }, 1.2)).toBe(
+      true,
+    );
     expect(arrivalAccepted({ x: 10.5, y: 64, z: 10.5 }, { x: 12.5, y: 64, z: 10.5 }, 2)).toBe(true);
-    expect(arrivalAccepted({ x: 202.7, y: 67, z: 400.5 }, { x: 204.5, y: 67, z: 400.5 }, 0.9)).toBe(false);
+    expect(arrivalAccepted({ x: 202.7, y: 67, z: 400.5 }, { x: 204.5, y: 67, z: 400.5 }, 0.9)).toBe(
+      false,
+    );
   });
 
   it("jumps immediately when already at the step face instead of walking into it", () => {
@@ -212,15 +283,31 @@ describe("retry exhaustion and cancellation cleanup", () => {
   });
 
   it("backs up when already pressed against the step face", () => {
-    expect(needsJumpRunUp({ x: 200.7, y: 67, z: 400.5 }, { x: 201, y: 68, z: 400 }, { dx: 1, dz: 0 })).toBe(true);
-    expect(needsJumpRunUp({ x: 200.4, y: 67, z: 400.5 }, { x: 201, y: 68, z: 400 }, { dx: 1, dz: 0 })).toBe(false);
+    expect(
+      needsJumpRunUp({ x: 200.7, y: 67, z: 400.5 }, { x: 201, y: 68, z: 400 }, { dx: 1, dz: 0 }),
+    ).toBe(true);
+    expect(
+      needsJumpRunUp({ x: 200.4, y: 67, z: 400.5 }, { x: 201, y: 68, z: 400 }, { dx: 1, dz: 0 }),
+    ).toBe(false);
   });
 
   it("verifies landing on the raised cell, not an in-place hop", () => {
     expect(landingVerified({ x: 200.7, y: 67.3, z: 400.4 }, { x: 201, y: 68, z: 400 })).toBe(false);
     expect(landingVerified({ x: 201.4, y: 68, z: 400.5 }, { x: 201, y: 68, z: 400 })).toBe(true);
-    expect(jumpProgressed({ x: 200.5, y: 67, z: 400.5 }, { x: 201.5, y: 68, z: 400.5 }, { x: 201, y: 68, z: 400 })).toBe(true);
-    expect(jumpProgressed({ x: 200.5, y: 67, z: 400.5 }, { x: 200.7, y: 67, z: 400.4 }, { x: 201, y: 68, z: 400 })).toBe(false);
+    expect(
+      jumpProgressed(
+        { x: 200.5, y: 67, z: 400.5 },
+        { x: 201.5, y: 68, z: 400.5 },
+        { x: 201, y: 68, z: 400 },
+      ),
+    ).toBe(true);
+    expect(
+      jumpProgressed(
+        { x: 200.5, y: 67, z: 400.5 },
+        { x: 200.7, y: 67, z: 400.4 },
+        { x: 201, y: 68, z: 400 },
+      ),
+    ).toBe(false);
   });
 
   it("releases jump and forward on cancel before the hop", async () => {

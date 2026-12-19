@@ -8,18 +8,10 @@ import {
 import { housingOpportunity, housingTravelTarget } from "./home-discovery.js";
 import { homeWaypoint, resolveStorageTarget, type CitizenHome } from "./homes.js";
 import type { CivilizationStore } from "./store.js";
-import {
-  nearestReachableSite,
-  siteIsReachable,
-  type DiscoveredSite,
-} from "./discovered-sites.js";
+import { nearestReachableSite, siteIsReachable, type DiscoveredSite } from "./discovered-sites.js";
 import type { PlannedTask, LastOutcome } from "./planner.js";
 import { isTestFixtureChest } from "./test-fixtures.js";
-import {
-  suppressedActions,
-  suppressedHomeIds,
-  type UnresolvedFacts,
-} from "./task-recovery.js";
+import { suppressedActions, suppressedHomeIds, type UnresolvedFacts } from "./task-recovery.js";
 
 export type ActivityId =
   | "fish_shore"
@@ -36,7 +28,9 @@ export type ActivityId =
 
 // Derived from the shared log list so anything the executor can gather (incl. pale_oak) also counts as bootstrap wood.
 const BOOTSTRAP_LOGS: readonly string[] = LOG_BLOCK_NAMES;
-const BOOTSTRAP_PLANKS: readonly string[] = LOG_BLOCK_NAMES.map((name) => name.replace(/_log$/, "_planks"));
+const BOOTSTRAP_PLANKS: readonly string[] = LOG_BLOCK_NAMES.map((name) =>
+  name.replace(/_log$/, "_planks"),
+);
 
 export type BlockedActivity = {
   id: ActivityId;
@@ -91,7 +85,13 @@ export type ActivityChoiceInput = {
 };
 
 const ANIMALS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
-const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"];
+const PICKAXES = [
+  "wooden_pickaxe",
+  "stone_pickaxe",
+  "iron_pickaxe",
+  "diamond_pickaxe",
+  "netherite_pickaxe",
+];
 
 export function hasItem(obs: BodyObservation, name: string): boolean {
   return obs.inventory.some((item) => item.name === name && item.count > 0);
@@ -105,7 +105,11 @@ export function animalsNearby(obs: BodyObservation): boolean {
   return obs.nearby.some((entity) => ANIMALS.has(entity.name) && entity.distance < 16);
 }
 
-function storageGrantedToCitizen(store: CivilizationStore, citizenId: string | undefined, pos: Vec3): boolean {
+function storageGrantedToCitizen(
+  store: CivilizationStore,
+  citizenId: string | undefined,
+  pos: Vec3,
+): boolean {
   if (isTestFixtureChest(pos)) return false;
   if (citizenId) {
     const home = store.getCitizenHome(citizenId);
@@ -177,9 +181,12 @@ export function listActivityOptions(input: ActivityChoiceInput): {
   const visible = input.visibleShores ?? [];
   const sites = input.knownSites ?? [];
   const knownShores = sites.filter((site) => site.kind === "shore");
-  const reachableVisible = pos ? visible.filter((shore) => siteIsReachable(pos, shore.stand, 24)) : [];
+  const reachableVisible = pos
+    ? visible.filter((shore) => siteIsReachable(pos, shore.stand, 24))
+    : [];
   const rememberedShore = nearestReachableSite(pos, sites, "shore");
-  const shoreStand = reachableVisible[0]?.stand ?? rememberedShore?.stand ?? rememberedShore?.origin;
+  const shoreStand =
+    reachableVisible[0]?.stand ?? rememberedShore?.stand ?? rememberedShore?.origin;
   const oreSite = nearestReachableSite(pos, sites, "ore");
   const farmSite = nearestReachableSite(pos, sites, "farm");
   const storage = usableAuthorizedStorage(input.authorizedStorage);
@@ -219,7 +226,11 @@ export function listActivityOptions(input: ActivityChoiceInput): {
           { target: housing.home.bed, item: housing.home.id },
         ),
       );
-    } else if (housing.kind === "travel" && !suppressed.has("travelTowardHousing") && !suppressed.has("seek_housing")) {
+    } else if (
+      housing.kind === "travel" &&
+      !suppressed.has("travelTowardHousing") &&
+      !suppressed.has("seek_housing")
+    ) {
       options.push(
         option(
           "seek_housing",
@@ -241,7 +252,14 @@ export function listActivityOptions(input: ActivityChoiceInput): {
     }
   }
 
-  if (hasRod && shoreStand && storage && hungry && !suppressed.has("fishShore") && !suppressed.has("fish_shore")) {
+  if (
+    hasRod &&
+    shoreStand &&
+    storage &&
+    hungry &&
+    !suppressed.has("fishShore") &&
+    !suppressed.has("fish_shore")
+  ) {
     options.push(
       option(
         "fish_shore",
@@ -266,7 +284,8 @@ export function listActivityOptions(input: ActivityChoiceInput): {
         id: "fish_shore",
         code: "SEARCH_EXHAUSTED",
         missing: "reachable_shore",
-        reason: "BLOCKED: no known reachable fishing shore; harness pond coordinates are not injected",
+        reason:
+          "BLOCKED: no known reachable fishing shore; harness pond coordinates are not injected",
       });
     } else if (!storage) {
       blocked.push({
@@ -279,14 +298,37 @@ export function listActivityOptions(input: ActivityChoiceInput): {
   }
 
   if (animals && hungry) {
-    options.push(option("gather_food", "gatherFood", "gather_food", "acquire_food", "Food animals are in sight", 0.6));
-  }
-  if (hasPickaxe && oreSite && storage && !suppressed.has("mineOre") && !suppressed.has("mine_ore")) {
     options.push(
-      option("mine_ore", "mineOre", "mine_ore", "mine_ore", "A discovered ore pocket is reachable and a pickaxe is held", 0.5, {
-        target: oreSite.origin,
-        item: "coal_ore",
-      }),
+      option(
+        "gather_food",
+        "gatherFood",
+        "gather_food",
+        "acquire_food",
+        "Food animals are in sight",
+        0.6,
+      ),
+    );
+  }
+  if (
+    hasPickaxe &&
+    oreSite &&
+    storage &&
+    !suppressed.has("mineOre") &&
+    !suppressed.has("mine_ore")
+  ) {
+    options.push(
+      option(
+        "mine_ore",
+        "mineOre",
+        "mine_ore",
+        "mine_ore",
+        "A discovered ore pocket is reachable and a pickaxe is held",
+        0.5,
+        {
+          target: oreSite.origin,
+          item: "coal_ore",
+        },
+      ),
     );
   } else if (hasPickaxe || oreSite) {
     if (!hasPickaxe) {
@@ -314,18 +356,33 @@ export function listActivityOptions(input: ActivityChoiceInput): {
   }
   if (farmSite && hungry) {
     options.push(
-      option("work_farm", "workFarmPlot", "work_farm", "acquire_food", "A discovered farm plot is reachable", 0.52, {
-        target: farmSite.origin,
-      }),
+      option(
+        "work_farm",
+        "workFarmPlot",
+        "work_farm",
+        "acquire_food",
+        "A discovered farm plot is reachable",
+        0.52,
+        {
+          target: farmSite.origin,
+        },
+      ),
     );
   }
   const hasLogs = hasAnyItem(obs, BOOTSTRAP_LOGS);
   const hasPlanks = hasAnyItem(obs, BOOTSTRAP_PLANKS);
   if (!hasLogs && !hasPickaxe && !hasPlanks) {
     // Executor still maps gather_wood → mineBlock (excavation). Inventory gain is verified downstream.
-    options.push(option("gather_wood", "mineBlock", "gather_wood", "bootstrap", "Need wood for tools", 0.55));
+    options.push(
+      option("gather_wood", "mineBlock", "gather_wood", "bootstrap", "Need wood for tools", 0.55),
+    );
   }
-  if (!hasPickaxe && (hasLogs || hasPlanks) && !suppressed.has("obtainItem") && !suppressed.has("obtain_item")) {
+  if (
+    !hasPickaxe &&
+    (hasLogs || hasPlanks) &&
+    !suppressed.has("obtainItem") &&
+    !suppressed.has("obtain_item")
+  ) {
     // After logs/planks exist, keep progressing the tool chain instead of idle observation.
     options.push(
       option(
@@ -339,7 +396,16 @@ export function listActivityOptions(input: ActivityChoiceInput): {
       ),
     );
   }
-  options.push(option("observe", "observeNearby", "observe", "idle", "Survey surroundings for work sites", 0.2));
+  options.push(
+    option(
+      "observe",
+      "observeNearby",
+      "observe",
+      "idle",
+      "Survey surroundings for work sites",
+      0.2,
+    ),
+  );
 
   return {
     options,
@@ -361,7 +427,10 @@ export function listActivityOptions(input: ActivityChoiceInput): {
   };
 }
 
-export function chooseActivity(input: ActivityChoiceInput): { option: ActivityOption; trace: DecisionTrace } {
+export function chooseActivity(input: ActivityChoiceInput): {
+  option: ActivityOption;
+  trace: DecisionTrace;
+} {
   const listed = listActivityOptions(input);
   const pos = input.observation.position;
   const home = input.home;
@@ -396,7 +465,8 @@ export function chooseActivity(input: ActivityChoiceInput): { option: ActivityOp
   }
 
   const ranked = [...listed.options].sort((a, b) => b.score - a.score);
-  const chosen = ranked[0] ?? option("observe", "observeNearby", "observe", "idle", "No available work", 0.2);
+  const chosen =
+    ranked[0] ?? option("observe", "observeNearby", "observe", "idle", "No available work", 0.2);
   return {
     option: chosen,
     trace: {
@@ -409,7 +479,10 @@ export function chooseActivity(input: ActivityChoiceInput): { option: ActivityOp
   };
 }
 
-export function plannedTaskFromOption(option: ActivityOption, source: PlannedTask["source"] = "planner"): PlannedTask {
+export function plannedTaskFromOption(
+  option: ActivityOption,
+  source: PlannedTask["source"] = "planner",
+): PlannedTask {
   return {
     goal: option.goal,
     task: option.task,

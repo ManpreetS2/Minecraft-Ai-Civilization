@@ -1,7 +1,18 @@
-import { clampDelta, clamp01, DURABLE_IMPORTANCE, scoreSalience, SOURCE_CONFIDENCE } from "@civ/memory";
+import {
+  clampDelta,
+  clamp01,
+  DURABLE_IMPORTANCE,
+  scoreSalience,
+  SOURCE_CONFIDENCE,
+} from "@civ/memory";
 import { z } from "zod";
 import { computeDimensions, factualSummary } from "./dimensions.js";
-import type { AppraisalInput, AppraisalResult, AssociationProposal, SocialEvidenceKind } from "./types.js";
+import type {
+  AppraisalInput,
+  AppraisalResult,
+  AssociationProposal,
+  SocialEvidenceKind,
+} from "./types.js";
 
 const AssociationProposalSchema = z.object({
   subjectType: z.enum(["entity", "location", "activity", "citizen", "item", "concept"]),
@@ -61,12 +72,15 @@ export class DeterministicAppraisal implements AppraisalProvider {
     const dimensions = input.dimensions;
     const summary = factualSummary(event, citizenId);
     const hints = {
-      physicalDanger: event.category === "citizen_damaged" || event.category === "danger_encountered",
+      physicalDanger:
+        event.category === "citizen_damaged" || event.category === "danger_encountered",
       death: event.category === "citizen_death",
       resourceLoss: event.category === "citizen_item_lost" || Boolean(event.facts.destroyed),
-      resourceGain: event.category === "citizen_item_received" || event.category === "resource_discovered",
+      resourceGain:
+        event.category === "citizen_item_received" || event.category === "resource_discovered",
       rescue: event.category === "citizen_helped",
-      achievement: event.category === "construction_completed" || event.category === "task_succeeded",
+      achievement:
+        event.category === "construction_completed" || event.category === "task_succeeded",
       novelty: dimensions.novelty > 0.5,
     };
     const salience = scoreSalience(event, dimensions, hints);
@@ -78,15 +92,20 @@ export class DeterministicAppraisal implements AppraisalProvider {
     let socialTarget: string | undefined;
 
     const threatKey = typeof event.facts.threatKey === "string" ? event.facts.threatKey : undefined;
-    const attackerType = typeof event.facts.attackerType === "string" ? event.facts.attackerType : undefined;
+    const attackerType =
+      typeof event.facts.attackerType === "string" ? event.facts.attackerType : undefined;
     const other = event.participants.find((id) => id !== citizenId);
 
     let moodDelta = dimensions.goalImpact * 0.12;
-    let stressDelta = dimensions.threatLevel * 0.12 + dimensions.urgency * 0.05 - (dimensions.helpfulness > 0.5 ? 0.08 : 0);
+    let stressDelta =
+      dimensions.threatLevel * 0.12 +
+      dimensions.urgency * 0.05 -
+      (dimensions.helpfulness > 0.5 ? 0.08 : 0);
     let fearDelta = dimensions.threatLevel * 0.14 - (event.facts.outcome === "harmless" ? 0.08 : 0);
     let angerDelta = 0;
     let sadnessDelta = 0;
-    let positiveAffectDelta = dimensions.helpfulness * 0.1 + Math.max(0, dimensions.goalImpact) * 0.06;
+    let positiveAffectDelta =
+      dimensions.helpfulness * 0.1 + Math.max(0, dimensions.goalImpact) * 0.06;
     let confidenceDelta = 0;
 
     switch (event.category) {
@@ -109,7 +128,8 @@ export class DeterministicAppraisal implements AppraisalProvider {
       case "citizen_attacked_citizen": {
         tags.push("conflict", "danger");
         socialKind = "attack";
-        socialTarget = event.targetCitizenId === citizenId ? event.actorCitizenId : event.targetCitizenId;
+        socialTarget =
+          event.targetCitizenId === citizenId ? event.actorCitizenId : event.targetCitizenId;
         angerDelta += event.targetCitizenId === citizenId ? 0.12 : 0.04;
         fearDelta += 0.08;
         if (event.actorCitizenId) {
@@ -215,7 +235,10 @@ export class DeterministicAppraisal implements AppraisalProvider {
       tags.push(attackerType);
     }
 
-    const keepDurable = importance >= DURABLE_IMPORTANCE || event.category === "citizen_death" || event.category === "citizen_attacked_citizen";
+    const keepDurable =
+      importance >= DURABLE_IMPORTANCE ||
+      event.category === "citizen_death" ||
+      event.category === "citizen_attacked_citizen";
     const result: AppraisalResult = {
       memoryImportance: importance,
       emotionalSalience: salience,

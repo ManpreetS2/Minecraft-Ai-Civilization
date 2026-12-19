@@ -16,7 +16,11 @@ function fakeModernBot(): Bot & { packets: Array<{ name: string; payload?: unkno
     packets,
     controlState: controls,
     supportFeature(name: string) {
-      return name === "newPlayerInputPacket" || name === "sendsClientTickEndPacket" || name === "sendsPlayerLoadedPacket";
+      return (
+        name === "newPlayerInputPacket" ||
+        name === "sendsClientTickEndPacket" ||
+        name === "sendsPlayerLoadedPacket"
+      );
     },
     setControlState(name: string, value: boolean) {
       controls[name] = value;
@@ -62,7 +66,9 @@ describe("1.21 movement packet sync", () => {
     bot.setControlState("jump", true);
     (bot as unknown as { emit: (name: string) => void }).emit("physicsTick");
     expect(bot.packets.map((packet) => packet.name)).toContain("player_input");
-    (bot as unknown as { _client: { write: (name: string, payload?: unknown) => void } })._client.write("position", { x: 0, y: 64, z: 0 });
+    (
+      bot as unknown as { _client: { write: (name: string, payload?: unknown) => void } }
+    )._client.write("position", { x: 0, y: 64, z: 0 });
     expect(bot.packets.map((packet) => packet.name)).toContain("tick_end");
     const input = bot.packets.filter((packet) => packet.name === "player_input").at(-1);
     expect((input?.payload as { inputs: { jump: boolean } }).inputs.jump).toBe(true);
@@ -73,7 +79,9 @@ describe("1.21 movement packet sync", () => {
     installModernMovement(bot);
     bot.setControlState("jump", true);
     bot.setControlState("forward", true);
-    (bot as unknown as { _client: { write: (name: string, payload?: unknown) => void } })._client.write("player_input", {
+    (
+      bot as unknown as { _client: { write: (name: string, payload?: unknown) => void } }
+    )._client.write("player_input", {
       inputs: { shift: true },
     });
     const last = bot.packets.filter((packet) => packet.name === "player_input").at(-1);

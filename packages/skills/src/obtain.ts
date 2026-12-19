@@ -6,10 +6,7 @@ import { collectResource } from "./collect.js";
 import { craftItem, inventoryCount } from "./inventory.js";
 import { lookAtPosition } from "./look.js";
 import { findBlock } from "./observe.js";
-import {
-  evaluateFunctionalPlacement,
-  worldGetterFromBot,
-} from "./placement.js";
+import { evaluateFunctionalPlacement, worldGetterFromBot } from "./placement.js";
 
 export type RecipeStep = {
   item: string;
@@ -29,7 +26,10 @@ export function recipeFor(item: string): RecipeStep | undefined {
     return {
       item: recipe.result,
       kind: "craft",
-      ingredients: Object.entries(recipe.ingredients).map(([ingredient, count]) => ({ item: ingredient, count })),
+      ingredients: Object.entries(recipe.ingredients).map(([ingredient, count]) => ({
+        item: ingredient,
+        count,
+      })),
     };
   }
   if (knowledge.getItem(name) && knowledge.getRecipes(name).length === 0) {
@@ -49,7 +49,11 @@ export function missingPrerequisites(held: Record<string, number>, item: string)
   const missing: string[] = [];
   for (const step of analysis.steps) {
     if (step.kind === "gather" && !missing.includes(step.item)) missing.push(step.item);
-    if (step.kind === "ensure_table" && !missing.includes("crafting_table") && !held.crafting_table) {
+    if (
+      step.kind === "ensure_table" &&
+      !missing.includes("crafting_table") &&
+      !held.crafting_table
+    ) {
       missing.push("crafting_table");
     }
   }
@@ -64,7 +68,8 @@ export function prerequisiteChain(item: string): string[] {
 }
 
 function collectBlocks(item: string): string[] {
-  if (item.endsWith("_log") || item === "oak_log" || item === "any_log") return [...LOG_BLOCK_NAMES];
+  if (item.endsWith("_log") || item === "oak_log" || item === "any_log")
+    return [...LOG_BLOCK_NAMES];
   if (item === "cobblestone" || item === "stone") return STONE;
   if (item === "coal") return ["coal_ore", "deepslate_coal_ore"];
   if (item === "raw_iron" || item === "iron_ore") return ["iron_ore", "deepslate_iron_ore"];
@@ -96,12 +101,24 @@ export async function obtainItem(
   const knowledge = minecraftKnowledge();
   const name = knowledge.normalizeItemName(item) || item;
   if (depth > MAX_OBTAIN_DEPTH) {
-    return fail("PREREQUISITE_MISSING", `Could not finish prerequisite chain for ${name}`, Date.now() - started, true, {
-      item: name,
-    });
+    return fail(
+      "PREREQUISITE_MISSING",
+      `Could not finish prerequisite chain for ${name}`,
+      Date.now() - started,
+      true,
+      {
+        item: name,
+      },
+    );
   }
   if (stack.includes(name)) {
-    return fail("PREREQUISITE_MISSING", `Recipe cycle while obtaining ${name}`, Date.now() - started, false, { item: name });
+    return fail(
+      "PREREQUISITE_MISSING",
+      `Recipe cycle while obtaining ${name}`,
+      Date.now() - started,
+      false,
+      { item: name },
+    );
   }
   const nextStack = [...stack, name];
   if (inventoryCount(ctx, name) >= amount) {
@@ -118,12 +135,18 @@ export async function obtainItem(
 
   for (let guard = 0; guard < 20; guard += 1) {
     if (ctx.signal?.aborted) {
-      return fail("CANCELLED", "obtainItem cancelled for this citizen", Date.now() - started, false, {
-        item: name,
-        count: inventoryCount(ctx, name),
-        inventoryPreserved: true,
-        workComplete: false,
-      });
+      return fail(
+        "CANCELLED",
+        "obtainItem cancelled for this citizen",
+        Date.now() - started,
+        false,
+        {
+          item: name,
+          count: inventoryCount(ctx, name),
+          inventoryPreserved: true,
+          workComplete: false,
+        },
+      );
     }
     if (inventoryCount(ctx, name) >= amount) {
       return ok({ item: name, count: inventoryCount(ctx, name) }, Date.now() - started);
@@ -138,22 +161,39 @@ export async function obtainItem(
 
     if (!analysis.known && analysis.recipes.length === 0 && !knowledge.recipeExists(name)) {
       if (isGatherable(name)) {
-        const collected = await collectResource(ctx, collectBlocks(name), Math.max(1, amount - inventoryCount(ctx, name)), 48);
+        const collected = await collectResource(
+          ctx,
+          collectBlocks(name),
+          Math.max(1, amount - inventoryCount(ctx, name)),
+          48,
+        );
         if (!collected.success) {
-          if (ctx.signal?.aborted || collected.code === "INTERRUPTED" || collected.code === "CANCELLED") {
-            return fail("CANCELLED", "obtainItem cancelled for this citizen", Date.now() - started, false, {
-              item: name,
-              count: inventoryCount(ctx, name),
-              inventoryPreserved: true,
-              workComplete: false,
-            });
+          if (
+            ctx.signal?.aborted ||
+            collected.code === "INTERRUPTED" ||
+            collected.code === "CANCELLED"
+          ) {
+            return fail(
+              "CANCELLED",
+              "obtainItem cancelled for this citizen",
+              Date.now() - started,
+              false,
+              {
+                item: name,
+                count: inventoryCount(ctx, name),
+                inventoryPreserved: true,
+                workComplete: false,
+              },
+            );
           }
           return collected;
         }
         continue;
       }
       if (!knowledge.getItem(name)) {
-        return fail("UNKNOWN_ITEM", `Unknown item ${name}`, Date.now() - started, false, { item: name });
+        return fail("UNKNOWN_ITEM", `Unknown item ${name}`, Date.now() - started, false, {
+          item: name,
+        });
       }
       return fail(
         "UNKNOWN_RECIPE",
@@ -172,15 +212,30 @@ export async function obtainItem(
       );
     }
     if (step.kind === "gather") {
-      const collected = await collectResource(ctx, collectBlocks(step.item), Math.max(1, step.count), 64);
+      const collected = await collectResource(
+        ctx,
+        collectBlocks(step.item),
+        Math.max(1, step.count),
+        64,
+      );
       if (!collected.success) {
-        if (ctx.signal?.aborted || collected.code === "INTERRUPTED" || collected.code === "CANCELLED") {
-          return fail("CANCELLED", "obtainItem cancelled for this citizen", Date.now() - started, false, {
-            item: name,
-            count: inventoryCount(ctx, name),
-            inventoryPreserved: true,
-            workComplete: false,
-          });
+        if (
+          ctx.signal?.aborted ||
+          collected.code === "INTERRUPTED" ||
+          collected.code === "CANCELLED"
+        ) {
+          return fail(
+            "CANCELLED",
+            "obtainItem cancelled for this citizen",
+            Date.now() - started,
+            false,
+            {
+              item: name,
+              count: inventoryCount(ctx, name),
+              inventoryPreserved: true,
+              workComplete: false,
+            },
+          );
         }
         return collected;
       }
@@ -205,13 +260,17 @@ export async function obtainItem(
     }
     const crafted = await craftItem(ctx, step.item, Math.max(1, step.count));
     if (crafted.success) {
-      ctx.events?.emit(createEvent("ItemCrafted", { item: step.item, count: crafted.data.count }, ctx.citizenId));
+      ctx.events?.emit(
+        createEvent("ItemCrafted", { item: step.item, count: crafted.data.count }, ctx.citizenId),
+      );
       continue;
     }
     const nextItem =
       (typeof crafted.details?.next === "string" && crafted.details.next) ||
       (typeof crafted.details?.missing === "string" && crafted.details.missing) ||
-      (analysis.next?.kind === "craft" && analysis.next.item !== name ? analysis.next.item : undefined) ||
+      (analysis.next?.kind === "craft" && analysis.next.item !== name
+        ? analysis.next.item
+        : undefined) ||
       Object.keys(analysis.missingIngredients)[0];
     if (
       nextItem &&
@@ -220,7 +279,13 @@ export async function obtainItem(
       (crafted.code === "PREREQUISITE_MISSING" || crafted.code === "MISSING_INGREDIENT")
     ) {
       const need = Math.max(1, Number(crafted.details?.missingCount) || 1);
-      const nested = await obtainItem(ctx, nextItem, inventoryCount(ctx, nextItem) + need, depth + 1, nextStack);
+      const nested = await obtainItem(
+        ctx,
+        nextItem,
+        inventoryCount(ctx, nextItem) + need,
+        depth + 1,
+        nextStack,
+      );
       if (!nested.success) return nested;
       continue;
     }
@@ -235,9 +300,15 @@ export async function obtainItem(
   if (inventoryCount(ctx, name) >= amount) {
     return ok({ item: name, count: inventoryCount(ctx, name) }, Date.now() - started);
   }
-  return fail("VERIFY_FAILED", `Could not obtain ${amount} ${name.replaceAll("_", " ")}`, Date.now() - started, true, {
-    item: name,
-  });
+  return fail(
+    "VERIFY_FAILED",
+    `Could not obtain ${amount} ${name.replaceAll("_", " ")}`,
+    Date.now() - started,
+    true,
+    {
+      item: name,
+    },
+  );
 }
 
 async function ensureCraftingTable(
@@ -254,25 +325,42 @@ async function ensureCraftingTable(
     if (!made.success) return made;
   }
   const pos = ctx.body.position();
-  if (!pos) return fail("NOT_CONNECTED", "No position to place a crafting table", 0, true, { item: "crafting_table" });
+  if (!pos)
+    return fail("NOT_CONNECTED", "No position to place a crafting table", 0, true, {
+      item: "crafting_table",
+    });
   const placed = await placeAdjacentCraftingTable(ctx);
   if (placed.success) return placed;
-  return fail("PLACE_FAILED", "Could not place a crafting table nearby", 0, true, { item: "crafting_table" });
+  return fail("PLACE_FAILED", "Could not place a crafting table nearby", 0, true, {
+    item: "crafting_table",
+  });
 }
 
 async function placeAdjacentCraftingTable(ctx: SkillContext) {
   const started = Date.now();
   const bot = ctx.bot;
   const pos = ctx.body.position();
-  if (!pos) return fail("NOT_CONNECTED", "No position to place a crafting table", 0, true, { item: "crafting_table" });
+  if (!pos)
+    return fail("NOT_CONNECTED", "No position to place a crafting table", 0, true, {
+      item: "crafting_table",
+    });
   const item = bot.inventory.items().find((entry) => entry.name === "crafting_table");
-  if (!item) return fail("ITEM_NOT_FOUND", "No crafting table item to place", 0, true, { item: "crafting_table" });
+  if (!item)
+    return fail("ITEM_NOT_FOUND", "No crafting table item to place", 0, true, {
+      item: "crafting_table",
+    });
   try {
     await bot.equip(item, "hand");
   } catch (error) {
-    return fail("EQUIP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true, {
-      item: "crafting_table",
-    });
+    return fail(
+      "EQUIP_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+      {
+        item: "crafting_table",
+      },
+    );
   }
   const originX = Math.floor(pos.x);
   const originY = Math.floor(pos.y);
@@ -291,7 +379,15 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
     { x: 1, z: -1 },
     { x: -1, z: 1 },
   ];
-  const replaceable = new Set(["air", "cave_air", "short_grass", "grass", "tall_grass", "snow", "fern"]);
+  const replaceable = new Set([
+    "air",
+    "cave_air",
+    "short_grass",
+    "grass",
+    "tall_grass",
+    "snow",
+    "fern",
+  ]);
   for (const y of [originY, originY + 1, originY - 1]) {
     for (const offset of offsets) {
       const dest = new Vec3Class(originX + offset.x, y, originZ + offset.z);
@@ -328,13 +424,22 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
             ctx.citizenId,
           ),
         );
-        return ok({ name: "crafting_table", position: { x: dest.x, y: dest.y, z: dest.z } }, Date.now() - started);
+        return ok(
+          { name: "crafting_table", position: { x: dest.x, y: dest.y, z: dest.z } },
+          Date.now() - started,
+        );
       }
     }
   }
-  return fail("PLACE_FAILED", "No adjacent air cell to place a crafting table", Date.now() - started, true, {
-    item: "crafting_table",
-  });
+  return fail(
+    "PLACE_FAILED",
+    "No adjacent air cell to place a crafting table",
+    Date.now() - started,
+    true,
+    {
+      item: "crafting_table",
+    },
+  );
 }
 
 function inventoryMap(ctx: SkillContext): Record<string, number> {

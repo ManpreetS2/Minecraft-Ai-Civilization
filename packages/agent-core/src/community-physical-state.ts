@@ -66,7 +66,9 @@ export function migratePhysicalState(db: Database.Database): void {
       "SELECT resource_key,kind,community_id,owner_id,position_json FROM physical_assets LIMIT 0",
     ).all();
     db.prepare("SELECT resource_key,citizen_id FROM physical_asset_grants LIMIT 0").all();
-    db.prepare("SELECT citizen_id,home_id,community_id,membership_revision FROM community_home_bindings LIMIT 0").all();
+    db.prepare(
+      "SELECT citizen_id,home_id,community_id,membership_revision FROM community_home_bindings LIMIT 0",
+    ).all();
     db.prepare(
       "SELECT seq,at,citizen_id,community_id,action,record_id FROM physical_state_audit LIMIT 0",
     ).all();
@@ -75,7 +77,8 @@ export function migratePhysicalState(db: Database.Database): void {
 }
 
 export type PhysicalSnapshot = { revision: number; state: SettlementState };
-export type PhysicalAssetKind = "home" | "bed" | "chest" | "crafting_table" | "furnace" | "farm" | "shore" | "ore";
+export type PhysicalAssetKind =
+  "home" | "bed" | "chest" | "crafting_table" | "furnace" | "farm" | "shore" | "ore";
 export type PhysicalAsset = {
   key: string;
   kind: PhysicalAssetKind;
@@ -121,7 +124,12 @@ export class CommunityPhysicalState {
     const communityId = this.store.getCommunityDirectory().communityOf(citizenId);
     if (!this.store.getCitizen(citizenId) || !communityId)
       throw new Error("authenticated community membership required");
-    return new CitizenPhysicalState(this.store, citizenId, communityId, this.store.membershipRevision(citizenId));
+    return new CitizenPhysicalState(
+      this.store,
+      citizenId,
+      communityId,
+      this.store.membershipRevision(citizenId),
+    );
   }
 }
 
@@ -134,8 +142,10 @@ export class CitizenPhysicalState {
   ) {}
 
   private authorized(): void {
-    if (this.store.getCommunityDirectory().communityOf(this.citizenId) !== this.communityId ||
-        this.store.membershipRevision(this.citizenId) !== this.membershipRevision) {
+    if (
+      this.store.getCommunityDirectory().communityOf(this.citizenId) !== this.communityId ||
+      this.store.membershipRevision(this.citizenId) !== this.membershipRevision
+    ) {
       throw new Error("community affiliation changed; cancel old work and rebind");
     }
   }
@@ -170,7 +180,10 @@ export class CitizenPhysicalState {
 
   loadConstructionProject(): string | undefined {
     return this.transaction(() => {
-      const row = this.store.db.prepare("SELECT project_json FROM citizen_construction_projects WHERE citizen_id=? AND community_id=?")
+      const row = this.store.db
+        .prepare(
+          "SELECT project_json FROM citizen_construction_projects WHERE citizen_id=? AND community_id=?",
+        )
         .get(this.citizenId, this.communityId) as { project_json: string } | undefined;
       return row?.project_json;
     });
@@ -178,8 +191,11 @@ export class CitizenPhysicalState {
 
   saveConstructionProject(projectJson: string): void {
     this.transaction(() => {
-      this.store.db.prepare(`INSERT INTO citizen_construction_projects(citizen_id,community_id,project_json)
-        VALUES (?,?,?) ON CONFLICT(citizen_id,community_id) DO UPDATE SET project_json=excluded.project_json`)
+      this.store.db
+        .prepare(
+          `INSERT INTO citizen_construction_projects(citizen_id,community_id,project_json)
+        VALUES (?,?,?) ON CONFLICT(citizen_id,community_id) DO UPDATE SET project_json=excluded.project_json`,
+        )
         .run(this.citizenId, this.communityId, projectJson);
       this.audit("save_construction_project", this.citizenId);
     });
@@ -306,11 +322,20 @@ export class CitizenPhysicalState {
   registerAsset(kind: PhysicalAssetKind, dimension: string, position: Vec3): boolean {
     const key = physicalBlockKey(dimension, position);
     const changed = this.transaction(() => {
-      if (dimension.replace(/^minecraft:/, "") === "overworld" && (kind === "bed" || kind === "chest")) {
-        const homeOwner = kind === "bed" ? this.store.bedClaimOwner(position) : this.store.personalChestOwner(position);
+      if (
+        dimension.replace(/^minecraft:/, "") === "overworld" &&
+        (kind === "bed" || kind === "chest")
+      ) {
+        const homeOwner =
+          kind === "bed"
+            ? this.store.bedClaimOwner(position)
+            : this.store.personalChestOwner(position);
         if (homeOwner) {
-          const binding = this.store.db.prepare("SELECT community_id FROM community_home_bindings WHERE citizen_id=?").get(homeOwner) as { community_id: string } | undefined;
-          if (homeOwner !== this.citizenId || binding?.community_id !== this.communityId) return false;
+          const binding = this.store.db
+            .prepare("SELECT community_id FROM community_home_bindings WHERE citizen_id=?")
+            .get(homeOwner) as { community_id: string } | undefined;
+          if (homeOwner !== this.citizenId || binding?.community_id !== this.communityId)
+            return false;
         }
       }
       const result = this.store.db
@@ -363,12 +388,16 @@ export class CitizenPhysicalState {
   abandonAsset(key: string): boolean {
     const changed = this.transaction(() => {
       const asset = this.store.db
-        .prepare("SELECT kind FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?")
+        .prepare(
+          "SELECT kind FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?",
+        )
         .get(key, this.citizenId, this.communityId) as { kind: PhysicalAssetKind } | undefined;
       if (!asset) return false;
       this.store.db.prepare("DELETE FROM physical_asset_grants WHERE resource_key=?").run(key);
       this.store.db
-        .prepare("DELETE FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?")
+        .prepare(
+          "DELETE FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?",
+        )
         .run(key, this.citizenId, this.communityId);
       this.audit(`abandon_asset:${asset.kind}`, key);
       return true;

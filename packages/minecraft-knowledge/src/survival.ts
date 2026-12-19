@@ -13,7 +13,12 @@ export function classifyTimeOfDay(timeOfDay: number): TimePeriod {
 
 export function ticksUntil(period: TimePeriod, timeOfDay: number): number {
   const t = ((timeOfDay % DAY_LENGTH) + DAY_LENGTH) % DAY_LENGTH;
-  const starts: Record<TimePeriod, number> = { day: 0, sunset: 12_000, night: 13_000, sunrise: 23_000 };
+  const starts: Record<TimePeriod, number> = {
+    day: 0,
+    sunset: 12_000,
+    night: 13_000,
+    sunrise: 23_000,
+  };
   const start = starts[period];
   return (start - t + DAY_LENGTH) % DAY_LENGTH;
 }

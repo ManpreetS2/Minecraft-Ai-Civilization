@@ -1,7 +1,12 @@
 import type { DirectiveIntent } from "@civ/shared";
 
 export type { DirectiveIntent, DirectiveMode, HumanDirective, DirectiveStatus } from "@civ/shared";
-export { parseHumanDirective, resolveDirectiveTargets, isDirectiveIntent, isDirectiveMode } from "@civ/shared";
+export {
+  parseHumanDirective,
+  resolveDirectiveTargets,
+  isDirectiveIntent,
+  isDirectiveMode,
+} from "@civ/shared";
 
 export function intentToPlan(
   intent: DirectiveIntent,

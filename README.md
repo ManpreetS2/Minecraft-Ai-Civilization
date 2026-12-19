@@ -17,15 +17,15 @@ Minecraft AI Civilization is an independent research and engineering project bui
 
 ## The first experiment: GPT vs Claude, without a scripted winner
 
-| | First technical gate | First public demonstration |
-| --- | --- | --- |
-| Citizens | **1 GPT-family + 1 Claude-family** | **2 GPT-family + 2 Claude-family** |
-| World | One shared survival world | One shared survival world, two starting communities |
-| Starting conditions | Independently controlled, auditable | Separate comparable natural sites, empty inventories, no starter shelter or supplies |
-| Tasks | Verify physical survival, individual decisions, memory and message isolation | Citizen-directed food, shelter, gathering and interaction |
-| Success condition | Validated system behavior and honest failure reporting | **60 continuous real-world minutes** with recorded outcomes and performance |
-| Human help | Controlled setup and explicit test interventions | No rescue, free building, creative supplies or forced encounters during the run |
-| Model family | Comparison variable, **not** a permission or team-memory key | Same tools and neutral survival prompts; no compulsory conflict or cooperation |
+|                     | First technical gate                                                         | First public demonstration                                                           |
+| ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Citizens            | **1 GPT-family + 1 Claude-family**                                           | **2 GPT-family + 2 Claude-family**                                                   |
+| World               | One shared survival world                                                    | One shared survival world, two starting communities                                  |
+| Starting conditions | Independently controlled, auditable                                          | Separate comparable natural sites, empty inventories, no starter shelter or supplies |
+| Tasks               | Verify physical survival, individual decisions, memory and message isolation | Citizen-directed food, shelter, gathering and interaction                            |
+| Success condition   | Validated system behavior and honest failure reporting                       | **60 continuous real-world minutes** with recorded outcomes and performance          |
+| Human help          | Controlled setup and explicit test interventions                             | No rescue, free building, creative supplies or forced encounters during the run      |
+| Model family        | Comparison variable, **not** a permission or team-memory key                 | Same tools and neutral survival prompts; no compulsory conflict or cooperation       |
 
 The starting communities may never meet. They may coexist, trade, compete, migrate or disagree. These are possible **observed outcomes**, not story beats imposed by the program. The demonstration will not establish which model family is generally “better” from a single run.
 
@@ -80,11 +80,11 @@ This is a **target separation of responsibilities**, not a claim that every arro
 
 A **September 19, 2026 local engineering checkpoint** documented the following isolated, controlled single-bot results. These are historical local development observations, not evidence of a finished civilization or capabilities guaranteed by a fresh clone.
 
-| Skill area | Documented historical result | Limitation |
-| --- | --- | --- |
-| Farming and food | Nine-cell wheat crop cycle, eight wheat collected, then bread crafting, storage transfer and eating | Accelerated crop growth during the isolated test |
-| Home navigation | Travel to an assigned home, use of an already-open doorway, designated bed and personal chest | Does not prove universal navigation or autonomous house selection |
-| Natural mining | Mined a naturally generated exposed coal ore and deposited the coal in an approved chest | A wooden pickaxe was supplied; not a full from-zero mining run |
+| Skill area       | Documented historical result                                                                        | Limitation                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Farming and food | Nine-cell wheat crop cycle, eight wheat collected, then bread crafting, storage transfer and eating | Accelerated crop growth during the isolated test                  |
+| Home navigation  | Travel to an assigned home, use of an already-open doorway, designated bed and personal chest       | Does not prove universal navigation or autonomous house selection |
+| Natural mining   | Mined a naturally generated exposed coal ore and deposited the coal in an approved chest            | A wooden pickaxe was supplied; not a full from-zero mining run    |
 
 Other development branches contain offline planner, executor, cancellation, crafting, persistence and simulated agent-isolation tests. These are useful engineering evidence but **do not replace a continuous live 1v1 or 2v2 run**.
 
@@ -100,14 +100,14 @@ Other development branches contain offline planner, executor, cancellation, craf
 
 ## Technology
 
-| Layer | Technology |
-| --- | --- |
-| Agent orchestration and skills | TypeScript, Node.js, pnpm |
-| Minecraft | Java Edition, Paper, Mineflayer / PrismarineJS |
-| Identity and audit persistence | SQLite, better-sqlite3 |
-| Decisions | Validated high-level goals; experimental local or cloud LLM adapters |
-| Test and verification | Vitest, controlled fake-body tests, planned instrumented live trials |
-| Observation | Local dashboard and structured event history |
+| Layer                          | Technology                                                           |
+| ------------------------------ | -------------------------------------------------------------------- |
+| Agent orchestration and skills | TypeScript, Node.js, pnpm                                            |
+| Minecraft                      | Java Edition, Paper, Mineflayer / PrismarineJS                       |
+| Identity and audit persistence | SQLite, better-sqlite3                                               |
+| Decisions                      | Validated high-level goals; experimental local or cloud LLM adapters |
+| Test and verification          | Vitest, controlled fake-body tests, planned instrumented live trials |
+| Observation                    | Local dashboard and structured event history                         |
 
 A consumer ChatGPT/Claude subscription does **not** include the project's paid model API calls. Actual provider requests will be opt-in, cost-capped and separately recorded.
 
@@ -131,13 +131,13 @@ The development server uses local-only offline Minecraft authentication for test
 
 ## Roadmap
 
-| Stage | Direction |
-| --- | --- |
-| **Now** | Prove privacy, autonomous survival, execution and persistence through safe offline tests |
-| **Technical gate** | 1 GPT citizen vs 1 Claude citizen in a real shared world |
-| **Public demo** | 2 vs 2, 60 continuous real-world minutes, no scripted outcomes or rescue |
-| **Research follow-up** | Repeated experiments, varied terrain/traits, longer duration, 3v3 |
-| **Later systems** | Citizen-directed construction requests, optional human contractor records, economy, institutions, leadership, migration and population scaling |
+| Stage                  | Direction                                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Now**                | Prove privacy, autonomous survival, execution and persistence through safe offline tests                                                       |
+| **Technical gate**     | 1 GPT citizen vs 1 Claude citizen in a real shared world                                                                                       |
+| **Public demo**        | 2 vs 2, 60 continuous real-world minutes, no scripted outcomes or rescue                                                                       |
+| **Research follow-up** | Repeated experiments, varied terrain/traits, longer duration, 3v3                                                                              |
+| **Later systems**      | Citizen-directed construction requests, optional human contractor records, economy, institutions, leadership, migration and population scaling |
 
 The earlier five-citizen starter-settlement design remains in [historical design notes](docs/master-design-google-doc-mirror.md). It is neither the next demo nor an extra prerequisite. The full design rationale and research goals are in [project.md](project.md).
 

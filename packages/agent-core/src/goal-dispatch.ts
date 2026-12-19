@@ -14,7 +14,13 @@ export type GoalDispatch = {
 
 export type ModelGoalDispatchResult =
   | (GoalDispatch & { unsupported?: false })
-  | { unsupported: true; goal: string; task: "unsupported_goal"; action: "deferCapability"; deferred: true };
+  | {
+      unsupported: true;
+      goal: string;
+      task: "unsupported_goal";
+      action: "deferCapability";
+      deferred: true;
+    };
 
 /**
  * Explicit map from cognition snake_case goals to executor camelCase actions.
@@ -27,7 +33,11 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
   mine_stone: { task: "mine_stone", action: "mineBlock", occupation: "miner" },
   craft_tools: { task: "craft_tools", action: "craftItem", occupation: "crafter" },
   build_shelter: { task: "build_shelter", action: "buildShelter", occupation: "builder" },
-  contribute_to_project: { task: "contribute_to_project", action: "buildStructure", occupation: "builder" },
+  contribute_to_project: {
+    task: "contribute_to_project",
+    action: "buildStructure",
+    occupation: "builder",
+  },
   help_citizen: { task: "help_citizen", action: "deferCapability", deferred: true },
   deposit: { task: "deposit", action: "depositItems" },
   rest: { task: "rest", action: "deferCapability", deferred: true },
@@ -41,10 +51,26 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
  * naming them must fail closed (not execute via a second allowlist).
  */
 export const INTERNAL_PLANNER_ACTIONS = {
-  fish_shore: { classification: "internal_planner" as const, action: "fishShore", note: "Activity-choice / reflex fishing; not a cognition goal" },
-  mine_ore: { classification: "internal_planner" as const, action: "mineOre", note: "Discovered-site mining; not a cognition goal" },
-  work_farm: { classification: "internal_planner" as const, action: "workFarmPlot", note: "Farm plot work; not a cognition goal" },
-  claim_home: { classification: "internal_planner" as const, action: "claimHome", note: "Housing claim path; not a cognition goal" },
+  fish_shore: {
+    classification: "internal_planner" as const,
+    action: "fishShore",
+    note: "Activity-choice / reflex fishing; not a cognition goal",
+  },
+  mine_ore: {
+    classification: "internal_planner" as const,
+    action: "mineOre",
+    note: "Discovered-site mining; not a cognition goal",
+  },
+  work_farm: {
+    classification: "internal_planner" as const,
+    action: "workFarmPlot",
+    note: "Farm plot work; not a cognition goal",
+  },
+  claim_home: {
+    classification: "internal_planner" as const,
+    action: "claimHome",
+    note: "Housing claim path; not a cognition goal",
+  },
   build_structure: {
     classification: "internal_planner" as const,
     action: "buildStructure",
@@ -118,11 +144,13 @@ export function isCognitionReachableAction(action: string): boolean {
  * Planner may enrich an already-dispatched model plan (e.g. explore → housing travel).
  * These are not raw model verbs; they must remain a closed set derived from known executor actions.
  */
-export const MODEL_PLAN_ENRICHMENT_ACTIONS = new Set(["blocked", "travelTowardHousing", "claimHome"]);
+export const MODEL_PLAN_ENRICHMENT_ACTIONS = new Set([
+  "blocked",
+  "travelTowardHousing",
+  "claimHome",
+]);
 
-export type ModelPlanValidation =
-  | { ok: true }
-  | { ok: false; reason: string };
+export type ModelPlanValidation = { ok: true } | { ok: false; reason: string };
 
 export type ModelOriginPlan = {
   source: string;
@@ -145,7 +173,9 @@ export function validateModelOriginatedPlan(plan: ModelOriginPlan): ModelPlanVal
   }
   const dispatch = dispatchCognitionGoal(plan.goal);
   if ("unsupported" in dispatch) {
-    return plan.action === "deferCapability" ? { ok: true } : { ok: false, reason: "unsupported cognition goal" };
+    return plan.action === "deferCapability"
+      ? { ok: true }
+      : { ok: false, reason: "unsupported cognition goal" };
   }
   if (dispatch.deferred && plan.action !== "deferCapability") {
     return { ok: false, reason: "deferred goal cannot dispatch physical work" };
@@ -188,7 +218,9 @@ export function enforceModelOriginatedPlan<T extends ModelOriginPlan>(plan: T): 
  * Authoritative cognition goal dispatch. Normalizes aliases via `@civ/cognition`.
  * Unknown / non-allowlisted goals return `{ unsupported: true }` — never an arbitrary action name.
  */
-export function dispatchCognitionGoal(rawGoal: string): GoalDispatch | { unsupported: true; goal: string } {
+export function dispatchCognitionGoal(
+  rawGoal: string,
+): GoalDispatch | { unsupported: true; goal: string } {
   const goal = normalizeGoal(rawGoal);
   if (!goal) {
     return { unsupported: true, goal: rawGoal };

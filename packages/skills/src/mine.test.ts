@@ -12,7 +12,12 @@ import {
   isWithinMiningBounds,
   type WorldGetter,
 } from "./mine.js";
-import { planOreSearch, proposeBoundedTunnel, refuseUncontrolledStripMine, searchWaypointAtBand } from "./ore-search.js";
+import {
+  planOreSearch,
+  proposeBoundedTunnel,
+  refuseUncontrolledStripMine,
+  searchWaypointAtBand,
+} from "./ore-search.js";
 
 function key(x: number, y: number, z: number): string {
   return `${x},${y},${z}`;
@@ -21,7 +26,13 @@ function key(x: number, y: number, z: number): string {
 function worldFromMap(cells: Record<string, string>): WorldGetter {
   return (pos) => {
     const name = cells[key(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z))] ?? "air";
-    return { name, boundingBox: name === "air" || name === "cave_air" || name === "lava" || name === "water" ? "empty" : "block" };
+    return {
+      name,
+      boundingBox:
+        name === "air" || name === "cave_air" || name === "lava" || name === "water"
+          ? "empty"
+          : "block",
+    };
   };
 }
 
@@ -63,7 +74,15 @@ describe("mining bounds and storage", () => {
   });
 
   it("counts only requested drop items", () => {
-    expect(inventoryCountOf([{ name: "coal", count: 3 }, { name: "dirt", count: 10 }], ["coal", "coal_ore"])).toBe(3);
+    expect(
+      inventoryCountOf(
+        [
+          { name: "coal", count: 3 },
+          { name: "dirt", count: 10 },
+        ],
+        ["coal", "coal_ore"],
+      ),
+    ).toBe(3);
   });
 });
 
@@ -79,7 +98,11 @@ describe("visible vs hidden ore", () => {
       [key(5, 20, 4)]: "stone",
     });
     expect(isOreExposed(["stone", "stone", "stone", "stone", "stone", "stone"])).toBe(false);
-    const sight = classifyOreTarget("iron_ore", { x: 5, y: 20, z: 5 }, getBlock, { x: 0, y: 64, z: 0 });
+    const sight = classifyOreTarget("iron_ore", { x: 5, y: 20, z: 5 }, getBlock, {
+      x: 0,
+      y: 64,
+      z: 0,
+    });
     expect(sight.status).toBe("hidden");
   });
 
@@ -93,8 +116,16 @@ describe("visible vs hidden ore", () => {
       [key(1, 64, 0)]: "stone",
       [key(2, 64, 0)]: "coal_ore",
     });
-    expect(hasLineOfSight({ x: 0.5, y: 65.6, z: 0.5 }, { x: 2, y: 64, z: 0 }, getBlock)).toBe(false);
-    expect(hasLineOfSight({ x: 0.5, y: 65.6, z: 0.5 }, { x: 1, y: 64, z: 0 }, worldFromMap({ [key(0, 65, 0)]: "air" }))).toBe(true);
+    expect(hasLineOfSight({ x: 0.5, y: 65.6, z: 0.5 }, { x: 2, y: 64, z: 0 }, getBlock)).toBe(
+      false,
+    );
+    expect(
+      hasLineOfSight(
+        { x: 0.5, y: 65.6, z: 0.5 },
+        { x: 1, y: 64, z: 0 },
+        worldFromMap({ [key(0, 65, 0)]: "air" }),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -105,7 +136,11 @@ describe("reachable vs obstructed ore", () => {
         [key(2, 64, 2)]: "coal_ore",
       }),
     );
-    const sight = classifyOreTarget("coal_ore", { x: 2, y: 64, z: 2 }, getBlock, { x: 0.5, y: 65.62, z: 0.5 });
+    const sight = classifyOreTarget("coal_ore", { x: 2, y: 64, z: 2 }, getBlock, {
+      x: 0.5,
+      y: 65.62,
+      z: 0.5,
+    });
     expect(sight.exposed).toBe(true);
     expect(sight.status).toBe("reachable");
   });
@@ -117,7 +152,11 @@ describe("reachable vs obstructed ore", () => {
         cells[key(x, 63, z)] = "lava";
       }
     }
-    const sight = classifyOreTarget("coal_ore", { x: 2, y: 64, z: 2 }, worldFromMap(cells), { x: 0.5, y: 65.62, z: 0.5 });
+    const sight = classifyOreTarget("coal_ore", { x: 2, y: 64, z: 2 }, worldFromMap(cells), {
+      x: 0.5,
+      y: 65.62,
+      z: 0.5,
+    });
     expect(sight.exposed).toBe(true);
     expect(sight.status).toBe("obstructed");
   });
@@ -204,7 +243,13 @@ describe("evaluateMiningRequest", () => {
       [key(5, 20, 4)]: "stone",
     });
     const result = evaluateMiningRequest({
-      request: { resource: "iron", searchOrigin: { x: 5, y: 20, z: 5 }, searchRadius: 8, minY: 0, maxY: 40 },
+      request: {
+        resource: "iron",
+        searchOrigin: { x: 5, y: 20, z: 5 },
+        searchRadius: 8,
+        minY: 0,
+        maxY: 40,
+      },
       inventory: [{ name: "stone_pickaxe", count: 1 }],
       candidates: [{ name: "iron_ore", position: { x: 5, y: 20, z: 5 } }],
       getBlock: buried,

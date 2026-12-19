@@ -31,16 +31,23 @@ function sample(bot: Bot, x: number, y: number, z: number) {
 }
 
 export function edgeKey(from: Vec3, to: Vec3): string {
-  return `${cellKey({ x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) })}>${cellKey({
-    x: Math.floor(to.x),
-    y: Math.floor(to.y),
-    z: Math.floor(to.z),
-  })}`;
+  return `${cellKey({ x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) })}>${cellKey(
+    {
+      x: Math.floor(to.x),
+      y: Math.floor(to.y),
+      z: Math.floor(to.z),
+    },
+  )}`;
 }
 
 export function isTreePart(name: string | undefined): boolean {
   if (!name) return false;
-  return name.endsWith("_log") || name.endsWith("_stem") || name.endsWith("_leaves") || name === "oak_wood";
+  return (
+    name.endsWith("_log") ||
+    name.endsWith("_stem") ||
+    name.endsWith("_leaves") ||
+    name === "oak_wood"
+  );
 }
 
 /** Bounded map of blocks the bot has actually seen. Never filled from world files. */
@@ -88,12 +95,27 @@ export class LocalTerrainMemory {
   }
 
   get(pos: Vec3): ObservedBlock | undefined {
-    return this.cells.get(cellKey({ x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }));
+    return this.cells.get(
+      cellKey({ x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }),
+    );
   }
 
-  markEdgeBlocked(from: Vec3, to: Vec3, reason: string, obstacle: string, now = Date.now(), ttlMs = EDGE_TTL_MS): void {
+  markEdgeBlocked(
+    from: Vec3,
+    to: Vec3,
+    reason: string,
+    obstacle: string,
+    now = Date.now(),
+    ttlMs = EDGE_TTL_MS,
+  ): void {
     const key = edgeKey(from, to);
-    this.edges.set(key, { from: cellKey(from), to: cellKey(to), reason, obstacle, until: now + ttlMs });
+    this.edges.set(key, {
+      from: cellKey(from),
+      to: cellKey(to),
+      reason,
+      obstacle,
+      until: now + ttlMs,
+    });
   }
 
   isEdgeBlocked(from: Vec3, to: Vec3, now = Date.now()): boolean {
@@ -156,7 +178,8 @@ export class LocalTerrainMemory {
           const pos = { x: tx + dx, y: ty + dy, z: tz + dz };
           const observed = this.get(pos);
           if (observed && isTreePart(observed.name)) continue;
-          if (!isVerifiedStanding(bot, pos, origin ? { fromY: origin.y, maxDrop: 1 } : undefined)) continue;
+          if (!isVerifiedStanding(bot, pos, origin ? { fromY: origin.y, maxDrop: 1 } : undefined))
+            continue;
           if (origin && this.isEdgeBlocked(origin, pos)) continue;
           if (this.isDestinationBlocked(pos)) continue;
           spots.push(pos);

@@ -21,7 +21,9 @@ export function generateCitizenNarrative(store: CognitiveStore, input: Narrative
   const associations = store.listAssociations(id).map(associationFromRow);
   const memories = store.listDurableMemories(id, 12);
   const profile = deriveBehaviorProfile(store.getObservations(id));
-  const deceasedNote = identity?.deceased ? `\nStatus: deceased (history remains readable)\n` : "\n";
+  const deceasedNote = identity?.deceased
+    ? `\nStatus: deceased (history remains readable)\n`
+    : "\n";
 
   const experience = activities.length
     ? activities
@@ -80,14 +82,22 @@ export function generateCitizenNarrative(store: CognitiveStore, input: Narrative
 }
 
 function experienceLine(activity: string, familiarity: number, confidence: number): string {
-  const fam = familiarity >= 0.7 ? "high familiarity" : familiarity >= 0.4 ? "moderate experience" : "little experience";
+  const fam =
+    familiarity >= 0.7
+      ? "high familiarity"
+      : familiarity >= 0.4
+        ? "moderate experience"
+        : "little experience";
   return `- ${activity.replaceAll("_", " ")}: ${fam}, confidence ${confidence.toFixed(2)}`;
 }
 
 function relationshipLine(targetId: string, belief: ReturnType<typeof beliefFromRow>): string {
   const name = displayName(targetId);
   const help = belief.knownFacts.find((f) => /gave|help/i.test(f.text));
-  const work = belief.familiarity >= 0.3 ? `appears to know ${name} from repeated contact` : `has limited familiarity with ${name}`;
+  const work =
+    belief.familiarity >= 0.3
+      ? `appears to know ${name} from repeated contact`
+      : `has limited familiarity with ${name}`;
   if (help) return `- ${work}; remembers: ${help.text}`;
   if (belief.rumors[0]) return `- ${work}; has heard: ${belief.rumors[0].text}`;
   return `- ${work}`;
@@ -102,6 +112,7 @@ function profileEvidence(profile: BehaviorProfile): string {
 }
 
 function displayName(id: string): string {
-  if (id.startsWith("citizen_")) return id.slice("citizen_".length).replace(/^\w/, (c) => c.toUpperCase());
+  if (id.startsWith("citizen_"))
+    return id.slice("citizen_".length).replace(/^\w/, (c) => c.toUpperCase());
   return id;
 }

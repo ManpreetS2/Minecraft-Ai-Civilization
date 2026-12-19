@@ -12,7 +12,9 @@ function storeError(action: string, cause: unknown): SessionError {
 }
 
 function isMissing(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT";
+  return (
+    typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT"
+  );
 }
 
 /** One `<dir>/<sessionId>.json` per session. Writes go to a temp file, then rename (atomic on one filesystem). */
@@ -47,12 +49,19 @@ export function createJsonFileSessionStore(dir: string): SessionStore {
       try {
         raw = JSON.parse(text);
       } catch (error) {
-        throw new SessionError("SNAPSHOT_CORRUPT", "persisted snapshot is not valid JSON", { sessionId, cause: error });
+        throw new SessionError("SNAPSHOT_CORRUPT", "persisted snapshot is not valid JSON", {
+          sessionId,
+          cause: error,
+        });
       }
       try {
         const parsed = parseSnapshot(raw);
         if (parsed.sessionId !== sessionId) {
-          throw new SessionError("SNAPSHOT_CORRUPT", "persisted snapshot sessionId does not match its file", { sessionId });
+          throw new SessionError(
+            "SNAPSHOT_CORRUPT",
+            "persisted snapshot sessionId does not match its file",
+            { sessionId },
+          );
         }
         return parsed;
       } catch (error) {

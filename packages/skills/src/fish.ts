@@ -12,7 +12,14 @@ import { evaluateReturnHome, navigationBackend, type ReturnHomePlan } from "@civ
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { lookAtPosition } from "./look.js";
-import { canFitDrop, countItem, depositItem, inventorySpace, pickupDroppedItem, snapshotInventory } from "./inventory-service.js";
+import {
+  canFitDrop,
+  countItem,
+  depositItem,
+  inventorySpace,
+  pickupDroppedItem,
+  snapshotInventory,
+} from "./inventory-service.js";
 import { equipItem } from "./inventory.js";
 import { assertPermittedStorage } from "./mine.js";
 import { runMineflayerFishCycle, type FishableBot } from "./mineflayer-fish-cycle.js";
@@ -34,7 +41,9 @@ export type BobberLike = {
 
 export function isFishingBobberName(name: string): boolean {
   const text = name.toLowerCase();
-  return text.includes("fishing_bobber") || text.includes("fishing hook") || text.trim() === "bobber";
+  return (
+    text.includes("fishing_bobber") || text.includes("fishing hook") || text.trim() === "bobber"
+  );
 }
 
 /** Generic water "splash" is not a bite. Two shoreline bodies hear each other constantly. */
@@ -53,7 +62,11 @@ export function pickNearestBobber(
   for (const entity of entities) {
     const label = `${entity.name ?? ""} ${entity.displayName ?? ""}`;
     if (!isFishingBobberName(label) || !entity.position) continue;
-    const dist = Math.hypot(entity.position.x - from.x, entity.position.y - from.y, entity.position.z - from.z);
+    const dist = Math.hypot(
+      entity.position.x - from.x,
+      entity.position.y - from.y,
+      entity.position.z - from.z,
+    );
     if (dist <= bestD) {
       best = entity;
       bestD = dist;
@@ -63,7 +76,16 @@ export function pickNearestBobber(
 }
 
 const WATER = new Set(["water", "bubble_column"]);
-const AIRISH = new Set(["air", "cave_air", "void_air", "short_grass", "tall_grass", "grass", "fern", "snow"]);
+const AIRISH = new Set([
+  "air",
+  "cave_air",
+  "void_air",
+  "short_grass",
+  "tall_grass",
+  "grass",
+  "fern",
+  "snow",
+]);
 
 const FACE_XZ: Vec3[] = [
   { x: 1, y: 0, z: 0 },
@@ -143,11 +165,18 @@ export function isAirishName(name: string | undefined): boolean {
   return !name || AIRISH.has(name);
 }
 
-export function clampFishingBounds(request: FishingRequest): { radius: number; casts: number; timeoutMs: number } {
+export function clampFishingBounds(request: FishingRequest): {
+  radius: number;
+  casts: number;
+  timeoutMs: number;
+} {
   return {
     radius: Math.min(FISHING_RADIUS_CAP, Math.max(1, Math.floor(request.searchRadius ?? 8))),
     casts: Math.min(FISHING_CAST_CAP, Math.max(1, Math.floor(request.casts ?? 1))),
-    timeoutMs: Math.min(FISHING_TIMEOUT_CAP_MS, Math.max(2_000, Math.floor(request.timeoutMs ?? 45_000))),
+    timeoutMs: Math.min(
+      FISHING_TIMEOUT_CAP_MS,
+      Math.max(2_000, Math.floor(request.timeoutMs ?? 45_000)),
+    ),
   };
 }
 
@@ -207,7 +236,9 @@ export function findShoreCasts(origin: Vec3, radius: number, getBlock: WorldGett
   return out;
 }
 
-export function snapshotCatchCounts(items: Array<{ name: string; count: number }>): Record<string, number> {
+export function snapshotCatchCounts(
+  items: Array<{ name: string; count: number }>,
+): Record<string, number> {
   const set = new Set<string>(FISHING_CATCH_ITEMS);
   const out: Record<string, number> = {};
   for (const item of items) {
@@ -221,7 +252,10 @@ export function fishingCatchCount(items: Array<{ name: string; count: number }>)
   return Object.values(snapshotCatchCounts(items)).reduce((sum, n) => sum + n, 0);
 }
 
-export function fishingCaughtDelta(ctx: SkillContext, before: Record<string, number>): Record<string, number> {
+export function fishingCaughtDelta(
+  ctx: SkillContext,
+  before: Record<string, number>,
+): Record<string, number> {
   const caught: Record<string, number> = {};
   for (const name of FISHING_CATCH_ITEMS) {
     const delta = countItem(ctx, name) - (before[name] ?? 0);
@@ -255,27 +289,46 @@ export function evaluateFishingRequest(input: {
   signalAborted?: boolean;
 }): FishingDecision {
   if (input.signalAborted) return { ok: false, code: "CANCELLED", error: "Fishing task cancelled" };
-  if (input.hostilesNearby) return { ok: false, code: "HOSTILE_NEARBY", error: "Hostiles are too close to fish" };
-  if (input.inventoryFull) return { ok: false, code: "INVENTORY_FULL", error: "Inventory is full; store items before fishing" };
-  const storage = assertPermittedStorage(input.request.destinationStorage, input.request.permittedStorage);
+  if (input.hostilesNearby)
+    return { ok: false, code: "HOSTILE_NEARBY", error: "Hostiles are too close to fish" };
+  if (input.inventoryFull)
+    return {
+      ok: false,
+      code: "INVENTORY_FULL",
+      error: "Inventory is full; store items before fishing",
+    };
+  const storage = assertPermittedStorage(
+    input.request.destinationStorage,
+    input.request.permittedStorage,
+  );
   if (!storage.ok) return storage;
   if (!input.inventory.some((item) => item.name === "fishing_rod" && item.count > 0)) {
     return { ok: false, code: "MISSING_TOOL", error: "Need a fishing rod to fish from shore" };
   }
   if (isStandingInLiquid(input.botPosition, input.getBlock)) {
-    return { ok: false, code: "HAZARD_BLOCKED", error: "Refusing to fish while standing in water or lava" };
+    return {
+      ok: false,
+      code: "HAZARD_BLOCKED",
+      error: "Refusing to fish while standing in water or lava",
+    };
   }
   const bounds = clampFishingBounds(input.request);
   const shores = findShoreCasts(input.request.searchOrigin, bounds.radius, input.getBlock);
   if (shores.length === 0) {
-    return { ok: false, code: "SEARCH_EXHAUSTED", error: "No walkable shore next to water in the permitted radius" };
+    return {
+      ok: false,
+      code: "SEARCH_EXHAUSTED",
+      error: "No walkable shore next to water in the permitted radius",
+    };
   }
   return { ok: true, shore: shores[0]!, rod: "fishing_rod" };
 }
 
 function worldGetterFromCtx(ctx: SkillContext): WorldGetter {
   return (pos) => {
-    const block = ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+    const block = ctx.bot.blockAt(
+      new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+    );
     if (!block) return undefined;
     return { name: block.name, boundingBox: block.boundingBox };
   };
@@ -298,7 +351,9 @@ export async function fishAtShore(
   const pos = ctx.body.position() ?? ctx.bot.entity?.position;
   if (!pos) return fail("NOT_CONNECTED", "Not spawned", 0);
   const getBlock = worldGetterFromCtx(ctx);
-  const inventory = ctx.bot.inventory.items().map((item) => ({ name: item.name, count: item.count }));
+  const inventory = ctx.bot.inventory
+    .items()
+    .map((item) => ({ name: item.name, count: item.count }));
   const full = !canFitDrop(ctx, ["cod"]) && inventorySpace(ctx) <= 0;
   const decision = evaluateFishingRequest({
     request,
@@ -310,13 +365,28 @@ export async function fishAtShore(
     signalAborted: Boolean(ctx.signal?.aborted),
   });
   if (!decision.ok) {
-    return fail(decision.code, decision.error, Date.now() - started, decision.code !== "INVALID_ARGUMENT");
+    return fail(
+      decision.code,
+      decision.error,
+      Date.now() - started,
+      decision.code !== "INVALID_ARGUMENT",
+    );
   }
-  if (ctx.authorizeFishingSite && !ctx.authorizeFishingSite(decision.shore.stand)) return fail("ACCESS_DENIED", "The selected shore is not authorized", Date.now() - started, false);
+  if (ctx.authorizeFishingSite && !ctx.authorizeFishingSite(decision.shore.stand))
+    return fail(
+      "ACCESS_DENIED",
+      "The selected shore is not authorized",
+      Date.now() - started,
+      false,
+    );
 
   const here = ctx.bot.entity?.position;
   const dist = here
-    ? Math.hypot(here.x - decision.shore.stand.x, here.y - decision.shore.stand.y, here.z - decision.shore.stand.z)
+    ? Math.hypot(
+        here.x - decision.shore.stand.x,
+        here.y - decision.shore.stand.y,
+        here.z - decision.shore.stand.z,
+      )
     : 99;
   if (dist > 2.5) {
     const moved = await navigationBackend().navigateNear(ctx.bot, decision.shore.stand, 1.5, {
@@ -327,9 +397,15 @@ export async function fishAtShore(
   }
 
   const afterMove = ctx.body.position() ?? ctx.bot.entity?.position;
-  if (!afterMove) return fail("NOT_CONNECTED", "Lost body on the way to shore", Date.now() - started);
+  if (!afterMove)
+    return fail("NOT_CONNECTED", "Lost body on the way to shore", Date.now() - started);
   if (isStandingInLiquid(afterMove, getBlock)) {
-    return fail("HAZARD_BLOCKED", "Navigation left the citizen in water; refusing to fish", Date.now() - started, true);
+    return fail(
+      "HAZARD_BLOCKED",
+      "Navigation left the citizen in water; refusing to fish",
+      Date.now() - started,
+      true,
+    );
   }
   if (request.returnHome) {
     const homePlan = evaluateReturnHome({
@@ -361,7 +437,11 @@ export async function fishAtShore(
       return cancelledThisCitizen({
         durationMs: Date.now() - started,
         inventory: snapshotInventory(ctx).counts,
-        extra: { casts, caught, quotaProgress: `${Object.values(caught).reduce((sum, n) => sum + n, 0)}/${bounds.casts}` },
+        extra: {
+          casts,
+          caught,
+          quotaProgress: `${Object.values(caught).reduce((sum, n) => sum + n, 0)}/${bounds.casts}`,
+        },
         error: "Fishing task cancelled for this citizen",
       });
     }
@@ -383,8 +463,15 @@ export async function fishAtShore(
       }
     }
     await lookAtPosition(ctx, decision.shore.water);
-    if (ctx.signal?.aborted) return fail("CANCELLED", "Fishing cancelled before casting", Date.now() - started, false);
-    if (ctx.authorizeFishingSite && !ctx.authorizeFishingSite(decision.shore.stand)) return fail("ACCESS_DENIED", "Shore access is no longer authorized", Date.now() - started, false);
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Fishing cancelled before casting", Date.now() - started, false);
+    if (ctx.authorizeFishingSite && !ctx.authorizeFishingSite(decision.shore.stand))
+      return fail(
+        "ACCESS_DENIED",
+        "Shore access is no longer authorized",
+        Date.now() - started,
+        false,
+      );
     const biteBudget = Math.min(FISHING_CAST_TIMEOUT_MS, bounds.timeoutMs - (Date.now() - started));
     const cycle = await runMineflayerFishCycle(ctx.bot as FishableBot, {
       timeoutMs: Math.max(1_000, biteBudget),
@@ -425,7 +512,10 @@ export async function fishAtShore(
     } else {
       await pickupDroppedItem(ctx, undefined, 8);
     }
-    const gainedNow = FISHING_CATCH_ITEMS.reduce((sum, name) => sum + Math.max(0, countItem(ctx, name) - (before[name] ?? 0)), 0);
+    const gainedNow = FISHING_CATCH_ITEMS.reduce(
+      (sum, name) => sum + Math.max(0, countItem(ctx, name) - (before[name] ?? 0)),
+      0,
+    );
     if (gainedNow > 0) break;
   }
 
@@ -459,11 +549,17 @@ export async function fishAtShore(
   }
 
   if (gained <= 0) {
-    return fail("SEARCH_EXHAUSTED", "No fishing catch collected within the time budget", Date.now() - started, true, {
-      casts,
-      shore: decision.shore.stand,
-      water: decision.shore.water,
-    });
+    return fail(
+      "SEARCH_EXHAUSTED",
+      "No fishing catch collected within the time budget",
+      Date.now() - started,
+      true,
+      {
+        casts,
+        shore: decision.shore.stand,
+        water: decision.shore.water,
+      },
+    );
   }
 
   return ok(

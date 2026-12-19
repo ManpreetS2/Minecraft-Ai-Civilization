@@ -7,7 +7,12 @@ import {
   friendlyTask,
   relationshipPercent,
 } from "./friendly-names.js";
-import { aggregatePresentedEvents, filterPresentedEvents, presentEvent, type PresentedEvent } from "./format-event.js";
+import {
+  aggregatePresentedEvents,
+  filterPresentedEvents,
+  presentEvent,
+  type PresentedEvent,
+} from "./format-event.js";
 import type { HumanDirective, DirectiveStatus } from "./directives.js";
 import type { MemoryRecord, Relationship, SettlementNeed, SettlementState } from "./types.js";
 import type { SimEvent } from "./events.js";
@@ -146,15 +151,25 @@ export type ObserverExtras = {
   showDebug?: boolean;
 };
 
-export function buildObserverView(snapshot: ObserverSnapshotInput, extras: ObserverExtras): ObserverView {
-  const names = Object.fromEntries(snapshot.citizens.flatMap((c) => [
-    [c.id, c.name],
-    [c.name, c.name],
-  ]));
-  const presentedEvents = aggregatePresentedEvents(snapshot.events.map((event) => presentEvent(event, names)));
+export function buildObserverView(
+  snapshot: ObserverSnapshotInput,
+  extras: ObserverExtras,
+): ObserverView {
+  const names = Object.fromEntries(
+    snapshot.citizens.flatMap((c) => [
+      [c.id, c.name],
+      [c.name, c.name],
+    ]),
+  );
+  const presentedEvents = aggregatePresentedEvents(
+    snapshot.events.map((event) => presentEvent(event, names)),
+  );
   const feedEvents = filterPresentedEvents(presentedEvents, extras.showDebug);
   const world = snapshot.citizens.find((c) => typeof c.gameTime === "number");
-  const clockLabel = formatWorldClock(snapshot.updatedAt, world ? { gameTime: world.gameTime, isNight: world.isNight } : undefined);
+  const clockLabel = formatWorldClock(
+    snapshot.updatedAt,
+    world ? { gameTime: world.gameTime, isNight: world.isNight } : undefined,
+  );
 
   return {
     clockLabel,
@@ -166,7 +181,9 @@ export function buildObserverView(snapshot: ObserverSnapshotInput, extras: Obser
     ...splitMemories(snapshot.memories, names),
     incidents: presentedEvents.filter(isSystemIncident),
     relationships: snapshot.relationships
-      .filter((rel) => rel.trust || rel.affection || rel.respect || rel.resentment || rel.familiarity)
+      .filter(
+        (rel) => rel.trust || rel.affection || rel.respect || rel.resentment || rel.familiarity,
+      )
       .map((rel) => ({
         from: citizenDisplayName(rel.citizenId, names),
         to: citizenDisplayName(rel.otherId, names),
@@ -182,7 +199,10 @@ export function buildObserverView(snapshot: ObserverSnapshotInput, extras: Obser
   };
 }
 
-export function presentCitizen(citizen: SnapshotCitizen, settlement: SettlementState): ObserverCitizen {
+export function presentCitizen(
+  citizen: SnapshotCitizen,
+  settlement: SettlementState,
+): ObserverCitizen {
   const dead = citizen.status === "dead";
   const activity = dead
     ? "Deceased"
@@ -199,11 +219,17 @@ export function presentCitizen(citizen: SnapshotCitizen, settlement: SettlementS
     id: citizen.id,
     name: citizen.name,
     activity: titleActivity(activity),
-    statusLabel: dead ? "Deceased" : citizen.connected ? "Online" : citizen.status ?? "Offline",
-    healthLabel: typeof citizen.health === "number" ? `Health ${Math.round(citizen.health)} / 20` : undefined,
-    hungerLabel: typeof citizen.hunger === "number" ? `Hunger ${Math.round(citizen.hunger)} / 20` : undefined,
+    statusLabel: dead ? "Deceased" : citizen.connected ? "Online" : (citizen.status ?? "Offline"),
+    healthLabel:
+      typeof citizen.health === "number" ? `Health ${Math.round(citizen.health)} / 20` : undefined,
+    hungerLabel:
+      typeof citizen.hunger === "number" ? `Hunger ${Math.round(citizen.hunger)} / 20` : undefined,
     location: locationLabel(citizen.lastKnownPosition, settlement),
-    instruction: dead ? undefined : citizen.currentGoal ? capitalize(friendlyGoal(citizen.currentGoal)) : undefined,
+    instruction: dead
+      ? undefined
+      : citizen.currentGoal
+        ? capitalize(friendlyGoal(citizen.currentGoal))
+        : undefined,
     connected: Boolean(citizen.connected),
     occupation: citizen.occupation,
     technical: {
@@ -217,7 +243,10 @@ export function presentCitizen(citizen: SnapshotCitizen, settlement: SettlementS
   };
 }
 
-export function presentDirective(directive: HumanDirective, names: Record<string, string>): ObserverDirective {
+export function presentDirective(
+  directive: HumanDirective,
+  names: Record<string, string>,
+): ObserverDirective {
   const targets = directive.targetIds.map((id) => citizenDisplayName(id, names));
   const who = targets.length === 1 ? targets[0] : "everyone";
   return {
@@ -239,11 +268,21 @@ export function presentDirective(directive: HumanDirective, names: Record<string
   };
 }
 
-function presentSettlement(settlement: SettlementState, active: number, population: number): ObserverSettlement {
+function presentSettlement(
+  settlement: SettlementState,
+  active: number,
+  population: number,
+): ObserverSettlement {
   const construction = settlement.construction;
   let shelter: ObserverSettlement["shelter"];
   if (settlement.shelterComplete || construction?.complete) {
-    shelter = { label: "Starter shelter", status: "COMPLETE", progress: construction ? `${construction.placedBlocks} / ${construction.totalBlocks} blocks` : undefined };
+    shelter = {
+      label: "Starter shelter",
+      status: "COMPLETE",
+      progress: construction
+        ? `${construction.placedBlocks} / ${construction.totalBlocks} blocks`
+        : undefined,
+    };
   } else if (construction) {
     shelter = {
       label: "Starter shelter",
@@ -285,20 +324,34 @@ function presentHealth(
   let connection = "Offline";
   if (population > 0 && connected === population) connection = "Healthy";
   else if (connected > 0) connection = "Degraded";
-  const warnings = events.filter((event) => event.kind === "warning" || event.kind === "failure").length;
+  const warnings = events.filter(
+    (event) => event.kind === "warning" || event.kind === "failure",
+  ).length;
   return {
     run: extras.runId,
     permanentDeath: extras.permanentDeath ? "ON" : "OFF",
     bots: `${connected} connected`,
     connection,
-    averageTick: snapshot.performance?.avgTickMs != null ? `${Math.round(snapshot.performance.avgTickMs)} ms` : undefined,
-    llm: snapshot.performance?.llmInFlight != null ? `${snapshot.performance.llmInFlight} request${snapshot.performance.llmInFlight === 1 ? "" : "s"} active` : undefined,
-    pathfinding: snapshot.performance?.activePaths != null ? `${snapshot.performance.activePaths} active` : undefined,
+    averageTick:
+      snapshot.performance?.avgTickMs != null
+        ? `${Math.round(snapshot.performance.avgTickMs)} ms`
+        : undefined,
+    llm:
+      snapshot.performance?.llmInFlight != null
+        ? `${snapshot.performance.llmInFlight} request${snapshot.performance.llmInFlight === 1 ? "" : "s"} active`
+        : undefined,
+    pathfinding:
+      snapshot.performance?.activePaths != null
+        ? `${snapshot.performance.activePaths} active`
+        : undefined,
     recentWarnings: warnings,
   };
 }
 
-function splitMemories(memories: MemoryRecord[], names: Record<string, string>): { remembers: ObserverMemory[]; learned: ObserverMemory[] } {
+function splitMemories(
+  memories: MemoryRecord[],
+  names: Record<string, string>,
+): { remembers: ObserverMemory[]; learned: ObserverMemory[] } {
   const remembers: ObserverMemory[] = [];
   const learned: ObserverMemory[] = [];
   for (const memory of memories) {
@@ -307,7 +360,12 @@ function splitMemories(memories: MemoryRecord[], names: Record<string, string>):
       text: memory.content,
       technical: memory,
     };
-    if (/learned|lesson|should (bring|carry|craft)|bring a pickaxe|before (trying|collecting|mining)|next time/i.test(memory.content)) learned.push(row);
+    if (
+      /learned|lesson|should (bring|carry|craft)|bring a pickaxe|before (trying|collecting|mining)|next time/i.test(
+        memory.content,
+      )
+    )
+      learned.push(row);
     else remembers.push(row);
   }
   return { remembers, learned };
@@ -318,7 +376,8 @@ function isSystemIncident(event: PresentedEvent): boolean {
     event.technical.type === "ErrorOccurred" ||
     event.technical.type === "SystemIncident" ||
     event.technical.type === "CitizenDisconnected" ||
-    event.kind === "failure" && /connection|timeout|keepalive/i.test(`${event.headline} ${event.subtext ?? ""}`)
+    (event.kind === "failure" &&
+      /connection|timeout|keepalive/i.test(`${event.headline} ${event.subtext ?? ""}`))
   );
 }
 

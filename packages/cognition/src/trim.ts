@@ -51,7 +51,11 @@ export function trimCognitionContext(ctx: CognitionContext, contextSize = 8192):
     next.inventorySummary = next.inventorySummary.slice(0, 4);
   }
 
-  return { ...next, charCount: pack(next).length, trimmed: overBudget || packed.length > inputBudgetChars };
+  return {
+    ...next,
+    charCount: pack(next).length,
+    trimmed: overBudget || packed.length > inputBudgetChars,
+  };
 }
 
 function pack(ctx: CognitionContext): string {
@@ -73,7 +77,9 @@ function pack(ctx: CognitionContext): string {
     },
     memories: ctx.relevantMemories,
     social: ctx.relevantSocialBeliefs,
-    associations: ctx.learnedAssociations.map((a) => `${a.subjectKey}:${a.associationType}:${a.strength.toFixed(2)}`),
+    associations: ctx.learnedAssociations.map(
+      (a) => `${a.subjectKey}:${a.associationType}:${a.strength.toFixed(2)}`,
+    ),
     habits: ctx.habits,
     events: ctx.recentImportantEvents,
     settlement: ctx.settlementNeeds,

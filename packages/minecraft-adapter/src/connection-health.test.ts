@@ -19,7 +19,9 @@ describe("test lifecycle keepalive handling", () => {
     expect(isTransportReset(reset)).toBe(true);
     expect(keepalivePolicy({ shuttingDown: false, error: reset })).toBe("fail_active_task");
     expect(keepalivePolicy({ shuttingDown: true, error: reset })).toBe("swallow_shutdown");
-    expect(keepalivePolicy({ shuttingDown: false, error: new Error("some other boom") })).toBe("propagate");
+    expect(keepalivePolicy({ shuttingDown: false, error: new Error("some other boom") })).toBe(
+      "propagate",
+    );
   });
 
   it("reattaches a swallow listener after stripping client listeners so teardown cannot hang", () => {
@@ -41,6 +43,8 @@ describe("test lifecycle keepalive handling", () => {
     armShutdownClient(client, "return-home-test");
     expect(events).toEqual(["removed", "on:error", "end:return-home-test"]);
     expect(listeners).toHaveLength(1);
-    expect(() => listeners[0]?.(new Error("client timed out after 180000 milliseconds"))).not.toThrow();
+    expect(() =>
+      listeners[0]?.(new Error("client timed out after 180000 milliseconds")),
+    ).not.toThrow();
   });
 });

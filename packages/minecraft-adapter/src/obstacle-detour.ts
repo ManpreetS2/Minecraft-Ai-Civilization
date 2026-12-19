@@ -46,7 +46,10 @@ export function isObservedTwoBlockObstacle(memory: LocalTerrainMemory, pos: Vec3
 }
 
 /** Pathfinder exclusion: 100 means do not step onto a cell whose movement edge already failed. */
-export function observedStepExclusion(bot: Bot, block: { position?: Vec3; name?: string } | null | undefined): number {
+export function observedStepExclusion(
+  bot: Bot,
+  block: { position?: Vec3; name?: string } | null | undefined,
+): number {
   const position = block?.position;
   if (!position) return 0;
   const memory = terrainMemory(bot);
@@ -99,7 +102,11 @@ export type TwoBlockRecovery =
   | { action: "detour"; side: Vec3; obstacle: string; obstacleCell: Vec3 }
   | { action: "blocked"; reason: string; obstacle: string; obstacleCell: Vec3 };
 
-export function twoBlockRecovery(bot: Bot, target: Vec3, memory?: LocalTerrainMemory): TwoBlockRecovery {
+export function twoBlockRecovery(
+  bot: Bot,
+  target: Vec3,
+  memory?: LocalTerrainMemory,
+): TwoBlockRecovery {
   const here = bot.entity?.position;
   if (!here) return { action: "none" };
   const jump = evaluateStepJump(bot, target);
@@ -145,9 +152,14 @@ export async function stepToStandingCell(
     // yaw already set
   }
   const end = await walkForward(bot, 8, signal);
-  const pos = end ?? (bot.entity?.position ? { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z } : undefined);
+  const pos =
+    end ??
+    (bot.entity?.position
+      ? { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z }
+      : undefined);
   if (!pos) return { moved: false, position: undefined };
   const closer = Math.hypot(pos.x - tx, pos.z - tz) + 0.15 < Math.hypot(start.x - tx, start.z - tz);
-  const changedCell = Math.floor(pos.x) !== Math.floor(start.x) || Math.floor(pos.z) !== Math.floor(start.z);
+  const changedCell =
+    Math.floor(pos.x) !== Math.floor(start.x) || Math.floor(pos.z) !== Math.floor(start.z);
   return { moved: closer || changedCell, position: pos };
 }

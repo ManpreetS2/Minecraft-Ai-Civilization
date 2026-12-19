@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
 import { ok, type Vec3 } from "@civ/shared";
-import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
+import {
+  createNavigationBackend,
+  setNavigationBackend,
+  type NavigationBackend,
+} from "@civ/minecraft-adapter";
 import { placeBlock, sleep } from "./world.js";
 import type { SkillContext } from "./context.js";
 import { createMineflayerCraftFixture } from "./testing/mineflayer-craft-fixture.js";
@@ -52,7 +56,12 @@ function fakeSleepCtx(over: { timeOfDay?: number; missingDesignated?: boolean } 
     thunderState: 0,
     entity: { position: { x: 0.5, y: 64, z: 0.5 } },
     blockAt(pos: { x: number; y: number; z: number }) {
-      return blocks[cellKey(pos)] ?? { name: "air", position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) } };
+      return (
+        blocks[cellKey(pos)] ?? {
+          name: "air",
+          position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) },
+        }
+      );
     },
     findBlock() {
       return { name: "white_bed", position: closer };
@@ -89,8 +98,14 @@ describe("sleep uses a designated home bed", () => {
     if (!result.success) throw new Error("designated sleep should succeed");
     expect(result.data.position).toEqual(designated);
     expect(result.data.name).toBe("red_bed");
-    expect(navigated.some((pos) => Math.floor(pos.x) === designated.x && Math.floor(pos.z) === designated.z)).toBe(true);
-    expect(navigated.some((pos) => Math.floor(pos.x) === closer.x && Math.floor(pos.z) === closer.z)).toBe(false);
+    expect(
+      navigated.some(
+        (pos) => Math.floor(pos.x) === designated.x && Math.floor(pos.z) === designated.z,
+      ),
+    ).toBe(true);
+    expect(
+      navigated.some((pos) => Math.floor(pos.x) === closer.x && Math.floor(pos.z) === closer.z),
+    ).toBe(false);
     expect(slept).toHaveLength(1);
     expect(slept[0]?.name).toBe("red_bed");
     expect(slept[0]?.position).toEqual(designated);
@@ -136,7 +151,9 @@ describe("sleep uses a designated home bed", () => {
     const { ctx, slept } = fakeSleepCtx();
     const abort = new AbortController();
     ctx.signal = abort.signal;
-    ctx.bot.lookAt = async () => { abort.abort(); };
+    ctx.bot.lookAt = async () => {
+      abort.abort();
+    };
     const result = await sleep(ctx, designated);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe("CANCELLED");
@@ -148,26 +165,57 @@ describe("placement cancellation", () => {
   afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
 
   it("does not place a workstation when cancelled during the final look", async () => {
-    const fixture = createMineflayerCraftFixture({ inventory: [{ name: "crafting_table", count: 1 }] });
+    const fixture = createMineflayerCraftFixture({
+      inventory: [{ name: "crafting_table", count: 1 }],
+    });
     const abort = new AbortController();
     fixture.ctx.signal = abort.signal;
-    fixture.ctx.bot.lookAt = async () => { abort.abort(); };
+    fixture.ctx.bot.lookAt = async () => {
+      abort.abort();
+    };
     setNavigationBackend(fixture.nav);
-    const result = await placeBlock(fixture.ctx, "crafting_table", { x: 1, y: 64, z: 0 }, { purpose: "temporary_worksite", item: "crafting_table", temporary: true, cleanupPolicy: "pickup_when_idle" });
+    const result = await placeBlock(
+      fixture.ctx,
+      "crafting_table",
+      { x: 1, y: 64, z: 0 },
+      {
+        purpose: "temporary_worksite",
+        item: "crafting_table",
+        temporary: true,
+        cleanupPolicy: "pickup_when_idle",
+      },
+    );
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe("CANCELLED");
     expect(fixture.blocksNamed("crafting_table")).toBe(0);
   });
 
-  it.each(["denied", "revoked"] as const)("does not place when placement access is %s", async (mode) => {
-    const fixture = createMineflayerCraftFixture({ inventory: [{ name: "crafting_table", count: 1 }] });
-    let allowed = mode !== "denied";
-    fixture.ctx.authorizePlacement = () => allowed;
-    fixture.ctx.bot.lookAt = async () => { allowed = false; };
-    setNavigationBackend(fixture.nav);
-    const result = await placeBlock(fixture.ctx, "crafting_table", { x: 1, y: 64, z: 0 }, { purpose: "temporary_worksite", item: "crafting_table", temporary: true, cleanupPolicy: "pickup_when_idle" });
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
-    expect(fixture.blocksNamed("crafting_table")).toBe(0);
-  });
+  it.each(["denied", "revoked"] as const)(
+    "does not place when placement access is %s",
+    async (mode) => {
+      const fixture = createMineflayerCraftFixture({
+        inventory: [{ name: "crafting_table", count: 1 }],
+      });
+      let allowed = mode !== "denied";
+      fixture.ctx.authorizePlacement = () => allowed;
+      fixture.ctx.bot.lookAt = async () => {
+        allowed = false;
+      };
+      setNavigationBackend(fixture.nav);
+      const result = await placeBlock(
+        fixture.ctx,
+        "crafting_table",
+        { x: 1, y: 64, z: 0 },
+        {
+          purpose: "temporary_worksite",
+          item: "crafting_table",
+          temporary: true,
+          cleanupPolicy: "pickup_when_idle",
+        },
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
+      expect(fixture.blocksNamed("crafting_table")).toBe(0);
+    },
+  );
 });

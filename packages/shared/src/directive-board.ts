@@ -29,10 +29,12 @@ export class DirectiveBoard {
     citizens: Array<{ id: string; name: string }>;
   }): { ok: true; directive: HumanDirective } | { ok: false; error: string; status?: number } {
     if (!this.enabled) return { ok: false, error: "Human directives are disabled.", status: 403 };
-    if (!isDirectiveMode(input.mode)) return { ok: false, error: "Unknown directive mode.", status: 400 };
+    if (!isDirectiveMode(input.mode))
+      return { ok: false, error: "Unknown directive mode.", status: 400 };
     const parsed = parseHumanDirective(input.rawText, input.citizens);
     if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 };
-    if (!isDirectiveIntent(parsed.intent)) return { ok: false, error: "Unsafe intent.", status: 400 };
+    if (!isDirectiveIntent(parsed.intent))
+      return { ok: false, error: "Unsafe intent.", status: 400 };
     const resolved = resolveDirectiveTargets(parsed, input.citizens, input.selectedIds);
     if (!resolved.ok) return { ok: false, error: resolved.error, status: 400 };
     const assistTargetId = parsed.assistName
@@ -49,13 +51,17 @@ export class DirectiveBoard {
       assistTargetId,
       status: "ACTIVE",
       createdAt: now,
-      outcomes: Object.fromEntries(resolved.targetIds.map((id) => [id, "ACTIVE" as DirectiveStatus])),
+      outcomes: Object.fromEntries(
+        resolved.targetIds.map((id) => [id, "ACTIVE" as DirectiveStatus]),
+      ),
     };
     this.items.set(directive.id, directive);
     return { ok: true, directive };
   }
 
-  cancel(id: string): { ok: true; directive: HumanDirective } | { ok: false; error: string; status?: number } {
+  cancel(
+    id: string,
+  ): { ok: true; directive: HumanDirective } | { ok: false; error: string; status?: number } {
     const existing = this.items.get(id);
     if (!existing) return { ok: false, error: "Directive not found.", status: 404 };
     existing.status = "CANCELLED";
@@ -84,7 +90,12 @@ export class DirectiveBoard {
    * Runtime integration point. Do not call from the dashboard to fake success.
    * Completion must follow a verified simulation outcome.
    */
-  recordOutcome(id: string, citizenId: string, status: DirectiveStatus, failureReason?: string): void {
+  recordOutcome(
+    id: string,
+    citizenId: string,
+    status: DirectiveStatus,
+    failureReason?: string,
+  ): void {
     const existing = this.items.get(id);
     if (!existing) return;
     existing.outcomes[citizenId] = status;

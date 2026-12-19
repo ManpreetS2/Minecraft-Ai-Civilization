@@ -1,4 +1,5 @@
-export type VillageFeatureKind = "house" | "bed" | "farmland" | "path" | "workstation" | "chest" | "villager";
+export type VillageFeatureKind =
+  "house" | "bed" | "farmland" | "path" | "workstation" | "chest" | "villager";
 
 export type VillageObservation = {
   kind: VillageFeatureKind;

@@ -70,7 +70,10 @@ export type StoredMemory = {
 };
 
 export type ImmediateMemory = StoredMemory & { memoryType: "immediate"; expiresAt: string };
-export type EpisodicMemory = StoredMemory & { memoryType: "episodic"; subjectiveAppraisal: SubjectiveAppraisal };
+export type EpisodicMemory = StoredMemory & {
+  memoryType: "episodic";
+  subjectiveAppraisal: SubjectiveAppraisal;
+};
 export type SemanticMemory = StoredMemory & { memoryType: "semantic" };
 export type SocialMemory = StoredMemory & { memoryType: "social"; targetCitizenId: string };
 export type AssociationMemory = StoredMemory & { memoryType: "association" };

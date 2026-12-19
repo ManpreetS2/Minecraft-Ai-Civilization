@@ -80,15 +80,25 @@ export function emptyQuotaCounts(): Record<string, number> {
   return { cod: 0, salmon: 0, tropical_fish: 0, pufferfish: 0 };
 }
 
-export function clampFishQuotaBounds(input: { target?: number; maxAttempts?: number; timeoutMs?: number }): {
+export function clampFishQuotaBounds(input: {
+  target?: number;
+  maxAttempts?: number;
+  timeoutMs?: number;
+}): {
   target: number;
   maxAttempts: number;
   timeoutMs: number;
 } {
   return {
     target: Math.min(FISH_QUOTA_TARGET, Math.max(1, Math.floor(input.target ?? FISH_QUOTA_TARGET))),
-    maxAttempts: Math.min(24, Math.max(1, Math.floor(input.maxAttempts ?? FISH_QUOTA_MAX_ATTEMPTS))),
-    timeoutMs: Math.min(FISH_QUOTA_TIMEOUT_CAP_MS, Math.max(5_000, Math.floor(input.timeoutMs ?? FISH_QUOTA_TIMEOUT_DEFAULT_MS))),
+    maxAttempts: Math.min(
+      24,
+      Math.max(1, Math.floor(input.maxAttempts ?? FISH_QUOTA_MAX_ATTEMPTS)),
+    ),
+    timeoutMs: Math.min(
+      FISH_QUOTA_TIMEOUT_CAP_MS,
+      Math.max(5_000, Math.floor(input.timeoutMs ?? FISH_QUOTA_TIMEOUT_DEFAULT_MS)),
+    ),
   };
 }
 
@@ -107,7 +117,10 @@ export function quotaFishCount(counts: Record<string, number>): number {
   return sum;
 }
 
-export function mergeCounts(base: Record<string, number>, add: Record<string, number>): Record<string, number> {
+export function mergeCounts(
+  base: Record<string, number>,
+  add: Record<string, number>,
+): Record<string, number> {
   const out = { ...base };
   for (const [name, count] of Object.entries(add)) {
     if (!QUOTA_SET.has(name) || count <= 0) continue;
@@ -116,7 +129,14 @@ export function mergeCounts(base: Record<string, number>, add: Record<string, nu
   return out;
 }
 
-export function rodUsable(inventory: Array<{ name: string; count: number; durabilityUsed?: number; maxDurability?: number }>): {
+export function rodUsable(
+  inventory: Array<{
+    name: string;
+    count: number;
+    durabilityUsed?: number;
+    maxDurability?: number;
+  }>,
+): {
   present: boolean;
   broken: boolean;
 } {
@@ -143,7 +163,13 @@ export function createCitizenFishLedger(
     deposited: emptyQuotaCounts(),
     attempts: 0,
     creditedEventIds: [],
-    events: [{ t: now, kind: "start", detail: `${role}/${ownerId} baseline=${JSON.stringify(snapshotQuotaCounts(inventory))}` }],
+    events: [
+      {
+        t: now,
+        kind: "start",
+        detail: `${role}/${ownerId} baseline=${JSON.stringify(snapshotQuotaCounts(inventory))}`,
+      },
+    ],
   };
 }
 
@@ -174,7 +200,14 @@ export function creditCatch(
     ...ledger,
     caught,
     creditedEventIds: eventId ? [...ledger.creditedEventIds, eventId] : ledger.creditedEventIds,
-    events: [...ledger.events, { t: now, kind: "catch", detail: JSON.stringify({ ownerId: ledger.ownerId, gained, credited: caught }) }],
+    events: [
+      ...ledger.events,
+      {
+        t: now,
+        kind: "catch",
+        detail: JSON.stringify({ ownerId: ledger.ownerId, gained, credited: caught }),
+      },
+    ],
   };
 }
 
@@ -206,11 +239,17 @@ export function applyDeposit(
   return {
     ...ledger,
     deposited: next,
-    events: [...ledger.events, { t: now, kind: "deposit", detail: JSON.stringify({ ownerId: ledger.ownerId, deposited }) }],
+    events: [
+      ...ledger.events,
+      { t: now, kind: "deposit", detail: JSON.stringify({ ownerId: ledger.ownerId, deposited }) },
+    ],
   };
 }
 
-export function fishQuotaVerdict(ledger: CitizenFishLedger, target = FISH_QUOTA_TARGET): {
+export function fishQuotaVerdict(
+  ledger: CitizenFishLedger,
+  target = FISH_QUOTA_TARGET,
+): {
   fishing: QuotaFishingVerdict;
   storage: QuotaStorageVerdict;
   caughtCount: number;
@@ -219,9 +258,17 @@ export function fishQuotaVerdict(ledger: CitizenFishLedger, target = FISH_QUOTA_
 } {
   const caughtCount = quotaFishCount(ledger.caught);
   const depositedCount = quotaFishCount(ledger.deposited);
-  const fishing: QuotaFishingVerdict = caughtCount >= target ? "PASS" : caughtCount > 0 ? "PARTIAL" : "FAIL";
-  const storage: QuotaStorageVerdict = depositedCount >= target && depositedCount === caughtCount ? "PASS" : "FAIL";
-  return { fishing, storage, caughtCount, depositedCount, progress: `${Math.min(caughtCount, target)}/${target}` };
+  const fishing: QuotaFishingVerdict =
+    caughtCount >= target ? "PASS" : caughtCount > 0 ? "PARTIAL" : "FAIL";
+  const storage: QuotaStorageVerdict =
+    depositedCount >= target && depositedCount === caughtCount ? "PASS" : "FAIL";
+  return {
+    fishing,
+    storage,
+    caughtCount,
+    depositedCount,
+    progress: `${Math.min(caughtCount, target)}/${target}`,
+  };
 }
 
 export function evaluateFishQuotaStop(input: {
@@ -243,25 +290,60 @@ export function evaluateFishQuotaStop(input: {
   const target = input.target ?? FISH_QUOTA_TARGET;
   if (quotaFishCount(input.ledger.caught) >= target) return { continue: false, complete: true };
   if (input.signalAborted) {
-    return { continue: false, complete: false, code: "CANCELLED", error: `Fishing quota cancelled at ${quotaFishCount(input.ledger.caught)}/${target}` };
+    return {
+      continue: false,
+      complete: false,
+      code: "CANCELLED",
+      error: `Fishing quota cancelled at ${quotaFishCount(input.ledger.caught)}/${target}`,
+    };
   }
   if (input.chestDenied) {
-    return { continue: false, complete: false, code: "ACCESS_DENIED", error: "Designated chest is not permitted for this citizen" };
+    return {
+      continue: false,
+      complete: false,
+      code: "ACCESS_DENIED",
+      error: "Designated chest is not permitted for this citizen",
+    };
   }
   if (!input.rodPresent) {
-    return { continue: false, complete: false, code: "MISSING_TOOL", error: "Need a fishing rod to continue the quota" };
+    return {
+      continue: false,
+      complete: false,
+      code: "MISSING_TOOL",
+      error: "Need a fishing rod to continue the quota",
+    };
   }
   if (input.rodBroken) {
-    return { continue: false, complete: false, code: "MISSING_TOOL", error: "Fishing rod durability is exhausted" };
+    return {
+      continue: false,
+      complete: false,
+      code: "MISSING_TOOL",
+      error: "Fishing rod durability is exhausted",
+    };
   }
   if (typeof input.health === "number" && input.health <= 6) {
-    return { continue: false, complete: false, code: "HAZARD_BLOCKED", error: `Health ${input.health} is too low to keep fishing` };
+    return {
+      continue: false,
+      complete: false,
+      code: "HAZARD_BLOCKED",
+      error: `Health ${input.health} is too low to keep fishing`,
+    };
   }
   if (typeof input.food === "number" && input.food <= 6) {
-    return { continue: false, complete: false, code: "TIMEOUT", error: `Hunger ${input.food} is too low to keep fishing` };
+    return {
+      continue: false,
+      complete: false,
+      code: "TIMEOUT",
+      error: `Hunger ${input.food} is too low to keep fishing`,
+    };
   }
   if (input.inventoryFull && quotaFishCount(input.ledger.caught) < target) {
-    return { continue: false, complete: false, code: "INVENTORY_FULL", error: "Inventory is full before the quota was met" };
+    return {
+      continue: false,
+      complete: false,
+      code: "INVENTORY_FULL",
+      error: "Inventory is full before the quota was met",
+    };
   }
   if (input.returnHomeStop) {
     const have = quotaFishCount(input.ledger.caught);
@@ -273,10 +355,20 @@ export function evaluateFishQuotaStop(input: {
     };
   }
   if (input.attempts >= input.maxAttempts) {
-    return { continue: false, complete: false, code: "TIMEOUT", error: `Attempt budget ${input.maxAttempts} exhausted at ${quotaFishCount(input.ledger.caught)}/${target}` };
+    return {
+      continue: false,
+      complete: false,
+      code: "TIMEOUT",
+      error: `Attempt budget ${input.maxAttempts} exhausted at ${quotaFishCount(input.ledger.caught)}/${target}`,
+    };
   }
   if (input.elapsedMs >= input.timeoutMs) {
-    return { continue: false, complete: false, code: "TIMEOUT", error: `Time budget exhausted at ${quotaFishCount(input.ledger.caught)}/${target}` };
+    return {
+      continue: false,
+      complete: false,
+      code: "TIMEOUT",
+      error: `Time budget exhausted at ${quotaFishCount(input.ledger.caught)}/${target}`,
+    };
   }
   return { continue: true };
 }
@@ -292,10 +384,17 @@ export function standsSeparated(
 }
 
 export function sameCell(a: Vec3, b: Vec3): boolean {
-  return Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
+  return (
+    Math.floor(a.x) === Math.floor(b.x) &&
+    Math.floor(a.y) === Math.floor(b.y) &&
+    Math.floor(a.z) === Math.floor(b.z)
+  );
 }
 
-export function sessionsOverlap(a: { startedAt: number; endedAt: number }, b: { startedAt: number; endedAt: number }): boolean {
+export function sessionsOverlap(
+  a: { startedAt: number; endedAt: number },
+  b: { startedAt: number; endedAt: number },
+): boolean {
   return a.startedAt < b.endedAt && b.startedAt < a.endedAt;
 }
 
@@ -308,7 +407,10 @@ export function evaluateTwoBotConcurrency(
   return sessionsOverlap(a, b) ? "PASS" : "FAIL";
 }
 
-export function toQuotaResult(ledger: CitizenFishLedger, target = FISH_QUOTA_TARGET): FishQuotaResult {
+export function toQuotaResult(
+  ledger: CitizenFishLedger,
+  target = FISH_QUOTA_TARGET,
+): FishQuotaResult {
   const verdict = fishQuotaVerdict(ledger, target);
   return {
     ownerId: ledger.ownerId,
@@ -344,7 +446,12 @@ export async function runFishQuotaLoop(input: {
   inventory?: () => ItemCount[];
   now?: () => number;
   startedAt?: number;
-}): Promise<{ ledger: CitizenFishLedger; result: FishQuotaResult; code?: ErrorCode; error?: string }> {
+}): Promise<{
+  ledger: CitizenFishLedger;
+  result: FishQuotaResult;
+  code?: ErrorCode;
+  error?: string;
+}> {
   const bounds = clampFishQuotaBounds({
     target: input.target,
     maxAttempts: input.maxAttempts,
@@ -379,12 +486,16 @@ export async function runFishQuotaLoop(input: {
       input.inventory?.() ??
       FISH_QUOTA_ITEMS.map((name) => ({
         name,
-        count: (ledger.initialQuota[name] ?? 0) + (ledger.caught[name] ?? 0) - (ledger.deposited[name] ?? 0),
+        count:
+          (ledger.initialQuota[name] ?? 0) +
+          (ledger.caught[name] ?? 0) -
+          (ledger.deposited[name] ?? 0),
       }));
     const toSend = depositableFromInventory(ledger, held);
     if (quotaFishCount(toSend) <= 0) return undefined;
     const stored = await input.deposit(toSend);
-    if (!stored.ok) return { code: stored.code ?? "DEPOSIT_FAILED", error: stored.error ?? "Deposit failed" };
+    if (!stored.ok)
+      return { code: stored.code ?? "DEPOSIT_FAILED", error: stored.error ?? "Deposit failed" };
     ledger = applyDeposit(ledger, stored.deposited ?? toSend, now());
     return undefined;
   };
@@ -433,14 +544,28 @@ export async function runFishQuotaLoop(input: {
     };
     if (attempt.code === "CANCELLED" || attempt.code === "CURFEW_STOP") {
       const result = toQuotaResult(ledger, bounds.target);
-      return { ledger, result, code: attempt.code, error: attempt.error ?? "Fishing quota interrupted" };
+      return {
+        ledger,
+        result,
+        code: attempt.code,
+        error: attempt.error ?? "Fishing quota interrupted",
+      };
     }
     if (attempt.code === "ACCESS_DENIED") {
       const result = toQuotaResult(ledger, bounds.target);
       result.storage = "FAIL";
-      return { ledger, result, code: "ACCESS_DENIED", error: attempt.error ?? "Chest access denied" };
+      return {
+        ledger,
+        result,
+        code: "ACCESS_DENIED",
+        error: attempt.error ?? "Chest access denied",
+      };
     }
-    if (attempt.code === "MISSING_TOOL" || attempt.code === "HAZARD_BLOCKED" || attempt.code === "INVENTORY_FULL") {
+    if (
+      attempt.code === "MISSING_TOOL" ||
+      attempt.code === "HAZARD_BLOCKED" ||
+      attempt.code === "INVENTORY_FULL"
+    ) {
       const result = toQuotaResult(ledger, bounds.target);
       return { ledger, result, code: attempt.code, error: attempt.error };
     }
@@ -456,7 +581,10 @@ export type FishQuotaRequest = FishingRequest & {
   depositMode?: "after-each" | "final-batch";
 };
 
-export async function fishQuotaAtShore(ctx: SkillContext, request: FishQuotaRequest): Promise<ActionResult<FishQuotaResult>> {
+export async function fishQuotaAtShore(
+  ctx: SkillContext,
+  request: FishQuotaRequest,
+): Promise<ActionResult<FishQuotaResult>> {
   const started = Date.now();
   const bounds = clampFishQuotaBounds({
     target: request.targetCount,
@@ -471,7 +599,8 @@ export async function fishQuotaAtShore(ctx: SkillContext, request: FishQuotaRequ
     return fail(storage.code, storage.error, 0, false, result);
   }
 
-  const inventory = () => ctx.bot.inventory.items().map((item) => ({ name: item.name, count: item.count }));
+  const inventory = () =>
+    ctx.bot.inventory.items().map((item) => ({ name: item.name, count: item.count }));
   let ledger = createCitizenFishLedger(request.ownerId, request.role, inventory(), started);
   const chest = storage.position;
 
@@ -523,7 +652,11 @@ export async function fishQuotaAtShore(ctx: SkillContext, request: FishQuotaRequ
       if (quotaFishCount(quotaCaught) <= 0) {
         return { ok: false, code: "SEARCH_EXHAUSTED", error: "Catch was not a quota fish" };
       }
-      return { ok: true, caught: quotaCaught, eventId: `${request.ownerId}-${Date.now()}-${ledger.attempts}` };
+      return {
+        ok: true,
+        caught: quotaCaught,
+        eventId: `${request.ownerId}-${Date.now()}-${ledger.attempts}`,
+      };
     },
     deposit: async (items) => {
       if (!chest) return { ok: false, code: "CONTAINER_NOT_FOUND", error: "No designated chest" };
@@ -542,7 +675,11 @@ export async function fishQuotaAtShore(ctx: SkillContext, request: FishQuotaRequ
         deposited[name] = (deposited[name] ?? 0) + stored.data.deposited;
       }
       if (quotaFishCount(deposited) <= 0) {
-        return { ok: false, code: "DEPOSIT_FAILED", error: "No quota fish moved into the designated chest" };
+        return {
+          ok: false,
+          code: "DEPOSIT_FAILED",
+          error: "No quota fish moved into the designated chest",
+        };
       }
       return { ok: true, deposited };
     },
@@ -556,7 +693,8 @@ export async function fishQuotaAtShore(ctx: SkillContext, request: FishQuotaRequ
   }
   return fail(
     ran.code ?? (result.fishing === "PARTIAL" ? "TIMEOUT" : "SEARCH_EXHAUSTED"),
-    ran.error ?? `${request.role} fishing ${result.fishing} ${result.progress} storage ${result.storage}`,
+    ran.error ??
+      `${request.role} fishing ${result.fishing} ${result.progress} storage ${result.storage}`,
     Date.now() - started,
     result.fishing !== "FAIL",
     result,

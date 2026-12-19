@@ -36,7 +36,13 @@ export type LegacyFactMigrationReport = {
     examined: number;
     kept: number;
     alreadyFlagged: number;
-    toFlag: Array<{ factId: string; citizenId: string; factKey: string; sourceEventId?: string; reason: string }>;
+    toFlag: Array<{
+      factId: string;
+      citizenId: string;
+      factKey: string;
+      sourceEventId?: string;
+      reason: string;
+    }>;
   };
   deliveries: {
     examined: number;
@@ -55,7 +61,12 @@ export type LegacyFactMigrationReport = {
  */
 export type CommunityAudit = { actor: "orchestrator-config"; reason: string };
 function assertCommunityAudit(audit: CommunityAudit): void {
-  if (!audit || audit.actor !== "orchestrator-config" || typeof audit.reason !== "string" || !audit.reason.trim()) {
+  if (
+    !audit ||
+    audit.actor !== "orchestrator-config" ||
+    typeof audit.reason !== "string" ||
+    !audit.reason.trim()
+  ) {
     throw new Error("community writes require an orchestrator-config audit context");
   }
 }
@@ -201,9 +212,7 @@ CREATE TABLE IF NOT EXISTS home_memberships (
 `;
 
 export type StoreWriteResult =
-  | { ok: true }
-  | { ok: false; reason: "closed" }
-  | { ok: false; reason: "error"; error: unknown };
+  { ok: true } | { ok: false; reason: "closed" } | { ok: false; reason: "error"; error: unknown };
 
 export type StoreReadResult<T> =
   | { ok: true; value: T }
@@ -214,7 +223,9 @@ function parseDirectiveRow(json: string): HumanDirective | undefined {
   try {
     return JSON.parse(json) as HumanDirective;
   } catch (error) {
-    console.error(`[store] skipping corrupt directive row: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(
+      `[store] skipping corrupt directive row: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return undefined;
   }
 }
@@ -250,23 +261,35 @@ export class CivilizationStore {
 
   onMembershipChange(listener: (citizenId: string) => void): () => void {
     this.membershipListeners.add(listener);
-    return () => { this.membershipListeners.delete(listener); };
+    return () => {
+      this.membershipListeners.delete(listener);
+    };
   }
 
   private notifyMembershipChange(citizenId: string): void {
     for (const listener of this.membershipListeners) {
-      try { listener(citizenId); } catch { /* The membership change has already committed. */ }
+      try {
+        listener(citizenId);
+      } catch {
+        /* The membership change has already committed. */
+      }
     }
   }
 
   onPhysicalAssetChange(listener: (key: string) => void): () => void {
     this.physicalAssetListeners.add(listener);
-    return () => { this.physicalAssetListeners.delete(listener); };
+    return () => {
+      this.physicalAssetListeners.delete(listener);
+    };
   }
 
   notifyPhysicalAssetChange(key: string): void {
     for (const listener of this.physicalAssetListeners) {
-      try { listener(key); } catch { /* The asset change has already committed. */ }
+      try {
+        listener(key);
+      } catch {
+        /* The asset change has already committed. */
+      }
     }
   }
 
@@ -313,12 +336,18 @@ export class CivilizationStore {
     if (!names.has("death_x")) this.db.exec(`ALTER TABLE citizens ADD COLUMN death_x REAL`);
     if (!names.has("death_y")) this.db.exec(`ALTER TABLE citizens ADD COLUMN death_y REAL`);
     if (!names.has("death_z")) this.db.exec(`ALTER TABLE citizens ADD COLUMN death_z REAL`);
-    const settlementCols = this.db.prepare(`PRAGMA table_info(settlement)`).all() as Array<{ name: string }>;
+    const settlementCols = this.db.prepare(`PRAGMA table_info(settlement)`).all() as Array<{
+      name: string;
+    }>;
     const settlementNames = new Set(settlementCols.map((col) => col.name));
-    if (!settlementNames.has("project_json")) this.db.exec(`ALTER TABLE settlement ADD COLUMN project_json TEXT`);
-    if (!settlementNames.has("workstations_json")) this.db.exec(`ALTER TABLE settlement ADD COLUMN workstations_json TEXT`);
-    if (!settlementNames.has("storage_contents_json")) this.db.exec(`ALTER TABLE settlement ADD COLUMN storage_contents_json TEXT`);
-    if (!names.has("personality_json")) this.db.exec(`ALTER TABLE citizens ADD COLUMN personality_json TEXT`);
+    if (!settlementNames.has("project_json"))
+      this.db.exec(`ALTER TABLE settlement ADD COLUMN project_json TEXT`);
+    if (!settlementNames.has("workstations_json"))
+      this.db.exec(`ALTER TABLE settlement ADD COLUMN workstations_json TEXT`);
+    if (!settlementNames.has("storage_contents_json"))
+      this.db.exec(`ALTER TABLE settlement ADD COLUMN storage_contents_json TEXT`);
+    if (!names.has("personality_json"))
+      this.db.exec(`ALTER TABLE citizens ADD COLUMN personality_json TEXT`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     this.db.exec(
       `CREATE TABLE IF NOT EXISTS human_directives (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL)`,
@@ -417,20 +446,32 @@ export class CivilizationStore {
     `);
     // Persistent facts record which audience authorized them and which event they came from (idempotent).
     const factCols = new Set(
-      (this.db.prepare(`PRAGMA table_info(citizen_persistent_facts)`).all() as Array<{ name: string }>).map((c) => c.name),
+      (
+        this.db.prepare(`PRAGMA table_info(citizen_persistent_facts)`).all() as Array<{
+          name: string;
+        }>
+      ).map((c) => c.name),
     );
-    if (!factCols.has("audience")) this.db.exec(`ALTER TABLE citizen_persistent_facts ADD COLUMN audience TEXT`);
-    if (!factCols.has("source_event_id")) this.db.exec(`ALTER TABLE citizen_persistent_facts ADD COLUMN source_event_id TEXT`);
+    if (!factCols.has("audience"))
+      this.db.exec(`ALTER TABLE citizen_persistent_facts ADD COLUMN audience TEXT`);
+    if (!factCols.has("source_event_id"))
+      this.db.exec(`ALTER TABLE citizen_persistent_facts ADD COLUMN source_event_id TEXT`);
     if (this.db.prepare(`SELECT value FROM sim_meta WHERE key = ?`).get(FACT_FLAG_MIGRATION_KEY)) {
       this.backfillFactProvenance();
       return;
     }
-    const factRows = (this.db.prepare(`SELECT COUNT(*) AS n FROM citizen_persistent_facts`).get() as { n: number }).n;
-    const deliveryRows = (this.db.prepare(`SELECT COUNT(*) AS n FROM citizen_event_delivery`).get() as { n: number }).n;
+    const factRows = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM citizen_persistent_facts`).get() as { n: number }
+    ).n;
+    const deliveryRows = (
+      this.db.prepare(`SELECT COUNT(*) AS n FROM citizen_event_delivery`).get() as { n: number }
+    ).n;
     const now = new Date().toISOString();
     if (factRows === 0 && deliveryRows === 0) {
       // Nothing historical to protect or check (fresh database).
-      this.db.prepare(`INSERT OR REPLACE INTO sim_meta (key, value) VALUES (?, ?)`).run(FACT_FLAG_MIGRATION_KEY, `${now} fresh`);
+      this.db
+        .prepare(`INSERT OR REPLACE INTO sim_meta (key, value) VALUES (?, ?)`)
+        .run(FACT_FLAG_MIGRATION_KEY, `${now} fresh`);
       return;
     }
     // 1. back up the database file BEFORE touching anything (throws, and aborts the open, if it cannot).
@@ -444,7 +485,10 @@ export class CivilizationStore {
     const applied = this.applyLegacyFactMigration(report, now);
     this.db
       .prepare(`INSERT OR REPLACE INTO sim_meta (key, value) VALUES (?, ?)`)
-      .run(FACT_FLAG_MIGRATION_KEY, `${now} backup=${backupPath ?? "none"} flaggedFacts=${applied.factsFlagged} flaggedDeliveries=${applied.deliveriesFlagged}`);
+      .run(
+        FACT_FLAG_MIGRATION_KEY,
+        `${now} backup=${backupPath ?? "none"} flaggedFacts=${applied.factsFlagged} flaggedDeliveries=${applied.deliveriesFlagged}`,
+      );
     this.backfillFactProvenance();
   }
 
@@ -453,23 +497,34 @@ export class CivilizationStore {
    * undefined for an in-memory database. Throws if the snapshot cannot be written or does not verify.
    */
   private backupBeforeLegacyMigration(at: string): string | undefined {
-    if (!this.filePath || this.filePath === ":memory:" || this.filePath.startsWith("file::memory:")) return undefined;
+    if (!this.filePath || this.filePath === ":memory:" || this.filePath.startsWith("file::memory:"))
+      return undefined;
     const stamp = at.replace(/[:.]/g, "-");
     let backupPath = `${resolve(this.filePath)}.pre-sec001-${stamp}.bak`;
-    for (let i = 1; existsSync(backupPath); i += 1) backupPath = `${resolve(this.filePath)}.pre-sec001-${stamp}-${i}.bak`;
+    for (let i = 1; existsSync(backupPath); i += 1)
+      backupPath = `${resolve(this.filePath)}.pre-sec001-${stamp}-${i}.bak`;
     try {
       this.db.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
-      if (!existsSync(backupPath) || statSync(backupPath).size === 0) throw new Error("backup file missing or empty");
+      if (!existsSync(backupPath) || statSync(backupPath).size === 0)
+        throw new Error("backup file missing or empty");
       const copy = new Database(backupPath, { readonly: true });
       try {
-        const live = (this.db.prepare(`SELECT COUNT(*) AS n FROM citizen_persistent_facts`).get() as { n: number }).n;
-        const saved = (copy.prepare(`SELECT COUNT(*) AS n FROM citizen_persistent_facts`).get() as { n: number }).n;
+        const live = (
+          this.db.prepare(`SELECT COUNT(*) AS n FROM citizen_persistent_facts`).get() as {
+            n: number;
+          }
+        ).n;
+        const saved = (
+          copy.prepare(`SELECT COUNT(*) AS n FROM citizen_persistent_facts`).get() as { n: number }
+        ).n;
         if (live !== saved) throw new Error(`backup fact count ${saved} != live ${live}`);
       } finally {
         copy.close();
       }
     } catch (error) {
-      throw new Error(`SEC-001 legacy fact migration aborted: cannot back up the database first (${error instanceof Error ? error.message : String(error)})`);
+      throw new Error(
+        `SEC-001 legacy fact migration aborted: cannot back up the database first (${error instanceof Error ? error.message : String(error)})`,
+      );
     }
     return backupPath;
   }
@@ -483,17 +538,30 @@ export class CivilizationStore {
     const directory = this.getCommunityDirectory();
     const report: LegacyFactMigrationReport = {
       generatedAt: at,
-      communitiesKnown: (this.db.prepare(`SELECT COUNT(*) AS n FROM communities`).get() as { n: number }).n,
+      communitiesKnown: (
+        this.db.prepare(`SELECT COUNT(*) AS n FROM communities`).get() as { n: number }
+      ).n,
       facts: { examined: 0, kept: 0, alreadyFlagged: 0, toFlag: [] },
       deliveries: { examined: 0, unauthorized: [] },
       memories: { toFlag: [] },
     };
     const flagged = new Set(
-      (this.db.prepare(`SELECT fact_id FROM citizen_persistent_fact_flags WHERE released_at IS NULL`).all() as Array<{ fact_id: string }>).map((r) => r.fact_id),
+      (
+        this.db
+          .prepare(`SELECT fact_id FROM citizen_persistent_fact_flags WHERE released_at IS NULL`)
+          .all() as Array<{ fact_id: string }>
+      ).map((r) => r.fact_id),
     );
     const facts = this.db
-      .prepare(`SELECT id, citizen_id, fact_key, source_event_id FROM citizen_persistent_facts WHERE fact_key LIKE 'event:%' OR source_event_id IS NOT NULL ORDER BY id`)
-      .all() as Array<{ id: string; citizen_id: string; fact_key: string; source_event_id: string | null }>;
+      .prepare(
+        `SELECT id, citizen_id, fact_key, source_event_id FROM citizen_persistent_facts WHERE fact_key LIKE 'event:%' OR source_event_id IS NOT NULL ORDER BY id`,
+      )
+      .all() as Array<{
+      id: string;
+      citizen_id: string;
+      fact_key: string;
+      source_event_id: string | null;
+    }>;
     for (const fact of facts) {
       report.facts.examined += 1;
       if (flagged.has(fact.id)) {
@@ -503,30 +571,66 @@ export class CivilizationStore {
       const eventId = fact.source_event_id ?? fact.fact_key.slice("event:".length);
       const event = this.getEventById(eventId);
       if (!event) {
-        report.facts.toFlag.push({ factId: fact.id, citizenId: fact.citizen_id, factKey: fact.fact_key, sourceEventId: eventId, reason: "source event not found" });
+        report.facts.toFlag.push({
+          factId: fact.id,
+          citizenId: fact.citizen_id,
+          factKey: fact.fact_key,
+          sourceEventId: eventId,
+          reason: "source event not found",
+        });
         continue;
       }
-      const decision = authorizeEventWithAudience(fact.citizen_id, event.payload, directory, event.citizenId);
+      const decision = authorizeEventWithAudience(
+        fact.citizen_id,
+        event.payload,
+        directory,
+        event.citizenId,
+      );
       if (decision.allowed) report.facts.kept += 1;
-      else report.facts.toFlag.push({ factId: fact.id, citizenId: fact.citizen_id, factKey: fact.fact_key, sourceEventId: eventId, reason: `source event not authorized for reader: ${decision.reason}` });
+      else
+        report.facts.toFlag.push({
+          factId: fact.id,
+          citizenId: fact.citizen_id,
+          factKey: fact.fact_key,
+          sourceEventId: eventId,
+          reason: `source event not authorized for reader: ${decision.reason}`,
+        });
     }
     const deliveries = this.db
-      .prepare(`SELECT citizen_id, event_id FROM citizen_event_delivery ORDER BY citizen_id, event_id`)
+      .prepare(
+        `SELECT citizen_id, event_id FROM citizen_event_delivery ORDER BY citizen_id, event_id`,
+      )
       .all() as Array<{ citizen_id: string; event_id: string }>;
     for (const d of deliveries) {
       report.deliveries.examined += 1;
       const event = this.getEventById(d.event_id);
       if (!event) {
-        report.deliveries.unauthorized.push({ citizenId: d.citizen_id, eventId: d.event_id, reason: "source event not found" });
+        report.deliveries.unauthorized.push({
+          citizenId: d.citizen_id,
+          eventId: d.event_id,
+          reason: "source event not found",
+        });
         continue;
       }
-      const decision = authorizeEventWithAudience(d.citizen_id, event.payload, directory, event.citizenId);
-      if (!decision.allowed) report.deliveries.unauthorized.push({ citizenId: d.citizen_id, eventId: d.event_id, reason: decision.reason });
+      const decision = authorizeEventWithAudience(
+        d.citizen_id,
+        event.payload,
+        directory,
+        event.citizenId,
+      );
+      if (!decision.allowed)
+        report.deliveries.unauthorized.push({
+          citizenId: d.citizen_id,
+          eventId: d.event_id,
+          reason: decision.reason,
+        });
     }
     // Include active flags so a later import cannot escape a repeated quarantine scan.
-    const existingFlags = this.db.prepare(
-      "SELECT fact_id AS factId, citizen_id AS citizenId FROM citizen_persistent_fact_flags WHERE released_at IS NULL",
-    ).all() as Array<{ factId: string; citizenId: string }>;
+    const existingFlags = this.db
+      .prepare(
+        "SELECT fact_id AS factId, citizen_id AS citizenId FROM citizen_persistent_fact_flags WHERE released_at IS NULL",
+      )
+      .all() as Array<{ factId: string; citizenId: string }>;
     report.memories.toFlag = this.findTaintedMemories([
       ...existingFlags,
       ...report.facts.toFlag.map((f) => ({ factId: f.factId, citizenId: f.citizenId })),
@@ -538,7 +642,9 @@ export class CivilizationStore {
    * Best-effort second-order quarantine: memories carry no provenance, so a memory is treated as tainted when its
    * text contains a flagged fact's text (or is wholly contained in it). Paraphrases cannot be traced. READ-ONLY.
    */
-  private findTaintedMemories(facts: Array<{ factId: string; citizenId: string }>): Array<{ memoryId: string; citizenId: string; viaFactId: string }> {
+  private findTaintedMemories(
+    facts: Array<{ factId: string; citizenId: string }>,
+  ): Array<{ memoryId: string; citizenId: string; viaFactId: string }> {
     const out: Array<{ memoryId: string; citizenId: string; viaFactId: string }> = [];
     const seen = new Set<string>();
     const getFact = this.db.prepare(`SELECT content FROM citizen_persistent_facts WHERE id = ?`);
@@ -562,19 +668,34 @@ export class CivilizationStore {
     return out;
   }
 
-  private flagMemories(items: Array<{ memoryId: string; citizenId: string; viaFactId: string }>, reason: string, at: string): number {
+  private flagMemories(
+    items: Array<{ memoryId: string; citizenId: string; viaFactId: string }>,
+    reason: string,
+    at: string,
+  ): number {
     const insert = this.db.prepare(
       `INSERT OR IGNORE INTO citizen_memory_flags (memory_id, citizen_id, via_fact_id, reason, flagged_at) VALUES (?, ?, ?, ?, ?)`,
     );
     let n = 0;
-    for (const m of items) n += insert.run(m.memoryId, m.citizenId, m.viaFactId, reason, at).changes;
+    for (const m of items)
+      n += insert.run(m.memoryId, m.citizenId, m.viaFactId, reason, at).changes;
     return n;
   }
 
   listFlaggedMemoryIds(citizenId?: string): string[] {
-    const rows = (citizenId
-      ? this.db.prepare(`SELECT memory_id FROM citizen_memory_flags WHERE released_at IS NULL AND citizen_id = ? ORDER BY memory_id`).all(citizenId)
-      : this.db.prepare(`SELECT memory_id FROM citizen_memory_flags WHERE released_at IS NULL ORDER BY memory_id`).all()) as Array<{ memory_id: string }>;
+    const rows = (
+      citizenId
+        ? this.db
+            .prepare(
+              `SELECT memory_id FROM citizen_memory_flags WHERE released_at IS NULL AND citizen_id = ? ORDER BY memory_id`,
+            )
+            .all(citizenId)
+        : this.db
+            .prepare(
+              `SELECT memory_id FROM citizen_memory_flags WHERE released_at IS NULL ORDER BY memory_id`,
+            )
+            .all()
+    ) as Array<{ memory_id: string }>;
     return rows.map((r) => r.memory_id);
   }
 
@@ -582,7 +703,10 @@ export class CivilizationStore {
    * Apply a dry-run report by INSERTING flag rows. Never updates or deletes a fact, event or delivery row. A fact
    * that was already flagged (or flagged and manually released) keeps its existing flag row.
    */
-  applyLegacyFactMigration(report: LegacyFactMigrationReport, at = new Date().toISOString()): { factsFlagged: number; deliveriesFlagged: number } {
+  applyLegacyFactMigration(
+    report: LegacyFactMigrationReport,
+    at = new Date().toISOString(),
+  ): { factsFlagged: number; deliveriesFlagged: number } {
     const flagFact = this.db.prepare(
       `INSERT OR IGNORE INTO citizen_persistent_fact_flags (fact_id, citizen_id, fact_key, reason, source, flagged_at) VALUES (?, ?, ?, ?, 'legacy-migration', ?)`,
     );
@@ -592,8 +716,10 @@ export class CivilizationStore {
     let factsFlagged = 0;
     let deliveriesFlagged = 0;
     this.db.transaction(() => {
-      for (const f of report.facts.toFlag) factsFlagged += flagFact.run(f.factId, f.citizenId, f.factKey, f.reason, at).changes;
-      for (const d of report.deliveries.unauthorized) deliveriesFlagged += flagDelivery.run(d.citizenId, d.eventId, d.reason, at).changes;
+      for (const f of report.facts.toFlag)
+        factsFlagged += flagFact.run(f.factId, f.citizenId, f.factKey, f.reason, at).changes;
+      for (const d of report.deliveries.unauthorized)
+        deliveriesFlagged += flagDelivery.run(d.citizenId, d.eventId, d.reason, at).changes;
       this.flagMemories(report.memories.toFlag, "text derived from a quarantined fact", at);
     })();
     return { factsFlagged, deliveriesFlagged };
@@ -606,20 +732,33 @@ export class CivilizationStore {
    */
   private backfillFactProvenance(): void {
     const rows = this.db
-      .prepare(`SELECT id, citizen_id, fact_key FROM citizen_persistent_facts WHERE source_event_id IS NULL AND fact_key LIKE 'event:%'`)
+      .prepare(
+        `SELECT id, citizen_id, fact_key FROM citizen_persistent_facts WHERE source_event_id IS NULL AND fact_key LIKE 'event:%'`,
+      )
       .all() as Array<{ id: string; citizen_id: string; fact_key: string }>;
     if (rows.length === 0) return;
     const directory = this.getCommunityDirectory();
     const flagged = new Set(
-      (this.db.prepare(`SELECT fact_id FROM citizen_persistent_fact_flags WHERE released_at IS NULL`).all() as Array<{ fact_id: string }>).map((r) => r.fact_id),
+      (
+        this.db
+          .prepare(`SELECT fact_id FROM citizen_persistent_fact_flags WHERE released_at IS NULL`)
+          .all() as Array<{ fact_id: string }>
+      ).map((r) => r.fact_id),
     );
-    const update = this.db.prepare(`UPDATE citizen_persistent_facts SET source_event_id = ?, audience = ? WHERE id = ?`);
+    const update = this.db.prepare(
+      `UPDATE citizen_persistent_facts SET source_event_id = ?, audience = ? WHERE id = ?`,
+    );
     this.db.transaction(() => {
       for (const row of rows) {
         const eventId = row.fact_key.slice("event:".length);
         const event = this.getEventById(eventId);
         let stamp: string | null = null;
-        if (event && !flagged.has(row.id) && authorizeEventWithAudience(row.citizen_id, event.payload, directory, event.citizenId).allowed) {
+        if (
+          event &&
+          !flagged.has(row.id) &&
+          authorizeEventWithAudience(row.citizen_id, event.payload, directory, event.citizenId)
+            .allowed
+        ) {
           const audience = readEventAudience(event.payload);
           stamp = audience ? JSON.stringify(audience) : null;
         }
@@ -628,16 +767,30 @@ export class CivilizationStore {
     })();
   }
 
-  private auditCommunity(audit: CommunityAudit, action: string, communityId: string, citizenId: string | null, at: string): void {
+  private auditCommunity(
+    audit: CommunityAudit,
+    action: string,
+    communityId: string,
+    citizenId: string | null,
+    at: string,
+  ): void {
     this.db
-      .prepare(`INSERT INTO community_audit (at, action, community_id, citizen_id, actor, reason) VALUES (?, ?, ?, ?, ?, ?)`)
+      .prepare(
+        `INSERT INTO community_audit (at, action, community_id, citizen_id, actor, reason) VALUES (?, ?, ?, ?, ?, ?)`,
+      )
       .run(at, action, communityId, citizenId, audit.actor, audit.reason);
   }
 
   /** Create (or rename) a community. Orchestrator-config path only (see CommunityAudit). */
-  upsertCommunity(id: string, name: string, audit: CommunityAudit, at = new Date().toISOString()): void {
+  upsertCommunity(
+    id: string,
+    name: string,
+    audit: CommunityAudit,
+    at = new Date().toISOString(),
+  ): void {
     assertCommunityAudit(audit);
-    if (!id.trim() || id !== id.trim()) throw new Error("community id must be a non-empty trimmed string");
+    if (!id.trim() || id !== id.trim())
+      throw new Error("community id must be a non-empty trimmed string");
     this.db.transaction(() => {
       this.db
         .prepare(
@@ -653,7 +806,12 @@ export class CivilizationStore {
    * A citizen belongs to at most one community (PRIMARY KEY on citizen_id). Re-adding to another community throws.
    * Orchestrator-config path only (see CommunityAudit). Returns true when a row was added.
    */
-  addCommunityMember(communityId: string, citizenId: string, audit: CommunityAudit, at = new Date().toISOString()): boolean {
+  addCommunityMember(
+    communityId: string,
+    citizenId: string,
+    audit: CommunityAudit,
+    at = new Date().toISOString(),
+  ): boolean {
     assertCommunityAudit(audit);
     const existing = this.db
       .prepare(`SELECT community_id FROM community_members WHERE citizen_id = ?`)
@@ -667,7 +825,9 @@ export class CivilizationStore {
     }
     this.db.transaction(() => {
       this.db
-        .prepare(`INSERT INTO community_members (citizen_id, community_id, joined_at) VALUES (?, ?, ?)`)
+        .prepare(
+          `INSERT INTO community_members (citizen_id, community_id, joined_at) VALUES (?, ?, ?)`,
+        )
         .run(citizenId, communityId, at);
       this.auditCommunity(audit, "add_member", communityId, citizenId, at);
     })();
@@ -681,17 +841,33 @@ export class CivilizationStore {
    * justified them is gone. Orchestrator-config path only (see CommunityAudit).
    * Returns false when the citizen was not a member.
    */
-  removeCommunityMember(communityId: string, citizenId: string, audit: CommunityAudit, at = new Date().toISOString()): boolean {
+  removeCommunityMember(
+    communityId: string,
+    citizenId: string,
+    audit: CommunityAudit,
+    at = new Date().toISOString(),
+  ): boolean {
     assertCommunityAudit(audit);
     const row = this.db
-      .prepare(`SELECT community_id FROM community_members WHERE citizen_id = ? AND community_id = ?`)
+      .prepare(
+        `SELECT community_id FROM community_members WHERE citizen_id = ? AND community_id = ?`,
+      )
       .get(citizenId, communityId);
     if (!row) return false;
     this.db.transaction(() => {
-      this.db.prepare(`DELETE FROM community_members WHERE citizen_id = ? AND community_id = ?`).run(citizenId, communityId);
+      this.db
+        .prepare(`DELETE FROM community_members WHERE citizen_id = ? AND community_id = ?`)
+        .run(citizenId, communityId);
       const facts = this.db
-        .prepare(`SELECT id, citizen_id, fact_key, audience FROM citizen_persistent_facts WHERE citizen_id = ? AND audience IS NOT NULL`)
-        .all(citizenId) as Array<{ id: string; citizen_id: string; fact_key: string; audience: string }>;
+        .prepare(
+          `SELECT id, citizen_id, fact_key, audience FROM citizen_persistent_facts WHERE citizen_id = ? AND audience IS NOT NULL`,
+        )
+        .all(citizenId) as Array<{
+        id: string;
+        citizen_id: string;
+        fact_key: string;
+        audience: string;
+      }>;
       const flag = this.db.prepare(
         `INSERT OR IGNORE INTO citizen_persistent_fact_flags (fact_id, citizen_id, fact_key, reason, source, flagged_at)
          VALUES (?, ?, ?, ?, 'membership-removal', ?)`,
@@ -706,26 +882,61 @@ export class CivilizationStore {
           audienceCommunity = communityId; // unreadable audience: treat as revoked (fail closed)
         }
         if (audienceCommunity !== communityId) continue;
-        flag.run(fact.id, fact.citizen_id, fact.fact_key, `membership of ${communityId} removed`, at);
+        flag.run(
+          fact.id,
+          fact.citizen_id,
+          fact.fact_key,
+          `membership of ${communityId} removed`,
+          at,
+        );
         flaggedNow.push({ factId: fact.id, citizenId: fact.citizen_id });
       }
-      this.flagMemories(this.findTaintedMemories(flaggedNow), `derived from a fact flagged when ${communityId} membership was removed`, at);
+      this.flagMemories(
+        this.findTaintedMemories(flaggedNow),
+        `derived from a fact flagged when ${communityId} membership was removed`,
+        at,
+      );
       this.auditCommunity(audit, "remove_member", communityId, citizenId, at);
     })();
     this.notifyMembershipChange(citizenId);
     return true;
   }
 
-  listCommunityAudit(): Array<{ seq: number; at: string; action: string; communityId: string; citizenId?: string; actor: string; reason: string }> {
+  listCommunityAudit(): Array<{
+    seq: number;
+    at: string;
+    action: string;
+    communityId: string;
+    citizenId?: string;
+    actor: string;
+    reason: string;
+  }> {
     const rows = this.db.prepare(`SELECT * FROM community_audit ORDER BY seq ASC`).all() as Array<{
-      seq: number; at: string; action: string; community_id: string; citizen_id: string | null; actor: string; reason: string;
+      seq: number;
+      at: string;
+      action: string;
+      community_id: string;
+      citizen_id: string | null;
+      actor: string;
+      reason: string;
     }>;
-    return rows.map((r) => ({ seq: r.seq, at: r.at, action: r.action, communityId: r.community_id, citizenId: r.citizen_id ?? undefined, actor: r.actor, reason: r.reason }));
+    return rows.map((r) => ({
+      seq: r.seq,
+      at: r.at,
+      action: r.action,
+      communityId: r.community_id,
+      citizenId: r.citizen_id ?? undefined,
+      actor: r.actor,
+      reason: r.reason,
+    }));
   }
 
   /** Identity binding for work that must not survive membership changes, including leave-and-rejoin. */
   membershipRevision(citizenId: string): number {
-    const row = this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS revision FROM community_audit WHERE citizen_id = ? AND action IN ('add_member','remove_member')`)
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(MAX(seq), 0) AS revision FROM community_audit WHERE citizen_id = ? AND action IN ('add_member','remove_member')`,
+      )
       .get(citizenId) as { revision: number };
     return row.revision;
   }
@@ -733,7 +944,9 @@ export class CivilizationStore {
   /** True when the most recent audited action for this (community, citizen) pair is an explicit removal. */
   wasMemberRemoved(communityId: string, citizenId: string): boolean {
     const row = this.db
-      .prepare(`SELECT action FROM community_audit WHERE community_id = ? AND citizen_id = ? AND action IN ('add_member','remove_member') ORDER BY seq DESC LIMIT 1`)
+      .prepare(
+        `SELECT action FROM community_audit WHERE community_id = ? AND citizen_id = ? AND action IN ('add_member','remove_member') ORDER BY seq DESC LIMIT 1`,
+      )
       .get(communityId, citizenId) as { action: string } | undefined;
     return row?.action === "remove_member";
   }
@@ -745,7 +958,9 @@ export class CivilizationStore {
   }
 
   getCommunityDirectory(): CommunityDirectory {
-    const communities = this.db.prepare(`SELECT id FROM communities ORDER BY id`).all() as Array<{ id: string }>;
+    const communities = this.db.prepare(`SELECT id FROM communities ORDER BY id`).all() as Array<{
+      id: string;
+    }>;
     const members = this.db
       .prepare(`SELECT citizen_id, community_id FROM community_members ORDER BY citizen_id`)
       .all() as Array<{ citizen_id: string; community_id: string }>;
@@ -758,21 +973,50 @@ export class CivilizationStore {
   }
 
   /** Facts currently flagged (still stored in citizen_persistent_facts, excluded from reads). Oldest flag first by id. */
-  listQuarantinedFacts(citizenId?: string): Array<{ id: string; citizenId: string; factKey: string; content: string; reason: string; source: string }> {
+  listQuarantinedFacts(citizenId?: string): Array<{
+    id: string;
+    citizenId: string;
+    factKey: string;
+    content: string;
+    reason: string;
+    source: string;
+  }> {
     const sql = `SELECT f.id AS id, f.citizen_id AS citizen_id, f.fact_key AS fact_key, f.content AS content, g.reason AS reason, g.source AS source
       FROM citizen_persistent_fact_flags g JOIN citizen_persistent_facts f ON f.id = g.fact_id
       WHERE g.released_at IS NULL ${citizenId ? "AND f.citizen_id = ?" : ""} ORDER BY f.id`;
-    const rows = (citizenId ? this.db.prepare(sql).all(citizenId) : this.db.prepare(sql).all()) as Array<{
-      id: string; citizen_id: string; fact_key: string; content: string; reason: string; source: string;
+    const rows = (
+      citizenId ? this.db.prepare(sql).all(citizenId) : this.db.prepare(sql).all()
+    ) as Array<{
+      id: string;
+      citizen_id: string;
+      fact_key: string;
+      content: string;
+      reason: string;
+      source: string;
     }>;
-    return rows.map((r) => ({ id: r.id, citizenId: r.citizen_id, factKey: r.fact_key, content: r.content, reason: r.reason, source: r.source }));
+    return rows.map((r) => ({
+      id: r.id,
+      citizenId: r.citizen_id,
+      factKey: r.fact_key,
+      content: r.content,
+      reason: r.reason,
+      source: r.source,
+    }));
   }
 
-  listFlaggedDeliveries(citizenId?: string): Array<{ citizenId: string; eventId: string; reason: string }> {
+  listFlaggedDeliveries(
+    citizenId?: string,
+  ): Array<{ citizenId: string; eventId: string; reason: string }> {
     const rows = (
       citizenId
-        ? this.db.prepare(`SELECT * FROM citizen_event_delivery_flags WHERE citizen_id = ? ORDER BY event_id`).all(citizenId)
-        : this.db.prepare(`SELECT * FROM citizen_event_delivery_flags ORDER BY citizen_id, event_id`).all()
+        ? this.db
+            .prepare(
+              `SELECT * FROM citizen_event_delivery_flags WHERE citizen_id = ? ORDER BY event_id`,
+            )
+            .all(citizenId)
+        : this.db
+            .prepare(`SELECT * FROM citizen_event_delivery_flags ORDER BY citizen_id, event_id`)
+            .all()
     ) as Array<{ citizen_id: string; event_id: string; reason: string }>;
     return rows.map((r) => ({ citizenId: r.citizen_id, eventId: r.event_id, reason: r.reason }));
   }
@@ -853,22 +1097,30 @@ export class CivilizationStore {
   }
 
   getMeta(key: string): string | undefined {
-    const row = this.db.prepare(`SELECT value FROM sim_meta WHERE key = ?`).get(key) as { value: string } | undefined;
+    const row = this.db.prepare(`SELECT value FROM sim_meta WHERE key = ?`).get(key) as
+      { value: string } | undefined;
     return row?.value;
   }
 
   setMeta(key: string, value: string): void {
-    this.db.prepare(`INSERT INTO sim_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, value);
+    this.db
+      .prepare(
+        `INSERT INTO sim_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, value);
   }
 
   saveDirective(directive: HumanDirective): void {
     this.db
-      .prepare(`INSERT INTO human_directives (id, json, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json`)
+      .prepare(
+        `INSERT INTO human_directives (id, json, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json`,
+      )
       .run(directive.id, JSON.stringify(directive), directive.createdAt);
   }
 
   getDirective(id: string): HumanDirective | undefined {
-    const row = this.db.prepare(`SELECT json FROM human_directives WHERE id = ?`).get(id) as { json: string } | undefined;
+    const row = this.db.prepare(`SELECT json FROM human_directives WHERE id = ?`).get(id) as
+      { json: string } | undefined;
     if (!row) return undefined;
     return parseDirectiveRow(row.json);
   }
@@ -915,7 +1167,8 @@ export class CivilizationStore {
   }
 
   getCitizen(id: string): CitizenRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM citizens WHERE id = ?`).get(id) as CitizenRow | undefined;
+    const row = this.db.prepare(`SELECT * FROM citizens WHERE id = ?`).get(id) as
+      CitizenRow | undefined;
     return row ? mapCitizen(row) : undefined;
   }
 
@@ -984,12 +1237,14 @@ export class CivilizationStore {
    * Returns true when a new record was written.
    */
   ensurePersonality(citizenId: string, personalityJson: string): boolean {
-    const row = this.db.prepare(`SELECT personality_json FROM citizens WHERE id = ?`).get(citizenId) as
-      | { personality_json: string | null }
-      | undefined;
+    const row = this.db
+      .prepare(`SELECT personality_json FROM citizens WHERE id = ?`)
+      .get(citizenId) as { personality_json: string | null } | undefined;
     if (!row) return false;
     if (row.personality_json) return false;
-    this.db.prepare(`UPDATE citizens SET personality_json = ? WHERE id = ? AND personality_json IS NULL`).run(personalityJson, citizenId);
+    this.db
+      .prepare(`UPDATE citizens SET personality_json = ? WHERE id = ? AND personality_json IS NULL`)
+      .run(personalityJson, citizenId);
     return true;
   }
 
@@ -1071,28 +1326,66 @@ export class CivilizationStore {
   }
 
   /** SEC-001 audit: what a same-key replacement is about to overwrite is copied out first, never lost. */
-  private recordFactRevision(fact: { citizenId: string; factKey: string; content: string; kind?: string }): void {
+  private recordFactRevision(fact: {
+    citizenId: string;
+    factKey: string;
+    content: string;
+    kind?: string;
+  }): void {
     const prior = this.db
-      .prepare(`SELECT id, content, kind, audience, source_event_id FROM citizen_persistent_facts WHERE citizen_id = ? AND fact_key = ?`)
+      .prepare(
+        `SELECT id, content, kind, audience, source_event_id FROM citizen_persistent_facts WHERE citizen_id = ? AND fact_key = ?`,
+      )
       .get(fact.citizenId, fact.factKey) as
-      | { id: string; content: string; kind: string; audience: string | null; source_event_id: string | null }
+      | {
+          id: string;
+          content: string;
+          kind: string;
+          audience: string | null;
+          source_event_id: string | null;
+        }
       | undefined;
-    if (!prior || (prior.content === fact.content && prior.kind === (fact.kind ?? prior.kind))) return;
+    if (!prior || (prior.content === fact.content && prior.kind === (fact.kind ?? prior.kind)))
+      return;
     this.db
       .prepare(
         `INSERT INTO citizen_persistent_fact_revisions (fact_id, citizen_id, fact_key, content, kind, audience, source_event_id, replaced_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(prior.id, fact.citizenId, fact.factKey, prior.content, prior.kind, prior.audience, prior.source_event_id, new Date().toISOString());
+      .run(
+        prior.id,
+        fact.citizenId,
+        fact.factKey,
+        prior.content,
+        prior.kind,
+        prior.audience,
+        prior.source_event_id,
+        new Date().toISOString(),
+      );
   }
 
   /** Observer audit: prior versions of a fact, oldest first. Never read by cognition. */
-  listPersistentFactRevisions(citizenId: string, factKey: string): Array<{ factId: string; content: string; kind: string; replacedAt: string }> {
+  listPersistentFactRevisions(
+    citizenId: string,
+    factKey: string,
+  ): Array<{ factId: string; content: string; kind: string; replacedAt: string }> {
     return (
       this.db
-        .prepare(`SELECT fact_id, content, kind, replaced_at FROM citizen_persistent_fact_revisions WHERE citizen_id = ? AND fact_key = ? ORDER BY seq`)
-        .all(citizenId, factKey) as Array<{ fact_id: string; content: string; kind: string; replaced_at: string }>
-    ).map((row) => ({ factId: row.fact_id, content: row.content, kind: row.kind, replacedAt: row.replaced_at }));
+        .prepare(
+          `SELECT fact_id, content, kind, replaced_at FROM citizen_persistent_fact_revisions WHERE citizen_id = ? AND fact_key = ? ORDER BY seq`,
+        )
+        .all(citizenId, factKey) as Array<{
+        fact_id: string;
+        content: string;
+        kind: string;
+        replaced_at: string;
+      }>
+    ).map((row) => ({
+      factId: row.fact_id,
+      content: row.content,
+      kind: row.kind,
+      replacedAt: row.replaced_at,
+    }));
   }
 
   listPersistentFacts(
@@ -1173,7 +1466,8 @@ export class CivilizationStore {
 
   /** One stored event by id (the trusted source for sharing and write-time audience re-checks). */
   getEventById(id: string): SimEvent | undefined {
-    const row = this.db.prepare(`SELECT * FROM events WHERE id = ?`).get(id) as EventRow | undefined;
+    const row = this.db.prepare(`SELECT * FROM events WHERE id = ?`).get(id) as
+      EventRow | undefined;
     if (!row) return undefined;
     try {
       return {
@@ -1209,7 +1503,13 @@ export class CivilizationStore {
       .prepare(
         `INSERT INTO events (id, type, timestamp, citizen_id, payload) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(event.id, event.type, event.timestamp, event.citizenId ?? null, JSON.stringify(event.payload));
+      .run(
+        event.id,
+        event.type,
+        event.timestamp,
+        event.citizenId ?? null,
+        JSON.stringify(event.payload),
+      );
   }
 
   recentEvents(limit = 100): SimEvent[] {
@@ -1340,7 +1640,9 @@ export class CivilizationStore {
   }
 
   getSettlement(): SettlementState {
-    const row = this.db.prepare(`SELECT * FROM settlement WHERE id = 'settlement_first'`).get() as SettlementRow;
+    const row = this.db
+      .prepare(`SELECT * FROM settlement WHERE id = 'settlement_first'`)
+      .get() as SettlementRow;
     const construction = row.construction_json
       ? (JSON.parse(row.construction_json) as ConstructionState)
       : undefined;
@@ -1463,15 +1765,26 @@ export class CivilizationStore {
     if (!home) return undefined;
     const members = (
       this.db
-        .prepare(`SELECT citizen_id FROM home_memberships WHERE home_id = ? AND status != 'left' ORDER BY citizen_id`)
+        .prepare(
+          `SELECT citizen_id FROM home_memberships WHERE home_id = ? AND status != 'left' ORDER BY citizen_id`,
+        )
         .all(membership.homeId) as Array<{ citizen_id: string }>
     ).map((row) => row.citizen_id);
-    return { ...membership, dimension: home.dimension, origin: home.origin, entrance: home.entrance, householdChest: home.householdChest, members };
+    return {
+      ...membership,
+      dimension: home.dimension,
+      origin: home.origin,
+      entrance: home.entrance,
+      householdChest: home.householdChest,
+      members,
+    };
   }
 
   listHomeMembers(homeId: string): HomeMembership[] {
     const rows = this.db
-      .prepare(`SELECT * FROM home_memberships WHERE home_id = ? AND status != 'left' ORDER BY citizen_id`)
+      .prepare(
+        `SELECT * FROM home_memberships WHERE home_id = ? AND status != 'left' ORDER BY citizen_id`,
+      )
       .all(homeId) as MembershipRow[];
     return rows.map(mapMembership);
   }
@@ -1482,7 +1795,8 @@ export class CivilizationStore {
         `SELECT citizen_id FROM home_memberships
          WHERE bed_x = ? AND bed_y = ? AND bed_z = ? AND status IN ('active', 'displaced')`,
       )
-      .get(Math.floor(bed.x), Math.floor(bed.y), Math.floor(bed.z)) as { citizen_id: string } | undefined;
+      .get(Math.floor(bed.x), Math.floor(bed.y), Math.floor(bed.z)) as
+      { citizen_id: string } | undefined;
     return row?.citizen_id;
   }
 
@@ -1493,7 +1807,8 @@ export class CivilizationStore {
          WHERE personal_chest_x = ? AND personal_chest_y = ? AND personal_chest_z = ?
            AND status IN ('active', 'displaced')`,
       )
-      .get(Math.floor(chest.x), Math.floor(chest.y), Math.floor(chest.z)) as { citizen_id: string } | undefined;
+      .get(Math.floor(chest.x), Math.floor(chest.y), Math.floor(chest.z)) as
+      { citizen_id: string } | undefined;
     return row?.citizen_id;
   }
 
@@ -1501,7 +1816,11 @@ export class CivilizationStore {
     return Boolean(this.personalChestOwner(chest));
   }
 
-  writeHomeClaim(input: { home: HomeRecord; membership: HomeMembership; previousHomeId?: string }): void {
+  writeHomeClaim(input: {
+    home: HomeRecord;
+    membership: HomeMembership;
+    previousHomeId?: string;
+  }): void {
     const run = this.db.transaction(() => {
       const existingHome = this.getHome(input.home.id);
       this.db
@@ -1535,9 +1854,15 @@ export class CivilizationStore {
           entranceX: input.home.entrance ? Math.floor(input.home.entrance.x) : null,
           entranceY: input.home.entrance ? Math.floor(input.home.entrance.y) : null,
           entranceZ: input.home.entrance ? Math.floor(input.home.entrance.z) : null,
-          householdChestX: input.home.householdChest ? Math.floor(input.home.householdChest.x) : null,
-          householdChestY: input.home.householdChest ? Math.floor(input.home.householdChest.y) : null,
-          householdChestZ: input.home.householdChest ? Math.floor(input.home.householdChest.z) : null,
+          householdChestX: input.home.householdChest
+            ? Math.floor(input.home.householdChest.x)
+            : null,
+          householdChestY: input.home.householdChest
+            ? Math.floor(input.home.householdChest.y)
+            : null,
+          householdChestZ: input.home.householdChest
+            ? Math.floor(input.home.householdChest.z)
+            : null,
           createdAt: existingHome?.createdAt ?? input.home.createdAt,
           updatedAt: input.home.updatedAt,
         });
@@ -1567,27 +1892,41 @@ export class CivilizationStore {
           bedX: Math.floor(input.membership.bed.x),
           bedY: Math.floor(input.membership.bed.y),
           bedZ: Math.floor(input.membership.bed.z),
-          chestX: input.membership.personalChest ? Math.floor(input.membership.personalChest.x) : null,
-          chestY: input.membership.personalChest ? Math.floor(input.membership.personalChest.y) : null,
-          chestZ: input.membership.personalChest ? Math.floor(input.membership.personalChest.z) : null,
+          chestX: input.membership.personalChest
+            ? Math.floor(input.membership.personalChest.x)
+            : null,
+          chestY: input.membership.personalChest
+            ? Math.floor(input.membership.personalChest.y)
+            : null,
+          chestZ: input.membership.personalChest
+            ? Math.floor(input.membership.personalChest.z)
+            : null,
           access: input.membership.storageAccess,
           createdAt: input.membership.createdAt,
         });
 
-      this.db.prepare(`UPDATE citizens SET home_id = ? WHERE id = ?`).run(input.membership.homeId, input.membership.citizenId);
+      this.db
+        .prepare(`UPDATE citizens SET home_id = ? WHERE id = ?`)
+        .run(input.membership.homeId, input.membership.citizenId);
     });
     run();
   }
 
   markHomeDisplaced(citizenId: string, _reason: string): void {
     this.db
-      .prepare(`UPDATE home_memberships SET status = 'displaced' WHERE citizen_id = ? AND status = 'active'`)
+      .prepare(
+        `UPDATE home_memberships SET status = 'displaced' WHERE citizen_id = ? AND status = 'active'`,
+      )
       .run(citizenId);
   }
 
   leaveHome(citizenId: string): void {
     const run = this.db.transaction(() => {
-      this.db.prepare(`UPDATE home_memberships SET status = 'left' WHERE citizen_id = ? AND status != 'left'`).run(citizenId);
+      this.db
+        .prepare(
+          `UPDATE home_memberships SET status = 'left' WHERE citizen_id = ? AND status != 'left'`,
+        )
+        .run(citizenId);
       this.db.prepare(`UPDATE citizens SET home_id = NULL WHERE id = ?`).run(citizenId);
     });
     run();
@@ -1619,9 +1958,9 @@ export class CivilizationStore {
   }
 
   recentLlmCalls(limit = 50): Array<Record<string, unknown>> {
-    return this.db.prepare(`SELECT * FROM llm_calls ORDER BY timestamp DESC LIMIT ?`).all(limit) as Array<
-      Record<string, unknown>
-    >;
+    return this.db
+      .prepare(`SELECT * FROM llm_calls ORDER BY timestamp DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
   }
 }
 
@@ -1790,7 +2129,11 @@ function mapHome(row: HomeRow): HomeRecord {
     dimension: row.dimension,
     origin: { x: row.origin_x, y: row.origin_y, z: row.origin_z },
     entrance: optionalCell(row.entrance_x, row.entrance_y, row.entrance_z),
-    householdChest: optionalCell(row.household_chest_x, row.household_chest_y, row.household_chest_z),
+    householdChest: optionalCell(
+      row.household_chest_x,
+      row.household_chest_y,
+      row.household_chest_z,
+    ),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

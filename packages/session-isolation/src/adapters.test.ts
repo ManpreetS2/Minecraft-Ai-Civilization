@@ -7,7 +7,16 @@ import { sha256Hex } from "./snapshot.js";
 import { createMockGptAdapter, gptFromWire, gptToWire } from "./mock-gpt-adapter.js";
 import { createJsonFileSessionStore } from "./store-file.js";
 import { isSessionError, redact, SessionError } from "./errors.js";
-import { cfg, createFakeClock, createIdFactory, errorCode, keyRef, makeRegistry, providerCases, settle } from "./test-helpers.js";
+import {
+  cfg,
+  createFakeClock,
+  createIdFactory,
+  errorCode,
+  keyRef,
+  makeRegistry,
+  providerCases,
+  settle,
+} from "./test-helpers.js";
 import type { ProviderAdapter, ProviderRequest, SessionConfig } from "./types.js";
 
 const request: ProviderRequest = {
@@ -25,7 +34,10 @@ const request: ProviderRequest = {
 
 describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
   it("AT-05 a wrong key fails only the session that holds it, and nothing of A changes", async () => {
-    const h = makeRegistry({ gpt: { expectedApiKey: "sk-test-A" }, claude: { expectedApiKey: "sk-test-A" } });
+    const h = makeRegistry({
+      gpt: { expectedApiKey: "sk-test-A" },
+      claude: { expectedApiKey: "sk-test-A" },
+    });
     const a = h.registry.open(cfg({ provider: id, sessionId: "s-a", apiKeyRef: keyRef("A", id) }));
     const b = h.registry.open(cfg({ provider: id, sessionId: "s-b", apiKeyRef: keyRef("B", id) }));
     const okA = await settle(a.send({ content: "a1" }));
@@ -62,7 +74,9 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
     const h = makeRegistry();
     const s = h.registry.open(cfg({ provider: id }));
     const r = await s.send({ content: "x" });
-    expect(r.providerRequestId).toMatch(id === "gpt" ? /^resp_[0-9a-f]{16}$/ : /^msg_[0-9a-f]{16}$/);
+    expect(r.providerRequestId).toMatch(
+      id === "gpt" ? /^resp_[0-9a-f]{16}$/ : /^msg_[0-9a-f]{16}$/,
+    );
     const again = makeRegistry().registry.open(cfg({ provider: id }));
     expect((await again.send({ content: "x" })).providerRequestId).toBe(r.providerRequestId);
   });
@@ -104,7 +118,10 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
       allowedModels: base.allowedModels,
       validateConfig: (config) => base.validateConfig(config),
       complete: async () => {
-        throw new SessionError("PROVIDER_ERROR", "upstream rejected sk-test-A", { retryable: true, cause: new Error("sk-test-A") });
+        throw new SessionError("PROVIDER_ERROR", "upstream rejected sk-test-A", {
+          retryable: true,
+          cause: new Error("sk-test-A"),
+        });
       },
     };
     const h = makeRegistry({ adapters: [leaky] });
@@ -127,7 +144,9 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
   it("the adapter itself rejects a config for the other provider", () => {
     const adapter = make();
     const other = id === "gpt" ? "claude" : "gpt";
-    expect(() => adapter.validateConfig(cfg({ provider: other }))).toThrowError(expect.objectContaining({ code: "CONFIG_INVALID" }));
+    expect(() => adapter.validateConfig(cfg({ provider: other }))).toThrowError(
+      expect.objectContaining({ code: "CONFIG_INVALID" }),
+    );
   });
 
   it("AT-26 validateConfig rejects bad configs synchronously and registers nothing", () => {
@@ -150,11 +169,19 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
     ];
     for (const [label, over] of bad) {
       const config = cfg({ provider: id, sessionId: "s-bad", ...over });
-      expect(() => h.registry.open(config), label).toThrowError(expect.objectContaining({ code: "CONFIG_INVALID" }));
+      expect(() => h.registry.open(config), label).toThrowError(
+        expect.objectContaining({ code: "CONFIG_INVALID" }),
+      );
       expect(h.registry.get("s-bad"), label).toBeUndefined();
     }
-    const config = cfg({ provider: id, sessionId: "s-nokey", apiKeyRef: { source: "mock", name: "KEY_MISSING" } });
-    expect(() => h.registry.open(config)).toThrowError(expect.objectContaining({ code: "SECRET_MISSING" }));
+    const config = cfg({
+      provider: id,
+      sessionId: "s-nokey",
+      apiKeyRef: { source: "mock", name: "KEY_MISSING" },
+    });
+    expect(() => h.registry.open(config)).toThrowError(
+      expect.objectContaining({ code: "SECRET_MISSING" }),
+    );
     expect(h.registry.get("s-nokey")).toBeUndefined();
     expect(() => h.registry.open(cfg({ provider: id }))).not.toThrow();
   });
@@ -163,13 +190,17 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
     const only = make();
     const h = makeRegistry({ adapters: [only] });
     const other = id === "gpt" ? "claude" : "gpt";
-    expect(() => h.registry.open(cfg({ provider: other }))).toThrowError(expect.objectContaining({ code: "CONFIG_INVALID" }));
+    expect(() => h.registry.open(cfg({ provider: other }))).toThrowError(
+      expect.objectContaining({ code: "CONFIG_INVALID" }),
+    );
   });
 
   it("allowed model lists are frozen and carry the documented placeholder names", () => {
     const adapter = make();
     expect(Object.isFrozen(adapter.allowedModels)).toBe(true);
-    expect(adapter.allowedModels).toEqual(id === "gpt" ? ["gpt-4o-mini", "gpt-4.1-mini"] : ["claude-sonnet-4-5", "claude-haiku-4-5"]);
+    expect(adapter.allowedModels).toEqual(
+      id === "gpt" ? ["gpt-4o-mini", "gpt-4.1-mini"] : ["claude-sonnet-4-5", "claude-haiku-4-5"],
+    );
     expect(() => (adapter.allowedModels as string[]).push("x")).toThrow();
   });
 });
@@ -177,11 +208,26 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
 describe("AT-27 provider wire-shape mocks", () => {
   it("GPT: Responses-shaped request and reply, ids resp_, output_text and input/output token names", async () => {
     const wire = gptToWire(request);
-    expect(wire).toMatchObject({ model: "m", instructions: "SYS", max_output_tokens: 7, store: false });
+    expect(wire).toMatchObject({
+      model: "m",
+      instructions: "SYS",
+      max_output_tokens: 7,
+      store: false,
+    });
     expect(wire.input.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(wire.input.some((m) => (m as { role: string }).role === "system")).toBe(false);
-    const raw = { id: "resp_abc", status: "completed" as const, output_text: "hello", usage: { input_tokens: 3, output_tokens: 5 } };
-    expect(gptFromWire(raw)).toEqual({ text: "hello", usage: { inputTokens: 3, outputTokens: 5 }, providerRequestId: "resp_abc", finishReason: "stop" });
+    const raw = {
+      id: "resp_abc",
+      status: "completed" as const,
+      output_text: "hello",
+      usage: { input_tokens: 3, output_tokens: 5 },
+    };
+    expect(gptFromWire(raw)).toEqual({
+      text: "hello",
+      usage: { inputTokens: 3, outputTokens: 5 },
+      providerRequestId: "resp_abc",
+      finishReason: "stop",
+    });
     expect(gptFromWire({ ...raw, status: "incomplete" }).finishReason).toBe("length");
   });
 
@@ -198,12 +244,23 @@ describe("AT-27 provider wire-shape mocks", () => {
       usage: { input_tokens: 3, output_tokens: 5 },
     };
     expect(raw.content[0]?.type).toBe("text");
-    expect(claudeFromWire(raw)).toEqual({ text: "hello", usage: { inputTokens: 3, outputTokens: 5 }, providerRequestId: "msg_abc", finishReason: "stop" });
+    expect(claudeFromWire(raw)).toEqual({
+      text: "hello",
+      usage: { inputTokens: 3, outputTokens: 5 },
+      providerRequestId: "msg_abc",
+      finishReason: "stop",
+    });
     expect(claudeFromWire({ ...raw, stop_reason: "max_tokens" }).finishReason).toBe("length");
   });
 
   it("Claude: the adapter's actual complete() output is Messages-shaped (msg_ id from the request id, text, usage, stop_reason mapping)", async () => {
-    const adapter = createMockClaudeAdapter({ script: () => ({ text: "claude says hi", usage: { inputTokens: 21, outputTokens: 8 }, finishReason: "length" }) });
+    const adapter = createMockClaudeAdapter({
+      script: () => ({
+        text: "claude says hi",
+        usage: { inputTokens: 21, outputTokens: 8 },
+        finishReason: "length",
+      }),
+    });
     const out = await adapter.complete(request, new AbortController().signal);
     expect(out).toEqual({
       text: "claude says hi",
@@ -218,14 +275,23 @@ describe("AT-27 provider wire-shape mocks", () => {
     expect(wire.messages.some((m) => (m as { role: string }).role === "system")).toBe(false);
     expect(wire.max_tokens).toBe(7);
     // A normal end_turn reply maps to "stop" and gets a different id for a different request id.
-    const stop = await createMockClaudeAdapter({ script: () => ({ text: "ok" }) }).complete({ ...request, requestId: "req_2" }, new AbortController().signal);
+    const stop = await createMockClaudeAdapter({ script: () => ({ text: "ok" }) }).complete(
+      { ...request, requestId: "req_2" },
+      new AbortController().signal,
+    );
     expect(stop.finishReason).toBe("stop");
     expect(stop.providerRequestId).toBe(`msg_${sha256Hex("req_2").slice(0, 16)}`);
     expect(stop.providerRequestId).not.toBe(out.providerRequestId);
   });
 
   it("GPT: the adapter's actual complete() output is Responses-shaped (resp_ id, text, usage, status mapping)", async () => {
-    const adapter = createMockGptAdapter({ script: () => ({ text: "gpt says hi", usage: { inputTokens: 21, outputTokens: 8 }, finishReason: "length" }) });
+    const adapter = createMockGptAdapter({
+      script: () => ({
+        text: "gpt says hi",
+        usage: { inputTokens: 21, outputTokens: 8 },
+        finishReason: "length",
+      }),
+    });
     const out = await adapter.complete(request, new AbortController().signal);
     expect(out.text).toBe("gpt says hi");
     expect(out.usage).toEqual({ inputTokens: 21, outputTokens: 8 });
@@ -235,7 +301,11 @@ describe("AT-27 provider wire-shape mocks", () => {
   });
 
   it("round-trips a scripted reply through each wire shape, including finishReason and usage", async () => {
-    const script = () => ({ text: "scripted text", usage: { inputTokens: 11, outputTokens: 13 }, finishReason: "length" as const });
+    const script = () => ({
+      text: "scripted text",
+      usage: { inputTokens: 11, outputTokens: 13 },
+      finishReason: "length" as const,
+    });
     const h = makeRegistry({ gpt: { script }, claude: { script } });
     const g = h.registry.open(cfg({ provider: "gpt", sessionId: "s-g" }));
     const c = h.registry.open(cfg({ provider: "claude", sessionId: "s-c" }));

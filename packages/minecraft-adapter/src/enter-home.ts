@@ -15,7 +15,11 @@ export function alreadyInsideClaimedHome(position: Vec3, interior: Vec3): boolea
   return xzDist(position, interior) <= 1.6 && Math.abs(position.y - interior.y) < 1.6;
 }
 
-export function atClaimedEntrance(position: Vec3, entrance: Vec3 | undefined, interior: Vec3): boolean {
+export function atClaimedEntrance(
+  position: Vec3,
+  entrance: Vec3 | undefined,
+  interior: Vec3,
+): boolean {
   if (alreadyInsideClaimedHome(position, interior)) return false;
   if (!entrance) return false;
   return xzDist(position, entrance) <= 1.8 && Math.abs(position.y - entrance.y) < 1.6;
@@ -25,7 +29,11 @@ export function atClaimedEntrance(position: Vec3, entrance: Vec3 | undefined, in
  * True when extra interior navigation would walk back out the door.
  * Arrival at the doorway is not the same as being inside.
  */
-export function shouldSkipInteriorApproach(position: Vec3, interior: Vec3, entrance?: Vec3): boolean {
+export function shouldSkipInteriorApproach(
+  position: Vec3,
+  interior: Vec3,
+  entrance?: Vec3,
+): boolean {
   if (alreadyInsideClaimedHome(position, interior)) return true;
   if (!entrance) return false;
   const toInterior = xzDist(position, interior);
@@ -80,7 +88,12 @@ export async function enterClaimedHouse(
   }
   const after = bot.entity?.position ?? start;
   const enteredInterior = alreadyInsideClaimedHome(after, interior);
-  if (!enteredInterior && entrance && xzDist(after, entrance) <= 1.2 && xzDist(after, interior) > 2.2) {
+  if (
+    !enteredInterior &&
+    entrance &&
+    xzDist(after, entrance) <= 1.2 &&
+    xzDist(after, interior) > 2.2
+  ) {
     return fail(
       "INTERIOR_UNREACHABLE",
       `reached the entrance but not the interior; finished ${after.x.toFixed(1)},${after.y.toFixed(1)},${after.z.toFixed(1)}`,

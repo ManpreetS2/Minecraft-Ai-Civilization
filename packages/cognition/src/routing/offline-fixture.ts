@@ -1,5 +1,13 @@
-import { CitizenProviderRegistry, type CitizenAssignment, type CitizenRegistryOptions } from "./citizen-registry.js";
-import type { ClaudeMessagesRequest, ClaudeMessagesResponse, ClaudeMessagesTransport } from "./claude-messages.js";
+import {
+  CitizenProviderRegistry,
+  type CitizenAssignment,
+  type CitizenRegistryOptions,
+} from "./citizen-registry.js";
+import type {
+  ClaudeMessagesRequest,
+  ClaudeMessagesResponse,
+  ClaudeMessagesTransport,
+} from "./claude-messages.js";
 
 /**
  * Executable offline 1v1 and 2v2 fixture for integration tests. Scripted replies only: nothing here shows that a real
@@ -48,10 +56,15 @@ function abortable(signal: AbortSignal | null | undefined): Promise<never> {
 }
 
 /** OpenAI Responses-shaped fetch. Records every request body, keyed by the API key that sent it. */
-export function createScriptedOpenAiFetch(script: (apiKey: string, body: Record<string, unknown>) => ScriptedReply) {
+export function createScriptedOpenAiFetch(
+  script: (apiKey: string, body: Record<string, unknown>) => ScriptedReply,
+) {
   const calls: Array<{ apiKey: string; url: string; body: string; redirect?: string }> = [];
   const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const apiKey = String((init?.headers as Record<string, string>).authorization).replace("Bearer ", "");
+    const apiKey = String((init?.headers as Record<string, string>).authorization).replace(
+      "Bearer ",
+      "",
+    );
     const body = String(init?.body);
     calls.push({ apiKey, url: String(url), body, redirect: init?.redirect });
     const reply = script(apiKey, JSON.parse(body) as Record<string, unknown>);
@@ -59,9 +72,12 @@ export function createScriptedOpenAiFetch(script: (apiKey: string, body: Record<
     if (reply.after) await reply.after;
     if (reply.status) {
       // A real 429 names its cause, and a rate limit usually carries retry-after, so the fixture does too.
-      const body = reply.status === 429 ? { error: { type: "requests", code: "rate_limit_exceeded" } } : {};
+      const body =
+        reply.status === 429 ? { error: { type: "requests", code: "rate_limit_exceeded" } } : {};
       const headers: Record<string, string> =
-        reply.retryAfterMs === undefined ? {} : { "retry-after": String(reply.retryAfterMs / 1000) };
+        reply.retryAfterMs === undefined
+          ? {}
+          : { "retry-after": String(reply.retryAfterMs / 1000) };
       return new Response(JSON.stringify(body), { status: reply.status, headers });
     }
     const usage = reply.usage === undefined ? DEFAULT_USAGE : reply.usage;
@@ -89,7 +105,11 @@ export function createScriptedClaudeTransport(
       const reply = script(request);
       if (reply.hang) await abortable(signal);
       if (reply.after) await reply.after;
-      if (reply.status) throw Object.assign(new Error(`Claude HTTP ${reply.status}`), { status: reply.status, retryAfterMs: reply.retryAfterMs });
+      if (reply.status)
+        throw Object.assign(new Error(`Claude HTTP ${reply.status}`), {
+          status: reply.status,
+          retryAfterMs: reply.retryAfterMs,
+        });
       const usage = reply.usage === undefined ? DEFAULT_USAGE : reply.usage;
       return {
         id: `msg_${calls.length}`,
@@ -106,10 +126,44 @@ const LIMITS = { timeoutMs: 2_000, maxInputTokens: 16_000, maxRetries: 1 };
 
 /** Two independent GPT citizens and two independent Claude citizens, each with its own credential. */
 export const OFFLINE_2V2_ASSIGNMENTS: readonly CitizenAssignment[] = [
-  { citizenId: "gpt-a", citizenName: "GPT-A", family: "gpt", model: "gpt-4o-mini", credential: { env: "KEY_GPT_A" }, maxOutputTokens: 256, ...LIMITS },
-  { citizenId: "gpt-b", citizenName: "GPT-B", family: "gpt", model: "gpt-4.1-mini", credential: { env: "KEY_GPT_B" }, maxOutputTokens: 256, ...LIMITS },
-  { citizenId: "claude-a", citizenName: "Claude-A", family: "claude", model: "claude-haiku-5-5", credential: { env: "KEY_CLAUDE_A" }, maxOutputTokens: 1_024, effort: "low", ...LIMITS },
-  { citizenId: "claude-b", citizenName: "Claude-B", family: "claude", model: "claude-sonnet-5-5", credential: { env: "KEY_CLAUDE_B" }, maxOutputTokens: 1_024, effort: "low", ...LIMITS },
+  {
+    citizenId: "gpt-a",
+    citizenName: "GPT-A",
+    family: "gpt",
+    model: "gpt-4o-mini",
+    credential: { env: "KEY_GPT_A" },
+    maxOutputTokens: 256,
+    ...LIMITS,
+  },
+  {
+    citizenId: "gpt-b",
+    citizenName: "GPT-B",
+    family: "gpt",
+    model: "gpt-4.1-mini",
+    credential: { env: "KEY_GPT_B" },
+    maxOutputTokens: 256,
+    ...LIMITS,
+  },
+  {
+    citizenId: "claude-a",
+    citizenName: "Claude-A",
+    family: "claude",
+    model: "claude-haiku-5-5",
+    credential: { env: "KEY_CLAUDE_A" },
+    maxOutputTokens: 1_024,
+    effort: "low",
+    ...LIMITS,
+  },
+  {
+    citizenId: "claude-b",
+    citizenName: "Claude-B",
+    family: "claude",
+    model: "claude-sonnet-5-5",
+    credential: { env: "KEY_CLAUDE_B" },
+    maxOutputTokens: 1_024,
+    effort: "low",
+    ...LIMITS,
+  },
 ];
 
 /**
@@ -124,8 +178,12 @@ export function offlineRegistry(
 ) {
   const { script = () => ({}), ...options } = over;
   const assignments = options.assignments ?? OFFLINE_2V2_ASSIGNMENTS;
-  const keyToCitizen = new Map(assignments.map((a) => [`synthetic-${a.credential.env}`, a.citizenId]));
-  const openai = createScriptedOpenAiFetch((apiKey) => script(keyToCitizen.get(apiKey) ?? "unknown"));
+  const keyToCitizen = new Map(
+    assignments.map((a) => [`synthetic-${a.credential.env}`, a.citizenId]),
+  );
+  const openai = createScriptedOpenAiFetch((apiKey) =>
+    script(keyToCitizen.get(apiKey) ?? "unknown"),
+  );
   const claude = new Map<string, ReturnType<typeof createScriptedClaudeTransport>>();
   const registry = new CitizenProviderRegistry({
     runId: "offline-run",

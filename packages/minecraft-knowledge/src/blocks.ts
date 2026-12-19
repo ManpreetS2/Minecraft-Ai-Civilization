@@ -2,9 +2,30 @@ import type { McBlock, McData } from "./data.js";
 
 export type ToolKind = "pickaxe" | "axe" | "shovel" | "hoe" | "shears" | "sword" | "hand";
 
-const PICKAXE_ITEMS = ["wooden_pickaxe", "stone_pickaxe", "golden_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"];
-const AXE_ITEMS = ["wooden_axe", "stone_axe", "golden_axe", "iron_axe", "diamond_axe", "netherite_axe"];
-const SHOVEL_ITEMS = ["wooden_shovel", "stone_shovel", "golden_shovel", "iron_shovel", "diamond_shovel", "netherite_shovel"];
+const PICKAXE_ITEMS = [
+  "wooden_pickaxe",
+  "stone_pickaxe",
+  "golden_pickaxe",
+  "iron_pickaxe",
+  "diamond_pickaxe",
+  "netherite_pickaxe",
+];
+const AXE_ITEMS = [
+  "wooden_axe",
+  "stone_axe",
+  "golden_axe",
+  "iron_axe",
+  "diamond_axe",
+  "netherite_axe",
+];
+const SHOVEL_ITEMS = [
+  "wooden_shovel",
+  "stone_shovel",
+  "golden_shovel",
+  "iron_shovel",
+  "diamond_shovel",
+  "netherite_shovel",
+];
 
 const DANGEROUS_BLOCKS = new Set([
   "lava",
@@ -19,20 +40,44 @@ const DANGEROUS_BLOCKS = new Set([
   "powder_snow",
 ]);
 
-const CLIMBABLE = new Set(["ladder", "vine", "twisting_vines", "weeping_vines", "scaffolding", "water"]);
-const REPLACEABLE = new Set(["air", "cave_air", "void_air", "grass", "short_grass", "tall_grass", "fern", "snow", "water"]);
+const CLIMBABLE = new Set([
+  "ladder",
+  "vine",
+  "twisting_vines",
+  "weeping_vines",
+  "scaffolding",
+  "water",
+]);
+const REPLACEABLE = new Set([
+  "air",
+  "cave_air",
+  "void_air",
+  "grass",
+  "short_grass",
+  "tall_grass",
+  "fern",
+  "snow",
+  "water",
+]);
 
 export function preferredTool(blockName: string, data: McData): ToolKind {
   if (PICKAXE_BLOCKS.has(blockName)) return "pickaxe";
   const block = data.blocksByName[blockName];
   const material = block?.material ?? "";
-  if (material.includes("mine_pickaxe") || material === "rock" || material === "stone") return "pickaxe";
+  if (material.includes("mine_pickaxe") || material === "rock" || material === "stone")
+    return "pickaxe";
   if (material.includes("mine_axe") || material === "wood" || material === "plant") {
-    if (blockName.endsWith("_log") || blockName.endsWith("_stem") || blockName.includes("planks")) return "axe";
+    if (blockName.endsWith("_log") || blockName.endsWith("_stem") || blockName.includes("planks"))
+      return "axe";
   }
-  if (blockName.endsWith("_log") || blockName.endsWith("_wood") || blockName.includes("bamboo")) return "axe";
+  if (blockName.endsWith("_log") || blockName.endsWith("_wood") || blockName.includes("bamboo"))
+    return "axe";
   if (blockName.includes("leaves")) return "hand";
-  if (material.includes("mine_shovel") || ["dirt", "sand", "gravel", "grass_block", "clay"].includes(blockName)) return "shovel";
+  if (
+    material.includes("mine_shovel") ||
+    ["dirt", "sand", "gravel", "grass_block", "clay"].includes(blockName)
+  )
+    return "shovel";
   if (blockName.includes("wool") || blockName === "cobweb") return "shears";
   if (block?.harvestTools) {
     const names = harvestToolNames(block, data);
@@ -92,7 +137,11 @@ export function canHarvest(blockName: string, toolName: string | undefined, data
   return true;
 }
 
-export function breakTime(blockName: string, toolName: string | undefined, data: McData): number | undefined {
+export function breakTime(
+  blockName: string,
+  toolName: string | undefined,
+  data: McData,
+): number | undefined {
   const block = data.blocksByName[blockName];
   if (!block || block.hardness == null) return undefined;
   const hardness = block.hardness;
@@ -105,7 +154,7 @@ export function breakTime(blockName: string, toolName: string | undefined, data:
     if (typeof multiplier === "number") speed = multiplier;
   }
   if (!canHarvest(blockName, toolName, data) && block.harvestTools) {
-    return hardness * 5 / Math.max(0.1, speed);
+    return (hardness * 5) / Math.max(0.1, speed);
   }
   return (hardness * 1.5) / Math.max(0.1, speed);
 }
@@ -149,7 +198,11 @@ export function toolKindOf(itemName: string | undefined): ToolKind {
   return "hand";
 }
 
-export function isPreferredToolItem(blockName: string, toolName: string | undefined, data: McData): boolean {
+export function isPreferredToolItem(
+  blockName: string,
+  toolName: string | undefined,
+  data: McData,
+): boolean {
   const kind = preferredTool(blockName, data);
   return toolKindOf(toolName) === kind;
 }
@@ -165,7 +218,9 @@ export function preferredAvailableTool(
     .sort((a, b) => toolTier(b.name) - toolTier(a.name));
   if (ranked[0]) return ranked[0].name;
   if (kind === "hand") return undefined;
-  const anyTool = inventory.find((item) => item.count > 0 && canHarvest(blockName, item.name, data));
+  const anyTool = inventory.find(
+    (item) => item.count > 0 && canHarvest(blockName, item.name, data),
+  );
   return anyTool?.name;
 }
 

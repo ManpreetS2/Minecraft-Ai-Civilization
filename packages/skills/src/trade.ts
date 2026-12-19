@@ -1,4 +1,10 @@
-import { fail, ok, classifyEntityPresence, entityGoneMessage, type ActionResult } from "@civ/shared";
+import {
+  fail,
+  ok,
+  classifyEntityPresence,
+  entityGoneMessage,
+  type ActionResult,
+} from "@civ/shared";
 import type { SkillContext } from "./context.js";
 import { moveTo } from "./movement.js";
 import { countItem } from "./inventory-service.js";
@@ -32,8 +38,15 @@ export async function tradeWithVillager(
     return fail("ENTITY_NOT_FOUND", "No villager nearby", Date.now() - started, true);
   }
   ctx.body.trackEntity(villager, "trade");
-  const moved = await moveTo(ctx, { x: villager.position.x, y: villager.position.y, z: villager.position.z }, 2.5);
-  const presence = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[villager.id] ?? villager);
+  const moved = await moveTo(
+    ctx,
+    { x: villager.position.x, y: villager.position.y, z: villager.position.z },
+    2.5,
+  );
+  const presence = classifyEntityPresence(
+    ctx.bot.entities,
+    ctx.bot.entities[villager.id] ?? villager,
+  );
   if (presence !== "PRESENT") {
     ctx.body.clearTrackedEntity(presence);
     return fail(presence, entityGoneMessage(presence, "villager"), Date.now() - started, true);
@@ -53,7 +66,12 @@ export async function tradeWithVillager(
     if (!trade || !trade.inputItem1?.name || !trade.outputItem?.name) {
       window.close();
       ctx.body.clearTrackedEntity();
-      return fail("TRADE_UNAVAILABLE", "Villager has no currently affordable trade", Date.now() - started, true);
+      return fail(
+        "TRADE_UNAVAILABLE",
+        "Villager has no currently affordable trade",
+        Date.now() - started,
+        true,
+      );
     }
     const input = trade.inputItem1.name;
     const output = trade.outputItem.name;
@@ -84,7 +102,10 @@ export async function tradeWithVillager(
       // ignore
     }
     const message = error instanceof Error ? error.message : String(error);
-    const gone = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[villager.id] ?? villager);
+    const gone = classifyEntityPresence(
+      ctx.bot.entities,
+      ctx.bot.entities[villager.id] ?? villager,
+    );
     if (gone !== "PRESENT") {
       ctx.body.clearTrackedEntity(gone);
       return fail(gone, entityGoneMessage(gone, "villager"), Date.now() - started, true);

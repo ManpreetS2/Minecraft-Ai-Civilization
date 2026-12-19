@@ -32,11 +32,14 @@ export interface CommunityDirectory {
   knowsCitizen(citizenId: string): boolean;
 }
 
-export function createCommunityDirectory(definitions: readonly CommunityDefinition[]): CommunityDirectory {
+export function createCommunityDirectory(
+  definitions: readonly CommunityDefinition[],
+): CommunityDirectory {
   const members = new Map<string, readonly string[]>();
   const owner = new Map<string, string>();
   for (const def of definitions) {
-    if (!def.id || typeof def.id !== "string") throw new Error("community id must be a non-empty string");
+    if (!def.id || typeof def.id !== "string")
+      throw new Error("community id must be a non-empty string");
     if (members.has(def.id)) throw new Error(`duplicate community id: ${def.id}`);
     const ids = [...new Set(def.memberIds)];
     for (const citizenId of ids) {
@@ -70,13 +73,16 @@ export function parseEventAudience(raw: unknown): EventAudience | undefined {
   return undefined;
 }
 
-export function readEventAudience(payload: Record<string, unknown> | undefined): EventAudience | undefined {
+export function readEventAudience(
+  payload: Record<string, unknown> | undefined,
+): EventAudience | undefined {
   const vis = payload?.visibility;
   if (!vis || typeof vis !== "object" || Array.isArray(vis)) return undefined;
   return parseEventAudience((vis as Record<string, unknown>).audience);
 }
 
-export type AudienceDecision = { allowed: true; reason: string } | { allowed: false; reason: string };
+export type AudienceDecision =
+  { allowed: true; reason: string } | { allowed: false; reason: string };
 
 /** Is this reader inside the (verified) audience? Fails closed on anything unverifiable. */
 export function isReaderInAudience(
@@ -134,9 +140,7 @@ export function withAudience(
   return withEventVisibility(payload, visibility);
 }
 
-export type CommunityShareResult =
-  | { ok: true; event: SimEvent }
-  | { ok: false; reason: string };
+export type CommunityShareResult = { ok: true; event: SimEvent } | { ok: false; reason: string };
 
 /** Trusted event lookup (the store). The share path never accepts a caller-supplied source event. */
 export interface TrustedEventLookup {
@@ -162,7 +166,8 @@ export function createCommunityShareEvent(args: {
   id?: string;
 }): CommunityShareResult {
   const { lookup, sourceEventId, actingCitizenId, toCommunityId, message, directory } = args;
-  if (typeof message !== "string" || !message.trim()) return { ok: false, reason: "empty share message" };
+  if (typeof message !== "string" || !message.trim())
+    return { ok: false, reason: "empty share message" };
   if (typeof toCommunityId !== "string" || !directory.hasCommunity(toCommunityId)) {
     return { ok: false, reason: "unknown receiving community" };
   }
@@ -171,8 +176,14 @@ export function createCommunityShareEvent(args: {
   }
   const source = typeof sourceEventId === "string" ? lookup.getEventById(sourceEventId) : undefined;
   if (!source) return { ok: false, reason: "source event not found" };
-  const canRead = authorizeEventWithAudience(actingCitizenId, source.payload, directory, source.citizenId);
-  if (!canRead.allowed) return { ok: false, reason: `acting citizen cannot read the source event (${canRead.reason})` };
+  const canRead = authorizeEventWithAudience(
+    actingCitizenId,
+    source.payload,
+    directory,
+    source.citizenId,
+  );
+  if (!canRead.allowed)
+    return { ok: false, reason: `acting citizen cannot read the source event (${canRead.reason})` };
   return {
     ok: true,
     event: {
@@ -215,7 +226,11 @@ export type CommunityConfigEntry = { id: string; name: string; memberIds: string
 export function parseCommunityConfig(json: string | undefined): CommunityConfigEntry[] {
   if (json === undefined || json.trim() === "") return [];
   const parsed = communityConfigSchema.parse(JSON.parse(json));
-  const entries = parsed.map((c) => ({ id: c.id, name: c.name ?? c.id, memberIds: [...new Set(c.memberIds)] }));
+  const entries = parsed.map((c) => ({
+    id: c.id,
+    name: c.name ?? c.id,
+    memberIds: [...new Set(c.memberIds)],
+  }));
   createCommunityDirectory(entries); // validates uniqueness (throws)
   return entries;
 }

@@ -26,7 +26,11 @@ describe("interact navigation contracts", () => {
   it("does not treat an unspawned body as already in reach", async () => {
     const backend = new MineflayerPathfinderBackend();
     const bot = { username: "MechProbe", entity: undefined, blockAt: () => null } as unknown as Bot;
-    const result = await backend.navigateToInteractWithBlock(bot, { x: 5, y: 64, z: 5 }, { timeoutMs: 1 });
+    const result = await backend.navigateToInteractWithBlock(
+      bot,
+      { x: 5, y: 64, z: 5 },
+      { timeoutMs: 1 },
+    );
     expect(result.success).toBe(false);
     if (result.success) throw new Error("unspawned interact should fail");
     expect(result.code === "NO_INTERACTION_POSITION" || result.code === "VERIFY_FAILED").toBe(true);

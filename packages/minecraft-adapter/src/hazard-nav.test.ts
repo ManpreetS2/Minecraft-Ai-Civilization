@@ -80,14 +80,26 @@ describe("lava magma and falls", () => {
     cells["6,65,5"] = { name: "air", boundingBox: "empty" };
     cells["5,65,5"] = { name: "stone", boundingBox: "block" };
     const bot = fakeBot(cells, { x: 4.5, y: 64, z: 5.5 });
-    const denied = evaluateHazardBridge(bot, { x: 6, y: 64, z: 5 }, { allowConstruction: false, inventory: [{ name: "cobblestone", count: 8 }] });
+    const denied = evaluateHazardBridge(
+      bot,
+      { x: 6, y: 64, z: 5 },
+      { allowConstruction: false, inventory: [{ name: "cobblestone", count: 8 }] },
+    );
     expect(denied.ok).toBe(false);
-    const noItem = evaluateHazardBridge(bot, { x: 6, y: 64, z: 5 }, { allowConstruction: true, inventory: [] });
+    const noItem = evaluateHazardBridge(
+      bot,
+      { x: 6, y: 64, z: 5 },
+      { allowConstruction: true, inventory: [] },
+    );
     expect(noItem.ok).toBe(false);
-    const plan = evaluateHazardBridge(bot, { x: 6, y: 64, z: 5 }, {
-      allowConstruction: true,
-      inventory: [{ name: "cobblestone", count: 8 }],
-    });
+    const plan = evaluateHazardBridge(
+      bot,
+      { x: 6, y: 64, z: 5 },
+      {
+        allowConstruction: true,
+        inventory: [{ name: "cobblestone", count: 8 }],
+      },
+    );
     expect(plan.ok).toBe(true);
     if (plan.ok) {
       expect(plan.item).toBe("cobblestone");
@@ -103,10 +115,14 @@ describe("lava magma and falls", () => {
       cells[`7,64,${z}`] = { name: "lava", boundingBox: "empty" };
     }
     const bot = fakeBot(cells);
-    const plan = evaluateHazardBridge(bot, { x: 6, y: 64, z: 5 }, {
-      allowConstruction: true,
-      inventory: [{ name: "cobblestone", count: 1 }],
-    });
+    const plan = evaluateHazardBridge(
+      bot,
+      { x: 6, y: 64, z: 5 },
+      {
+        allowConstruction: true,
+        inventory: [{ name: "cobblestone", count: 1 }],
+      },
+    );
     expect(plan.ok).toBe(false);
     const around = bypassCells(bot, { x: 5.5, y: 64, z: 5.5 }, { dx: 1, dz: 0 });
     expect(around.every((cell) => cell.x < 6)).toBe(true);
@@ -154,7 +170,11 @@ describe("lava magma and falls", () => {
         placed += 1;
       },
     } as unknown as Partial<Bot>);
-    const denied = await attemptHazardBridge(bot, { x: 6, y: 64, z: 5 }, { allowConstruction: false });
+    const denied = await attemptHazardBridge(
+      bot,
+      { x: 6, y: 64, z: 5 },
+      { allowConstruction: false },
+    );
     expect(denied.success).toBe(false);
     if (!denied.success) expect(denied.code).toBe("HAZARD_BLOCKED");
     expect(placed).toBe(0);
@@ -185,7 +205,12 @@ describe("lava magma and falls", () => {
     const bot = fakeBot(cells, { x: 5.5, y: 70, z: 5.5 });
     const hazard = hazardAhead(bot, { x: 10, y: 64, z: 5 });
     expect(hazard?.kind).toBe("fall");
-    const plan = planHazardRecovery(bot, { x: 5.5, y: 70, z: 5.5 }, { x: 10, y: 64, z: 5 }, hazard!);
+    const plan = planHazardRecovery(
+      bot,
+      { x: 5.5, y: 70, z: 5.5 },
+      { x: 10, y: 64, z: 5 },
+      hazard!,
+    );
     expect(plan.action).toBe("bypass");
     if (plan.action === "bypass") {
       expect(plan.drop).toBe(0);
@@ -251,7 +276,12 @@ describe("lava magma and falls", () => {
     const bot = fakeBot(cells, { x: 5.5, y: 70, z: 5.5 });
     const hazard = hazardAhead(bot, { x: 10, y: 64, z: 5 });
     expect(hazard?.kind).toBe("fall");
-    const plan = planHazardRecovery(bot, { x: 5.5, y: 70, z: 5.5 }, { x: 10, y: 64, z: 5 }, hazard!);
+    const plan = planHazardRecovery(
+      bot,
+      { x: 5.5, y: 70, z: 5.5 },
+      { x: 10, y: 64, z: 5 },
+      hazard!,
+    );
     expect(plan.action).toBe("bypass");
     if (plan.action === "bypass") {
       expect(plan.drop).toBe(2);
@@ -274,9 +304,15 @@ describe("lava magma and falls", () => {
     const bot = fakeBot(cells, { x: 5.5, y: 70, z: 5.5 });
     const hazard = hazardAhead(bot, { x: 10, y: 64, z: 5 });
     expect(hazard?.kind).toBe("fall");
-    const plan = planHazardRecovery(bot, { x: 5.5, y: 70, z: 5.5 }, { x: 10, y: 64, z: 5 }, hazard!);
+    const plan = planHazardRecovery(
+      bot,
+      { x: 5.5, y: 70, z: 5.5 },
+      { x: 10, y: 64, z: 5 },
+      hazard!,
+    );
     expect(plan.action).toBe("blocked");
-    if (plan.action === "blocked") expect(plan.reason).toMatch(/will not teleport or break structures/);
+    if (plan.action === "blocked")
+      expect(plan.reason).toMatch(/will not teleport or break structures/);
   });
 
   it("does not tunnel through a wall to invent a same-level bypass", () => {
@@ -314,9 +350,15 @@ describe("lava magma and falls", () => {
     const bot = fakeBot(cells);
     const hazard = hazardAhead(bot, { x: 10, y: 64, z: 5 });
     expect(hazard?.kind).toBe("lava");
-    const plan = planHazardRecovery(bot, { x: 5.5, y: 64, z: 5.5 }, { x: 10, y: 64, z: 5 }, hazard!);
+    const plan = planHazardRecovery(
+      bot,
+      { x: 5.5, y: 64, z: 5.5 },
+      { x: 10, y: 64, z: 5 },
+      hazard!,
+    );
     expect(plan.action).toBe("blocked");
-    if (plan.action === "blocked") expect(plan.reason).toMatch(/will not teleport or break structures/);
+    if (plan.action === "blocked")
+      expect(plan.reason).toMatch(/will not teleport or break structures/);
   });
 
   it("takes a lava side bypass when a verified same-Y cell exists", () => {

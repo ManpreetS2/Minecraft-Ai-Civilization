@@ -5,13 +5,7 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: [
-      "**/dist/**",
-      "**/node_modules/**",
-      "server/**",
-      "data/**",
-      "coverage/**",
-    ],
+    ignores: ["**/dist/**", "**/node_modules/**", "server/**", "data/**", "coverage/**"],
   },
   {
     rules: {

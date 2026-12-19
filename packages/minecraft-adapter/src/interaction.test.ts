@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
-import { findReachableInteractionPosition, findReachablePlacementPosition, interactionCandidates, isWalkableStanding, rankedInteractionPositions } from "./interaction.js";
+import {
+  findReachableInteractionPosition,
+  findReachablePlacementPosition,
+  interactionCandidates,
+  isWalkableStanding,
+  rankedInteractionPositions,
+} from "./interaction.js";
 
 function fakeBot(
   cells: Record<string, { name: string; boundingBox: string }>,
@@ -40,7 +46,11 @@ describe("interaction standing cells", () => {
     expect(standing).not.toEqual(target);
     expect(standing?.x === target.x && standing?.z === target.z).toBe(false);
     const candidates = interactionCandidates(bot, target);
-    expect(candidates.every((cell) => !(cell.x === target.x && cell.y === target.y && cell.z === target.z))).toBe(true);
+    expect(
+      candidates.every(
+        (cell) => !(cell.x === target.x && cell.y === target.y && cell.z === target.z),
+      ),
+    ).toBe(true);
   });
 
   it("includes y+1 standing cells when a step exists beside the target", () => {
@@ -67,7 +77,10 @@ describe("interaction standing cells", () => {
     const cells: Record<string, { name: string; boundingBox: string }> = {};
     for (let x = 20; x <= 22; x += 1) {
       for (let z = 238; z <= 242; z += 1) {
-        cells[`${x},68,${z}`] = { name: z >= 240 ? "farmland" : "grass_block", boundingBox: "block" };
+        cells[`${x},68,${z}`] = {
+          name: z >= 240 ? "farmland" : "grass_block",
+          boundingBox: "block",
+        };
         cells[`${x},69,${z}`] = { name: z >= 240 ? "wheat" : "air", boundingBox: "empty" };
         cells[`${x},70,${z}`] = { name: "air", boundingBox: "empty" };
       }

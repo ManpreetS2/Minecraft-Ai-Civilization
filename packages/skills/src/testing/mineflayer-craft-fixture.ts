@@ -53,19 +53,27 @@ function recipeItemFromEnum(value: EnumItem): RecipeItem {
 export function buildPrismarineRecipe(source: EnumRecipe): PrismarineRecipe {
   const result = recipeItemFromEnum(source.result);
   const inShape = source.inShape ? source.inShape.map((row) => row.map(recipeItemFromEnum)) : null;
-  const outShape = source.outShape ? source.outShape.map((row) => row.map(recipeItemFromEnum)) : null;
+  const outShape = source.outShape
+    ? source.outShape.map((row) => row.map(recipeItemFromEnum))
+    : null;
   const ingredients = source.ingredients
     ? source.ingredients.map((entry) => ({ ...recipeItemFromEnum(entry), count: -1 }))
     : null;
 
   const delta: RecipeItem[] = [];
   const add = (item: RecipeItem) => {
-    const existing = delta.find((entry) => entry.id === item.id && entry.metadata === item.metadata);
+    const existing = delta.find(
+      (entry) => entry.id === item.id && entry.metadata === item.metadata,
+    );
     if (existing) existing.count += item.count;
     else delta.push({ ...item });
   };
-  if (inShape) for (const row of inShape) for (const cell of row) if (cell.id !== -1) add({ ...cell, count: -1 });
-  if (outShape) for (const row of outShape) for (const cell of row) if (cell.id !== -1) add({ ...cell, count: 1 });
+  if (inShape)
+    for (const row of inShape)
+      for (const cell of row) if (cell.id !== -1) add({ ...cell, count: -1 });
+  if (outShape)
+    for (const row of outShape)
+      for (const cell of row) if (cell.id !== -1) add({ ...cell, count: 1 });
   if (ingredients) for (const entry of ingredients) add(entry);
   add(result);
 
@@ -85,7 +93,12 @@ export function buildPrismarineRecipe(source: EnumRecipe): PrismarineRecipe {
 
 type Cell = string; // block name
 type FixtureItem = { name: string; type: number; count: number; slot: number; metadata: null };
-export type DroppedItem = { id: number; name: string; position: Vec3; item: { name: string; count: number } };
+export type DroppedItem = {
+  id: number;
+  name: string;
+  position: Vec3;
+  item: { name: string; count: number };
+};
 
 export type SharedCraftWorld = {
   blocks: Map<string, Cell>;
@@ -123,16 +136,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
 
   const shared = options.sharedWorld ?? createSharedCraftWorld();
   const world = shared.blocks;
-  const key = (x: number, y: number, z: number) => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+  const key = (x: number, y: number, z: number) =>
+    `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
   const blockNameAt = (x: number, y: number, z: number): string => {
     const found = world.get(key(x, y, z));
     if (found) return found;
     return y <= GROUND_Y ? "stone" : "air";
   };
   for (const tree of options.trees ?? []) {
-    for (let h = 0; h < tree.height; h += 1) world.set(key(tree.x, FEET_Y + h, tree.z), tree.log ?? "oak_log");
+    for (let h = 0; h < tree.height; h += 1)
+      world.set(key(tree.x, FEET_Y + h, tree.z), tree.log ?? "oak_log");
   }
-  for (const table of options.craftingTables ?? []) world.set(key(table.x, table.y, table.z), "crafting_table");
+  for (const table of options.craftingTables ?? [])
+    world.set(key(table.x, table.y, table.z), "crafting_table");
 
   const stats = {
     digs: [] as string[],
@@ -190,7 +206,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
   }
   for (const entry of options.inventory ?? []) addItem(entry.name, entry.count);
 
-  const count = (id: number): number => items.filter((stack) => stack.type === id).reduce((sum, stack) => sum + stack.count, 0);
+  const count = (id: number): number =>
+    items.filter((stack) => stack.type === id).reduce((sum, stack) => sum + stack.count, 0);
 
   function blockObject(x: number, y: number, z: number) {
     const name = blockNameAt(x, y, z);
@@ -224,7 +241,15 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
 
   const windowStub = { type: "minecraft:crafting", id: 1 } as { type: string; id: number };
   const bot = {
-    entity: { position: new Vec3(options.start?.x ?? 0.5, options.start?.y ?? FEET_Y, options.start?.z ?? 0.5), eyeHeight: 1.62, onGround: true },
+    entity: {
+      position: new Vec3(
+        options.start?.x ?? 0.5,
+        options.start?.y ?? FEET_Y,
+        options.start?.z ?? 0.5,
+      ),
+      eyeHeight: 1.62,
+      onGround: true,
+    },
     heldItem: null as FixtureItem | null,
     currentWindow: null as typeof windowStub | null,
     entities: shared.entities,
@@ -260,7 +285,10 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         const d = bot.entity.position.distanceTo(new Vec3(x + 0.5, y + 0.5, z + 0.5));
         if (d <= max) out.push({ d, p: new Vec3(x, y, z) });
       }
-      return out.sort((a, b) => a.d - b.d).slice(0, opts.count ?? 1).map((entry) => entry.p);
+      return out
+        .sort((a, b) => a.d - b.d)
+        .slice(0, opts.count ?? 1)
+        .map((entry) => entry.p);
     },
     findBlock(opts: { matching: number | number[]; maxDistance?: number }) {
       const hit = bot.findBlocks({ ...opts, count: 1 })[0];
@@ -268,12 +296,20 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     },
     tool: {
       // mineflayer-tool 1.2 equipForBlock(requireHarvest) semantics
-      async equipForBlock(block: ReturnType<typeof blockObject>, opts: { requireHarvest?: boolean } = {}) {
+      async equipForBlock(
+        block: ReturnType<typeof blockObject>,
+        opts: { requireHarvest?: boolean } = {},
+      ) {
         const candidates: Array<FixtureItem | undefined> = [...items];
         if (bot.inventory.emptySlotCount() >= 1) candidates.unshift(undefined);
-        const usable = opts.requireHarvest ? candidates.filter((item) => block.canHarvest(item ? item.type : null)) : candidates;
+        const usable = opts.requireHarvest
+          ? candidates.filter((item) => block.canHarvest(item ? item.type : null))
+          : candidates;
         if (usable.length === 0) {
-          if (opts.requireHarvest) throw Object.assign(new Error("Bot does not have a harvestable tool!"), { name: "NoItem" });
+          if (opts.requireHarvest)
+            throw Object.assign(new Error("Bot does not have a harvestable tool!"), {
+              name: "NoItem",
+            });
           return;
         }
         // prefer a real tool over bare hands when the block lists harvest tools or a matching tool exists
@@ -287,7 +323,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     async consume() {
       const item = bot.heldItem;
       const value = item ? knowledge.foodValue(item.name) : undefined;
-      if (!item || !value || bot.food >= 20 || !removeItem(item.type, 1)) throw new Error("cannot consume");
+      if (!item || !value || bot.food >= 20 || !removeItem(item.type, 1))
+        throw new Error("cannot consume");
       bot.food = Math.min(20, bot.food + value);
     },
     async unequip() {
@@ -305,13 +342,21 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     },
     async dig(block: ReturnType<typeof blockObject>) {
       const here = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
-      if (here.distanceTo(new Vec3(block.position.x + 0.5, block.position.y + 0.5, block.position.z + 0.5)) > 6) {
+      if (
+        here.distanceTo(
+          new Vec3(block.position.x + 0.5, block.position.y + 0.5, block.position.z + 0.5),
+        ) > 6
+      ) {
         throw new Error("Block out of reach");
       }
       const name = blockNameAt(block.position.x, block.position.y, block.position.z);
       if (name === "air") throw new Error("Cannot dig air");
       const held = bot.heldItem?.type ?? null;
-      const harvested = blockObject(block.position.x, block.position.y, block.position.z).canHarvest(held);
+      const harvested = blockObject(
+        block.position.x,
+        block.position.y,
+        block.position.z,
+      ).canHarvest(held);
       world.set(key(block.position.x, block.position.y, block.position.z), "air");
       stats.digs.push(name);
       const drop = harvested ? dropFor(name) : undefined;
@@ -342,34 +387,49 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const held = bot.heldItem;
       if (!held) throw new Error("must be holding an item to place a block");
       const dest = reference.position.plus(face);
-      if (blockNameAt(dest.x, dest.y, dest.z) !== "air") throw new Error("target cell is not empty");
+      if (blockNameAt(dest.x, dest.y, dest.z) !== "air")
+        throw new Error("target cell is not empty");
       const here = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
-      if (here.distanceTo(new Vec3(dest.x + 0.5, dest.y + 0.5, dest.z + 0.5)) > 6) throw new Error("placement out of reach");
+      if (here.distanceTo(new Vec3(dest.x + 0.5, dest.y + 0.5, dest.z + 0.5)) > 6)
+        throw new Error("placement out of reach");
       world.set(key(dest.x, dest.y, dest.z), held.name);
       stats.placed.push({ name: held.name, position: { x: dest.x, y: dest.y, z: dest.z } });
       removeItem(held.type, 1);
     },
-    recipesAll(itemType: number, _metadata: number | null, craftingTable: unknown): PrismarineRecipe[] {
+    recipesAll(
+      itemType: number,
+      _metadata: number | null,
+      craftingTable: unknown,
+    ): PrismarineRecipe[] {
       return (recipesTable[String(itemType)] ?? [])
         .map(buildPrismarineRecipe)
         .filter((recipe) => !recipe.requiresTable || Boolean(craftingTable));
     },
-    recipesFor(itemType: number, _metadata: number | null, minResultCount: number | null, craftingTable: unknown): PrismarineRecipe[] {
+    recipesFor(
+      itemType: number,
+      _metadata: number | null,
+      minResultCount: number | null,
+      craftingTable: unknown,
+    ): PrismarineRecipe[] {
       const minCount = minResultCount ?? 1;
-      return (recipesTable[String(itemType)] ?? [])
-        .map(buildPrismarineRecipe)
-        .filter((recipe) => {
-          if (recipe.requiresTable && !craftingTable) return false;
-          const crafts = Math.ceil(minCount / recipe.result.count);
-          return recipe.delta.every((entry) => count(entry.id) + entry.count * crafts >= 0);
-        });
+      return (recipesTable[String(itemType)] ?? []).map(buildPrismarineRecipe).filter((recipe) => {
+        if (recipe.requiresTable && !craftingTable) return false;
+        const crafts = Math.ceil(minCount / recipe.result.count);
+        return recipe.delta.every((entry) => count(entry.id) + entry.count * crafts >= 0);
+      });
     },
     async craft(recipe: PrismarineRecipe, crafts: number, craftingTable?: { name: string }) {
       if (options.failCrafts) throw new Error("fixture: craft rejected");
       if (recipe.requiresTable && !craftingTable) {
-        throw new Error(`Recipe requires craftingTable, but one was not supplied: ${JSON.stringify(recipe)}`);
+        throw new Error(
+          `Recipe requires craftingTable, but one was not supplied: ${JSON.stringify(recipe)}`,
+        );
       }
-      stats.craftCalls.push({ result: data.items[recipe.result.id]?.name ?? String(recipe.result.id), crafts, withTable: Boolean(craftingTable) });
+      stats.craftCalls.push({
+        result: data.items[recipe.result.id]?.name ?? String(recipe.result.id),
+        crafts,
+        withTable: Boolean(craftingTable),
+      });
       try {
         if (craftingTable) {
           // real mineflayer: bot.activateBlock(table) then await windowOpen
@@ -380,9 +440,15 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         }
         for (let i = 0; i < crafts; i += 1) {
           const needed = new Map<number, number>();
-          if (recipe.inShape) for (const row of recipe.inShape) for (const cell of row) if (cell.id !== -1) needed.set(cell.id, (needed.get(cell.id) ?? 0) + 1);
-          if (recipe.ingredients) for (const entry of recipe.ingredients) needed.set(entry.id, (needed.get(entry.id) ?? 0) + 1);
-          for (const [id, amount] of needed) if (count(id) < amount) throw new Error("missing ingredient");
+          if (recipe.inShape)
+            for (const row of recipe.inShape)
+              for (const cell of row)
+                if (cell.id !== -1) needed.set(cell.id, (needed.get(cell.id) ?? 0) + 1);
+          if (recipe.ingredients)
+            for (const entry of recipe.ingredients)
+              needed.set(entry.id, (needed.get(entry.id) ?? 0) + 1);
+          for (const [id, amount] of needed)
+            if (count(id) < amount) throw new Error("missing ingredient");
           for (const [id, amount] of needed) removeItem(id, amount);
           const resultName = data.items[recipe.result.id]?.name;
           if (!resultName) throw new Error("fixture: unknown result item");
@@ -412,7 +478,10 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     }
   }
 
-  function moveWithin(target: { x: number; y: number; z: number }, range: number): { x: number; y: number; z: number } {
+  function moveWithin(
+    target: { x: number; y: number; z: number },
+    range: number,
+  ): { x: number; y: number; z: number } {
     const pos = bot.entity.position;
     const dx = pos.x - (target.x + 0.5);
     const dz = pos.z - (target.z + 0.5);
@@ -427,13 +496,16 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
   }
   const arrived = (target: { x: number; y: number; z: number }, range: number) => {
     const position = moveWithin(target, range);
-    return Promise.resolve(ok({ position, distance: Math.hypot(position.x - target.x, position.z - target.z) }, 1));
+    return Promise.resolve(
+      ok({ position, distance: Math.hypot(position.x - target.x, position.z - target.z) }, 1),
+    );
   };
 
   /** Pathfinder-like mock: GoalNear(range) stops just inside `range`; interact goals stop within block reach. */
   const nav: NavigationBackend = {
     name: "craft-fixture-nav",
-    navigateToPosition: (_bot, target, opts) => arrived(target, Math.max(0.5, (opts?.range ?? 1) - 0.1)),
+    navigateToPosition: (_bot, target, opts) =>
+      arrived(target, Math.max(0.5, (opts?.range ?? 1) - 0.1)),
     navigateNear: (_bot, target, range) => arrived(target, Math.max(0.5, (range ?? 1.5) - 0.1)),
     navigateToInteractWithBlock: (_bot, block) => arrived(block, 2.5),
     navigateToPlaceBlock: (_bot, target) => arrived(target, 2.5),
@@ -448,7 +520,11 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     timeoutMs: 3_000,
     bot: bot as unknown as SkillContext["bot"],
     body: {
-      position: () => ({ x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z }),
+      position: () => ({
+        x: bot.entity.position.x,
+        y: bot.entity.position.y,
+        z: bot.entity.position.z,
+      }),
       nearbyEntities: () => [],
       unreachable: { has: () => false, mark: () => undefined },
     },
@@ -463,7 +539,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     dropped,
     items,
     /** Count items by name in the REAL inventory (never counts ground drops). */
-    count: (name: string) => items.filter((stack) => stack.name === name).reduce((sum, stack) => sum + stack.count, 0),
+    count: (name: string) =>
+      items.filter((stack) => stack.name === name).reduce((sum, stack) => sum + stack.count, 0),
     totalItems: () => items.reduce((sum, stack) => sum + stack.count, 0),
     blocksNamed: (name: string) => [...world.values()].filter((entry) => entry === name).length,
     currentWindowClosed: () => bot.currentWindow === null,

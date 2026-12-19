@@ -16,7 +16,9 @@
 
 function isBobberName(name: string): boolean {
   const text = name.toLowerCase();
-  return text.includes("fishing_bobber") || text.includes("fishing hook") || text.trim() === "bobber";
+  return (
+    text.includes("fishing_bobber") || text.includes("fishing hook") || text.trim() === "bobber"
+  );
 }
 
 export const MF_FISH_PARTICLE_DISTANCE = 1.23;
@@ -108,7 +110,8 @@ export function listBobberIds(entities: FishableBot["entities"]): number[] {
 
 export function bobberOwnerUuid(entity: BobberEntity): string | undefined {
   if (typeof entity.owner === "string") return entity.owner;
-  if (entity.owner && typeof entity.owner === "object" && entity.owner.uuid) return entity.owner.uuid;
+  if (entity.owner && typeof entity.owner === "object" && entity.owner.uuid)
+    return entity.owner.uuid;
   if (entity.ownerUUID) return entity.ownerUUID;
   return undefined;
 }
@@ -145,7 +148,10 @@ function nearestBobber(pool: BobberEntity[], botPos?: Vec3Like): BobberEntity | 
   })[0];
 }
 
-export function spawnOwnerEntityId(packet: { objectData?: number; data?: number }): number | undefined {
+export function spawnOwnerEntityId(packet: {
+  objectData?: number;
+  data?: number;
+}): number | undefined {
   const value = packet.objectData ?? packet.data;
   return typeof value === "number" && value > 0 ? value : undefined;
 }
@@ -187,13 +193,21 @@ export function isOwnBiteParticle(input: {
   updatedParticlesPacket: boolean;
   fishingOrBubbleId?: number;
 }): boolean {
-  const dist = hypotXZ({ x: input.packet.x, y: input.boundPos.y, z: input.packet.z }, input.boundPos);
+  const dist = hypotXZ(
+    { x: input.packet.x, y: input.boundPos.y, z: input.packet.z },
+    input.boundPos,
+  );
   if (dist > MF_FISH_PARTICLE_DISTANCE) return false;
   if (input.updatedParticlesPacket) {
     const kind = input.packet.particle?.type;
-    return (kind === "fishing" || kind === "bubble") && input.packet.amount === MF_FISH_PARTICLE_AMOUNT;
+    return (
+      (kind === "fishing" || kind === "bubble") && input.packet.amount === MF_FISH_PARTICLE_AMOUNT
+    );
   }
-  return input.packet.particleId === input.fishingOrBubbleId && input.packet.particles === MF_FISH_PARTICLE_AMOUNT;
+  return (
+    input.packet.particleId === input.fishingOrBubbleId &&
+    input.packet.particles === MF_FISH_PARTICLE_AMOUNT
+  );
 }
 
 export function isOwnBobberBiting(input: {
@@ -234,7 +248,11 @@ export function rodCommandForEvent(input: {
         return { phase: "WAIT_FOR_OWN_BITE", rod: "none", reason: "bobber-bound" };
       }
       if (input.event === "timeout" || input.event === "cancel") {
-        return { phase: "VERIFY_OWN_CATCH", rod: input.hasOwnBobber ? "reel" : "none", reason: input.event };
+        return {
+          phase: "VERIFY_OWN_CATCH",
+          rod: input.hasOwnBobber ? "reel" : "none",
+          reason: input.event,
+        };
       }
       return { phase: "CAST", rod: "none", reason: "await-bobber" };
     case "WAIT_FOR_OWN_BITE":
@@ -273,7 +291,9 @@ function bobberTypeId(bot: FishableBot): number {
 
 function particleMode(bot: FishableBot): { updated: boolean; fishingOrBubbleId?: number } {
   const updated = Boolean(bot.registry?.supportFeature?.("updatedParticlesPacket"));
-  const fishingOrBubbleId = (bot.registry?.particlesByName?.fishing ?? bot.registry?.particlesByName?.bubble)?.id;
+  const fishingOrBubbleId = (
+    bot.registry?.particlesByName?.fishing ?? bot.registry?.particlesByName?.bubble
+  )?.id;
   return { updated, fishingOrBubbleId };
 }
 
@@ -424,7 +444,8 @@ export async function runMineflayerFishCycle(
   };
 
   const onParticles = (...args: unknown[]) => {
-    if (!bound || reeled || (handle.phase !== "WAIT_FOR_OWN_BITE" && handle.phase !== "CAST")) return;
+    if (!bound || reeled || (handle.phase !== "WAIT_FOR_OWN_BITE" && handle.phase !== "CAST"))
+      return;
     const packet = args[0] as ParticlePacket | undefined;
     const pos = bot.entities[bound.id]?.position ?? bound.position;
     if (!packet || pos == null) return;
@@ -443,8 +464,10 @@ export async function runMineflayerFishCycle(
   };
 
   const onMetadata = (...args: unknown[]) => {
-    if (!bound || reeled || (handle.phase !== "WAIT_FOR_OWN_BITE" && handle.phase !== "CAST")) return;
-    const packet = args[0] as { entityId?: number; metadata?: Array<{ key?: number; value?: unknown }> } | undefined;
+    if (!bound || reeled || (handle.phase !== "WAIT_FOR_OWN_BITE" && handle.phase !== "CAST"))
+      return;
+    const packet = args[0] as
+      { entityId?: number; metadata?: Array<{ key?: number; value?: unknown }> } | undefined;
     if (!packet) return;
     if (!isOwnBobberBiting({ boundId: bound.id, packet, metadataKeys })) return;
     reelOwnBite("own-biting-metadata");

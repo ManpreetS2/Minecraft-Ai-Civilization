@@ -13,7 +13,10 @@ export interface AbortScope {
  * One scope per send. Wires the caller signal, an explicit abort (cancel/close) and a MANUAL setTimeout
  * (not AbortSignal.timeout, which fake timers cannot control) into a single AbortSignal.
  */
-export function createAbortScope(options: { callerSignal?: AbortSignal; timeoutMs: number }): AbortScope {
+export function createAbortScope(options: {
+  callerSignal?: AbortSignal;
+  timeoutMs: number;
+}): AbortScope {
   const controller = new AbortController();
   const state: { cause?: AbortCause } = {};
   const abort = (cause: AbortCause): void => {
@@ -40,7 +43,11 @@ export function createAbortScope(options: { callerSignal?: AbortSignal; timeoutM
 }
 
 /** Abort-aware sleep. Resolves after `ms`, rejects with `onAbort()` if the signal aborts first. */
-export function abortableSleep(ms: number, signal: AbortSignal, onAbort: () => Error): Promise<void> {
+export function abortableSleep(
+  ms: number,
+  signal: AbortSignal,
+  onAbort: () => Error,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) {
       reject(onAbort());

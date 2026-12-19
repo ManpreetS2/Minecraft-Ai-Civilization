@@ -6,7 +6,12 @@ import type { ExperienceLedger } from "./experience-ledger.js";
 
 export function renderLearningJournal(store: CognitiveStore, ledger?: ExperienceLedger): string {
   const identities = store.listIdentities();
-  const lines = ["# LEARNING JOURNAL", "", "Observable citizen experience and system incidents only. No hidden chain-of-thought.", ""];
+  const lines = [
+    "# LEARNING JOURNAL",
+    "",
+    "Observable citizen experience and system incidents only. No hidden chain-of-thought.",
+    "",
+  ];
   for (const identity of identities) {
     const name = identity.name ?? identity.citizenId;
     lines.push(`## ${name}`);
@@ -47,7 +52,11 @@ export function renderLearningJournal(store: CognitiveStore, ledger?: Experience
   return lines.join("\n");
 }
 
-export function writeLearningJournal(store: CognitiveStore, ledger?: ExperienceLedger, dir = resolve(workspaceRoot(), "artifacts")): void {
+export function writeLearningJournal(
+  store: CognitiveStore,
+  ledger?: ExperienceLedger,
+  dir = resolve(workspaceRoot(), "artifacts"),
+): void {
   mkdirSync(dir, { recursive: true });
   const markdown = renderLearningJournal(store, ledger);
   const payload = {

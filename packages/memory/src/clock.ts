@@ -17,7 +17,9 @@ export function fixedClock(at: Date | string): Clock {
   };
 }
 
-export function mutableClock(start: Date | string = "2026-09-16T12:00:00.000Z"): Clock & { set: (at: Date | string) => void; advanceMs: (ms: number) => void } {
+export function mutableClock(
+  start: Date | string = "2026-09-16T12:00:00.000Z",
+): Clock & { set: (at: Date | string) => void; advanceMs: (ms: number) => void } {
   let current = typeof start === "string" ? new Date(start) : new Date(start);
   return {
     now: () => new Date(current),

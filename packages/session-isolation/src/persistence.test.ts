@@ -3,7 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createJsonFileSessionStore } from "./store-file.js";
-import { createConstantClock, createIdFactory, cfg, keyRef, makeRegistry, providerCases, settle, errorCode } from "./test-helpers.js";
+import {
+  createConstantClock,
+  createIdFactory,
+  cfg,
+  keyRef,
+  makeRegistry,
+  providerCases,
+  settle,
+  errorCode,
+} from "./test-helpers.js";
 import type { ProviderId, SessionSnapshot } from "./types.js";
 
 const tmpDirs: string[] = [];
@@ -16,7 +25,12 @@ afterEach(async () => {
   for (const dir of tmpDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function threeTurnsTwoNotes(h: ReturnType<typeof makeRegistry>, id: ProviderId, sessionId = "s-a", key: "A" | "B" = "A") {
+async function threeTurnsTwoNotes(
+  h: ReturnType<typeof makeRegistry>,
+  id: ProviderId,
+  sessionId = "s-a",
+  key: "A" | "B" = "A",
+) {
   const s = h.registry.open(cfg({ provider: id, sessionId, apiKeyRef: keyRef(key, id) }));
   s.remember("note one");
   s.remember("note two");
@@ -44,7 +58,10 @@ describe.each(providerCases())("persistence & restore ($id)", ({ id }) => {
     await h1.registry.persist("s-a");
     const h2 = makeRegistry({ store: h1.store, clock, ids: createIdFactory(3) }); // same counter position
     const restored = await h2.registry.restore("s-a");
-    const [r1, r2] = [await original.send({ content: "next" }), await restored.send({ content: "next" })];
+    const [r1, r2] = [
+      await original.send({ content: "next" }),
+      await restored.send({ content: "next" }),
+    ];
     const originalCall = h1.adapterFor(id).calls[3];
     const restoredCall = h2.adapterFor(id).calls[0];
     expect(restoredCall).toBeDefined();
@@ -88,7 +105,11 @@ describe.each(providerCases())("persistence & restore ($id)", ({ id }) => {
     const attempts: Array<[string, (text: string) => string, string]> = [
       ["edited history char", (t) => t.replace("turn 1", "turn X"), "SNAPSHOT_CORRUPT"],
       ["truncated JSON", (t) => t.slice(0, Math.floor(t.length / 2)), "SNAPSHOT_CORRUPT"],
-      ["schemaVersion 2", (t) => t.replace('"schemaVersion":1', '"schemaVersion":2'), "SNAPSHOT_VERSION"],
+      [
+        "schemaVersion 2",
+        (t) => t.replace('"schemaVersion":1', '"schemaVersion":2'),
+        "SNAPSHOT_VERSION",
+      ],
       ["edited memory note", (t) => t.replace("note one", "note 0ne"), "SNAPSHOT_CORRUPT"],
       ["edited turn counter", (t) => t.replace('"turn":3', '"turn":9'), "SNAPSHOT_CORRUPT"],
     ];
@@ -138,7 +159,9 @@ describe.each(providerCases())("persistence & restore ($id)", ({ id }) => {
     expect(a.id).toBe("s-a");
     expect(withKeys.registry.get("s-b")).toBeUndefined();
     expect(JSON.stringify(a.snapshot())).not.toContain("s-b");
-    expect(errorCode(await settle(withKeys.registry.restore("does-not-exist")))).toBe("STORE_ERROR");
+    expect(errorCode(await settle(withKeys.registry.restore("does-not-exist")))).toBe(
+      "STORE_ERROR",
+    );
     expect(errorCode(await settle(withKeys.registry.restore("s-a")))).toBe("CONFIG_INVALID"); // already open
   });
 
@@ -147,12 +170,17 @@ describe.each(providerCases())("persistence & restore ($id)", ({ id }) => {
     const store = createJsonFileSessionStore(dir);
     const h = makeRegistry({ store });
     for (const bad of ["../x", "a/b", "..", "a\\b", "/etc/passwd", "UPPER", ""]) {
-      expect(() => h.registry.open(cfg({ provider: id, sessionId: bad })), bad).toThrowError(expect.objectContaining({ code: "CONFIG_INVALID" }));
+      expect(() => h.registry.open(cfg({ provider: id, sessionId: bad })), bad).toThrowError(
+        expect.objectContaining({ code: "CONFIG_INVALID" }),
+      );
       expect(errorCode(await settle(store.load(bad))), bad).toBe("CONFIG_INVALID");
       expect(errorCode(await settle(store.delete(bad))), bad).toBe("CONFIG_INVALID");
       expect(errorCode(await settle(h.registry.restore(bad))), bad).toBe("CONFIG_INVALID");
     }
-    const snapshot: SessionSnapshot = { ...(await threeTurnsTwoNotes(h, id)).snapshot(), sessionId: "../escape" };
+    const snapshot: SessionSnapshot = {
+      ...(await threeTurnsTwoNotes(h, id)).snapshot(),
+      sessionId: "../escape",
+    };
     expect(errorCode(await settle(store.save(snapshot)))).toBe("CONFIG_INVALID");
     expect(await readdir(dir)).toEqual([]);
     expect(await readdir(join(dir, ".."))).not.toContain("escape.json");

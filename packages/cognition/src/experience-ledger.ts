@@ -45,7 +45,10 @@ export type RecordedAttempt = {
   createdLesson: boolean;
 };
 
-const KNOWN_LESSONS: Record<string, { pattern: string; lesson: string; candidateEngineRule?: boolean }> = {
+const KNOWN_LESSONS: Record<
+  string,
+  { pattern: string; lesson: string; candidateEngineRule?: boolean }
+> = {
   MISSING_TOOL: {
     pattern: "missing_tool:mine_stone",
     lesson: "Before attempting to collect stone, ensure a usable pickaxe is available.",
@@ -57,7 +60,8 @@ const KNOWN_LESSONS: Record<string, { pattern: string; lesson: string; candidate
   },
   TARGET_UNREACHABLE: {
     pattern: "target_unreachable",
-    lesson: "When a resource cannot be reached from one approach, try a different reachable target instead of repeating the same approach.",
+    lesson:
+      "When a resource cannot be reached from one approach, try a different reachable target instead of repeating the same approach.",
   },
   INVENTORY_FULL: {
     pattern: "inventory_full",
@@ -80,7 +84,11 @@ export class ExperienceLedger {
     if (input.success) return this.recordSuccess(input, at);
 
     const classified = classifyFailure(input.signal ?? {});
-    if (!classified.citizenLearns || classified.track === "SYSTEM" || SYSTEM_FAILURE_CATEGORIES.has(classified.category)) {
+    if (
+      !classified.citizenLearns ||
+      classified.track === "SYSTEM" ||
+      SYSTEM_FAILURE_CATEGORIES.has(classified.category)
+    ) {
       const incident: SystemIncident = {
         id: this.ids(),
         timestamp: at,
@@ -138,7 +146,13 @@ export class ExperienceLedger {
     });
 
     const lesson = this.maybeExtractLesson(episode, similar.length + 1, at);
-    return { track: "CITIZEN", episode, lesson, repeated, createdLesson: Boolean(lesson && similar.length === 0) };
+    return {
+      track: "CITIZEN",
+      episode,
+      lesson,
+      repeated,
+      createdLesson: Boolean(lesson && similar.length === 0),
+    };
   }
 
   applyLessonProposal(
@@ -187,7 +201,13 @@ export class ExperienceLedger {
     return scored;
   }
 
-  markApplied(lessonId: string, citizenId: string, goal?: string, decisionId?: string, at = new Date().toISOString()): void {
+  markApplied(
+    lessonId: string,
+    citizenId: string,
+    goal?: string,
+    decisionId?: string,
+    at = new Date().toISOString(),
+  ): void {
     const lesson = this.store.getLesson(lessonId);
     if (!lesson) return;
     lesson.timesApplied += 1;
@@ -264,7 +284,12 @@ export class ExperienceLedger {
     };
     this.store.putDecisionEvaluation(evaluation);
     if (evaluation.relevantLessonIds.length > 0) {
-      this.recordOutcomeForLessons(evaluation.relevantLessonIds, evaluation.outcome, args.citizenId, at);
+      this.recordOutcomeForLessons(
+        evaluation.relevantLessonIds,
+        evaluation.outcome,
+        args.citizenId,
+        at,
+      );
     }
     return evaluation;
   }
@@ -290,7 +315,9 @@ export class ExperienceLedger {
         const pattern = triggerPattern(lastEpisode);
         const existing = this.store.findLessonByPattern(input.citizenId, pattern);
         if (existing) {
-          existing.supportingSuccessIds = [...existing.supportingSuccessIds, lastEpisode.id].slice(-12);
+          existing.supportingSuccessIds = [...existing.supportingSuccessIds, lastEpisode.id].slice(
+            -12,
+          );
           existing.confidence = clamp01(existing.confidence + 0.08);
           existing.lastUpdatedAt = at;
           this.store.putLesson(existing);
@@ -300,7 +327,11 @@ export class ExperienceLedger {
     return { track: "CITIZEN", repeated: false, createdLesson: false };
   }
 
-  private maybeExtractLesson(episode: FailureEpisode, similarCount: number, at: string): LearningLesson | undefined {
+  private maybeExtractLesson(
+    episode: FailureEpisode,
+    similarCount: number,
+    at: string,
+  ): LearningLesson | undefined {
     if (episode.errorCategory === "UNKNOWN") return undefined;
     if (similarCount < 1) return undefined;
     const known = KNOWN_LESSONS[episode.errorCode ?? ""];
@@ -309,7 +340,9 @@ export class ExperienceLedger {
 
     const existing = this.store.findLessonByPattern(episode.citizenId, pattern);
     if (existing) {
-      existing.supportingFailureIds = unique([...existing.supportingFailureIds, episode.id]).slice(-12);
+      existing.supportingFailureIds = unique([...existing.supportingFailureIds, episode.id]).slice(
+        -12,
+      );
       existing.confidence = clamp01(existing.confidence + (similarCount >= 3 ? 0.08 : 0.03));
       existing.lastUpdatedAt = at;
       if (known?.candidateEngineRule && existing.supportingFailureIds.length >= 3) {
@@ -320,7 +353,13 @@ export class ExperienceLedger {
       return existing;
     }
 
-    const baseConfidence = known ? (similarCount >= 3 ? 0.82 : 0.7) : similarCount >= 3 ? 0.55 : 0.35;
+    const baseConfidence = known
+      ? similarCount >= 3
+        ? 0.82
+        : 0.7
+      : similarCount >= 3
+        ? 0.55
+        : 0.35;
     if (!known && similarCount < 3) return undefined;
     const lesson: LearningLesson = {
       id: this.ids(),
@@ -351,7 +390,10 @@ export class ExperienceLedger {
     existing.confidence = args.confidence;
     existing.lesson = args.lesson;
     if (args.supportingFailureId) {
-      existing.supportingFailureIds = unique([...existing.supportingFailureIds, args.supportingFailureId]).slice(-12);
+      existing.supportingFailureIds = unique([
+        ...existing.supportingFailureIds,
+        args.supportingFailureId,
+      ]).slice(-12);
     }
     existing.lastUpdatedAt = args.at;
     this.store.putLesson(existing);

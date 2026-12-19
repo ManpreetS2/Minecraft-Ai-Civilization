@@ -15,11 +15,19 @@ export function translateError(error?: string, task?: unknown): TranslatedError 
     };
   }
   if (/NO_RECIPE|UNKNOWN_RECIPE/i.test(text)) {
-    const item = text.replace(/UNKNOWN_RECIPE|NO_RECIPE/i, "").trim().replaceAll("_", " ") || "that item";
+    const item =
+      text
+        .replace(/UNKNOWN_RECIPE|NO_RECIPE/i, "")
+        .trim()
+        .replaceAll("_", " ") || "that item";
     return { subtext: `Didn't have a known recipe for ${item}.` };
   }
   if (/UNKNOWN_ITEM/i.test(text)) {
-    const item = text.replace(/UNKNOWN_ITEM/i, "").trim().replaceAll("_", " ") || "that item";
+    const item =
+      text
+        .replace(/UNKNOWN_ITEM/i, "")
+        .trim()
+        .replaceAll("_", " ") || "that item";
     return { subtext: `${item} is not a Minecraft item in this version.` };
   }
   if (/MISSING/.test(text.toUpperCase()) && /STICK/.test(text.toUpperCase())) {
@@ -36,7 +44,10 @@ export function translateError(error?: string, task?: unknown): TranslatedError 
     return { subtext: "A crafting table is required and none is reachable." };
   }
   if (/PURPOSELESS_PLACEMENT|FunctionalBlockPlacedWithoutPurpose/i.test(text)) {
-    return { subtext: "That functional block had no valid placement purpose. This is a mechanics bug, not a citizen lesson." };
+    return {
+      subtext:
+        "That functional block had no valid placement purpose. This is a mechanics bug, not a citizen lesson.",
+    };
   }
   if (/INVENTORY_FULL|inventory is full/i.test(text)) {
     return { subtext: "Inventory is full." };
@@ -53,7 +64,11 @@ export function translateError(error?: string, task?: unknown): TranslatedError 
   if (/DROP_FAILED|PICKUP_FAILED/i.test(text)) {
     return { subtext: "The physical drop or pickup did not complete." };
   }
-  if (/timed out after \d+ milliseconds|keepalive|client timed out|econnreset|socket hang up/i.test(text)) {
+  if (
+    /timed out after \d+ milliseconds|keepalive|client timed out|econnreset|socket hang up/i.test(
+      text,
+    )
+  ) {
     return {
       headline: "lost connection to the Minecraft server",
       subtext: "Trying to reconnect...",
@@ -99,7 +114,11 @@ export function translateError(error?: string, task?: unknown): TranslatedError 
   if (/SITE_UNSUITABLE/i.test(text)) {
     return { subtext: "That build site is not suitable; another location should be chosen." };
   }
-  if (/ENTRANCE_BLOCKED|INTERIOR_UNREACHABLE|ROOF_INCOMPLETE|WORKSTATION_UNREACHABLE|STRUCTURE_INCOMPLETE/i.test(text)) {
+  if (
+    /ENTRANCE_BLOCKED|INTERIOR_UNREACHABLE|ROOF_INCOMPLETE|WORKSTATION_UNREACHABLE|STRUCTURE_INCOMPLETE/i.test(
+      text,
+    )
+  ) {
     return { subtext: "The structure is present but not yet usable." };
   }
   if (/TARGET_DEAD/i.test(text)) {

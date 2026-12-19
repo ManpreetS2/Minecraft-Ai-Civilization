@@ -1,5 +1,10 @@
 export { activityFromRow, normalizeActivity, recordActivityAttempt } from "./activity.js";
-export { applyAssociationProposal, associationFromRow, associationToRow, decayAssociation } from "./associations.js";
+export {
+  applyAssociationProposal,
+  associationFromRow,
+  associationToRow,
+  decayAssociation,
+} from "./associations.js";
 export {
   AppraisalResultSchema,
   DeterministicAppraisal,
@@ -7,7 +12,11 @@ export {
   validateAppraisalOutput,
 } from "./appraisal.js";
 export { deriveBehaviorProfile } from "./behavior-profile.js";
-export { buildCognitionContext, formatCognitionContext, toLegacyPromptMemories } from "./context.js";
+export {
+  buildCognitionContext,
+  formatCognitionContext,
+  toLegacyPromptMemories,
+} from "./context.js";
 export { consolidateCitizen } from "./consolidation.js";
 export { computeDimensions, factualSummary } from "./dimensions.js";
 export { habitContext, recordHabit } from "./habits.js";

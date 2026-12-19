@@ -42,7 +42,11 @@ export class InferenceQueue {
   }
 
   snapshot(): QueueSnapshot {
-    return { queued: this.waiting.length, inFlight: this.inFlight, maxConcurrency: this.maxConcurrency };
+    return {
+      queued: this.waiting.length,
+      inFlight: this.inFlight,
+      maxConcurrency: this.maxConcurrency,
+    };
   }
 
   enqueue<T>(job: InferenceJob<T>): Promise<{ value: T; meta: InferenceMeta }> {

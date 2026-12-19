@@ -10,7 +10,10 @@
  * It is not permission to use or destroy that block.
  */
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
-import { refuseAccidentalPropertyBreak, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
+import {
+  refuseAccidentalPropertyBreak,
+  refuseAccidentalPropertyReplace,
+} from "@civ/minecraft-knowledge";
 import {
   isCatalogHomeFurniture,
   isCatalogPersonalChest,
@@ -18,23 +21,18 @@ import {
 } from "./available-homes.js";
 import { assertChestAccess, sameCell, type StorageAccess } from "./homes.js";
 import type { CivilizationStore } from "./store.js";
-import { isDesignatedCommunalChest, isTestFixtureChest, TEST_FIXTURE_CHESTS } from "./test-fixtures.js";
+import {
+  isDesignatedCommunalChest,
+  isTestFixtureChest,
+  TEST_FIXTURE_CHESTS,
+} from "./test-fixtures.js";
 import { usableSettlementChest } from "./workstations.js";
 
 export type PlaceKnowledgeKind =
-  | "observed"
-  | "catalog_option"
-  | "persisted_claim"
-  | "designated_communal"
-  | "test_fixture";
+  "observed" | "catalog_option" | "persisted_claim" | "designated_communal" | "test_fixture";
 
 export type ChestAccessClass =
-  | "personal"
-  | "household"
-  | "communal"
-  | "unclaimed_catalog"
-  | "test_fixture"
-  | "unknown_observed";
+  "personal" | "household" | "communal" | "unclaimed_catalog" | "test_fixture" | "unknown_observed";
 
 export type ChestKnowledge = {
   kind: PlaceKnowledgeKind;
@@ -43,20 +41,22 @@ export type ChestKnowledge = {
   homeId?: string;
 };
 
-export function classifyChestKnowledge(
-  store: CivilizationStore,
-  position: Vec3,
-): ChestKnowledge {
+export function classifyChestKnowledge(store: CivilizationStore, position: Vec3): ChestKnowledge {
   if (isTestFixtureChest(position)) {
     return { kind: "test_fixture", access: "test_fixture" };
   }
   const settlement = store.getSettlement();
   const designated =
-    Boolean(settlement.storage && sameCell(settlement.storage, position) && usableSettlementChest(store, position)) ||
-    isDesignatedCommunalChest(position);
+    Boolean(
+      settlement.storage &&
+      sameCell(settlement.storage, position) &&
+      usableSettlementChest(store, position),
+    ) || isDesignatedCommunalChest(position);
   if (designated) {
     const granted = Boolean(
-      settlement.storage && sameCell(settlement.storage, position) && usableSettlementChest(store, position),
+      settlement.storage &&
+      sameCell(settlement.storage, position) &&
+      usableSettlementChest(store, position),
     );
     return { kind: "designated_communal", access: granted ? "communal" : "unknown_observed" };
   }
@@ -90,10 +90,18 @@ export function assertMayUseChest(
 ): ActionResult<{ position: Vec3; access: StorageAccess; knowledge: ChestKnowledge }> {
   if (store.hasCommunities()) {
     // Do not classify against the global registry before authenticating this reader: refusal is not a metadata channel.
-    if (!dimension || !dimension.replace(/^minecraft:/, "").trim()) return fail("ACCESS_DENIED", "Storage use requires a known dimension", 0, false);
+    if (!dimension || !dimension.replace(/^minecraft:/, "").trim())
+      return fail("ACCESS_DENIED", "Storage use requires a known dimension", 0, false);
     const access = assertChestAccess(store, citizenId, position, purpose, dimension);
     if (!access.success) return access;
-    return ok({ position: access.data.position, access: access.data.access, knowledge: { kind: "persisted_claim", access: purpose } }, 0);
+    return ok(
+      {
+        position: access.data.position,
+        access: access.data.access,
+        knowledge: { kind: "persisted_claim", access: purpose },
+      },
+      0,
+    );
   }
   const knowledge = classifyChestKnowledge(store, position);
   if (knowledge.access === "test_fixture") {
@@ -115,13 +123,11 @@ export function assertMayUseChest(
     );
   }
   if (knowledge.access === "personal" && knowledge.ownerId && knowledge.ownerId !== citizenId) {
-    return fail(
-      "ACCESS_DENIED",
-      "BLOCKED: cannot use another citizen's personal chest",
-      0,
-      false,
-      { position, knowledge, ownerId: knowledge.ownerId },
-    );
+    return fail("ACCESS_DENIED", "BLOCKED: cannot use another citizen's personal chest", 0, false, {
+      position,
+      knowledge,
+      ownerId: knowledge.ownerId,
+    });
   }
   if (purpose === "communal" && !usableSettlementChest(store, position)) {
     return fail(
@@ -150,7 +156,10 @@ export function assertMayBreakBlock(
 ): ActionResult<{ position: Vec3 }> {
   const nameDenied = refuseAccidentalPropertyBreak(intent.name);
   if (!nameDenied.ok) {
-    return fail(nameDenied.code, nameDenied.error, 0, false, { position: intent.position, towardResource: intent.towardResource });
+    return fail(nameDenied.code, nameDenied.error, 0, false, {
+      position: intent.position,
+      towardResource: intent.towardResource,
+    });
   }
   if (isTestFixtureChest(intent.position)) {
     return fail(
@@ -184,7 +193,10 @@ export function assertMayBreakBlock(
   return ok({ position: intent.position }, 0);
 }
 
-export function assertMayPlaceOver(existingName: string | undefined, position: Vec3): ActionResult<{ position: Vec3 }> {
+export function assertMayPlaceOver(
+  existingName: string | undefined,
+  position: Vec3,
+): ActionResult<{ position: Vec3 }> {
   const denied = refuseAccidentalPropertyReplace(existingName);
   if (!denied.ok) {
     return fail(denied.code, denied.error, 0, false, { position, existingName });
@@ -217,4 +229,8 @@ export function testFixtureChestList(): readonly Vec3[] {
   return TEST_FIXTURE_CHESTS;
 }
 
-export { isProtectedFurnitureName, refuseAccidentalPropertyBreak, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
+export {
+  isProtectedFurnitureName,
+  refuseAccidentalPropertyBreak,
+  refuseAccidentalPropertyReplace,
+} from "@civ/minecraft-knowledge";

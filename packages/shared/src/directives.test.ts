@@ -27,7 +27,9 @@ describe("natural language directives", () => {
   });
 
   it("rejects unsafe control text", () => {
-    expect(parseHumanDirective("Atlas eval(process.exit())", citizens)).toMatchObject({ ok: false });
+    expect(parseHumanDirective("Atlas eval(process.exit())", citizens)).toMatchObject({
+      ok: false,
+    });
     expect(parseHumanDirective("Maya child_process spawn", citizens)).toMatchObject({ ok: false });
   });
 
@@ -139,7 +141,12 @@ describe("directive board", () => {
   it("rejects disabled directives and invalid targets", () => {
     const disabled = new DirectiveBoard(false);
     expect(
-      disabled.create({ rawText: "Atlas get some wood", mode: "DIRECTIVE", selectedIds: ["citizen_atlas"], citizens }).ok,
+      disabled.create({
+        rawText: "Atlas get some wood",
+        mode: "DIRECTIVE",
+        selectedIds: ["citizen_atlas"],
+        citizens,
+      }).ok,
     ).toBe(false);
     const board = new DirectiveBoard(true);
     const bad = board.create({

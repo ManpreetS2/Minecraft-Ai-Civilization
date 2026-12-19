@@ -11,7 +11,11 @@ const spokenMessage = z.string().trim().min(1).max(200);
  * community and the source event id are resolved by the runtime; any such field a model adds is stripped here.
  */
 export const CommunicationIntentSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("say"), message: spokenMessage, toCitizen: z.string().min(1).max(64).optional() }),
+  z.object({
+    kind: z.literal("say"),
+    message: spokenMessage,
+    toCitizen: z.string().min(1).max(64).optional(),
+  }),
   z.object({ kind: z.literal("announce_to_community"), message: spokenMessage }),
   z.object({
     kind: z.literal("share_bulletin_line"),
@@ -98,7 +102,9 @@ export function validateDecisionForLogging(input: unknown): HighLevelDecision {
 export function validateCognitionDecision(input: unknown): CognitionDecision {
   const parsed = CognitionDecisionSchema.parse(normalizeDecisionInput(input));
   if (
-    (parsed.goal === "socialize" || parsed.goal === "assist_citizen" || parsed.goal === "help_citizen") &&
+    (parsed.goal === "socialize" ||
+      parsed.goal === "assist_citizen" ||
+      parsed.goal === "help_citizen") &&
     !parsed.targetCitizenId
   ) {
     throw new Error("Social goals require targetCitizenId");

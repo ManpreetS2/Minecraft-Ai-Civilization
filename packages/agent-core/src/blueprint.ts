@@ -44,7 +44,11 @@ function toLegacy(block: PlannedBlock, item: string): BlueprintBlock | undefined
 
 export function starterHutSize(): { width: number; depth: number; wallHeight: number } {
   const hut = getBlueprint(BASIC_SHELTER_ID)!;
-  return { width: hut.footprint.width, depth: hut.footprint.depth, wallHeight: hut.footprint.wallHeight };
+  return {
+    width: hut.footprint.width,
+    depth: hut.footprint.depth,
+    wallHeight: hut.footprint.wallHeight,
+  };
 }
 
 export function starterHut(): Blueprint {
@@ -56,7 +60,11 @@ export function starterHut(): Blueprint {
     torch: 1,
     crafting_table: 1,
   });
-  const expanded = expandBlueprint(spec, materials, "south", ["chest", "lighting", "crafting_table"]);
+  const expanded = expandBlueprint(spec, materials, "south", [
+    "chest",
+    "lighting",
+    "crafting_table",
+  ]);
   const blocks: BlueprintBlock[] = [];
   for (const block of expanded.blocks) {
     const mapped = toLegacy(block, concreteBlock(block, materials));
@@ -73,7 +81,10 @@ export function materialList(blueprint: Blueprint): Record<string, number> {
   return counts;
 }
 
-export function worldBlocks(blueprint: Blueprint, origin: Vec3): Array<{ position: Vec3; block: string }> {
+export function worldBlocks(
+  blueprint: Blueprint,
+  origin: Vec3,
+): Array<{ position: Vec3; block: string }> {
   return blueprint.blocks.map((b) => ({
     block: b.block,
     position: { x: origin.x + b.dx, y: origin.y + b.dy, z: origin.z + b.dz },

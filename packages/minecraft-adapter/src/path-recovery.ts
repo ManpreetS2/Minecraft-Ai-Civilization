@@ -23,9 +23,7 @@ export function recoveryAttempts(
     }
     return legacy;
   }
-  const attempts: RecoveryAttempt[] = [
-    { x: target.x, y: target.y, z: target.z, range },
-  ];
+  const attempts: RecoveryAttempt[] = [{ x: target.x, y: target.y, z: target.z, range }];
   const allowDrop = !options.climb && !options.noDrop;
   if (!options.climb) {
     attempts.push({ x: target.x, y: target.y + 1, z: target.z, range: Math.max(range, 2) });

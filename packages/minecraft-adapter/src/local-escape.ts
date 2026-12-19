@@ -47,7 +47,9 @@ function sample(bot: Bot, x: number, y: number, z: number): CellSample {
 }
 
 function isHazardLanding(bot: Bot, pos: Vec3): boolean {
-  const below = bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y) - 1, Math.floor(pos.z)));
+  const below = bot.blockAt(
+    new Vec3Class(Math.floor(pos.x), Math.floor(pos.y) - 1, Math.floor(pos.z)),
+  );
   const feet = bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
   const name = `${below?.name ?? ""} ${feet?.name ?? ""}`;
   return /lava|fire|cactus|magma/.test(name);
@@ -69,13 +71,28 @@ export function inspectLocalTerrain(bot: Bot): LocalTerrainReport | undefined {
   for (const offset of nearbyOffsets(1)) {
     adjacent.push(sample(bot, x + offset.x, y, z + offset.z));
     const same = { x: x + offset.x, y, z: z + offset.z };
-    if (isWalkableStanding(bot, same) && isVerifiedStanding(bot, same, { fromY: y, maxDrop: 0 }) && !isHazardLanding(bot, same)) walkableSameY.push(same);
+    if (
+      isWalkableStanding(bot, same) &&
+      isVerifiedStanding(bot, same, { fromY: y, maxDrop: 0 }) &&
+      !isHazardLanding(bot, same)
+    )
+      walkableSameY.push(same);
   }
   for (const offset of nearbyOffsets(2).slice(0, 12)) {
     const up = { x: x + offset.x, y: y + 1, z: z + offset.z };
-    if (isWalkableStanding(bot, up) && isVerifiedStanding(bot, up, { fromY: y, maxDrop: 0 }) && !isHazardLanding(bot, up)) walkableUp.push(up);
+    if (
+      isWalkableStanding(bot, up) &&
+      isVerifiedStanding(bot, up, { fromY: y, maxDrop: 0 }) &&
+      !isHazardLanding(bot, up)
+    )
+      walkableUp.push(up);
     const down = { x: x + offset.x, y: y - 1, z: z + offset.z };
-    if (isWalkableStanding(bot, down) && isVerifiedStanding(bot, down, { fromY: y, maxDrop: 1 }) && !isHazardLanding(bot, down)) walkableDown.push(down);
+    if (
+      isWalkableStanding(bot, down) &&
+      isVerifiedStanding(bot, down, { fromY: y, maxDrop: 1 }) &&
+      !isHazardLanding(bot, down)
+    )
+      walkableDown.push(down);
   }
   const cardinalBlocked = [
     sample(bot, x + 1, y, z),
@@ -121,7 +138,10 @@ export function inspectLocalTerrain(bot: Bot): LocalTerrainReport | undefined {
 export function formatTerrainReport(report: LocalTerrainReport): string {
   const adj = report.adjacent
     .slice(0, 8)
-    .map((cell) => `${cell.x},${cell.y},${cell.z}=${cell.name}/${cell.boundingBox}${cell.walkable ? ":walk" : ""}`)
+    .map(
+      (cell) =>
+        `${cell.x},${cell.y},${cell.z}=${cell.name}/${cell.boundingBox}${cell.walkable ? ":walk" : ""}`,
+    )
     .join("; ");
   return [
     `kind=${report.kind} reason=${report.reason}`,
@@ -162,7 +182,11 @@ export function chooseStandingDestination(
         const pos = { x: tx + dx, y: ty + dy, z: tz + dz };
         if (options.minY !== undefined && pos.y < options.minY) continue;
         if (options.avoid?.has(`${pos.x},${pos.y},${pos.z}`)) continue;
-        if (!isVerifiedStanding(bot, pos, origin ? { fromY: origin.y, maxDrop: 1 } : undefined) || isHazardLanding(bot, pos)) continue;
+        if (
+          !isVerifiedStanding(bot, pos, origin ? { fromY: origin.y, maxDrop: 1 } : undefined) ||
+          isHazardLanding(bot, pos)
+        )
+          continue;
         candidates.push(pos);
       }
     }
@@ -227,7 +251,11 @@ function leftWalkableCell(bot: Bot, start: Vec3): boolean {
     Math.floor(now.y) !== Math.floor(start.y) ||
     Math.floor(now.z) !== Math.floor(start.z);
   if (!left) return false;
-  return isWalkableStanding(bot, { x: Math.floor(now.x), y: Math.floor(now.y), z: Math.floor(now.z) });
+  return isWalkableStanding(bot, {
+    x: Math.floor(now.x),
+    y: Math.floor(now.y),
+    z: Math.floor(now.z),
+  });
 }
 
 async function centerInCell(bot: Bot): Promise<void> {
@@ -268,7 +296,8 @@ async function walkToward(bot: Bot, dest: Vec3): Promise<boolean> {
 async function jumpToward(bot: Bot, dest: Vec3, mode: 0 | 1 = 0): Promise<boolean> {
   const start = bot.entity?.position;
   if (!start) return false;
-  if (!hasHeadroom(bot, { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) })) return false;
+  if (!hasHeadroom(bot, { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }))
+    return false;
   await centerInCell(bot);
   const grounded = bot.entity?.onGround;
   if (!grounded) {
@@ -291,7 +320,9 @@ async function jumpToward(bot: Bot, dest: Vec3, mode: 0 | 1 = 0): Promise<boolea
   bot.clearControlStates();
   const writeInput = (inputs: Record<string, boolean>) => {
     const feature = (bot as Bot & { supportFeature?: (name: string) => boolean }).supportFeature;
-    const client = (bot as unknown as { _client?: { write?: (name: string, payload: unknown) => void } })._client;
+    const client = (
+      bot as unknown as { _client?: { write?: (name: string, payload: unknown) => void } }
+    )._client;
     if (!feature?.("newPlayerInputPacket") || !client?.write) return;
     try {
       client.write("player_input", { inputs });
@@ -337,10 +368,7 @@ export async function localEscape(
   if (!before) return fail("NOT_CONNECTED", "Cannot escape without a body", 0);
   const start = { ...before.position };
   if (before.kind === "open" && before.walkableSameY.length >= 2) {
-    return ok(
-      { position: start, distance: 0, kind: before.kind },
-      Date.now() - started,
-    );
+    return ok({ position: start, distance: 0, kind: before.kind }, Date.now() - started);
   }
   if (before.kind === "deep_pit") {
     return fail(
@@ -352,7 +380,12 @@ export async function localEscape(
   }
   const cells = localEscapeCells(bot);
   if (cells.length === 0) {
-    return fail("PATH_BLOCKED", `no local standing cell to escape to (${before.reason})`, Date.now() - started, true);
+    return fail(
+      "PATH_BLOCKED",
+      `no local standing cell to escape to (${before.reason})`,
+      Date.now() - started,
+      true,
+    );
   }
   try {
     const pf = (bot as unknown as { pathfinder?: { stop?: () => void } }).pathfinder;
@@ -362,7 +395,8 @@ export async function localEscape(
   }
   await waitTicks(bot, 2);
   for (const cell of cells) {
-    if (options.signal?.aborted) return fail("CANCELLED", "local escape cancelled", Date.now() - started, true);
+    if (options.signal?.aborted)
+      return fail("CANCELLED", "local escape cancelled", Date.now() - started, true);
     if (Date.now() - started > budget - 400) break;
     const sameY = cell.y === Math.floor(start.y);
     for (let hop = 0; hop < 3; hop += 1) {
@@ -389,7 +423,10 @@ export async function localEscape(
     after &&
     after.kind === "open"
   ) {
-    return ok({ position: { x: end.x, y: end.y, z: end.z }, distance: dist, kind: before.kind }, Date.now() - started);
+    return ok(
+      { position: { x: end.x, y: end.y, z: end.z }, distance: dist, kind: before.kind },
+      Date.now() - started,
+    );
   }
   return fail(
     "NAV_NO_INITIAL_PROGRESS",

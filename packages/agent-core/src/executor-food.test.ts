@@ -10,7 +10,10 @@ import { join } from "node:path";
 
 type InvItem = { name: string; count: number };
 
-function fakeCtx(items: InvItem[], entities: Array<{ id: number; name: string }> = []): SkillContext {
+function fakeCtx(
+  items: InvItem[],
+  entities: Array<{ id: number; name: string }> = [],
+): SkillContext {
   return {
     citizenId: "citizen_atlas",
     body: {
@@ -55,7 +58,8 @@ describe("truthful food gathering", () => {
     items.push({ name: "beef", count: 2 });
     const gained = finalizeFoodGather(ctx, 2, ok({ attacked: true }, 20), "cow");
     expect(gained.success).toBe(true);
-    if (gained.success) expect(gained.data).toMatchObject({ acquired: true, foodGained: 2, foodCount: 4 });
+    if (gained.success)
+      expect(gained.data).toMatchObject({ acquired: true, foodGained: 2, foodCount: 4 });
     const held = await gatherFood(fakeCtx([{ name: "bread", count: 2 }], [{ id: 7, name: "cow" }]));
     if (!held.success) expect(held.error).not.toMatch(/no new food source was found/i);
   });
@@ -83,7 +87,12 @@ describe("truthful food gathering", () => {
     const ctx = fakeCtx(items);
     const before = 0;
     items.push({ name: "sweet_berries", count: 3 });
-    const result = finalizeFoodGather(ctx, before, ok({ mined: "sweet_berry_bush" }, 40), "sweet_berry_bush");
+    const result = finalizeFoodGather(
+      ctx,
+      before,
+      ok({ mined: "sweet_berry_bush" }, 40),
+      "sweet_berry_bush",
+    );
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data).toMatchObject({
@@ -136,7 +145,12 @@ describe("truthful food gathering", () => {
 
   it("preserves underlying failure codes when the gather attempt failed", () => {
     const ctx = fakeCtx([]);
-    const result = finalizeFoodGather(ctx, 0, fail("BLOCK_NOT_FOUND", "no bush", 5, true), "sweet_berry_bush");
+    const result = finalizeFoodGather(
+      ctx,
+      0,
+      fail("BLOCK_NOT_FOUND", "no bush", 5, true),
+      "sweet_berry_bush",
+    );
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.code).toBe("BLOCK_NOT_FOUND");

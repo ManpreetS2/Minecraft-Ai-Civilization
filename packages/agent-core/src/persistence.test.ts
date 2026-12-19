@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EventBus, fail, loadConfig, ok, type Relationship } from "@civ/shared";
-import { completionMemoryForTask, persistConfirmed, persistConstructionProgress } from "./executor.js";
+import {
+  completionMemoryForTask,
+  persistConfirmed,
+  persistConstructionProgress,
+} from "./executor.js";
 import { AgentManager } from "./manager.js";
 import { CivilizationStore } from "./store.js";
 
@@ -178,7 +182,9 @@ describe("persistence vs physical success", () => {
     manager["citizens"].set("citizen_maya", other as never);
     manager["maybeSocial"](atlas as never, true);
 
-    expect(manager.events.getRecent().filter((e) => e.type === "RelationshipChanged")).toHaveLength(0);
+    expect(manager.events.getRecent().filter((e) => e.type === "RelationshipChanged")).toHaveLength(
+      0,
+    );
     await manager.stop();
   });
 
@@ -196,7 +202,11 @@ describe("persistence vs physical success", () => {
     store.appendEvent = () => {
       throw new Error("append failed");
     };
-    manager["reportWrite"]("saveRelationship", { ok: false, reason: "error", error: new Error("disk full") });
+    manager["reportWrite"]("saveRelationship", {
+      ok: false,
+      reason: "error",
+      error: new Error("disk full"),
+    });
     const errors = manager.events.getRecent().filter((e) => e.type === "ErrorOccurred");
     expect(errors).toHaveLength(1);
     expect(errors[0]?.payload.durable).toBe(false);

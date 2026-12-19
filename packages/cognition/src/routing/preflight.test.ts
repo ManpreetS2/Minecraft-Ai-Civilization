@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CognitionPrompt } from "../schema.js";
-import { createInMemoryCitizenSessionStore, createJsonFileCitizenSessionStore } from "./citizen-registry.js";
+import {
+  createInMemoryCitizenSessionStore,
+  createJsonFileCitizenSessionStore,
+} from "./citizen-registry.js";
 import { OFFLINE_2V2_ASSIGNMENTS, offlineRegistry } from "./offline-fixture.js";
 import {
   LIVE_SMOKE_MAX_SPEND_USD,
@@ -13,7 +16,13 @@ import {
 } from "./preflight.js";
 
 /** Offline only: scripted replies and synthetic credentials. No real provider is contacted. */
-const prompt = (name: string): CognitionPrompt => ({ citizenName: name, inventory: [], settlementNeeds: [], memories: [], nearbyCitizens: [] });
+const prompt = (name: string): CognitionPrompt => ({
+  citizenName: name,
+  inventory: [],
+  settlementNeeds: [],
+  memories: [],
+  nearbyCitizens: [],
+});
 const nameOf = (id: string) => OFFLINE_2V2_ASSIGNMENTS.find((a) => a.citizenId === id)!.citizenName;
 
 const networkGuard = vi.fn(() => {
@@ -54,10 +63,14 @@ describe("assignment configuration", () => {
 });
 
 describe("configuration preflight", () => {
-  const present = (ref: { env: string }) => (ref.env.includes("CLAUDE") ? "sk-ant-api03-synthetic-secret-value" : "synthetic-secret-value");
+  const present = (ref: { env: string }) =>
+    ref.env.includes("CLAUDE") ? "sk-ant-api03-synthetic-secret-value" : "synthetic-secret-value";
 
   it("by default reports not ready, with paid requests disabled, and sends nothing", () => {
-    const report = preflightCitizenAssignments({ assignments: OFFLINE_2V2_ASSIGNMENTS, resolveSecret: () => undefined });
+    const report = preflightCitizenAssignments({
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      resolveSecret: () => undefined,
+    });
     expect(report).toMatchObject({ ready: false, paidRequestsDisabled: true });
     expect(report.problems).toContain("paid requests are disabled");
     expect(report.problems).toContain("gpt-a: credential KEY_GPT_A is not set");
@@ -66,12 +79,22 @@ describe("configuration preflight", () => {
   });
 
   it("is ready only when every requirement is met, and never echoes a credential", () => {
-    const report = preflightCitizenAssignments({ assignments: OFFLINE_2V2_ASSIGNMENTS, resolveSecret: present, allowPaidRequests: true, hasClaudeTransport: true });
+    const report = preflightCitizenAssignments({
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      resolveSecret: present,
+      allowPaidRequests: true,
+      hasClaudeTransport: true,
+    });
     expect(report).toEqual({
       ready: true,
       problems: [],
       paidRequestsDisabled: false,
-      citizens: OFFLINE_2V2_ASSIGNMENTS.map((a) => ({ citizenId: a.citizenId, family: a.family, model: a.model, credentialPresent: true })),
+      citizens: OFFLINE_2V2_ASSIGNMENTS.map((a) => ({
+        citizenId: a.citizenId,
+        family: a.family,
+        model: a.model,
+        credentialPresent: true,
+      })),
     });
     expect(JSON.stringify(report)).not.toContain("synthetic-secret-value");
   });
@@ -81,15 +104,30 @@ describe("configuration preflight", () => {
     ["an admin key", "sk-ant-admin01-synthetic"],
     ["some other value", "not-a-key"],
   ])("rejects %s for a Claude citizen without echoing it", (_name, value) => {
-    const report = preflightCitizenAssignments({ assignments: OFFLINE_2V2_ASSIGNMENTS, resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? value : "gpt-key"), allowPaidRequests: true, hasClaudeTransport: true });
+    const report = preflightCitizenAssignments({
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      resolveSecret: (ref) => (ref.env.includes("CLAUDE") ? value : "gpt-key"),
+      allowPaidRequests: true,
+      hasClaudeTransport: true,
+    });
     expect(report.ready).toBe(false);
-    expect(report.problems).toContain("claude-a: credential KEY_CLAUDE_A is not a Claude Console API key");
+    expect(report.problems).toContain(
+      "claude-a: credential KEY_CLAUDE_A is not a Claude Console API key",
+    );
     expect(JSON.stringify(report)).not.toContain(value);
   });
 
   it("names bad models, duplicates and a missing family", () => {
-    const gptOnly = [OFFLINE_2V2_ASSIGNMENTS[0]!, OFFLINE_2V2_ASSIGNMENTS[0]!, { ...OFFLINE_2V2_ASSIGNMENTS[1]!, model: "gpt-unknown" }];
-    const { problems } = preflightCitizenAssignments({ assignments: gptOnly, resolveSecret: present, allowPaidRequests: true });
+    const gptOnly = [
+      OFFLINE_2V2_ASSIGNMENTS[0]!,
+      OFFLINE_2V2_ASSIGNMENTS[0]!,
+      { ...OFFLINE_2V2_ASSIGNMENTS[1]!, model: "gpt-unknown" },
+    ];
+    const { problems } = preflightCitizenAssignments({
+      assignments: gptOnly,
+      resolveSecret: present,
+      allowPaidRequests: true,
+    });
     expect(problems).toEqual(
       expect.arrayContaining([
         "gpt-a: assigned twice",
@@ -102,20 +140,43 @@ describe("configuration preflight", () => {
 
 describe("live smoke interface, driven offline", () => {
   const smallBudget = { maxConcurrency: 4, maxRequestsPerRun: 8, spendAllowanceUsd: 0.1 };
-  const approval = { ownerApprovalReference: "owner-approval-synthetic", runId: "offline-run", maxSpendUsd: 0.1 };
+  const approval = {
+    ownerApprovalReference: "owner-approval-synthetic",
+    runId: "offline-run",
+    maxSpendUsd: 0.1,
+  };
 
   it("makes one attributed decision per citizen with an approval, inside the ceiling", async () => {
-    const fixture = offlineRegistry({ experiment: smallBudget, script: () => ({ goal: "explore" }) });
-    const result = await runLiveSmoke({ registry: fixture.registry, runId: "offline-run", authorization: approval, promptFor: (id) => prompt(nameOf(id)) });
-    expect(result.citizens.map((c) => [c.citizenId, c.ok, c.goal])).toEqual(OFFLINE_2V2_ASSIGNMENTS.map((a) => [a.citizenId, true, "explore"]));
-    for (const assignment of OFFLINE_2V2_ASSIGNMENTS) expect(result.accounting.citizens[assignment.citizenId]!.requests).toBe(1);
+    const fixture = offlineRegistry({
+      experiment: smallBudget,
+      script: () => ({ goal: "explore" }),
+    });
+    const result = await runLiveSmoke({
+      registry: fixture.registry,
+      runId: "offline-run",
+      authorization: approval,
+      promptFor: (id) => prompt(nameOf(id)),
+    });
+    expect(result.citizens.map((c) => [c.citizenId, c.ok, c.goal])).toEqual(
+      OFFLINE_2V2_ASSIGNMENTS.map((a) => [a.citizenId, true, "explore"]),
+    );
+    for (const assignment of OFFLINE_2V2_ASSIGNMENTS)
+      expect(result.accounting.citizens[assignment.citizenId]!.requests).toBe(1);
     expect(result.accounting.experiment.spendUsd).toBeLessThanOrEqual(0.1);
     expect(result.ownerApprovalReference).toBe("owner-approval-synthetic");
   });
 
   it("one failing citizen is reported, and the others still complete", async () => {
-    const fixture = offlineRegistry({ experiment: smallBudget, script: (c) => (c === "claude-a" ? { status: 401 } : {}) });
-    const result = await runLiveSmoke({ registry: fixture.registry, runId: "offline-run", authorization: approval, promptFor: (id) => prompt(nameOf(id)) });
+    const fixture = offlineRegistry({
+      experiment: smallBudget,
+      script: (c) => (c === "claude-a" ? { status: 401 } : {}),
+    });
+    const result = await runLiveSmoke({
+      registry: fixture.registry,
+      runId: "offline-run",
+      authorization: approval,
+      promptFor: (id) => prompt(nameOf(id)),
+    });
     expect(result.citizens.filter((c) => !c.ok).map((c) => c.citizenId)).toEqual(["claude-a"]);
   });
 
@@ -123,20 +184,47 @@ describe("live smoke interface, driven offline", () => {
     ["no approval", undefined, /no owner approval/],
     ["a blank approval", { ...approval, ownerApprovalReference: "  " }, /no owner approval/],
     ["another run's approval", { ...approval, runId: "other-run" }, /different run/],
-    ["a ceiling above the limit", { ...approval, maxSpendUsd: LIVE_SMOKE_MAX_SPEND_USD + 0.01 }, /smoke ceiling/],
+    [
+      "a ceiling above the limit",
+      { ...approval, maxSpendUsd: LIVE_SMOKE_MAX_SPEND_USD + 0.01 },
+      /smoke ceiling/,
+    ],
     ["a NaN ceiling", { ...approval, maxSpendUsd: Number.NaN }, /smoke ceiling/],
-    ["an experiment allowance above the approved ceiling", { ...approval, maxSpendUsd: 0.05 }, /allowance is above/],
+    [
+      "an experiment allowance above the approved ceiling",
+      { ...approval, maxSpendUsd: 0.05 },
+      /allowance is above/,
+    ],
   ])("refuses with %s and sends nothing", async (_name, authorization, message) => {
     const fixture = offlineRegistry({ experiment: smallBudget });
-    await expect(runLiveSmoke({ registry: fixture.registry, runId: "offline-run", authorization, promptFor: (id) => prompt(nameOf(id)) })).rejects.toThrow(message);
+    await expect(
+      runLiveSmoke({
+        registry: fixture.registry,
+        runId: "offline-run",
+        authorization,
+        promptFor: (id) => prompt(nameOf(id)),
+      }),
+    ).rejects.toThrow(message);
     expect(fixture.openai.calls).toEqual([]);
     expect(fixture.registry.accounting().experiment.requestsUsed).toBe(0);
   });
 
   it("refuses a registry that has already been used, so an approval covers one check", async () => {
     const fixture = offlineRegistry({ experiment: smallBudget });
-    await runLiveSmoke({ registry: fixture.registry, runId: "offline-run", authorization: approval, promptFor: (id) => prompt(nameOf(id)) });
-    await expect(runLiveSmoke({ registry: fixture.registry, runId: "offline-run", authorization: approval, promptFor: (id) => prompt(nameOf(id)) })).rejects.toThrow(/already been used/);
+    await runLiveSmoke({
+      registry: fixture.registry,
+      runId: "offline-run",
+      authorization: approval,
+      promptFor: (id) => prompt(nameOf(id)),
+    });
+    await expect(
+      runLiveSmoke({
+        registry: fixture.registry,
+        runId: "offline-run",
+        authorization: approval,
+        promptFor: (id) => prompt(nameOf(id)),
+      }),
+    ).rejects.toThrow(/already been used/);
   });
 });
 

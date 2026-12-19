@@ -60,7 +60,10 @@ export const HOME_CLAIM_REACH_BLOCKS = 48;
 export function isTestControlIdentity(citizenId: string | undefined): boolean {
   if (!citizenId) return true;
   const normalized = citizenId.trim().toLowerCase();
-  if (isMechanicsProbeUsername(citizenId) || isMechanicsProbeUsername(citizenId.replace(/^citizen_/i, ""))) {
+  if (
+    isMechanicsProbeUsername(citizenId) ||
+    isMechanicsProbeUsername(citizenId.replace(/^citizen_/i, ""))
+  ) {
     return true;
   }
   return normalized.includes("probe");
@@ -86,7 +89,12 @@ export function evaluateClaimHomeAction(input: {
   }
   const catalog = catalogHomeById(input.homeId);
   if (!catalog) {
-    return fail("INVALID_ARGUMENT", `Unknown catalog home ${input.homeId}; houses are not invented`, 0, false);
+    return fail(
+      "INVALID_ARGUMENT",
+      `Unknown catalog home ${input.homeId}; houses are not invented`,
+      0,
+      false,
+    );
   }
   const distance = Math.hypot(
     input.position.x - catalog.origin.x,
@@ -146,7 +154,9 @@ export function isCatalogHomeFurniture(pos: Vec3 | undefined): boolean {
 }
 
 export function catalogHomeOwner(store: CivilizationStore, home: CatalogHome): string | undefined {
-  const member = store.listHomeMembers(home.id).find((row) => row.status === "active" || row.status === "displaced");
+  const member = store
+    .listHomeMembers(home.id)
+    .find((row) => row.status === "active" || row.status === "displaced");
   if (member) return member.citizenId;
   return store.bedClaimOwner(home.bed) ?? store.personalChestOwner(home.personalChest);
 }
@@ -190,10 +200,20 @@ export function persistCitizenHomeClaim(
   }
   const catalog = catalogHomeById(homeId);
   if (!catalog) {
-    return fail("INVALID_ARGUMENT", `Unknown catalog home ${homeId}; houses are not invented`, 0, false);
+    return fail(
+      "INVALID_ARGUMENT",
+      `Unknown catalog home ${homeId}; houses are not invented`,
+      0,
+      false,
+    );
   }
   if (isTestFixtureChest(catalog.personalChest)) {
-    return fail("ACCESS_DENIED", "Test-fixture chests cannot be claimed as citizen homes", 0, false);
+    return fail(
+      "ACCESS_DENIED",
+      "Test-fixture chests cannot be claimed as citizen homes",
+      0,
+      false,
+    );
   }
   const owner = catalogHomeOwner(store, catalog);
   if (owner && owner !== citizenId) {

@@ -98,7 +98,10 @@ export function createProductionHarness(opts: ProductionHarnessOptions = {}): Pr
       equipRequests.push(item.name);
       if (opts.equipFails) throw new Error("equip_failed");
     },
-    async placeBlock(ref: { name: string; position: { x: number; y: number; z: number } }, faceVector: { x: number; y: number; z: number }) {
+    async placeBlock(
+      ref: { name: string; position: { x: number; y: number; z: number } },
+      faceVector: { x: number; y: number; z: number },
+    ) {
       const dest = {
         x: Math.floor(ref.position.x + faceVector.x),
         y: Math.floor(ref.position.y + faceVector.y),
@@ -120,11 +123,13 @@ export function createProductionHarness(opts: ProductionHarnessOptions = {}): Pr
 
       setBlock(dest, held!);
       if (held?.endsWith("_door")) {
-        setBlock(
-          { x: dest.x, y: dest.y + 1, z: dest.z },
-          held,
-          { facing: "south", half: "upper", hinge: "left", open: "false", powered: "false" },
-        );
+        setBlock({ x: dest.x, y: dest.y + 1, z: dest.z }, held, {
+          facing: "south",
+          half: "upper",
+          hinge: "left",
+          open: "false",
+          powered: "false",
+        });
         world.get(key(dest))!.properties = {
           facing: "south",
           half: "lower",
@@ -134,7 +139,11 @@ export function createProductionHarness(opts: ProductionHarnessOptions = {}): Pr
         };
       }
       if (held?.endsWith("_bed")) {
-        setBlock({ x: dest.x - 1, y: dest.y, z: dest.z }, held, { facing: "west", part: "head", occupied: "false" });
+        setBlock({ x: dest.x - 1, y: dest.y, z: dest.z }, held, {
+          facing: "west",
+          part: "head",
+          occupied: "false",
+        });
         world.get(key(dest))!.properties = { facing: "west", part: "foot", occupied: "false" };
       }
     },
@@ -152,7 +161,16 @@ export function createProductionHarness(opts: ProductionHarnessOptions = {}): Pr
     },
   } as unknown as SkillContext;
 
-  return { ctx, world, placeRequests, equipRequests, setBlock, getBlock, getBlockProperties, seedPad };
+  return {
+    ctx,
+    world,
+    placeRequests,
+    equipRequests,
+    setBlock,
+    getBlock,
+    getBlockProperties,
+    seedPad,
+  };
 }
 
 export function stubNavOk(): Record<string, unknown> {

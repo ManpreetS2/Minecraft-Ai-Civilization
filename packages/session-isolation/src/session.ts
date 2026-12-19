@@ -39,7 +39,9 @@ export interface SessionInitialState {
 
 /** Renders the system field exactly as the spec's I-7. */
 export function renderSystem(systemPrompt: string, memory: readonly string[]): string {
-  return memory.length === 0 ? systemPrompt : `${systemPrompt}\n\n[memory]\n- ${memory.join("\n- ")}`;
+  return memory.length === 0
+    ? systemPrompt
+    : `${systemPrompt}\n\n[memory]\n- ${memory.join("\n- ")}`;
 }
 
 /** Drops the oldest whole user/assistant pairs until the window fits. */
@@ -50,8 +52,13 @@ function trimWindow(messages: readonly ChatMessage[], max: number): ChatMessage[
 }
 
 function abortError(cause: AbortCause | undefined, sessionId: string): SessionError {
-  if (cause === "timeout") return new SessionError("TIMEOUT", "session send timed out", { sessionId, retryable: true });
-  return new SessionError("CANCELLED", `session send cancelled${cause === undefined ? "" : ` (${cause})`}`, { sessionId });
+  if (cause === "timeout")
+    return new SessionError("TIMEOUT", "session send timed out", { sessionId, retryable: true });
+  return new SessionError(
+    "CANCELLED",
+    `session send cancelled${cause === undefined ? "" : ` (${cause})`}`,
+    { sessionId },
+  );
 }
 
 function validResponse(response: ProviderResponse): boolean {
@@ -69,7 +76,11 @@ function validResponse(response: ProviderResponse): boolean {
   );
 }
 
-export function createSession(rawConfig: SessionConfig, deps: SessionDeps, initial?: SessionInitialState): Session {
+export function createSession(
+  rawConfig: SessionConfig,
+  deps: SessionDeps,
+  initial?: SessionInitialState,
+): Session {
   // Own, frozen copy: later mutation of the caller's object has no effect.
   const config: SessionConfig = deepFreeze(deepClone(rawConfig));
   const sessionId = config.sessionId;
@@ -87,28 +98,58 @@ export function createSession(rawConfig: SessionConfig, deps: SessionDeps, initi
     scope: undefined as AbortScope | undefined,
   };
 
-  const stateOf = (): SessionState => (mem.closed ? "closed" : mem.scope !== undefined ? "busy" : "idle");
+  const stateOf = (): SessionState =>
+    mem.closed ? "closed" : mem.scope !== undefined ? "busy" : "idle";
 
   async function send(input: SendInput): Promise<SendResult> {
     if (mem.closed) throw new SessionError("SESSION_CLOSED", "session is closed", { sessionId });
-    if (mem.scope !== undefined) throw new SessionError("SESSION_BUSY", "a send is already in flight on this session", { sessionId });
+    if (mem.scope !== undefined)
+      throw new SessionError("SESSION_BUSY", "a send is already in flight on this session", {
+        sessionId,
+      });
     if (mem.requestsUsed >= config.limits.maxRequests) {
-      throw new SessionError("LIMIT_EXCEEDED", `maxRequests (${config.limits.maxRequests}) reached`, { sessionId });
+      throw new SessionError(
+        "LIMIT_EXCEEDED",
+        `maxRequests (${config.limits.maxRequests}) reached`,
+        { sessionId },
+      );
     }
     if (typeof input.content !== "string" || input.content.trim() === "") {
-      throw new SessionError("CONFIG_INVALID", "send content must be a non-blank string", { sessionId });
+      throw new SessionError("CONFIG_INVALID", "send content must be a non-blank string", {
+        sessionId,
+      });
     }
-    if (input.timeoutMs !== undefined && !(typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0)) {
-      throw new SessionError("CONFIG_INVALID", "send timeoutMs must be a finite number > 0", { sessionId });
+    if (
+      input.timeoutMs !== undefined &&
+      !(
+        typeof input.timeoutMs === "number" &&
+        Number.isFinite(input.timeoutMs) &&
+        input.timeoutMs > 0
+      )
+    ) {
+      throw new SessionError("CONFIG_INVALID", "send timeoutMs must be a finite number > 0", {
+        sessionId,
+      });
     }
     const apiKey = deps.secrets.resolve(config.apiKeyRef);
     if (apiKey === undefined || apiKey.trim() === "") {
-      throw new SessionError("SECRET_MISSING", `secret '${config.apiKeyRef.name}' is not available`, { sessionId });
+      throw new SessionError(
+        "SECRET_MISSING",
+        `secret '${config.apiKeyRef.name}' is not available`,
+        { sessionId },
+      );
     }
-    if (input.signal?.aborted) throw new SessionError("CANCELLED", "caller signal already aborted", { sessionId });
+    if (input.signal?.aborted)
+      throw new SessionError("CANCELLED", "caller signal already aborted", { sessionId });
 
-    const timeoutMs = Math.min(input.timeoutMs ?? Number.POSITIVE_INFINITY, config.limits.timeoutMs);
-    const scope = createAbortScope({ ...(input.signal ? { callerSignal: input.signal } : {}), timeoutMs });
+    const timeoutMs = Math.min(
+      input.timeoutMs ?? Number.POSITIVE_INFINITY,
+      config.limits.timeoutMs,
+    );
+    const scope = createAbortScope({
+      ...(input.signal ? { callerSignal: input.signal } : {}),
+      timeoutMs,
+    });
     mem.scope = scope;
     let abortListener: (() => void) | undefined;
     try {
@@ -125,7 +166,9 @@ export function createSession(rawConfig: SessionConfig, deps: SessionDeps, initi
 
       // The adapter is invoked now, so this call counts toward maxRequests even if it fails.
       mem.requestsUsed += 1;
-      const pending = new Promise<ProviderResponse>((resolve) => resolve(deps.adapter.complete(request, scope.signal)));
+      const pending = new Promise<ProviderResponse>((resolve) =>
+        resolve(deps.adapter.complete(request, scope.signal)),
+      );
       pending.catch(() => undefined); // a reply that loses the race must not become an unhandled rejection
       const aborted = new Promise<never>((_resolve, reject) => {
         abortListener = () => reject(abortError(scope.cause(), sessionId));
@@ -141,13 +184,20 @@ export function createSession(rawConfig: SessionConfig, deps: SessionDeps, initi
       }
       if (scope.cause() !== undefined) throw abortError(scope.cause(), sessionId); // late reply is discarded
       if (!validResponse(response)) {
-        throw new SessionError("RESPONSE_INVALID", "provider returned an empty or malformed response", { sessionId });
+        throw new SessionError(
+          "RESPONSE_INVALID",
+          "provider returned an empty or malformed response",
+          { sessionId },
+        );
       }
 
       // Commit atomically, only now.
       const at = now();
       const assistant: ChatMessage = { role: "assistant", content: response.text, at };
-      mem.history = trimWindow([...mem.history, userMessage, assistant], config.limits.maxHistoryMessages);
+      mem.history = trimWindow(
+        [...mem.history, userMessage, assistant],
+        config.limits.maxHistoryMessages,
+      );
       mem.turn += 1;
       mem.usage = {
         inputTokens: mem.usage.inputTokens + response.usage.inputTokens,
@@ -175,19 +225,30 @@ export function createSession(rawConfig: SessionConfig, deps: SessionDeps, initi
     if (isSessionError(error)) {
       return new SessionError(error.code, message, { sessionId: id, retryable: error.retryable });
     }
-    return new SessionError("PROVIDER_ERROR", message, { sessionId: id, cause: new Error(message) });
+    return new SessionError("PROVIDER_ERROR", message, {
+      sessionId: id,
+      cause: new Error(message),
+    });
   }
 
   function remember(note: string): void {
     if (mem.closed) throw new SessionError("SESSION_CLOSED", "session is closed", { sessionId });
     if (typeof note !== "string" || note.trim() === "") {
-      throw new SessionError("CONFIG_INVALID", "memory note must be a non-blank string", { sessionId });
+      throw new SessionError("CONFIG_INVALID", "memory note must be a non-blank string", {
+        sessionId,
+      });
     }
     if (note.length > MAX_MEMORY_NOTE_LENGTH) {
-      throw new SessionError("LIMIT_EXCEEDED", `memory note exceeds ${MAX_MEMORY_NOTE_LENGTH} chars`, { sessionId });
+      throw new SessionError(
+        "LIMIT_EXCEEDED",
+        `memory note exceeds ${MAX_MEMORY_NOTE_LENGTH} chars`,
+        { sessionId },
+      );
     }
     if (mem.memory.length >= MAX_MEMORY_NOTES) {
-      throw new SessionError("LIMIT_EXCEEDED", `memory holds at most ${MAX_MEMORY_NOTES} notes`, { sessionId });
+      throw new SessionError("LIMIT_EXCEEDED", `memory holds at most ${MAX_MEMORY_NOTES} notes`, {
+        sessionId,
+      });
     }
     mem.memory.push(note);
     mem.updatedAt = now();
@@ -234,7 +295,12 @@ export function createSession(rawConfig: SessionConfig, deps: SessionDeps, initi
     },
     /** Never serialises config, history or secrets. */
     toJSON(): Record<string, unknown> {
-      return { id: sessionId, communityId: config.communityId, provider: config.provider, state: stateOf() };
+      return {
+        id: sessionId,
+        communityId: config.communityId,
+        provider: config.provider,
+        state: stateOf(),
+      };
     },
   } as Session;
 }

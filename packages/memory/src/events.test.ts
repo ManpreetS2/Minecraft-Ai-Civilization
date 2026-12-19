@@ -8,7 +8,13 @@ describe("objective event adapters", () => {
   it("maps ItemTransferred without inventing extra facts", () => {
     const event = createEvent(
       "ItemTransferred",
-      { giverId: "citizen_maya", receiverId: "citizen_atlas", item: "bread", count: 3, receiverHunger: 4 },
+      {
+        giverId: "citizen_maya",
+        receiverId: "citizen_atlas",
+        item: "bread",
+        count: 3,
+        receiverHunger: 4,
+      },
       "citizen_maya",
     );
     const adapted = tryAdaptSimEvent(event);
@@ -30,14 +36,18 @@ describe("objective event adapters", () => {
       count: 3,
       location: { x: 0, y: 64, z: 0 },
     });
-    const observers = observersForEvent(event, {
-      nearbyRadius: 24,
-      citizens: [
-        { id: "citizen_atlas", position: { x: 1, y: 64, z: 1 } },
-        { id: "citizen_maya", position: { x: 2, y: 64, z: 1 } },
-        { id: "citizen_kai", position: { x: 200, y: 64, z: 200 } },
-      ],
-    }, createCommunityDirectory([]));
+    const observers = observersForEvent(
+      event,
+      {
+        nearbyRadius: 24,
+        citizens: [
+          { id: "citizen_atlas", position: { x: 1, y: 64, z: 1 } },
+          { id: "citizen_maya", position: { x: 2, y: 64, z: 1 } },
+          { id: "citizen_kai", position: { x: 200, y: 64, z: 200 } },
+        ],
+      },
+      createCommunityDirectory([]),
+    );
     expect(observers.map((o) => o.citizenId).sort()).toEqual(["citizen_atlas", "citizen_maya"]);
   });
 });

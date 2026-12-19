@@ -68,10 +68,7 @@ export function probeFort(): StructurePlan {
   return { id: "probe_fort_5x5", blocks };
 }
 
-export function classifyStructureBlock(
-  expected: string,
-  actual: string | undefined,
-): BlockCheck {
+export function classifyStructureBlock(expected: string, actual: string | undefined): BlockCheck {
   if (!actual || actual === "air" || actual === "cave_air") return "MISSING";
   if (expected === "oak_door" && actual.endsWith("_door")) return "PLACED";
   if (expected === "oak_fence_gate" && actual.endsWith("_gate")) return "PLACED";
@@ -83,14 +80,21 @@ export function verifyStructure(
   ctx: SkillContext,
   plan: StructurePlan,
   origin: Vec3,
-): { placed: number; missing: number; wrong: number; checks: Array<{ block: string; status: BlockCheck }> } {
+): {
+  placed: number;
+  missing: number;
+  wrong: number;
+  checks: Array<{ block: string; status: BlockCheck }>;
+} {
   let placed = 0;
   let missing = 0;
   let wrong = 0;
   const checks: Array<{ block: string; status: BlockCheck }> = [];
   for (const entry of plan.blocks) {
     const pos = { x: origin.x + entry.dx, y: origin.y + entry.dy, z: origin.z + entry.dz };
-    const found = ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+    const found = ctx.bot.blockAt(
+      new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+    );
     const status = classifyStructureBlock(entry.block, found?.name);
     checks.push({ block: entry.block, status });
     if (status === "PLACED") placed += 1;
@@ -108,15 +112,23 @@ export async function executeStructure(
   const started = Date.now();
   for (const entry of plan.blocks) {
     const pos = { x: origin.x + entry.dx, y: origin.y + entry.dy, z: origin.z + entry.dz };
-    const found = ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+    const found = ctx.bot.blockAt(
+      new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+    );
     if (classifyStructureBlock(entry.block, found?.name) === "PLACED") continue;
     const intent = { purpose: entry.purpose ?? "shelter_blueprint" };
     const placed = await placeBlock(ctx, entry.block, pos, intent);
     if (!placed.success) {
-      return fail(placed.code === "PURPOSELESS_PLACEMENT" ? placed.code : "BUILD_BLOCKED", placed.error, Date.now() - started, true, {
-        block: entry.block,
-        position: pos,
-      });
+      return fail(
+        placed.code === "PURPOSELESS_PLACEMENT" ? placed.code : "BUILD_BLOCKED",
+        placed.error,
+        Date.now() - started,
+        true,
+        {
+          block: entry.block,
+          position: pos,
+        },
+      );
     }
   }
   const report = verifyStructure(ctx, plan, origin);

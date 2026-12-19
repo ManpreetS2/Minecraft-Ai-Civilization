@@ -51,7 +51,8 @@ function volumeHasUnknown(
   for (let dx = 0; dx < size.width; dx += 1) {
     for (let dz = 0; dz < size.depth; dz += 1) {
       for (let dy = -1; dy <= height; dy += 1) {
-        if (getBlock({ x: origin.x + dx, y: origin.y + dy, z: origin.z + dz }) === undefined) return true;
+        if (getBlock({ x: origin.x + dx, y: origin.y + dy, z: origin.z + dz }) === undefined)
+          return true;
       }
     }
   }

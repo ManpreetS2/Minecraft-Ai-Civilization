@@ -38,7 +38,13 @@ export const MATERIAL_CATEGORIES = {
   WALL_MATERIAL: ["oak_planks", "spruce_planks", "birch_planks", "cobblestone", "stone_bricks"],
   FLOOR_MATERIAL: ["oak_planks", "spruce_planks", "birch_planks", "cobblestone", "stone_bricks"],
   ROOF_MATERIAL: ["oak_planks", "spruce_planks", "birch_planks", "cobblestone", "stone_bricks"],
-  FOUNDATION_MATERIAL: ["cobblestone", "stone_bricks", "oak_planks", "spruce_planks", "birch_planks"],
+  FOUNDATION_MATERIAL: [
+    "cobblestone",
+    "stone_bricks",
+    "oak_planks",
+    "spruce_planks",
+    "birch_planks",
+  ],
   DOOR_MATERIAL: ["oak_door", "spruce_door", "birch_door"],
   LIGHT_MATERIAL: ["torch"],
   STORAGE_MATERIAL: ["chest"],
@@ -195,7 +201,19 @@ const SHELTER_VALIDATION: StructureValidationCode[] = [
   "STRUCTURE_INCOMPLETE",
 ];
 
-function shelterBlueprint(partial: Omit<StructureBlueprint, "stages" | "validationRules" | "allowedMaterialSubstitutions" | "origin" | "anchorPoint" | "entranceDirection" | "minClearance"> & Partial<StructureBlueprint>): StructureBlueprint {
+function shelterBlueprint(
+  partial: Omit<
+    StructureBlueprint,
+    | "stages"
+    | "validationRules"
+    | "allowedMaterialSubstitutions"
+    | "origin"
+    | "anchorPoint"
+    | "entranceDirection"
+    | "minClearance"
+  > &
+    Partial<StructureBlueprint>,
+): StructureBlueprint {
   return {
     origin: "baseline",
     anchorPoint: "south_west_corner",
@@ -215,7 +233,13 @@ const BASIC_SHELTER: StructureBlueprint = shelterBlueprint({
   name: "Basic Shelter",
   implemented: true,
   footprint: { width: 4, depth: 3, wallHeight: 2 },
-  requiredFeatures: ["enclosed_interior", "accessible_entrance", "roof", "floor", "min_head_clearance"],
+  requiredFeatures: [
+    "enclosed_interior",
+    "accessible_entrance",
+    "roof",
+    "floor",
+    "min_head_clearance",
+  ],
   optionalFeatures: ["chest", "lighting", "crafting_table", "bed", "furnace"],
   materialRequirements: {
     WALL_MATERIAL: 18,
@@ -236,7 +260,13 @@ const SMALL_HOUSE: StructureBlueprint = shelterBlueprint({
   name: "Small House",
   implemented: true,
   footprint: { width: 5, depth: 4, wallHeight: 2 },
-  requiredFeatures: ["enclosed_interior", "accessible_entrance", "roof", "floor", "min_head_clearance"],
+  requiredFeatures: [
+    "enclosed_interior",
+    "accessible_entrance",
+    "roof",
+    "floor",
+    "min_head_clearance",
+  ],
   optionalFeatures: ["chest", "crafting_table", "lighting", "bed", "furnace"],
   materialRequirements: {
     WALL_MATERIAL: 26,
@@ -258,7 +288,14 @@ const WORKSHOP_CABIN: StructureBlueprint = shelterBlueprint({
   name: "Workshop Cabin",
   implemented: true,
   footprint: { width: 5, depth: 4, wallHeight: 2 },
-  requiredFeatures: ["enclosed_interior", "accessible_entrance", "roof", "floor", "min_head_clearance", "crafting_table"],
+  requiredFeatures: [
+    "enclosed_interior",
+    "accessible_entrance",
+    "roof",
+    "floor",
+    "min_head_clearance",
+    "crafting_table",
+  ],
   optionalFeatures: ["chest", "lighting", "bed", "furnace"],
   materialRequirements: {
     WALL_MATERIAL: 26,
@@ -281,7 +318,13 @@ const STARTER_HOUSE: StructureBlueprint = shelterBlueprint({
   name: "Starter House",
   implemented: true,
   footprint: { width: 5, depth: 4, wallHeight: 2 },
-  requiredFeatures: ["enclosed_interior", "accessible_entrance", "roof", "floor", "min_head_clearance"],
+  requiredFeatures: [
+    "enclosed_interior",
+    "accessible_entrance",
+    "roof",
+    "floor",
+    "min_head_clearance",
+  ],
   optionalFeatures: ["chest", "crafting_table", "lighting", "bed", "furnace"],
   materialRequirements: {
     WALL_MATERIAL: 26,
@@ -375,7 +418,12 @@ const PATH_SEGMENT: StructureBlueprint = shelterBlueprint({
   maxSlope: 1,
 });
 
-function stub(structureType: StructureType, id: string, name: string, footprint: BlueprintFootprint): StructureBlueprint {
+function stub(
+  structureType: StructureType,
+  id: string,
+  name: string,
+  footprint: BlueprintFootprint,
+): StructureBlueprint {
   return shelterBlueprint({
     id,
     structureType,
@@ -465,7 +513,10 @@ export function getBlueprint(id: string): StructureBlueprint | undefined {
 
 export function defaultBlueprintFor(type: StructureType): StructureBlueprint | undefined {
   ensureBomSynced();
-  return LIBRARY.find((entry) => entry.structureType === type && entry.implemented) ?? LIBRARY.find((entry) => entry.structureType === type);
+  return (
+    LIBRARY.find((entry) => entry.structureType === type && entry.implemented) ??
+    LIBRARY.find((entry) => entry.structureType === type)
+  );
 }
 
 export function starterBlueprints(): StructureBlueprint[] {
@@ -484,7 +535,9 @@ export function createLearnedBlueprint(args: {
   footprint: BlueprintFootprint;
   origin?: Exclude<BlueprintOrigin, "baseline">;
 }): StructureBlueprint {
-  const source = args.sourceBlueprintId ? getBlueprint(args.sourceBlueprintId) : defaultBlueprintFor(args.structureType);
+  const source = args.sourceBlueprintId
+    ? getBlueprint(args.sourceBlueprintId)
+    : defaultBlueprintFor(args.structureType);
   return {
     id: args.id,
     structureType: args.structureType,
@@ -497,7 +550,12 @@ export function createLearnedBlueprint(args: {
     anchorPoint: "south_west_corner",
     entranceDirection: source?.entranceDirection ?? "south",
     stages: [...SHELTER_STAGES],
-    requiredFeatures: source?.requiredFeatures ?? ["enclosed_interior", "accessible_entrance", "roof", "floor"],
+    requiredFeatures: source?.requiredFeatures ?? [
+      "enclosed_interior",
+      "accessible_entrance",
+      "roof",
+      "floor",
+    ],
     optionalFeatures: source?.optionalFeatures ?? [],
     materialRequirements: { ...(source?.materialRequirements ?? {}) },
     allowedMaterialSubstitutions: { ...MATERIAL_CATEGORIES },
@@ -541,7 +599,10 @@ export function migrateLegacyStage(stage: string): BuildStage {
   return map[stage] ?? "SITE_SELECTION";
 }
 
-export function rotatedFootprint(footprint: BlueprintFootprint, facing: Cardinal): { width: number; depth: number } {
+export function rotatedFootprint(
+  footprint: BlueprintFootprint,
+  facing: Cardinal,
+): { width: number; depth: number } {
   if (facing === "east" || facing === "west") {
     return { width: footprint.depth, depth: footprint.width };
   }
@@ -561,7 +622,14 @@ export function rotateOffset(
   return { dx: depth - 1 - dz, dz: dx };
 }
 
-export function worldPosition(origin: Vec3, dx: number, dy: number, dz: number, footprint: BlueprintFootprint, facing: Cardinal): Vec3 {
+export function worldPosition(
+  origin: Vec3,
+  dx: number,
+  dy: number,
+  dz: number,
+  footprint: BlueprintFootprint,
+  facing: Cardinal,
+): Vec3 {
   const rotated = rotateOffset(dx, dz, footprint, facing);
   return { x: origin.x + rotated.dx, y: origin.y + dy, z: origin.z + rotated.dz };
 }
@@ -588,7 +656,8 @@ export function resolveMaterials(
       resolved[category] = preferred[category];
       continue;
     }
-    const allowed = blueprint.allowedMaterialSubstitutions[category] ?? MATERIAL_CATEGORIES[category];
+    const allowed =
+      blueprint.allowedMaterialSubstitutions[category] ?? MATERIAL_CATEGORIES[category];
     resolved[category] = chooseMaterial(category, available, allowed);
   }
   return resolved;
@@ -601,7 +670,10 @@ export function concreteBlock(planned: PlannedBlock, materials: ResolvedMaterial
   if (planned.role === "chest") return materials.STORAGE_MATERIAL ?? "chest";
   if (planned.role === "crafting_table") return materials.WORKSTATION_MATERIAL ?? "crafting_table";
   if (planned.role === "furnace") return materials.FURNACE_MATERIAL ?? "furnace";
-  if (planned.role === "bed") return materials.BED_MATERIAL && materials.BED_MATERIAL.endsWith("_bed") ? materials.BED_MATERIAL : "red_bed";
+  if (planned.role === "bed")
+    return materials.BED_MATERIAL && materials.BED_MATERIAL.endsWith("_bed")
+      ? materials.BED_MATERIAL
+      : "red_bed";
   return materials.WALL_MATERIAL ?? "oak_planks";
 }
 
@@ -615,14 +687,22 @@ function normalizeBlockId(name: string): string {
  * Category substitutes (plank family, etc.) still allowed when category is set.
  * Without observable block properties, callers must treat directional state as unverified separately.
  */
-export function blockMatchesPlan(planned: PlannedBlock, actual: string | undefined, materials: ResolvedMaterials): boolean {
+export function blockMatchesPlan(
+  planned: PlannedBlock,
+  actual: string | undefined,
+  materials: ResolvedMaterials,
+): boolean {
   if (!actual || actual === "air" || actual === "cave_air" || actual === "void_air") return false;
   const actualName = normalizeBlockId(actual);
   const expected = normalizeBlockId(concreteBlock(planned, materials));
   if (actualName === expected) return true;
   // Wall torch is an acceptable lighting form of torch placement.
-  if (planned.role === "lighting" && expected === "torch" && actualName === "wall_torch") return true;
-  if (planned.role === "chest" && (actualName === "chest" || actualName === "trapped_chest" || actualName === "barrel")) {
+  if (planned.role === "lighting" && expected === "torch" && actualName === "wall_torch")
+    return true;
+  if (
+    planned.role === "chest" &&
+    (actualName === "chest" || actualName === "trapped_chest" || actualName === "barrel")
+  ) {
     return expected === "chest" || expected === actualName;
   }
   if (planned.skipIfSolid && actualName !== "air" && actualName !== "cave_air") return true;
@@ -666,7 +746,10 @@ function pushRect(
   }
 }
 
-function expandBoxShelter(blueprint: StructureBlueprint, include: Set<StructureFeature>): PlannedBlock[] {
+function expandBoxShelter(
+  blueprint: StructureBlueprint,
+  include: Set<StructureFeature>,
+): PlannedBlock[] {
   const { width, depth, wallHeight } = blueprint.footprint;
   const doorX = Math.floor(width / 2);
   const blocks: PlannedBlock[] = [];
@@ -860,7 +943,11 @@ export function expandBlueprint(
       facing,
       materials,
       blocks: [],
-      footprint: { width: blueprint.footprint.width, depth: blueprint.footprint.depth, height: blueprint.footprint.wallHeight + 2 },
+      footprint: {
+        width: blueprint.footprint.width,
+        depth: blueprint.footprint.depth,
+        height: blueprint.footprint.wallHeight + 2,
+      },
       entranceLocal: { dx: Math.floor(blueprint.footprint.width / 2), dy: 1, dz: 0 },
       interiorLocal: [],
       workstationLocal: [],
@@ -943,10 +1030,20 @@ export function expandBlueprint(
     materials,
     blocks,
     footprint: { width, depth, height: Math.max(1, wallHeight + 2) },
-    entranceLocal: { dx: doorX, dy: blueprint.structureType === "ROAD_SEGMENT" || blueprint.structureType === "FARM" ? 0 : 1, dz: 0 },
+    entranceLocal: {
+      dx: doorX,
+      dy: blueprint.structureType === "ROAD_SEGMENT" || blueprint.structureType === "FARM" ? 0 : 1,
+      dz: 0,
+    },
     interiorLocal: interior,
     workstationLocal: blocks
-      .filter((block) => block.role === "chest" || block.role === "crafting_table" || block.role === "furnace" || block.role === "bed")
+      .filter(
+        (block) =>
+          block.role === "chest" ||
+          block.role === "crafting_table" ||
+          block.role === "furnace" ||
+          block.role === "bed",
+      )
       .map((block) => ({ dx: block.dx, dy: block.dy, dz: block.dz, role: block.role })),
   };
 }
@@ -965,7 +1062,8 @@ export function countMaterials(expanded: ExpandedBlueprint): Record<string, numb
   for (const block of expanded.blocks) {
     if (block.skipIfSolid) continue;
     if (block.impliedBySibling) continue;
-    if (block.optional && block.role === "floor" && expanded.blueprint.structureType === "FARM") continue;
+    if (block.optional && block.role === "floor" && expanded.blueprint.structureType === "FARM")
+      continue;
     const name = concreteBlock(block, expanded.materials);
     counts[name] = (counts[name] ?? 0) + 1;
   }
@@ -991,7 +1089,12 @@ export function authoritativeBomFromExpanded(
 export function materialRequirementsMatchExpanded(
   blueprint: StructureBlueprint,
   expanded: ExpandedBlueprint,
-): { ok: boolean; declared: Partial<Record<MaterialCategory, number>>; actual: Partial<Record<MaterialCategory, number>>; drift: string[] } {
+): {
+  ok: boolean;
+  declared: Partial<Record<MaterialCategory, number>>;
+  actual: Partial<Record<MaterialCategory, number>>;
+  drift: string[];
+} {
   const actual = authoritativeBomFromExpanded(expanded);
   const declared = { ...blueprint.materialRequirements };
   const drift: string[] = [];
@@ -1008,7 +1111,10 @@ export function materialRequirementsMatchExpanded(
 export function recipeAwareMaterialNeeds(
   bill: Record<string, number>,
   inventory: Record<string, number>,
-): { shortfall: Record<string, number>; craftHints: Array<{ item: string; from: string; note: string }> } {
+): {
+  shortfall: Record<string, number>;
+  craftHints: Array<{ item: string; from: string; note: string }>;
+} {
   const shortfall: Record<string, number> = {};
   const craftHints: Array<{ item: string; from: string; note: string }> = [];
   const bag = { ...inventory };
@@ -1062,7 +1168,8 @@ export function chooseExistingStructure(
 ): KnownStructureRecord | undefined {
   const matches = known.filter((entry) => {
     if (entry.quality !== "usable" && entry.quality !== "safe") return false;
-    if (need === "BASIC_SHELTER" || need === "SMALL_HOUSE") return isShelterType(entry.structureType);
+    if (need === "BASIC_SHELTER" || need === "SMALL_HOUSE")
+      return isShelterType(entry.structureType);
     return entry.structureType === need;
   });
   const scored = matches
@@ -1094,7 +1201,18 @@ export type SiteCheck = {
   solidFloor: number;
 };
 
-const REPLACEABLE = new Set(["air", "cave_air", "void_air", "short_grass", "grass", "tall_grass", "fern", "dead_bush", "snow", "glow_lichen"]);
+const REPLACEABLE = new Set([
+  "air",
+  "cave_air",
+  "void_air",
+  "short_grass",
+  "grass",
+  "tall_grass",
+  "fern",
+  "dead_bush",
+  "snow",
+  "glow_lichen",
+]);
 
 export function isReplaceableName(name: string | undefined): boolean {
   if (!name) return true;
@@ -1141,7 +1259,13 @@ export function evaluateBlueprintSite(args: {
       if (here === "water" || below === "water") waterHits += 1;
       if (here === "lava" || below === "lava") lavaHits += 1;
       if (here?.endsWith("_door") || below?.endsWith("_door")) roadHits += 1;
-      if (here === "dirt_path" || below === "dirt_path" || here?.endsWith("_path") || below?.endsWith("_path")) roadHits += 1;
+      if (
+        here === "dirt_path" ||
+        below === "dirt_path" ||
+        here?.endsWith("_path") ||
+        below?.endsWith("_path")
+      )
+        roadHits += 1;
       if (below && !isReplaceableName(below) && below !== "water") {
         solidFloor += 1;
         heights.push(column.y);
@@ -1149,7 +1273,14 @@ export function evaluateBlueprintSite(args: {
         if (isReplaceableName(below2) && isReplaceableName(below3)) dropHits += 1;
       }
       if (here && !isReplaceableName(here)) solids += 1;
-      if (here && (here.endsWith("_leaves") || here === "short_grass" || here === "tall_grass" || here === "fern")) plants += 1;
+      if (
+        here &&
+        (here.endsWith("_leaves") ||
+          here === "short_grass" ||
+          here === "tall_grass" ||
+          here === "fern")
+      )
+        plants += 1;
     }
   }
   const cells = size.width * size.depth;
@@ -1170,15 +1301,31 @@ export function evaluateBlueprintSite(args: {
   }
   const slope = heights.length ? Math.max(...heights) - Math.min(...heights) : 0;
   if (slope > (args.blueprint.maxSlope ?? 1)) {
-    return { ...empty("terrain slope is too steep"), waterHits, lavaHits, dropHits, slope, solidFloor };
+    return {
+      ...empty("terrain slope is too steep"),
+      waterHits,
+      lavaHits,
+      dropHits,
+      slope,
+      solidFloor,
+    };
   }
   if (solids - plants > Math.max(4, Math.floor(cells * 0.35))) {
-    return { ...empty("too many solid obstructions; pick another site"), waterHits, lavaHits, dropHits, slope, solidFloor };
+    return {
+      ...empty("too many solid obstructions; pick another site"),
+      waterHits,
+      lavaHits,
+      dropHits,
+      slope,
+      solidFloor,
+    };
   }
   let overlapHits = 0;
   for (const known of args.knownStructures ?? []) {
     const other = defaultBlueprintFor(known.structureType);
-    const otherSize = other ? rotatedFootprint(other.footprint, known.facing) : { width: 4, depth: 4 };
+    const otherSize = other
+      ? rotatedFootprint(other.footprint, known.facing)
+      : { width: 4, depth: 4 };
     if (
       footprintsOverlap(
         { origin: args.origin, width: size.width, depth: size.depth },
@@ -1189,26 +1336,56 @@ export function evaluateBlueprintSite(args: {
     }
   }
   if (overlapHits > 0) {
-    return { ...empty("site overlaps a known structure"), waterHits, lavaHits, dropHits, slope, overlapHits, solidFloor };
+    return {
+      ...empty("site overlaps a known structure"),
+      waterHits,
+      lavaHits,
+      dropHits,
+      slope,
+      overlapHits,
+      solidFloor,
+    };
   }
 
   const approaches = [
     { x: args.origin.x + Math.floor(size.width / 2), y: args.origin.y, z: args.origin.z - 2 },
-    { x: args.origin.x + Math.floor(size.width / 2), y: args.origin.y, z: args.origin.z + size.depth + 1 },
+    {
+      x: args.origin.x + Math.floor(size.width / 2),
+      y: args.origin.y,
+      z: args.origin.z + size.depth + 1,
+    },
     { x: args.origin.x - 2, y: args.origin.y, z: args.origin.z + Math.floor(size.depth / 2) },
-    { x: args.origin.x + size.width + 1, y: args.origin.y, z: args.origin.z + Math.floor(size.depth / 2) },
+    {
+      x: args.origin.x + size.width + 1,
+      y: args.origin.y,
+      z: args.origin.z + Math.floor(size.depth / 2),
+    },
   ];
   let approachOk = 0;
   for (const pos of approaches) {
     const feet = args.getBlock(pos);
     const head = args.getBlock({ ...pos, y: pos.y + 1 });
     const below = args.getBlock({ ...pos, y: pos.y - 1 });
-    if (isReplaceableName(feet) && isReplaceableName(head) && below && !isReplaceableName(below) && below !== "water") {
+    if (
+      isReplaceableName(feet) &&
+      isReplaceableName(head) &&
+      below &&
+      !isReplaceableName(below) &&
+      below !== "water"
+    ) {
       approachOk += 1;
     }
   }
   if (approachOk < 2) {
-    return { ...empty("construction approaches are blocked"), waterHits, lavaHits, dropHits, slope, approachOk, solidFloor };
+    return {
+      ...empty("construction approaches are blocked"),
+      waterHits,
+      lavaHits,
+      dropHits,
+      slope,
+      approachOk,
+      solidFloor,
+    };
   }
   const score = 70 + solidFloor + approachOk * 8 - plants - slope * 12 - solids;
   return {
@@ -1244,7 +1421,14 @@ export function validateExpandedStructure(
   const failures: StructureValidationCode[] = [];
   for (const block of expanded.blocks) {
     if (block.optional && block.skipIfSolid) continue;
-    const pos = worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing);
+    const pos = worldPosition(
+      origin,
+      block.dx,
+      block.dy,
+      block.dz,
+      expanded.blueprint.footprint,
+      expanded.facing,
+    );
     const actual = getBlock(pos);
     if (block.skipIfSolid && actual && !isReplaceableName(actual)) {
       placed += 1;
@@ -1259,29 +1443,56 @@ export function validateExpandedStructure(
   const roofOk = roofBlocks.every((block) =>
     blockMatchesPlan(
       block,
-      getBlock(worldPosition(origin, block.dx, block.dy, block.dz, expanded.blueprint.footprint, expanded.facing)),
+      getBlock(
+        worldPosition(
+          origin,
+          block.dx,
+          block.dy,
+          block.dz,
+          expanded.blueprint.footprint,
+          expanded.facing,
+        ),
+      ),
       expanded.materials,
     ),
   );
   if (!roofOk) failures.push("ROOF_INCOMPLETE");
   const door = expanded.blocks.find((block) => block.role === "door");
   if (door) {
-    const pos = worldPosition(origin, door.dx, door.dy, door.dz, expanded.blueprint.footprint, expanded.facing);
-    if (!blockMatchesPlan(door, getBlock(pos), expanded.materials)) failures.push("ENTRANCE_BLOCKED");
+    const pos = worldPosition(
+      origin,
+      door.dx,
+      door.dy,
+      door.dz,
+      expanded.blueprint.footprint,
+      expanded.facing,
+    );
+    if (!blockMatchesPlan(door, getBlock(pos), expanded.materials))
+      failures.push("ENTRANCE_BLOCKED");
   }
   const { wallHeight } = expanded.blueprint.footprint;
   for (const cell of expanded.interiorLocal) {
-    const feet = getBlock(worldPosition(origin, cell.dx, 1, cell.dz, expanded.blueprint.footprint, expanded.facing));
-    const head = getBlock(worldPosition(origin, cell.dx, 2, cell.dz, expanded.blueprint.footprint, expanded.facing));
+    const feet = getBlock(
+      worldPosition(origin, cell.dx, 1, cell.dz, expanded.blueprint.footprint, expanded.facing),
+    );
+    const head = getBlock(
+      worldPosition(origin, cell.dx, 2, cell.dz, expanded.blueprint.footprint, expanded.facing),
+    );
     const occupied = expanded.blocks.some(
-      (block) => block.dx === cell.dx && block.dz === cell.dz && block.dy === 1 && block.role !== "lighting",
+      (block) =>
+        block.dx === cell.dx && block.dz === cell.dz && block.dy === 1 && block.role !== "lighting",
     );
     if (occupied) continue;
     if (feet && !isReplaceableName(feet) && !feet.endsWith("_door") && !feet.includes("torch")) {
       failures.push("INTERIOR_UNREACHABLE");
       break;
     }
-    if (expanded.blueprint.minClearance >= 2 && head && !isReplaceableName(head) && !head.includes("torch")) {
+    if (
+      expanded.blueprint.minClearance >= 2 &&
+      head &&
+      !isReplaceableName(head) &&
+      !head.includes("torch")
+    ) {
       failures.push("INTERIOR_UNREACHABLE");
       break;
     }
