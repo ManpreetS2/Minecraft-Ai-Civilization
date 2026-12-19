@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 
 export class DuplicateBodyError extends Error {
   override readonly name = "DuplicateBodyError";
-    constructor(username: string, pid: number) {
+  constructor(username: string, pid: number) {
     super(`Minecraft body for '${username}' already running (pid ${pid})`);
   }
 }
@@ -33,7 +33,8 @@ export class BodyLock {
       }
       const holder = this.readPid();
       if (holder === process.pid) return;
-      if (holder !== undefined && pidAlive(holder)) throw new DuplicateBodyError(this.username, holder);
+      if (holder !== undefined && pidAlive(holder))
+        throw new DuplicateBodyError(this.username, holder);
       try {
         unlinkSync(this.filePath); // stale / corrupt lock: remove and retry the atomic create
       } catch {

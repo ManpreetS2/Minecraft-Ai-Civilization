@@ -15,7 +15,11 @@ export async function dropItem(
 ): Promise<ActionResult<{ item: string; count: number }>> {
   const result = await dropThroughInventory(ctx, itemName, count, purpose);
   if (!result.success) return result;
-  return { success: true, data: { item: result.data.item, count: result.data.count }, durationMs: result.durationMs };
+  return {
+    success: true,
+    data: { item: result.data.item, count: result.data.count },
+    durationMs: result.durationMs,
+  };
 }
 
 export async function approachAndCollect(

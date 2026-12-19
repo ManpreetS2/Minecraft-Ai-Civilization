@@ -54,19 +54,24 @@ function str(record: Record<string, unknown>, key: string): string {
 
 function nonNegInt(record: Record<string, unknown>, key: string): number {
   const value = record[key];
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) corrupt(`snapshot field '${key}' must be a non-negative integer`);
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
+    corrupt(`snapshot field '${key}' must be a non-negative integer`);
   return value;
 }
 
 function parseUsage(value: unknown): Usage {
   if (!isRecord(value)) return corrupt("snapshot usageTotal must be an object");
-  return { inputTokens: nonNegInt(value, "inputTokens"), outputTokens: nonNegInt(value, "outputTokens") };
+  return {
+    inputTokens: nonNegInt(value, "inputTokens"),
+    outputTokens: nonNegInt(value, "outputTokens"),
+  };
 }
 
 function parseLimits(value: unknown): SessionLimits {
   if (!isRecord(value)) return corrupt("snapshot limits must be an object");
   const timeoutMs = value["timeoutMs"];
-  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) corrupt("snapshot limits.timeoutMs invalid");
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0)
+    corrupt("snapshot limits.timeoutMs invalid");
   return {
     timeoutMs,
     maxOutputTokens: nonNegInt(value, "maxOutputTokens"),
@@ -88,9 +93,11 @@ function parseHistory(value: unknown): ChatMessage[] {
 }
 
 function parseMemory(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length > MAX_MEMORY_NOTES) return corrupt("snapshot memory invalid");
+  if (!Array.isArray(value) || value.length > MAX_MEMORY_NOTES)
+    return corrupt("snapshot memory invalid");
   return value.map((note) => {
-    if (typeof note !== "string" || note.length > MAX_MEMORY_NOTE_LENGTH) return corrupt("snapshot memory note invalid");
+    if (typeof note !== "string" || note.length > MAX_MEMORY_NOTE_LENGTH)
+      return corrupt("snapshot memory note invalid");
     return note;
   });
 }
@@ -102,14 +109,22 @@ function parseMemory(value: unknown): string[] {
 export function parseSnapshot(raw: unknown): SessionSnapshot {
   if (!isRecord(raw)) return corrupt("snapshot must be an object");
   if (raw["schemaVersion"] !== 1) {
-    throw new SessionError("SNAPSHOT_VERSION", `unsupported snapshot schemaVersion ${JSON.stringify(raw["schemaVersion"])}`);
+    throw new SessionError(
+      "SNAPSHOT_VERSION",
+      `unsupported snapshot schemaVersion ${JSON.stringify(raw["schemaVersion"])}`,
+    );
   }
   const sessionId = str(raw, "sessionId");
   if (!SESSION_ID_PATTERN.test(sessionId)) corrupt("snapshot sessionId is invalid");
   const provider = raw["provider"];
-  if (provider !== "gpt" && provider !== "claude") corrupt("snapshot provider is invalid", sessionId);
+  if (provider !== "gpt" && provider !== "claude")
+    corrupt("snapshot provider is invalid", sessionId);
   const ref = raw["apiKeyRef"];
-  if (!isRecord(ref) || (ref["source"] !== "env" && ref["source"] !== "mock") || typeof ref["name"] !== "string") {
+  if (
+    !isRecord(ref) ||
+    (ref["source"] !== "env" && ref["source"] !== "mock") ||
+    typeof ref["name"] !== "string"
+  ) {
     corrupt("snapshot apiKeyRef is invalid", sessionId);
   }
   const fields: Omit<SessionSnapshot, "integrity"> = {
@@ -118,7 +133,10 @@ export function parseSnapshot(raw: unknown): SessionSnapshot {
     communityId: str(raw, "communityId"),
     provider: provider as "gpt" | "claude",
     model: str(raw, "model"),
-    apiKeyRef: { source: (ref as Record<string, unknown>)["source"] as "env" | "mock", name: (ref as Record<string, unknown>)["name"] as string },
+    apiKeyRef: {
+      source: (ref as Record<string, unknown>)["source"] as "env" | "mock",
+      name: (ref as Record<string, unknown>)["name"] as string,
+    },
     systemPrompt: str(raw, "systemPrompt"),
     limits: parseLimits(raw["limits"]),
     history: parseHistory(raw["history"]),

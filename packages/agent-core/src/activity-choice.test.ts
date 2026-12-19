@@ -10,7 +10,11 @@ import {
   type ActivityChoiceInput,
 } from "./activity-choice.js";
 import { WORLD_LAB_CLAIMABLE_HOMES } from "./available-homes.js";
-import { listDiscoveredSites, rememberDiscoveredSite, siteIsReachable } from "./discovered-sites.js";
+import {
+  listDiscoveredSites,
+  rememberDiscoveredSite,
+  siteIsReachable,
+} from "./discovered-sites.js";
 import { claimHome } from "./homes.js";
 import { CivilizationStore } from "./store.js";
 
@@ -121,17 +125,21 @@ describe("autonomous activity selection", () => {
       }),
     );
     expect(listed.options.some((entry) => entry.action === "fishShore")).toBe(false);
-    expect(listed.blocked.some((entry) => entry.missing === "reachable_shore" && entry.code === "SEARCH_EXHAUSTED")).toBe(
-      true,
-    );
+    expect(
+      listed.blocked.some(
+        (entry) => entry.missing === "reachable_shore" && entry.code === "SEARCH_EXHAUSTED",
+      ),
+    ).toBe(true);
   });
 
   it("blocks fishing when the only offered chest is a test fixture", () => {
     const listed = listActivityOptions(base({ authorizedStorage: { x: -1042, y: 63, z: 980 } }));
     expect(listed.options.some((entry) => entry.action === "fishShore")).toBe(false);
-    expect(listed.blocked.some((entry) => entry.code === "ACCESS_DENIED" && entry.missing === "authorized_storage")).toBe(
-      true,
-    );
+    expect(
+      listed.blocked.some(
+        (entry) => entry.code === "ACCESS_DENIED" && entry.missing === "authorized_storage",
+      ),
+    ).toBe(true);
   });
 
   it("offers claimHome for the nearest unclaimed house and does not default to H1", () => {
@@ -213,7 +221,9 @@ describe("autonomous activity selection", () => {
       }),
     );
     expect(listed.options.some((entry) => entry.action === "mineOre")).toBe(false);
-    expect(listed.blocked.some((entry) => entry.id === "mine_ore" && entry.code === "ACCESS_DENIED")).toBe(true);
+    expect(
+      listed.blocked.some((entry) => entry.id === "mine_ore" && entry.code === "ACCESS_DENIED"),
+    ).toBe(true);
   });
 
   it("does not re-offer fishing after an unresolved ACCESS_DENIED", () => {
@@ -362,9 +372,15 @@ describe("homeless housing travel vs claim", () => {
         availableHomes: [],
       }),
     );
-    expect(listed.options.some((entry) => entry.action === "travelTowardHousing" || entry.action === "claimHome")).toBe(
-      false,
-    );
-    expect(listed.blocked.some((entry) => entry.id === "seek_housing" && entry.code === "SEARCH_EXHAUSTED")).toBe(true);
+    expect(
+      listed.options.some(
+        (entry) => entry.action === "travelTowardHousing" || entry.action === "claimHome",
+      ),
+    ).toBe(false);
+    expect(
+      listed.blocked.some(
+        (entry) => entry.id === "seek_housing" && entry.code === "SEARCH_EXHAUSTED",
+      ),
+    ).toBe(true);
   });
 });

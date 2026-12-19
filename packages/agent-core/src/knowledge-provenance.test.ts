@@ -48,7 +48,12 @@ const memory = (
 });
 const RELEASE_KEY = "synthetic-release-key-for-offline-tests-only";
 let grantSeq = 0;
-const authorityFor = (kind: "memory" | "fact", recordId: string, sourceEventId: string, citizenId = "alice") => ({
+const authorityFor = (
+  kind: "memory" | "fact",
+  recordId: string,
+  sourceEventId: string,
+  citizenId = "alice",
+) => ({
   actor: "orchestrator-review" as const,
   reason: "verify original source",
   grant: signKnowledgeRelease(
@@ -125,7 +130,10 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
     });
     expect(s.getMemories("alice")).toEqual([]);
     expect(s.listPersistentFacts("alice")).toEqual([]);
-    expect(s.knowledge.review("memory", "paraphrase", "own", authorityFor("memory", "paraphrase", "own")).ok).toBe(false);
+    expect(
+      s.knowledge.review("memory", "paraphrase", "own", authorityFor("memory", "paraphrase", "own"))
+        .ok,
+    ).toBe(false);
   });
 
   it("recovers only a proven record and records authorization, citizen, outcome and evidence", () => {
@@ -158,13 +166,21 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
     const s = open();
     s.appendEvent(source());
     s.addMemory(memory("m", "bob"));
-    expect(s.knowledge.review("memory", "m", "own", authorityFor("memory", "m", "own", "bob")).ok).toBe(false);
+    expect(
+      s.knowledge.review("memory", "m", "own", authorityFor("memory", "m", "own", "bob")).ok,
+    ).toBe(false);
     expect(s.knowledge.listAudit().at(-1)?.outcome).toBe("rejected");
-    expect(s.knowledge.review("memory", "m", "invented", authorityFor("memory", "m", "invented", "bob")).ok).toBe(false);
+    expect(
+      s.knowledge.review("memory", "m", "invented", authorityFor("memory", "m", "invented", "bob"))
+        .ok,
+    ).toBe(false);
     expect(s.knowledge.listAudit().at(-1)?.outcome).toBe("rejected");
     const proseOnly = authorityFor("memory", "m", "own", "bob");
     proseOnly.grant.authorizationId = "";
-    expect(s.knowledge.review("memory", "m", "own", proseOnly)).toMatchObject({ ok: false, reason: expect.stringMatching(/grant/) });
+    expect(s.knowledge.review("memory", "m", "own", proseOnly)).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/grant/),
+    });
     expect(s.getMemories("bob")).toEqual([]);
     expect(s.knowledge.listAudit().at(-1)?.outcome).toBe("refused");
   });
@@ -173,7 +189,9 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
     const s = open();
     s.appendEvent({ ...source(), timestamp: "2026-03-01T00:00:00.000Z" });
     s.addMemory(memory());
-    expect(s.knowledge.review("memory", "memory", "own", authorityFor("memory", "memory", "own")).ok).toBe(false);
+    expect(
+      s.knowledge.review("memory", "memory", "own", authorityFor("memory", "memory", "own")).ok,
+    ).toBe(false);
     expect(s.getMemories("alice")).toEqual([]);
   });
 
@@ -185,7 +203,9 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
     expect(s.getMemories("alice")).toEqual([]);
     s.knowledge.apply(s.knowledge.dryRun());
     expect(s.listFlaggedMemoryIds()).toContain("memory");
-    expect(s.knowledge.review("memory", "memory", "own", authorityFor("memory", "memory", "own")).ok).toBe(false);
+    expect(
+      s.knowledge.review("memory", "memory", "own", authorityFor("memory", "memory", "own")).ok,
+    ).toBe(false);
     const other = open();
     other.appendEvent(source());
     other.addMemory(memory(), { sourceEventId: "own" });
@@ -285,7 +305,9 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
     });
     s.addMemory(memory(), { sourceEventId: "own" }); // February, before admission
     expect(s.getMemories("alice")).toEqual([]);
-    expect(s.knowledge.review("memory", "memory", "own", authorityFor("memory", "memory", "own")).ok).toBe(false);
+    expect(
+      s.knowledge.review("memory", "memory", "own", authorityFor("memory", "memory", "own")).ok,
+    ).toBe(false);
     // Independent review: acquiring it after joining does not help, because alice was not in the audience in January.
     s.addMemory(
       { ...memory("after-join"), createdAt: "2026-04-01T00:00:00.000Z" },
@@ -336,7 +358,9 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
       content: "I observed a river",
     });
     const original = s.db.prepare("SELECT * FROM citizen_persistent_facts WHERE id='note'").get();
-    expect(s.knowledge.review("fact", "note", "own", authorityFor("fact", "note", "own")).ok).toBe(true);
+    expect(s.knowledge.review("fact", "note", "own", authorityFor("fact", "note", "own")).ok).toBe(
+      true,
+    );
     expect(s.listPersistentFacts("alice")[0]?.sourceEventId).toBe("own");
     expect(s.db.prepare("SELECT * FROM citizen_persistent_facts WHERE id='note'").get()).toEqual(
       original,
@@ -445,7 +469,9 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
         "INSERT INTO citizen_persistent_fact_flags(fact_id,citizen_id,fact_key,reason,source,flagged_at) VALUES(?,?,?,?,?,?)",
       )
       .run("other-original", "alice", "same-key", "unresolved original", "test", "2026-01-01");
-    expect(s.knowledge.review("fact", "new", "own", authorityFor("fact", "new", "own")).ok).toBe(false);
+    expect(s.knowledge.review("fact", "new", "own", authorityFor("fact", "new", "own")).ok).toBe(
+      false,
+    );
     expect(
       s.db
         .prepare(
@@ -486,14 +512,12 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
     const eligible = s.knowledge.isEligible.bind(s.knowledge);
     try {
       vi.spyOn(s.knowledge, "isEligible").mockImplementationOnce((kind, id) => {
-        writer
-          .prepare("UPDATE events SET payload=? WHERE id='own'")
-          .run(
-            JSON.stringify({
-              message: "changed concurrently",
-              visibility: { class: "observer_only" },
-            }),
-          );
+        writer.prepare("UPDATE events SET payload=? WHERE id='own'").run(
+          JSON.stringify({
+            message: "changed concurrently",
+            visibility: { class: "observer_only" },
+          }),
+        );
         return eligible(kind, id);
       });
       expect(s.getMemories("alice")).toEqual([memory()]); // coherent evidence at read start

@@ -5,7 +5,9 @@ describe("recipe dependency planning", () => {
   it("plans logs -> planks -> crafting table", () => {
     const steps = planCraft("crafting_table", 1, { oak_log: 1 }, false);
     expect(steps.some((step) => step.kind === "craft" && step.item === "oak_planks")).toBe(true);
-    expect(steps.some((step) => step.kind === "craft" && step.item === "crafting_table")).toBe(true);
+    expect(steps.some((step) => step.kind === "craft" && step.item === "crafting_table")).toBe(
+      true,
+    );
     expect(steps.every((step) => step.kind !== "gather")).toBe(true);
   });
 
@@ -19,14 +21,11 @@ describe("recipe dependency planning", () => {
   });
 
   it("does not craft another table when one is already available", () => {
-    const steps = planCraft(
-      "wooden_pickaxe",
-      1,
-      { oak_planks: 8, stick: 4 },
-      true,
-    );
+    const steps = planCraft("wooden_pickaxe", 1, { oak_planks: 8, stick: 4 }, true);
     expect(steps.some((step) => step.kind === "ensure_table")).toBe(false);
-    expect(steps.some((step) => step.kind === "craft" && step.item === "crafting_table")).toBe(false);
+    expect(steps.some((step) => step.kind === "craft" && step.item === "crafting_table")).toBe(
+      false,
+    );
     expect(nextCraftStep("wooden_pickaxe", 1, { oak_planks: 8, stick: 4 }, true)).toMatchObject({
       kind: "craft",
       item: "wooden_pickaxe",

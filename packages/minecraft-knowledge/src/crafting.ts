@@ -42,16 +42,86 @@ const OVERLAY: KnowledgeRecipe[] = [
     shaped: true,
     source: "overlay" as const,
   })),
-  { result: "stick", resultCount: 4, ingredients: { any_planks: 2 }, needsTable: false, shaped: true, source: "overlay" },
-  { result: "crafting_table", resultCount: 1, ingredients: { any_planks: 4 }, needsTable: false, shaped: true, source: "overlay" },
-  { result: "chest", resultCount: 1, ingredients: { any_planks: 8 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "oak_door", resultCount: 3, ingredients: { oak_planks: 6 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "wooden_pickaxe", resultCount: 1, ingredients: { any_planks: 3, stick: 2 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "wooden_axe", resultCount: 1, ingredients: { any_planks: 3, stick: 2 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "wooden_shovel", resultCount: 1, ingredients: { any_planks: 1, stick: 2 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "stone_pickaxe", resultCount: 1, ingredients: { cobblestone: 3, stick: 2 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "stone_axe", resultCount: 1, ingredients: { cobblestone: 3, stick: 2 }, needsTable: true, shaped: true, source: "overlay" },
-  { result: "bread", resultCount: 1, ingredients: { wheat: 3 }, needsTable: false, shaped: true, source: "overlay" },
+  {
+    result: "stick",
+    resultCount: 4,
+    ingredients: { any_planks: 2 },
+    needsTable: false,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "crafting_table",
+    resultCount: 1,
+    ingredients: { any_planks: 4 },
+    needsTable: false,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "chest",
+    resultCount: 1,
+    ingredients: { any_planks: 8 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "oak_door",
+    resultCount: 3,
+    ingredients: { oak_planks: 6 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "wooden_pickaxe",
+    resultCount: 1,
+    ingredients: { any_planks: 3, stick: 2 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "wooden_axe",
+    resultCount: 1,
+    ingredients: { any_planks: 3, stick: 2 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "wooden_shovel",
+    resultCount: 1,
+    ingredients: { any_planks: 1, stick: 2 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "stone_pickaxe",
+    resultCount: 1,
+    ingredients: { cobblestone: 3, stick: 2 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "stone_axe",
+    resultCount: 1,
+    ingredients: { cobblestone: 3, stick: 2 },
+    needsTable: true,
+    shaped: true,
+    source: "overlay",
+  },
+  {
+    result: "bread",
+    resultCount: 1,
+    ingredients: { wheat: 3 },
+    needsTable: false,
+    shaped: true,
+    source: "overlay",
+  },
 ];
 
 type RecipeLike = {
@@ -90,7 +160,7 @@ function parseRecipe(
     typeof recipe.result === "number"
       ? recipe.result
       : typeof recipe.result === "object" && recipe.result
-        ? recipe.result.id ?? fallbackId
+        ? (recipe.result.id ?? fallbackId)
         : fallbackId;
   const result = items[resultId]?.name;
   if (!result) return undefined;
@@ -143,7 +213,12 @@ export function cellIngredientIds(cell: unknown): number[] {
   if (cell == null) return [];
   if (typeof cell === "number") return cell >= 0 ? [cell] : [];
   if (Array.isArray(cell)) return cell.flatMap(cellIngredientIds);
-  if (typeof cell === "object" && cell && "id" in cell && typeof (cell as { id: unknown }).id === "number") {
+  if (
+    typeof cell === "object" &&
+    cell &&
+    "id" in cell &&
+    typeof (cell as { id: unknown }).id === "number"
+  ) {
     const id = (cell as { id: number }).id;
     return id >= 0 ? [id] : [];
   }
@@ -167,7 +242,11 @@ export function mergeRecipes(dataRecipes: KnowledgeRecipe[], overlay = OVERLAY):
   const byResult = new Map<string, KnowledgeRecipe[]>();
   for (const recipe of [...dataRecipes, ...overlay]) {
     const list = byResult.get(recipe.result) ?? [];
-    if (!list.some((existing) => JSON.stringify(existing.ingredients) === JSON.stringify(recipe.ingredients))) {
+    if (
+      !list.some(
+        (existing) => JSON.stringify(existing.ingredients) === JSON.stringify(recipe.ingredients),
+      )
+    ) {
       list.push(recipe);
     }
     byResult.set(recipe.result, list);
@@ -188,13 +267,22 @@ export function planCraft(
   recipes: KnowledgeRecipe[],
   hasCraftingTable: boolean,
 ): CraftPlanStep[] {
-  const target = item === "any_planks" || item === "any_log" ? item : normalizeItemName(item) || item;
+  const target =
+    item === "any_planks" || item === "any_log" ? item : normalizeItemName(item) || item;
   const working = { ...inventory };
   let table = hasCraftingTable;
   const steps: CraftPlanStep[] = [];
-  fill(target, quantity, working, recipes, () => table, (value) => {
-    table = value;
-  }, steps);
+  fill(
+    target,
+    quantity,
+    working,
+    recipes,
+    () => table,
+    (value) => {
+      table = value;
+    },
+    steps,
+  );
   return mergeGathers(steps);
 }
 
@@ -219,8 +307,14 @@ function fill(
   }
   const recipe = pickRecipe(item, inv, recipes);
   if (!recipe) {
-    const gatherItem = item === "any_planks" || item.endsWith("_planks") ? preferredLog(inv) : item === "any_log" ? preferredLog(inv) : item;
-    const gatherCount = item === "any_planks" || item.endsWith("_planks") ? Math.ceil(missing / 4) : missing;
+    const gatherItem =
+      item === "any_planks" || item.endsWith("_planks")
+        ? preferredLog(inv)
+        : item === "any_log"
+          ? preferredLog(inv)
+          : item;
+    const gatherCount =
+      item === "any_planks" || item.endsWith("_planks") ? Math.ceil(missing / 4) : missing;
     steps.push({ kind: "gather", item: gatherItem, count: Math.max(1, gatherCount) });
     inv[gatherItem] = (inv[gatherItem] ?? 0) + gatherCount;
     if (item === "any_planks" || item.endsWith("_planks")) {
@@ -231,7 +325,17 @@ function fill(
   const crafts = Math.ceil(missing / recipe.resultCount);
   const nextSeen = [...seen, item];
   for (const [ingredient, perCraft] of Object.entries(recipe.ingredients)) {
-    fill(ingredient, perCraft * crafts, inv, recipes, hasTable, setTable, steps, depth + 1, nextSeen);
+    fill(
+      ingredient,
+      perCraft * crafts,
+      inv,
+      recipes,
+      hasTable,
+      setTable,
+      steps,
+      depth + 1,
+      nextSeen,
+    );
   }
   if (recipe.needsTable && !hasTable()) {
     fill("crafting_table", 1, inv, recipes, hasTable, setTable, steps, depth + 1, nextSeen);
@@ -245,7 +349,11 @@ function fill(
   steps.push({ kind: "craft", item: recipe.result, count: crafts, needsTable: recipe.needsTable });
 }
 
-function pickRecipe(item: string, inv: IngredientBag, recipes: KnowledgeRecipe[]): KnowledgeRecipe | undefined {
+function pickRecipe(
+  item: string,
+  inv: IngredientBag,
+  recipes: KnowledgeRecipe[],
+): KnowledgeRecipe | undefined {
   const target = normalizeItemName(item) || item;
   if (target === "any_planks") {
     const log = preferredLog(inv);
@@ -267,7 +375,8 @@ function scoreRecipe(recipe: KnowledgeRecipe, inv: IngredientBag): number {
     score += Math.min(have, need);
     if (have === 0) score -= 2;
     if (name === "cobblestone" || name === "oak_planks" || name === "oak_log") score += 4;
-    if (name === "cobbled_deepslate" || name === "blackstone" || name.startsWith("cherry_")) score -= 4;
+    if (name === "cobbled_deepslate" || name === "blackstone" || name.startsWith("cherry_"))
+      score -= 4;
   }
   return score;
 }
@@ -344,7 +453,9 @@ export function analyzeObtain(
   const matches = recipesForItem(target, recipes);
   const chosen = pickRecipe(target, inventory, recipes);
   const alreadyOwned = owned >= quantity;
-  const steps = alreadyOwned ? [] : planCraft(target, quantity, inventory, recipes, hasCraftingTable);
+  const steps = alreadyOwned
+    ? []
+    : planCraft(target, quantity, inventory, recipes, hasCraftingTable);
   const missingIngredients: IngredientBag = {};
   if (chosen) {
     for (const [name, need] of Object.entries(chosen.ingredients)) {
@@ -371,17 +482,25 @@ export function analyzeObtain(
     facts.push(`You already have ${owned} ${friendlyName(target)}.`);
   }
   if (chosen) {
-    const parts = Object.entries(chosen.ingredients).map(([name, count]) => `${count} ${friendlyName(name)}`);
+    const parts = Object.entries(chosen.ingredients).map(
+      ([name, count]) => `${count} ${friendlyName(name)}`,
+    );
     facts.push(
       `${friendlyName(target)} requires ${parts.join(" and ")}${chosen.needsTable ? " at a crafting table" : " in the 2x2 inventory grid"}.`,
     );
     facts.push(`Each craft yields ${chosen.resultCount} ${friendlyName(target)}.`);
     facts.push(chosen.shaped ? "This is a shaped recipe." : "This is a shapeless recipe.");
     if (chosen.needsTable) {
-      facts.push(hasCraftingTable ? "A crafting table is reachable nearby." : "No crafting table is reachable.");
+      facts.push(
+        hasCraftingTable
+          ? "A crafting table is reachable nearby."
+          : "No crafting table is reachable.",
+      );
     }
     for (const [name, need] of Object.entries(chosen.ingredients)) {
-      facts.push(`You currently have ${countOf(inventory, name)} ${friendlyName(name)} (need ${need}).`);
+      facts.push(
+        `You currently have ${countOf(inventory, name)} ${friendlyName(name)} (need ${need}).`,
+      );
     }
   } else if (itemExists) {
     facts.push(`${friendlyName(target)} is not crafted; it must be gathered or found.`);
@@ -406,4 +525,3 @@ export function analyzeObtain(
 }
 
 export { pickRecipe };
-

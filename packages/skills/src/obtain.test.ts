@@ -3,8 +3,14 @@ import type { SkillContext } from "./context.js";
 import { obtainItem } from "./obtain.js";
 import { craftItem } from "./inventory.js";
 
-function ctxWith(items: Array<{ name: string; count: number }>, signal?: AbortSignal): SkillContext {
-  const slots: Array<{ name: string; count: number; slot: number } | null> = Array.from({ length: 46 }, () => null);
+function ctxWith(
+  items: Array<{ name: string; count: number }>,
+  signal?: AbortSignal,
+): SkillContext {
+  const slots: Array<{ name: string; count: number; slot: number } | null> = Array.from(
+    { length: 46 },
+    () => null,
+  );
   items.forEach((item, i) => {
     slots[9 + i] = { ...item, slot: 9 + i };
   });
@@ -56,7 +62,10 @@ describe("obtainItem abort", () => {
     const kai = new AbortController();
     const atlas = new AbortController();
     kai.abort();
-    const kaiResult = await obtainItem(ctxWith([{ name: "oak_log", count: 4 }], kai.signal), "stick");
+    const kaiResult = await obtainItem(
+      ctxWith([{ name: "oak_log", count: 4 }], kai.signal),
+      "stick",
+    );
     expect(kaiResult.success).toBe(false);
     if (kaiResult.success) throw new Error("expected cancel");
     expect(kaiResult.code).toBe("CANCELLED");
@@ -66,7 +75,10 @@ describe("obtainItem abort", () => {
   it("returns held items when the target is already in inventory even if aborted", async () => {
     const ac = new AbortController();
     ac.abort();
-    const result = await obtainItem(ctxWith([{ name: "wooden_pickaxe", count: 1 }], ac.signal), "wooden_pickaxe");
+    const result = await obtainItem(
+      ctxWith([{ name: "wooden_pickaxe", count: 1 }], ac.signal),
+      "wooden_pickaxe",
+    );
     expect(result.success).toBe(true);
     if (!result.success) throw new Error(result.error);
     expect(result.data.item).toBe("wooden_pickaxe");
@@ -91,7 +103,9 @@ describe("craftItem abort", () => {
     const result = await craftItem(ctxWith(items), "stick");
     expect(result.success).toBe(false);
     if (result.success) throw new Error("stick without planks should fail");
-    expect(result.code === "MISSING_INGREDIENT" || result.code === "PREREQUISITE_MISSING").toBe(true);
+    expect(result.code === "MISSING_INGREDIENT" || result.code === "PREREQUISITE_MISSING").toBe(
+      true,
+    );
     expect(items).toEqual([{ name: "oak_log", count: 4 }]);
   });
 });

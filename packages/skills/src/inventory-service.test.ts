@@ -13,8 +13,13 @@ import {
 import { ItemReservationBook } from "./inventory-reservations.js";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 
-function slotsFrom(pairs: Array<{ slot: number; name: string; count: number; stackSize?: number }>) {
-  const slots: Array<{ name?: string; count?: number; stackSize?: number } | null> = Array.from({ length: 46 }, () => null);
+function slotsFrom(
+  pairs: Array<{ slot: number; name: string; count: number; stackSize?: number }>,
+) {
+  const slots: Array<{ name?: string; count?: number; stackSize?: number } | null> = Array.from(
+    { length: 46 },
+    () => null,
+  );
   for (const pair of pairs) slots[pair.slot] = pair;
   return slots;
 }
@@ -28,10 +33,19 @@ describe("authoritative inventory model", () => {
       { slot: 10, name: "snowball", count: 16, stackSize: 16 },
     ]);
     expect(countEmptyStorageSlots({ slots, range })).toBe(34);
-    expect(storageSlotRange({ inventoryStart: 9, inventoryEnd: 45, hotbarStart: 36 })).toEqual({ start: 9, end: 44 });
-    expect(computeFreeCapacity({ slots, range, itemName: "oak_log", stackSize: 64 })).toBe(34 * 64 + 4);
-    expect(computeFreeCapacity({ slots, range, itemName: "snowball", stackSize: 16 })).toBe(34 * 16);
-    expect(computeFreeCapacity({ slots, range, itemName: "wooden_pickaxe", stackSize: 1 })).toBe(34);
+    expect(storageSlotRange({ inventoryStart: 9, inventoryEnd: 45, hotbarStart: 36 })).toEqual({
+      start: 9,
+      end: 44,
+    });
+    expect(computeFreeCapacity({ slots, range, itemName: "oak_log", stackSize: 64 })).toBe(
+      34 * 64 + 4,
+    );
+    expect(computeFreeCapacity({ slots, range, itemName: "snowball", stackSize: 16 })).toBe(
+      34 * 16,
+    );
+    expect(computeFreeCapacity({ slots, range, itemName: "wooden_pickaxe", stackSize: 1 })).toBe(
+      34,
+    );
   });
 
   it("does not count armor, crafting, or offhand as generic storage", () => {

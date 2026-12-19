@@ -48,14 +48,16 @@ function baseEvent(
   };
 }
 
-export function itemReceivedEvent(args: EventFactoryBase & {
-  giverId: string;
-  receiverId: string;
-  item: string;
-  count: number;
-  receiverHunger?: number;
-  giverHunger?: number;
-}): ObjectiveWorldEvent {
+export function itemReceivedEvent(
+  args: EventFactoryBase & {
+    giverId: string;
+    receiverId: string;
+    item: string;
+    count: number;
+    receiverHunger?: number;
+    giverHunger?: number;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("citizen_item_received", {
     ...args,
     actorCitizenId: args.giverId,
@@ -72,12 +74,14 @@ export function itemReceivedEvent(args: EventFactoryBase & {
   });
 }
 
-export function itemLostEvent(args: EventFactoryBase & {
-  citizenId: string;
-  item: string;
-  count: number;
-  cause?: string;
-}): ObjectiveWorldEvent {
+export function itemLostEvent(
+  args: EventFactoryBase & {
+    citizenId: string;
+    item: string;
+    count: number;
+    cause?: string;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("citizen_item_lost", {
     ...args,
     actorCitizenId: args.citizenId,
@@ -87,14 +91,16 @@ export function itemLostEvent(args: EventFactoryBase & {
   });
 }
 
-export function citizenDamagedEvent(args: EventFactoryBase & {
-  citizenId: string;
-  amount?: number;
-  cause?: string;
-  attackerId?: string;
-  attackerType?: string;
-  healthAfter?: number;
-}): ObjectiveWorldEvent {
+export function citizenDamagedEvent(
+  args: EventFactoryBase & {
+    citizenId: string;
+    amount?: number;
+    cause?: string;
+    attackerId?: string;
+    attackerType?: string;
+    healthAfter?: number;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("citizen_damaged", {
     ...args,
     actorCitizenId: args.attackerId,
@@ -111,11 +117,13 @@ export function citizenDamagedEvent(args: EventFactoryBase & {
   });
 }
 
-export function citizenHelpedEvent(args: EventFactoryBase & {
-  helperId: string;
-  recipientId: string;
-  kind?: string;
-}): ObjectiveWorldEvent {
+export function citizenHelpedEvent(
+  args: EventFactoryBase & {
+    helperId: string;
+    recipientId: string;
+    kind?: string;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("citizen_helped", {
     ...args,
     actorCitizenId: args.helperId,
@@ -125,13 +133,15 @@ export function citizenHelpedEvent(args: EventFactoryBase & {
   });
 }
 
-export function taskOutcomeEvent(args: EventFactoryBase & {
-  citizenId: string;
-  activity: string;
-  success: boolean;
-  task?: string;
-  error?: string;
-}): ObjectiveWorldEvent {
+export function taskOutcomeEvent(
+  args: EventFactoryBase & {
+    citizenId: string;
+    activity: string;
+    success: boolean;
+    task?: string;
+    error?: string;
+  },
+): ObjectiveWorldEvent {
   return baseEvent(args.success ? "task_succeeded" : "task_failed", {
     ...args,
     actorCitizenId: args.citizenId,
@@ -147,11 +157,13 @@ export function taskOutcomeEvent(args: EventFactoryBase & {
   });
 }
 
-export function resourceDiscoveredEvent(args: EventFactoryBase & {
-  citizenId: string;
-  resource: string;
-  count?: number;
-}): ObjectiveWorldEvent {
+export function resourceDiscoveredEvent(
+  args: EventFactoryBase & {
+    citizenId: string;
+    resource: string;
+    count?: number;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("resource_discovered", {
     ...args,
     actorCitizenId: args.citizenId,
@@ -160,15 +172,17 @@ export function resourceDiscoveredEvent(args: EventFactoryBase & {
   });
 }
 
-export function dangerEncounteredEvent(args: EventFactoryBase & {
-  citizenId: string;
-  threatKey: string;
-  threatType?: "mob" | "environment" | "citizen";
-  harmOccurred?: boolean;
-  outcome?: "harmless" | "damaged" | "destroyed" | "escaped" | "defeated";
-  destroyed?: string;
-  itemsLost?: Array<{ item: string; count: number }>;
-}): ObjectiveWorldEvent {
+export function dangerEncounteredEvent(
+  args: EventFactoryBase & {
+    citizenId: string;
+    threatKey: string;
+    threatType?: "mob" | "environment" | "citizen";
+    harmOccurred?: boolean;
+    outcome?: "harmless" | "damaged" | "destroyed" | "escaped" | "defeated";
+    destroyed?: string;
+    itemsLost?: Array<{ item: string; count: number }>;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("danger_encountered", {
     ...args,
     actorCitizenId: args.citizenId,
@@ -186,13 +200,15 @@ export function dangerEncounteredEvent(args: EventFactoryBase & {
   });
 }
 
-export function citizenAttackedCitizenEvent(args: EventFactoryBase & {
-  attackerId: string;
-  victimId: string;
-  weapon?: string;
-  damage?: number;
-  victimHealthAfter?: number;
-}): ObjectiveWorldEvent {
+export function citizenAttackedCitizenEvent(
+  args: EventFactoryBase & {
+    attackerId: string;
+    victimId: string;
+    weapon?: string;
+    damage?: number;
+    victimHealthAfter?: number;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("citizen_attacked_citizen", {
     ...args,
     actorCitizenId: args.attackerId,
@@ -208,12 +224,14 @@ export function citizenAttackedCitizenEvent(args: EventFactoryBase & {
   });
 }
 
-export function citizenDeathEvent(args: EventFactoryBase & {
-  deceasedId: string;
-  cause?: string;
-  killerId?: string;
-  killerType?: string;
-}): ObjectiveWorldEvent {
+export function citizenDeathEvent(
+  args: EventFactoryBase & {
+    deceasedId: string;
+    cause?: string;
+    killerId?: string;
+    killerType?: string;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("citizen_death", {
     ...args,
     actorCitizenId: args.killerId,
@@ -228,11 +246,13 @@ export function citizenDeathEvent(args: EventFactoryBase & {
   });
 }
 
-export function constructionCompletedEvent(args: EventFactoryBase & {
-  citizenId?: string;
-  blueprintId?: string;
-  participants?: string[];
-}): ObjectiveWorldEvent {
+export function constructionCompletedEvent(
+  args: EventFactoryBase & {
+    citizenId?: string;
+    blueprintId?: string;
+    participants?: string[];
+  },
+): ObjectiveWorldEvent {
   const people = args.participants ?? (args.citizenId ? [args.citizenId] : []);
   return baseEvent("construction_completed", {
     ...args,
@@ -242,24 +262,33 @@ export function constructionCompletedEvent(args: EventFactoryBase & {
   });
 }
 
-export function conversationHeardEvent(args: EventFactoryBase & {
-  speakerId: string;
-  listenerIds: string[];
-  topic?: string;
-  text?: string;
-}): ObjectiveWorldEvent {
+export function conversationHeardEvent(
+  args: EventFactoryBase & {
+    speakerId: string;
+    listenerIds: string[];
+    topic?: string;
+    text?: string;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("conversation_heard", {
     ...args,
     actorCitizenId: args.speakerId,
     participants: [args.speakerId, ...args.listenerIds],
-    facts: { speakerId: args.speakerId, listenerIds: args.listenerIds, topic: args.topic, text: args.text },
+    facts: {
+      speakerId: args.speakerId,
+      listenerIds: args.listenerIds,
+      topic: args.topic,
+      text: args.text,
+    },
   });
 }
 
-export function promiseAgreementEvent(args: EventFactoryBase & {
-  parties: string[];
-  summary: string;
-}): ObjectiveWorldEvent {
+export function promiseAgreementEvent(
+  args: EventFactoryBase & {
+    parties: string[];
+    summary: string;
+  },
+): ObjectiveWorldEvent {
   return baseEvent("promise_agreement", {
     ...args,
     actorCitizenId: args.parties[0],
@@ -337,7 +366,8 @@ function adaptSimEvent(event: SimEvent): ObjectiveWorldEvent | null {
     case "TaskCompleted":
     case "TaskFailed": {
       if (!citizenId) return null;
-      const activity = asString(payload.activity) ?? asString(payload.task) ?? asString(payload.goal) ?? "unknown";
+      const activity =
+        asString(payload.activity) ?? asString(payload.task) ?? asString(payload.goal) ?? "unknown";
       return taskOutcomeEvent({
         id: event.id,
         timestamp,
@@ -448,7 +478,8 @@ export function observersForEvent(
   if (klass !== "world_public" && klass !== "settlement_public") return roles;
   const audience = readEventAudience({ visibility: { audience: event.facts.audience } });
   return roles.filter(
-    (role) => role.source === "DIRECT" || isReaderInAudience(role.citizenId, audience, directory).allowed,
+    (role) =>
+      role.source === "DIRECT" || isReaderInAudience(role.citizenId, audience, directory).allowed,
   );
 }
 

@@ -174,7 +174,9 @@ export class KnowledgeProvenance {
     return createCommunityDirectory(
       [...communities].map((id) => ({
         id,
-        memberIds: [...owner].filter(([, community]) => community === id).map(([citizen]) => citizen),
+        memberIds: [...owner]
+          .filter(([, community]) => community === id)
+          .map(([citizen]) => citizen),
       })),
     );
   }
@@ -468,7 +470,9 @@ export class KnowledgeProvenance {
         const citizenId = row?.citizen_id ?? "unknown";
         const grant = authority?.grant;
         const reference =
-          typeof grant?.authorizationId === "string" ? grant.authorizationId.slice(0, 200) : undefined;
+          typeof grant?.authorizationId === "string"
+            ? grant.authorizationId.slice(0, 200)
+            : undefined;
         const refuse = (reason: string) => {
           this.audit(
             { kind, id, citizenId, reason, evidenceRefs: [sourceId] },
@@ -488,7 +492,9 @@ export class KnowledgeProvenance {
         );
         if (refusal) return refuse(refusal);
         const replayed = this.db
-          .prepare("SELECT 1 FROM knowledge_review_audit WHERE outcome='released' AND release_authorization=?")
+          .prepare(
+            "SELECT 1 FROM knowledge_review_audit WHERE outcome='released' AND release_authorization=?",
+          )
           .get(grant.authorizationId);
         if (replayed) return refuse("release authorization was already used");
         const proof = this.evidence(kind, row, sourceId, "historical");

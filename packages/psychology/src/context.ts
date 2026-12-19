@@ -23,7 +23,10 @@ export type ContextInput = {
  * Rich context for high-level LLM decisions.
  * Does not dump the full citizen history.
  */
-export function buildCognitionContext(store: CognitiveStore, input: ContextInput): CognitionContext {
+export function buildCognitionContext(
+  store: CognitiveStore,
+  input: ContextInput,
+): CognitionContext {
   const identity = store.getIdentity(input.citizenId);
   const psych = psychFromRow(store.getPsych(input.citizenId));
   const memories = store.listDurableMemories(input.citizenId, 80);
@@ -44,7 +47,9 @@ export function buildCognitionContext(store: CognitiveStore, input: ContextInput
   for (const item of retrieved) store.markRecalled(item.memory.id, psych.updatedAt);
 
   const associations = store.listAssociations(input.citizenId).map(associationFromRow);
-  const activities = Object.fromEntries(store.listActivities(input.citizenId).map((row) => [row.activity, activityFromRow(row)]));
+  const activities = Object.fromEntries(
+    store.listActivities(input.citizenId).map((row) => [row.activity, activityFromRow(row)]),
+  );
   const beliefs = store.listBeliefs(input.citizenId).map(beliefFromRow);
   const habits = store.listHabits(input.citizenId).map((row) => ({
     contextKey: row.contextKey,
@@ -58,8 +63,15 @@ export function buildCognitionContext(store: CognitiveStore, input: ContextInput
     .slice(0, 6);
 
   const memoryConfidence =
-    retrieved.length === 0 ? 0.2 : retrieved.reduce((sum, item) => sum + item.memory.confidence, 0) / retrieved.length;
-  const uncertainty = clampUncertainty(1 - memoryConfidence, associations.length, retrieved.length, psych.confidence);
+    retrieved.length === 0
+      ? 0.2
+      : retrieved.reduce((sum, item) => sum + item.memory.confidence, 0) / retrieved.length;
+  const uncertainty = clampUncertainty(
+    1 - memoryConfidence,
+    associations.length,
+    retrieved.length,
+    psych.confidence,
+  );
   const uncertainties = deriveUncertainties({
     uncertainty,
     hunger: input.hunger,
@@ -69,7 +81,11 @@ export function buildCognitionContext(store: CognitiveStore, input: ContextInput
   });
 
   return {
-    citizen: { id: input.citizenId, name: input.name ?? identity?.name, deceased: identity?.deceased },
+    citizen: {
+      id: input.citizenId,
+      name: input.name ?? identity?.name,
+      deceased: identity?.deceased,
+    },
     immediateNeeds: {
       health: input.health,
       hunger: input.hunger,
@@ -128,7 +144,12 @@ function deriveUncertainties(args: {
   return items;
 }
 
-function clampUncertainty(base: number, associationCount: number, retrievedCount: number, confidence: number): number {
+function clampUncertainty(
+  base: number,
+  associationCount: number,
+  retrievedCount: number,
+  confidence: number,
+): number {
   let value = base;
   if (retrievedCount === 0) value += 0.2;
   if (associationCount === 0) value += 0.1;

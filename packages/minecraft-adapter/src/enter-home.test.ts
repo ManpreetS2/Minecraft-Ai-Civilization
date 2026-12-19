@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
-import { alreadyInsideClaimedHome, atClaimedEntrance, shouldSkipInteriorApproach, tryOpenAdjacentDoor } from "./index.js";
+import {
+  alreadyInsideClaimedHome,
+  atClaimedEntrance,
+  shouldSkipInteriorApproach,
+  tryOpenAdjacentDoor,
+} from "./index.js";
 
 describe("claimed-home entry", () => {
   it("treats the interior stand as inside and the doorway as entrance-only", () => {
@@ -24,14 +29,32 @@ describe("claimed-home entry", () => {
           return {
             name: "oak_door",
             boundingBox: "empty",
-            position: { x: -1096, y: 69, z: 731, offset: (x: number, y: number, z: number) => ({ x: -1096 + x, y: 69 + y, z: 731 + z }) },
+            position: {
+              x: -1096,
+              y: 69,
+              z: 731,
+              offset: (x: number, y: number, z: number) => ({
+                x: -1096 + x,
+                y: 69 + y,
+                z: 731 + z,
+              }),
+            },
             getProperties: () => ({ open: true, facing: "south", hinge: "left", half: "lower" }),
           };
         }
         return {
           name: pos.y < 69 ? "oak_planks" : "air",
           boundingBox: pos.y < 69 ? "block" : "empty",
-          position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z), offset: (dx: number, dy: number, dz: number) => ({ x: Math.floor(pos.x) + dx, y: Math.floor(pos.y) + dy, z: Math.floor(pos.z) + dz }) },
+          position: {
+            x: Math.floor(pos.x),
+            y: Math.floor(pos.y),
+            z: Math.floor(pos.z),
+            offset: (dx: number, dy: number, dz: number) => ({
+              x: Math.floor(pos.x) + dx,
+              y: Math.floor(pos.y) + dy,
+              z: Math.floor(pos.z) + dz,
+            }),
+          },
           getProperties: () => ({}),
         };
       },

@@ -22,7 +22,13 @@ import {
 describe("Phase A blueprint pipeline", () => {
   it("validates workshop cabin schema, cells, and supported items", () => {
     const bp = getBlueprint(WORKSHOP_CABIN_ID)!;
-    const result = validateBlueprintPipeline(bp, { oak_planks: 64, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 });
+    const result = validateBlueprintPipeline(bp, {
+      oak_planks: 64,
+      oak_door: 1,
+      chest: 1,
+      torch: 1,
+      crafting_table: 1,
+    });
     expect(result.ok).toBe(true);
     expect(result.expanded.blocks.length).toBeGreaterThan(20);
   });
@@ -56,14 +62,26 @@ describe("Phase B catalog blueprints", () => {
     const bp = getBlueprint(id)!;
     expect(bp.implemented).toBe(true);
     expect(bp.structureType).toBe(type);
-    const expanded = expandBlueprint(bp, resolveMaterials(bp, { oak_planks: 128, oak_door: 1, chest: 4, torch: 2, crafting_table: 1 }), "east");
+    const expanded = expandBlueprint(
+      bp,
+      resolveMaterials(bp, { oak_planks: 128, oak_door: 1, chest: 4, torch: 2, crafting_table: 1 }),
+      "east",
+    );
     expect(expanded.blocks.length).toBeGreaterThan(0);
     const bill = countMaterials(expanded);
     expect(Object.keys(bill).length).toBeGreaterThan(0);
     for (const item of Object.keys(bill)) {
       expect(SUPPORTED_CONSTRUCTION_ITEMS.has(item)).toBe(true);
     }
-    expect(validateBlueprintPipeline(bp, { oak_planks: 128, oak_door: 1, chest: 4, torch: 2, crafting_table: 1 }).ok).toBe(true);
+    expect(
+      validateBlueprintPipeline(bp, {
+        oak_planks: 128,
+        oak_door: 1,
+        chest: 4,
+        torch: 2,
+        crafting_table: 1,
+      }).ok,
+    ).toBe(true);
   });
 
   it("marks simple_farm_v1 unsupported (not an ornamental plank pad)", () => {
@@ -72,7 +90,9 @@ describe("Phase B catalog blueprints", () => {
     expect(bp.implemented).toBe(false);
     expect(bp.name.toLowerCase()).toContain("unsupported");
     expect(validateBlueprintPipeline(bp, { dirt: 64 }).ok).toBe(false);
-    expect(validateBlueprintPipeline(bp, { dirt: 64 }).issues.some((i) => i.code === "NOT_IMPLEMENTED")).toBe(true);
+    expect(
+      validateBlueprintPipeline(bp, { dirt: 64 }).issues.some((i) => i.code === "NOT_IMPLEMENTED"),
+    ).toBe(true);
   });
 
   it("rejects extras outside optionalFeatures", () => {
@@ -87,7 +107,11 @@ describe("Phase B catalog blueprints", () => {
   it("requires exact door identity (no soft *_door match)", () => {
     const bp = getBlueprint(WORKSHOP_CABIN_ID)!;
     const materials = resolveMaterials(bp, { oak_planks: 128, oak_door: 1 });
-    const expanded = expandBlueprint(bp, materials, "south", ["chest", "lighting", "crafting_table"]);
+    const expanded = expandBlueprint(bp, materials, "south", [
+      "chest",
+      "lighting",
+      "crafting_table",
+    ]);
     const door = expanded.blocks.find((b) => b.multiblockPart === "door_lower")!;
     expect(blockMatchesPlan(door, "oak_door", materials)).toBe(true);
     expect(blockMatchesPlan(door, "spruce_door", materials)).toBe(false);

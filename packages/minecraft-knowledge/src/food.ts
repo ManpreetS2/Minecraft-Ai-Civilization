@@ -25,7 +25,8 @@ const FALLBACK_FOOD: Record<string, FoodInfo> = {
 
 export function foodIndex(data: McData): Record<string, FoodInfo> {
   const index: Record<string, FoodInfo> = { ...FALLBACK_FOOD };
-  const fromData = data.foodsByName ?? Object.fromEntries((data.foods ?? []).map((food) => [food.name, food]));
+  const fromData =
+    data.foodsByName ?? Object.fromEntries((data.foods ?? []).map((food) => [food.name, food]));
   for (const [name, food] of Object.entries(fromData)) {
     index[name] = toInfo(food);
   }
@@ -48,12 +49,18 @@ export function saturationValue(item: string, index: Record<string, FoodInfo>): 
   return index[item]?.saturation;
 }
 
-export function canEatNow(args: { hunger?: number; item: string }, index: Record<string, FoodInfo>): boolean {
+export function canEatNow(
+  args: { hunger?: number; item: string },
+  index: Record<string, FoodInfo>,
+): boolean {
   if (!isFood(args.item, index)) return false;
   return (args.hunger ?? 20) < 20;
 }
 
-export function getFoodOptions(inventory: Array<{ name: string; count: number }>, index: Record<string, FoodInfo>): FoodInfo[] {
+export function getFoodOptions(
+  inventory: Array<{ name: string; count: number }>,
+  index: Record<string, FoodInfo>,
+): FoodInfo[] {
   const seen = new Set<string>();
   const options: FoodInfo[] = [];
   for (const item of inventory) {

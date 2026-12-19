@@ -70,8 +70,7 @@ export function withEventVisibility(
 }
 
 export type VisibilityDecision =
-  | { visible: true; reason: string }
-  | { visible: false; reason: string };
+  { visible: true; reason: string } | { visible: false; reason: string };
 
 /**
  * Conservative authorization: unknown visibility is never citizen-visible.

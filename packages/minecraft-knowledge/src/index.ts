@@ -22,11 +22,31 @@ import {
   type KnowledgeRecipe,
   type ObtainAnalysis,
 } from "./crafting.js";
-import { loadMinecraftData, resolveMinecraftVersion, type McBlock, type McData, type McItem } from "./data.js";
-import { canEatNow, foodIndex, foodValue, getFoodOptions, isFood, saturationValue, type FoodInfo } from "./food.js";
+import {
+  loadMinecraftData,
+  resolveMinecraftVersion,
+  type McBlock,
+  type McData,
+  type McItem,
+} from "./data.js";
+import {
+  canEatNow,
+  foodIndex,
+  foodValue,
+  getFoodOptions,
+  isFood,
+  saturationValue,
+  type FoodInfo,
+} from "./food.js";
 import { classifyHazard, getThreatInfo } from "./mobs.js";
 import { compactFacts, type RelevantGameKnowledge, type RelevantQuery } from "./relevant.js";
-import { classifyTimeOfDay, nightIncreasesHostileRisk, SURVIVAL_RULES, ticksUntil, type TimePeriod } from "./survival.js";
+import {
+  classifyTimeOfDay,
+  nightIncreasesHostileRisk,
+  SURVIVAL_RULES,
+  ticksUntil,
+  type TimePeriod,
+} from "./survival.js";
 import { interpretVillageFeature, villageChestImpliesOwnership } from "./village.js";
 import { classifyBlockUse, WORLD_CONSTRAINTS } from "./world.js";
 import {
@@ -100,7 +120,10 @@ export class MinecraftKnowledge {
   getRecipe(item: string, inventory: IngredientBag = {}): KnowledgeRecipe | undefined {
     const matches = this.getRecipesFor(item);
     if (matches.length === 0) return undefined;
-    return analyzeObtain(item, 1, inventory, this.recipes, true, Boolean(this.getItem(item))).chosen ?? matches[0];
+    return (
+      analyzeObtain(item, 1, inventory, this.recipes, true, Boolean(this.getItem(item))).chosen ??
+      matches[0]
+    );
   }
 
   getRecipes(item: string): KnowledgeRecipe[] {
@@ -201,19 +224,37 @@ export class MinecraftKnowledge {
     return sleepFacts(query);
   }
 
-  analyzeObtain(item: string, inventory: IngredientBag, nearbyWorkstations: string[], quantity = 1): ObtainAnalysis {
+  analyzeObtain(
+    item: string,
+    inventory: IngredientBag,
+    nearbyWorkstations: string[],
+    quantity = 1,
+  ): ObtainAnalysis {
     const hasTable = nearbyWorkstations.includes("crafting_table");
-    return analyzeObtain(item, quantity, inventory, this.recipes, hasTable, Boolean(this.getItem(item)) || looksLikeItemName(item) && this.getRecipesFor(item).length > 0);
+    return analyzeObtain(
+      item,
+      quantity,
+      inventory,
+      this.recipes,
+      hasTable,
+      Boolean(this.getItem(item)) ||
+        (looksLikeItemName(item) && this.getRecipesFor(item).length > 0),
+    );
   }
 
   factsForObtain(item: string, inventory: IngredientBag, nearbyWorkstations: string[]): string[] {
     return compactFacts(this.analyzeObtain(item, inventory, nearbyWorkstations).facts, 8);
   }
 
-  nextObtainAction(item: string, inventory: IngredientBag, nearbyWorkstations: string[]): CraftPlanStep | { kind: "done"; item: string } | { kind: "unknown"; item: string } {
+  nextObtainAction(
+    item: string,
+    inventory: IngredientBag,
+    nearbyWorkstations: string[],
+  ): CraftPlanStep | { kind: "done"; item: string } | { kind: "unknown"; item: string } {
     const analysis = this.analyzeObtain(item, inventory, nearbyWorkstations);
     if (analysis.alreadyOwned) return { kind: "done", item: analysis.item };
-    if (!analysis.known && analysis.recipes.length === 0 && !this.getItem(item)) return { kind: "unknown", item: analysis.item };
+    if (!analysis.known && analysis.recipes.length === 0 && !this.getItem(item))
+      return { kind: "unknown", item: analysis.item };
     return analysis.next ?? { kind: "done", item: analysis.item };
   }
 
@@ -244,7 +285,9 @@ export class MinecraftKnowledge {
     if (analysis.alreadyOwned) return true;
     if (!analysis.chosen) return false;
     if (analysis.chosen.needsTable && !hasTable) return false;
-    return Object.entries(analysis.chosen.ingredients).every(([name, need]) => countOf(inventory, name) >= need);
+    return Object.entries(analysis.chosen.ingredients).every(
+      ([name, need]) => countOf(inventory, name) >= need,
+    );
   }
 
   planFor(item: string, inventory: IngredientBag, nearbyInfrastructure: string[]): CraftPlanStep[] {
@@ -259,7 +302,11 @@ export class MinecraftKnowledge {
     return requiredTool(block, this.data);
   }
   canHarvest(block: string, tool?: string) {
-    return canHarvest(this.normalizeBlockName(block), tool ? this.normalizeItemName(tool) : undefined, this.data);
+    return canHarvest(
+      this.normalizeBlockName(block),
+      tool ? this.normalizeItemName(tool) : undefined,
+      this.data,
+    );
   }
   breakTime(block: string, tool?: string) {
     return breakTime(block, tool, this.data);
@@ -302,7 +349,11 @@ export class MinecraftKnowledge {
   }
   classifyHazard(blockOrEntity: string) {
     if (isDangerousBlock(blockOrEntity)) {
-      return { kind: "block" as const, dangerous: true, reason: `${blockOrEntity} damages citizens on contact.` };
+      return {
+        kind: "block" as const,
+        dangerous: true,
+        reason: `${blockOrEntity} damages citizens on contact.`,
+      };
     }
     return classifyHazard(blockOrEntity);
   }
@@ -315,16 +366,25 @@ export class MinecraftKnowledge {
     const facts: string[] = [];
     const goal = query.goal ?? "";
     const inv = Object.fromEntries((query.inventory ?? []).map((item) => [item.name, item.count]));
-    const hasPickaxe = query.hasPickaxe ?? Object.keys(inv).some((name) => name.includes("pickaxe"));
+    const hasPickaxe =
+      query.hasPickaxe ?? Object.keys(inv).some((name) => name.includes("pickaxe"));
     const tableNearby = Boolean(query.hasCraftingTableNearby);
 
-    if (goal.includes("stone") || query.nearbyBlocks?.some((name) => name === "stone" || name === "cobblestone")) {
+    if (
+      goal.includes("stone") ||
+      query.nearbyBlocks?.some((name) => name === "stone" || name === "cobblestone")
+    ) {
       facts.push("Stone normally requires a pickaxe to collect.");
       facts.push(hasPickaxe ? "Citizen has a pickaxe." : "Citizen has no pickaxe.");
       if (!hasPickaxe) {
         const plan = this.planFor("wooden_pickaxe", inv, tableNearby ? ["crafting_table"] : []);
-        const needTable = plan.some((step) => step.kind === "ensure_table" || (step.kind === "craft" && step.needsTable));
-        if (needTable) facts.push(tableNearby ? "A crafting table is nearby." : "Wooden tools need a crafting table.");
+        const needTable = plan.some(
+          (step) => step.kind === "ensure_table" || (step.kind === "craft" && step.needsTable),
+        );
+        if (needTable)
+          facts.push(
+            tableNearby ? "A crafting table is nearby." : "Wooden tools need a crafting table.",
+          );
         const planks = Object.entries(inv)
           .filter(([name]) => name.endsWith("_planks"))
           .reduce((sum, [, count]) => sum + count, 0);
@@ -338,17 +398,24 @@ export class MinecraftKnowledge {
     }
     if (goal.includes("food") || (query.hunger ?? 20) <= 10) {
       const foods = this.getFoodOptions(query.inventory ?? []);
-      facts.push(foods.length ? `Edible items held: ${foods.map((food) => food.name).join(", ")}.` : "No edible items in inventory.");
+      facts.push(
+        foods.length
+          ? `Edible items held: ${foods.map((food) => food.name).join(", ")}.`
+          : "No edible items in inventory.",
+      );
       facts.push("Eating requires possessing an edible item.");
     }
     for (const entity of query.nearbyEntities ?? []) {
       const info = this.getThreatInfo(entity);
-      if (info.attitude === "HOSTILE" || info.threat !== "none") facts.push(`${info.name}: ${info.notes}`);
+      if (info.attitude === "HOSTILE" || info.threat !== "none")
+        facts.push(`${info.name}: ${info.notes}`);
     }
     for (const block of query.nearbyBlocks ?? []) {
       if (isDangerousBlock(block)) facts.push(`${block} is physically dangerous.`);
-      if (classifyBlockUse(block) === "crafting_table") facts.push("A crafting table enables 3x3 recipes.");
-      if (classifyBlockUse(block) === "chest") facts.push("A chest stores physical items. Presence is not ownership.");
+      if (classifyBlockUse(block) === "crafting_table")
+        facts.push("A crafting table enables 3x3 recipes.");
+      if (classifyBlockUse(block) === "chest")
+        facts.push("A chest stores physical items. Presence is not ownership.");
     }
     if (goal.includes("door") || goal.includes("shelter") || goal.includes("build")) {
       facts.push(...this.factsForObtain("oak_door", inv, tableNearby ? ["crafting_table"] : []));
@@ -357,19 +424,34 @@ export class MinecraftKnowledge {
     if (query.nearbyStructures?.length) {
       facts.push(`Known nearby structures: ${query.nearbyStructures.join(", ")}.`);
     }
-    const oreGoal = resolveOreResource(goal) ?? (goal.startsWith("mine_") ? resolveOreResource(goal.slice(5)) : undefined);
+    const oreGoal =
+      resolveOreResource(goal) ??
+      (goal.startsWith("mine_") ? resolveOreResource(goal.slice(5)) : undefined);
     if (oreGoal) {
       facts.push(...oreSearchHints(oreGoal));
       const profile = getOreProfile(oreGoal);
       const bag = query.inventory ?? [];
-      if (profile && !bag.some((item) => item.name.includes("pickaxe") && this.canHarvest(profile.blocks[0] ?? "stone", item.name))) {
-        facts.push(`Need a ${profile.requiredPickaxeTier} pickaxe or better to harvest ${profile.displayName}.`);
+      if (
+        profile &&
+        !bag.some(
+          (item) =>
+            item.name.includes("pickaxe") &&
+            this.canHarvest(profile.blocks[0] ?? "stone", item.name),
+        )
+      ) {
+        facts.push(
+          `Need a ${profile.requiredPickaxeTier} pickaxe or better to harvest ${profile.displayName}.`,
+        );
       }
     }
     if (goal.includes("night") || goal.includes("shelter")) {
       facts.push("Night increases hostile-mob risk; it does not force a single action.");
       if (typeof query.timeOfDay === "number") {
-        facts.push(nightRisk(query.timeOfDay) ? "It is currently a risky time of day." : "It is currently daytime.");
+        facts.push(
+          nightRisk(query.timeOfDay)
+            ? "It is currently a risky time of day."
+            : "It is currently daytime.",
+        );
       }
     }
     return { goal: query.goal, facts: compactFacts(facts), source: "minecraft-mechanics" };
@@ -405,7 +487,8 @@ export const crafting = {
 };
 
 export const food = {
-  getOptions: (inventory: Array<{ name: string; count: number }>) => minecraftKnowledge().getFoodOptions(inventory),
+  getOptions: (inventory: Array<{ name: string; count: number }>) =>
+    minecraftKnowledge().getFoodOptions(inventory),
   isFood: (item: string) => minecraftKnowledge().isFood(item),
 };
 
@@ -461,7 +544,13 @@ export {
   oreSearchHints,
   listOreProfiles,
 } from "./ores.js";
-export type { OreResource, OreProfile, PickaxeTier, OreSearchApproach, OreGenerationBatch } from "./ores.js";
+export type {
+  OreResource,
+  OreProfile,
+  PickaxeTier,
+  OreSearchApproach,
+  OreGenerationBatch,
+} from "./ores.js";
 export type {
   CraftPlanStep,
   IngredientBag,

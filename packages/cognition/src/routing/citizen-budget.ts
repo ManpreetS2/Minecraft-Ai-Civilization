@@ -90,7 +90,11 @@ export class CitizenBudgetView implements CloudBudget {
     this.account.requests -= 1;
     this.account.refused += 1;
     this.reconcile(decision.reservationId, undefined, true);
-    return { ok: false, code: "closed", reason: this.shared.snapshot.closedReason ?? "cloud accounting could not be persisted" };
+    return {
+      ok: false,
+      code: "closed",
+      reason: this.shared.snapshot.closedReason ?? "cloud accounting could not be persisted",
+    };
   }
 
   private admit(estimate: CloudAdmissionEstimate): CloudAdmissionDecision {
@@ -101,10 +105,15 @@ export class CitizenBudgetView implements CloudBudget {
     }
     if (spendAllowanceUsd !== undefined) {
       const required = estimate.attemptBoundUsd * estimate.maxAttempts;
-      const committed = this.account.estimatedSpendUsd + this.account.unverifiedHoldUsd + this.account.reservedUsd;
+      const committed =
+        this.account.estimatedSpendUsd + this.account.unverifiedHoldUsd + this.account.reservedUsd;
       // A NaN estimate falls through so the shared gate can close on it.
       if (required > spendAllowanceUsd - committed) {
-        return { ok: false, code: "spend", reason: "citizen spend allowance cannot cover the required reservation" };
+        return {
+          ok: false,
+          code: "spend",
+          reason: "citizen spend allowance cannot cover the required reservation",
+        };
       }
     }
     return this.shared.tryAdmit(estimate);

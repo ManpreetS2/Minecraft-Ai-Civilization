@@ -57,14 +57,14 @@ function isWaterLike(name: string | undefined): boolean {
 function isHazard(name: string | undefined): boolean {
   return Boolean(
     name &&
-      (name === "lava" ||
-        name === "flowing_lava" ||
-        name === "fire" ||
-        name === "soul_fire" ||
-        name === "magma_block" ||
-        name === "cactus" ||
-        name === "campfire" ||
-        name === "soul_campfire"),
+    (name === "lava" ||
+      name === "flowing_lava" ||
+      name === "fire" ||
+      name === "soul_fire" ||
+      name === "magma_block" ||
+      name === "cactus" ||
+      name === "campfire" ||
+      name === "soul_campfire"),
   );
 }
 
@@ -101,11 +101,7 @@ export function isMovementStall(input: {
 }
 
 /** Do not treat a same-Y bump into a one-block rise as arriving at y+1. */
-export function arrivalAccepted(
-  current: Vec3,
-  target: Vec3,
-  range = 2,
-): boolean {
+export function arrivalAccepted(current: Vec3, target: Vec3, range = 2): boolean {
   const dist = Math.hypot(current.x - target.x, current.y - target.y, current.z - target.z);
   if (Math.abs(current.y - target.y) >= 0.6) return false;
   if (dist <= range) return true;
@@ -200,7 +196,8 @@ function evaluateHeading(
   }
   if (isDoorLike(obstacle.name)) {
     const open = (obstacle as { getProperties?: () => { open?: boolean } }).getProperties?.()?.open;
-    if (open) return { ok: false, reason: "no one-block obstacle in heading", obstacle: obstacle.name };
+    if (open)
+      return { ok: false, reason: "no one-block obstacle in heading", obstacle: obstacle.name };
     return { ok: false, reason: "closed door is not a jump", obstacle: obstacle.name };
   }
   if (canOccupyFeet(bot, { x: ox, y, z: oz })) {
@@ -253,7 +250,11 @@ function faceXZ(bot: Bot, x: number, z: number): void {
   bot.entity.pitch = 0;
 }
 
-function distanceToBlockFace(pos: Vec3, landing: Vec3, heading: { dx: number; dz: number }): number {
+function distanceToBlockFace(
+  pos: Vec3,
+  landing: Vec3,
+  heading: { dx: number; dz: number },
+): number {
   if (heading.dx > 0) return Math.floor(landing.x) - pos.x;
   if (heading.dx < 0) return pos.x - (Math.floor(landing.x) + 1);
   if (heading.dz > 0) return Math.floor(landing.z) - pos.z;
@@ -261,7 +262,11 @@ function distanceToBlockFace(pos: Vec3, landing: Vec3, heading: { dx: number; dz
   return 1;
 }
 
-export function needsJumpRunUp(pos: Vec3, landing: Vec3, heading: { dx: number; dz: number }): boolean {
+export function needsJumpRunUp(
+  pos: Vec3,
+  landing: Vec3,
+  heading: { dx: number; dz: number },
+): boolean {
   return distanceToBlockFace(pos, landing, heading) < 0.55;
 }
 
@@ -326,7 +331,10 @@ export async function attemptStepJump(
   installModernMovement(bot);
   const start = bot.entity?.position;
   if (!start) return { hopped: false, landed: false, position: undefined };
-  const done = (hopped: boolean, landed: boolean): { hopped: boolean; landed: boolean; position: Vec3 | undefined } => {
+  const done = (
+    hopped: boolean,
+    landed: boolean,
+  ): { hopped: boolean; landed: boolean; position: Vec3 | undefined } => {
     releaseMovementControls(bot);
     const now = bot.entity?.position;
     return { hopped, landed, position: now ? { x: now.x, y: now.y, z: now.z } : undefined };
@@ -383,7 +391,8 @@ export async function attemptStepJump(
   for (let i = 0; i < STEP_JUMP_LIMITS.forwardHoldTicks; i += 1) {
     if (signal?.aborted) return done(false, false);
     const now = bot.entity?.position;
-    if (now && landingVerified({ x: now.x, y: now.y, z: now.z }, landing) && bot.entity?.onGround) break;
+    if (now && landingVerified({ x: now.x, y: now.y, z: now.z }, landing) && bot.entity?.onGround)
+      break;
     await waitTicks(bot, 1);
   }
   releaseMovementControls(bot);
@@ -412,13 +421,19 @@ export type DoorResolution = {
   open?: boolean;
 };
 
-export function inspectAdjacentDoor(bot: Bot): {
-  name: string;
-  cell: Vec3;
-  open: boolean;
-  wooden: boolean;
-  block: { name: string; position: { x: number; y: number; z: number }; getProperties?: () => { open?: boolean } };
-} | undefined {
+export function inspectAdjacentDoor(bot: Bot):
+  | {
+      name: string;
+      cell: Vec3;
+      open: boolean;
+      wooden: boolean;
+      block: {
+        name: string;
+        position: { x: number; y: number; z: number };
+        getProperties?: () => { open?: boolean };
+      };
+    }
+  | undefined {
   const origin = bot.entity?.position;
   if (!origin) return undefined;
   const x = Math.floor(origin.x);
@@ -427,13 +442,19 @@ export function inspectAdjacentDoor(bot: Bot): {
   for (const heading of CARDINALS) {
     const block = sample(bot, x + heading.dx, y, z + heading.dz);
     if (!block || !isDoorLike(block.name)) continue;
-    const open = Boolean((block as { getProperties?: () => { open?: boolean } }).getProperties?.()?.open);
+    const open = Boolean(
+      (block as { getProperties?: () => { open?: boolean } }).getProperties?.()?.open,
+    );
     return {
       name: block.name,
       cell: { x: x + heading.dx, y, z: z + heading.dz },
       open,
       wooden: !block.name.startsWith("iron_"),
-      block: block as { name: string; position: { x: number; y: number; z: number }; getProperties?: () => { open?: boolean } },
+      block: block as {
+        name: string;
+        position: { x: number; y: number; z: number };
+        getProperties?: () => { open?: boolean };
+      },
     };
   }
   return undefined;

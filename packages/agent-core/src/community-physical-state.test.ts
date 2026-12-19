@@ -200,7 +200,9 @@ describe("community physical state: supporting boundary, not live executor accep
     expect(moved.accessibleAssets()).toEqual([]);
     expect(moved.abandonAsset(key)).toBe(false);
     expect(moved.revokeAsset(key, "citizen_theo")).toBe(false);
-    expect(physical.forCitizen("citizen_theo").accessibleAssets()).toMatchObject([{ key, ownerId: "citizen_atlas" }]);
+    expect(physical.forCitizen("citizen_theo").accessibleAssets()).toMatchObject([
+      { key, ownerId: "citizen_atlas" },
+    ]);
     s.removeCommunityMember("south", "citizen_atlas", audit);
     s.addCommunityMember("north", "citizen_atlas", audit);
     const returned = physical.forCitizen("citizen_atlas");

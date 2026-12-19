@@ -44,8 +44,10 @@ export type PsychDeltas = {
   confidenceDelta?: number;
 };
 
-export type AssociationSubjectType = "entity" | "location" | "activity" | "citizen" | "item" | "concept";
-export type AssociationType = "danger" | "safety" | "success" | "failure" | "help" | "threat" | "resource";
+export type AssociationSubjectType =
+  "entity" | "location" | "activity" | "citizen" | "item" | "concept";
+export type AssociationType =
+  "danger" | "safety" | "success" | "failure" | "help" | "threat" | "resource";
 
 export type LearnedAssociation = {
   id: string;

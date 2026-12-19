@@ -34,10 +34,16 @@ export function cancelledThisCitizen(input: {
   extra?: Record<string, unknown>;
   error?: string;
 }): ActionFailure {
-  return fail("CANCELLED", input.error ?? "Task cancelled for this citizen", input.durationMs, false, {
-    workComplete: false,
-    inventoryPreserved: true,
-    inventory: input.inventory,
-    ...input.extra,
-  });
+  return fail(
+    "CANCELLED",
+    input.error ?? "Task cancelled for this citizen",
+    input.durationMs,
+    false,
+    {
+      workComplete: false,
+      inventoryPreserved: true,
+      inventory: input.inventory,
+      ...input.extra,
+    },
+  );
 }

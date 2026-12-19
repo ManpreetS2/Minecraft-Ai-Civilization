@@ -33,13 +33,18 @@ const work = { x: -1082.5, y: 68, z: 799.5 };
 const tempStores: Array<{ dir: string; store?: CivilizationStore }> = [];
 
 function tempStore(): CivilizationStore {
-  const entry: { dir: string; store?: CivilizationStore } = { dir: mkdtempSync(join(tmpdir(), "civ-curfew-")) };
+  const entry: { dir: string; store?: CivilizationStore } = {
+    dir: mkdtempSync(join(tmpdir(), "civ-curfew-")),
+  };
   tempStores.push(entry);
   entry.store = new CivilizationStore(join(entry.dir, "homes.sqlite"));
   return entry.store;
 }
 
-function stubNav(bot: SkillContext["bot"], options: { failCode?: "PATH_BLOCKED" | "HAZARD_BLOCKED" } = {}): {
+function stubNav(
+  bot: SkillContext["bot"],
+  options: { failCode?: "PATH_BLOCKED" | "HAZARD_BLOCKED" } = {},
+): {
   backend: NavigationBackend;
   destinations: Array<{ x: number; y: number; z: number }>;
 } {
@@ -86,7 +91,15 @@ function fakeBedtimeCtx(input: {
   slept: Array<{ name: string; position: { x: number; y: number; z: number } }>;
   activated: string[];
   inventory: Record<string, number>;
-  bot: { time: { timeOfDay: number }; entity?: { position: { x: number; y: number; z: number }; yaw: number; pitch: number; onGround: boolean } };
+  bot: {
+    time: { timeOfDay: number };
+    entity?: {
+      position: { x: number; y: number; z: number };
+      yaw: number;
+      pitch: number;
+      onGround: boolean;
+    };
+  };
   removeBed: () => void;
   disconnect: () => void;
 } {
@@ -99,13 +112,21 @@ function fakeBedtimeCtx(input: {
     isRaining: boolean;
     isSleeping: boolean;
     thunderState: number;
-    entity?: { position: { x: number; y: number; z: number }; yaw: number; pitch: number; onGround: boolean };
+    entity?: {
+      position: { x: number; y: number; z: number };
+      yaw: number;
+      pitch: number;
+      onGround: boolean;
+    };
     inventory: { items: () => Array<{ name: string; count: number }> };
     blockAt: (pos: { x: number; y: number; z: number }) => unknown;
     lookAt: () => Promise<void>;
     waitForTicks: () => Promise<void>;
     activateBlock: () => Promise<void>;
-    sleep: (block: { name: string; position: { x: number; y: number; z: number } }) => Promise<void>;
+    sleep: (block: {
+      name: string;
+      position: { x: number; y: number; z: number };
+    }) => Promise<void>;
     wake: () => Promise<void>;
   } = {
     time: { timeOfDay: input.timeOfDay },
@@ -118,19 +139,43 @@ function fakeBedtimeCtx(input: {
     },
     blockAt(pos: { x: number; y: number; z: number }) {
       const key = `${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`;
-      if (input.missingBed && (input.beds[key] || key === `${h7.bed.x},${h7.bed.y},${h7.bed.z}` || key === `${h4.bed.x},${h4.bed.y},${h4.bed.z}`)) {
-        return { name: "air", position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) } };
+      if (
+        input.missingBed &&
+        (input.beds[key] ||
+          key === `${h7.bed.x},${h7.bed.y},${h7.bed.z}` ||
+          key === `${h4.bed.x},${h4.bed.y},${h4.bed.z}`)
+      ) {
+        return {
+          name: "air",
+          position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) },
+        };
       }
       const bed = input.beds[key];
-      if (bed) return { name: bed, position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) } };
+      if (bed)
+        return {
+          name: bed,
+          position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) },
+        };
       if (Math.floor(pos.z) === h7.entrance.z || Math.floor(pos.z) === h4.entrance.z) {
         return {
           name: "oak_door",
-          position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z), offset: (x: number, y: number, z: number) => ({ x: Math.floor(pos.x) + x, y: Math.floor(pos.y) + y, z: Math.floor(pos.z) + z }) },
+          position: {
+            x: Math.floor(pos.x),
+            y: Math.floor(pos.y),
+            z: Math.floor(pos.z),
+            offset: (x: number, y: number, z: number) => ({
+              x: Math.floor(pos.x) + x,
+              y: Math.floor(pos.y) + y,
+              z: Math.floor(pos.z) + z,
+            }),
+          },
           getProperties: () => ({ open: true }),
         };
       }
-      return { name: "air", position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) } };
+      return {
+        name: "air",
+        position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) },
+      };
     },
     lookAt: async () => undefined,
     waitForTicks: async () => undefined,
@@ -198,12 +243,20 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
 
   it("refuses direct sleep for an unbound legacy home in community mode", async () => {
     const store = tempStore();
-    const audit = { actor: "orchestrator-config" as const, reason: "direct sleep isolation regression" };
+    const audit = {
+      actor: "orchestrator-config" as const,
+      reason: "direct sleep isolation regression",
+    };
     const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
     store.upsertCommunity("north", "North", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
     expect(persistCitizenHomeClaim(store, "citizen_atlas", home.id).success).toBe(true);
-    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    const fixture = fakeBedtimeCtx({
+      citizenId: "citizen_atlas",
+      position: home.origin,
+      timeOfDay: 14_000,
+      beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" },
+    });
     Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
     const result = await executeSleepAtHome(fixture.ctx, store);
     expect(result.success).toBe(false);
@@ -213,15 +266,27 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
 
   it("rechecks the bound bed immediately before use when direct sleep loses membership", async () => {
     const store = tempStore();
-    const audit = { actor: "orchestrator-config" as const, reason: "direct sleep revocation regression" };
+    const audit = {
+      actor: "orchestrator-config" as const,
+      reason: "direct sleep revocation regression",
+    };
     const home = WORLD_LAB_CLAIMABLE_HOMES[0]!;
     store.upsertCommunity("north", "North", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
-    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
-    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(
+      true,
+    );
+    const fixture = fakeBedtimeCtx({
+      citizenId: "citizen_atlas",
+      position: home.origin,
+      timeOfDay: 14_000,
+      beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" },
+    });
     Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
     let removed = false;
-    fixture.ctx.bot.lookAt = async () => { removed = store.removeCommunityMember("north", "citizen_atlas", audit); };
+    fixture.ctx.bot.lookAt = async () => {
+      removed = store.removeCommunityMember("north", "citizen_atlas", audit);
+    };
     setNavigationBackend(stubNav(fixture.ctx.bot).backend);
     const result = await executeSleepAtHome(fixture.ctx, store);
     expect(removed).toBe(true);
@@ -238,11 +303,25 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
     store.upsertCommunity("south", "South", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
     store.addCommunityMember("south", "citizen_theo", audit);
-    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
-    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(
+      true,
+    );
+    const fixture = fakeBedtimeCtx({
+      citizenId: "citizen_atlas",
+      position: home.origin,
+      timeOfDay: 14_000,
+      beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" },
+    });
     Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
     setNavigationBackend(stubNav(fixture.ctx.bot).backend);
-    const planned = { goal: "rest", task: "sleep_at_home", action: "sleep", source: "planner" as const, reason: "bedtime", priority: 1 };
+    const planned = {
+      goal: "rest",
+      task: "sleep_at_home",
+      action: "sleep",
+      source: "planner" as const,
+      reason: "bedtime",
+      priority: 1,
+    };
     const result = await executePlan(fixture.ctx, planned, store, new EventBus());
     expect(result.success).toBe(true);
     expect(fixture.slept.map((entry) => entry.position)).toEqual([home.bed]);
@@ -261,12 +340,29 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
     store.upsertCommunity("south", "South", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
     store.addCommunityMember("south", "citizen_theo", audit);
-    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(true);
-    const fixture = fakeBedtimeCtx({ citizenId: "citizen_atlas", position: home.origin, timeOfDay: 14_000, beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" } });
+    expect(claimScopedHome(store, "citizen_atlas", "overworld", home.id, home.origin).success).toBe(
+      true,
+    );
+    const fixture = fakeBedtimeCtx({
+      citizenId: "citizen_atlas",
+      position: home.origin,
+      timeOfDay: 14_000,
+      beds: { [`${home.bed.x},${home.bed.y},${home.bed.z}`]: "yellow_bed" },
+    });
     Object.assign(fixture.ctx.bot, { game: { dimension: "minecraft:overworld" } });
     const previousBlockAt = fixture.ctx.bot.blockAt.bind(fixture.ctx.bot);
-    fixture.ctx.bot.blockAt = ((position) => position.y === home.origin.y + 2 ? { name: "oak_planks", boundingBox: "block" } : previousBlockAt(position)) as SkillContext["bot"]["blockAt"];
-    const safety = { goal: "survive", task: "seek_shelter", action: "seekSafety", source: "planner" as const, reason: "night", priority: 1 };
+    fixture.ctx.bot.blockAt = ((position) =>
+      position.y === home.origin.y + 2
+        ? { name: "oak_planks", boundingBox: "block" }
+        : previousBlockAt(position)) as SkillContext["bot"]["blockAt"];
+    const safety = {
+      goal: "survive",
+      task: "seek_shelter",
+      action: "seekSafety",
+      source: "planner" as const,
+      reason: "night",
+      priority: 1,
+    };
     expect((await executePlan(fixture.ctx, safety, store, new EventBus())).success).toBe(true);
     fixture.ctx.body.nearbyEntities = () => [{ hostile: true } as never];
     const hostile = await executePlan(fixture.ctx, safety, store, new EventBus());
@@ -323,7 +419,11 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
     expect(data.teleported).toBe(false);
     expect(slept[0]?.position).toEqual(h7.bed);
     expect(slept[0]?.position).not.toEqual({ x: -1097, y: 69, z: 728 });
-    expect(destinations.some((dest) => Math.floor(dest.x) === h7.origin.x && Math.floor(dest.z) === h7.origin.z)).toBe(true);
+    expect(
+      destinations.some(
+        (dest) => Math.floor(dest.x) === h7.origin.x && Math.floor(dest.z) === h7.origin.z,
+      ),
+    ).toBe(true);
     expect(activated).toEqual([]);
     expect(inventory).toEqual({ bread: 3, cobblestone: 8 });
     store.close();
@@ -454,7 +554,12 @@ describe("executeSleepAtHome claimed-home bedtime", () => {
     const result = await executeSleepAtHome(ctx, store, fakeClock(bot));
     expect(result.success).toBe(true);
     if (!result.success) throw new Error(result.error);
-    const data = result.data as { waitedInsideHome: boolean; sleepAttempts: number; sleptInOwnBed: boolean; teleported: boolean };
+    const data = result.data as {
+      waitedInsideHome: boolean;
+      sleepAttempts: number;
+      sleptInOwnBed: boolean;
+      teleported: boolean;
+    };
     expect(data.waitedInsideHome).toBe(true);
     expect(data.sleepAttempts).toBe(1);
     expect(data.sleptInOwnBed).toBe(true);

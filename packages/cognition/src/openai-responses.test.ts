@@ -37,7 +37,10 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-function provider(fetchImpl: typeof fetch, over: Partial<ConstructorParameters<typeof OpenAiResponsesProvider>[0]> = {}) {
+function provider(
+  fetchImpl: typeof fetch,
+  over: Partial<ConstructorParameters<typeof OpenAiResponsesProvider>[0]> = {},
+) {
   const budget =
     over.budget ??
     new CloudBudgetGate({
@@ -78,7 +81,9 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
       }),
     );
     expect(cfg.cloud.enabled).toBe(false);
-    expect(createCognition(loadConfig({ LLM_PROVIDER: "openai", OLLAMA_ENABLED: "true" })).name).toBe("heuristic");
+    expect(
+      createCognition(loadConfig({ LLM_PROVIDER: "openai", OLLAMA_ENABLED: "true" })).name,
+    ).toBe("heuristic");
   });
 
   it("2. valid model response becomes HighLevelDecision", async () => {
@@ -94,7 +99,11 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
 
   it("3. malformed JSON fails closed", async () => {
     const fetchImpl = vi.fn(async () =>
-      jsonResponse(200, { id: "resp_bad", output_text: "not-json", usage: { input_tokens: 1, output_tokens: 1 } }),
+      jsonResponse(200, {
+        id: "resp_bad",
+        output_text: "not-json",
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
     );
     const p = provider(fetchImpl as unknown as typeof fetch);
     await expect(p.decide(prompt)).rejects.toThrow(/JSON|No JSON/i);
@@ -114,10 +123,16 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
 
   it("5. missing credential rejects before network", () => {
     expect(() =>
-      assertOpenAiConfig({ apiKey: "", model: "gpt-4o-mini", baseUrl: "https://api.openai.com/v1" }),
+      assertOpenAiConfig({
+        apiKey: "",
+        model: "gpt-4o-mini",
+        baseUrl: "https://api.openai.com/v1",
+      }),
     ).toThrow(/OPENAI_API_KEY/);
     const fetchImpl = vi.fn();
-    expect(() => provider(fetchImpl as unknown as typeof fetch, { apiKey: "   " })).toThrow(/OPENAI_API_KEY/);
+    expect(() => provider(fetchImpl as unknown as typeof fetch, { apiKey: "   " })).toThrow(
+      /OPENAI_API_KEY/,
+    );
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -129,7 +144,9 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
   });
 
   it("7. HTTP 429 retries then fails", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(429, { error: { type: "requests", code: "rate_limit_exceeded" } }));
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(429, { error: { type: "requests", code: "rate_limit_exceeded" } }),
+    );
     const p = provider(fetchImpl as unknown as typeof fetch, { maxRetries: 1 });
     await expect(p.decide(prompt)).rejects.toThrow(/429/);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -161,7 +178,11 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
   });
 
   it("11. request budget exhaustion blocks further calls", async () => {
-    const budget = new CloudBudgetGate({ maxConcurrency: 1, maxRequestsPerRun: 1, spendAllowanceUsd: 5 });
+    const budget = new CloudBudgetGate({
+      maxConcurrency: 1,
+      maxRequestsPerRun: 1,
+      spendAllowanceUsd: 5,
+    });
     const fetchImpl = vi.fn(async () => jsonResponse(200, okResponse()));
     const p = provider(fetchImpl as unknown as typeof fetch, { budget, maxRetries: 0 });
     await p.decide(prompt);
@@ -176,7 +197,10 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
       expect(body.tools).toBeUndefined();
       return jsonResponse(200, okResponse());
     });
-    const p = provider(fetchImpl as unknown as typeof fetch, { maxOutputTokens: 64, maxRetries: 0 });
+    const p = provider(fetchImpl as unknown as typeof fetch, {
+      maxOutputTokens: 64,
+      maxRetries: 0,
+    });
     await p.decide(prompt);
   });
 
@@ -214,7 +238,11 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
       active -= 1;
       return jsonResponse(200, okResponse());
     });
-    const budget = new CloudBudgetGate({ maxConcurrency: 1, maxRequestsPerRun: 5, spendAllowanceUsd: 5 });
+    const budget = new CloudBudgetGate({
+      maxConcurrency: 1,
+      maxRequestsPerRun: 5,
+      spendAllowanceUsd: 5,
+    });
     const p = provider(fetchImpl as unknown as typeof fetch, { budget, maxRetries: 0 });
     const a = p.decide({ ...prompt, citizenName: "Atlas" });
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
@@ -230,7 +258,9 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
       (_url: string | URL, init?: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
           resolveFetch = resolve;
-          init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+          init?.signal?.addEventListener("abort", () =>
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+          );
         }),
     );
     const p = provider(fetchImpl as unknown as typeof fetch, { timeoutMs: 20, maxRetries: 0 });
@@ -295,19 +325,32 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
   });
 
   it("extracts structured output_text and nested message content", () => {
-    expect(extractResponsesOutputText({ output_text: '{"goal":"explore","priority":0.2,"reason":"look"}' })).toContain(
-      "explore",
-    );
     expect(
       extractResponsesOutputText({
-        output: [{ type: "message", content: [{ type: "output_text", text: '{"goal":"rest","priority":0.1,"reason":"wait"}' }] }],
+        output_text: '{"goal":"explore","priority":0.2,"reason":"look"}',
+      }),
+    ).toContain("explore");
+    expect(
+      extractResponsesOutputText({
+        output: [
+          {
+            type: "message",
+            content: [
+              { type: "output_text", text: '{"goal":"rest","priority":0.1,"reason":"wait"}' },
+            ],
+          },
+        ],
       }),
     ).toContain("rest");
   });
 
   it("rejects unknown models before billing", () => {
     expect(() =>
-      assertOpenAiConfig({ apiKey: "sk-x", model: "totally-unknown-model", baseUrl: "https://api.openai.com/v1" }),
+      assertOpenAiConfig({
+        apiKey: "sk-x",
+        model: "totally-unknown-model",
+        baseUrl: "https://api.openai.com/v1",
+      }),
     ).toThrow(/Unsupported OpenAI model/);
   });
 });

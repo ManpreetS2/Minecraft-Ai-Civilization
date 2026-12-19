@@ -30,7 +30,8 @@ describe("eatFood", () => {
     const { ctx } = makeCtx({ eats: true });
     const result = await eatFood(ctx);
     expect(result.success).toBe(true);
-    if (result.success) expect(result.data).toMatchObject({ item: "bread", food: 10, consumed: true });
+    if (result.success)
+      expect(result.data).toMatchObject({ item: "bread", food: 10, consumed: true });
   });
 
   it("reports unverified consumption truthfully", async () => {

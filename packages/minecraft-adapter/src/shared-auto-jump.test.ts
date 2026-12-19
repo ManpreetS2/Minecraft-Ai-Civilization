@@ -3,12 +3,20 @@ import type { Bot } from "mineflayer";
 import { CITIZEN_NAMES } from "@civ/shared";
 import { evaluateStepJump, jumpApproachTicks, STEP_JUMP_LIMITS } from "./step-jump.js";
 import { navigationBackend } from "./navigation.js";
-import { citizenInheritsSharedAutoJump, sharedAutoJumpPolicy, SHARED_AUTO_JUMP } from "./shared-auto-jump.js";
+import {
+  citizenInheritsSharedAutoJump,
+  sharedAutoJumpPolicy,
+  SHARED_AUTO_JUMP,
+} from "./shared-auto-jump.js";
 import { movementAllowsDig } from "./pathing.js";
 
 type Cell = { name: string; boundingBox: string };
 
-function fakeBot(username: string, cells: Record<string, Cell>, origin = { x: 5.5, y: 64, z: 5.5 }): Bot {
+function fakeBot(
+  username: string,
+  cells: Record<string, Cell>,
+  origin = { x: 5.5, y: 64, z: 5.5 },
+): Bot {
   return {
     username,
     entity: { position: { ...origin }, onGround: true, yaw: 0, pitch: 0 },

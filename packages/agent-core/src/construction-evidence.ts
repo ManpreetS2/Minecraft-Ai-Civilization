@@ -9,13 +9,7 @@ import { dirname, join } from "node:path";
 import type { Vec3 } from "@civ/shared";
 
 export type EvidencePhase =
-  | "intended"
-  | "attempted"
-  | "observed"
-  | "verified"
-  | "persisted"
-  | "aborted"
-  | "cancelled";
+  "intended" | "attempted" | "observed" | "verified" | "persisted" | "aborted" | "cancelled";
 
 export type ConstructionEvidenceEvent = {
   ts: string;
@@ -48,7 +42,11 @@ export type ConstructionEvidenceLog = {
   path: string;
   experimentId: string;
   liveSession: boolean;
-  append: (event: Omit<ConstructionEvidenceEvent, "ts" | "experimentId" | "liveSession"> & { liveSession?: boolean }) => void;
+  append: (
+    event: Omit<ConstructionEvidenceEvent, "ts" | "experimentId" | "liveSession"> & {
+      liveSession?: boolean;
+    },
+  ) => void;
   snapshotInventoryDelta: (
     before: Record<string, number>,
     after: Record<string, number>,

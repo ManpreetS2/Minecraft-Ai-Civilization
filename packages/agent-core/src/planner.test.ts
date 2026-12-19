@@ -111,7 +111,11 @@ describe("planCitizen", () => {
   it("keeps the model's own decision at night when no hostile is near", () => {
     const planned = planCitizen({
       citizenId: "citizen_maya",
-      observation: obs({ isNight: true, food: 20, inventory: [{ name: "wooden_pickaxe", count: 1 }] }),
+      observation: obs({
+        isNight: true,
+        food: 20,
+        inventory: [{ name: "wooden_pickaxe", count: 1 }],
+      }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
       llmGoal: "gather_food",
@@ -129,7 +133,16 @@ describe("planCitizen", () => {
         isNight: true,
         food: 20,
         inventory: [{ name: "wooden_pickaxe", count: 1 }],
-        nearby: [{ id: 1, name: "zombie", type: "mob", hostile: true, position: { x: 1, y: 64, z: 1 }, distance: 9 }],
+        nearby: [
+          {
+            id: 1,
+            name: "zombie",
+            type: "mob",
+            hostile: true,
+            position: { x: 1, y: 64, z: 1 },
+            distance: 9,
+          },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
@@ -157,7 +170,16 @@ describe("planCitizen", () => {
       citizenId: "citizen_atlas",
       observation: obs({
         health: 5,
-        nearby: [{ id: 1, name: "zombie", type: "mob", hostile: true, position: { x: 1, y: 64, z: 1 }, distance: 3 }],
+        nearby: [
+          {
+            id: 1,
+            name: "zombie",
+            type: "mob",
+            hostile: true,
+            position: { x: 1, y: 64, z: 1 },
+            distance: 3,
+          },
+        ],
       }),
       settlement: emptySettlement(),
       assignedNeeds: [],
@@ -210,7 +232,10 @@ describe("planCitizen", () => {
 
 describe("assignSettlementNeeds", () => {
   it("spreads needs across citizens", () => {
-    const assigned = assignSettlementNeeds(["a", "b", "c"], ["NEED_FOOD", "NEED_WOOD", "NEED_STONE"]);
+    const assigned = assignSettlementNeeds(
+      ["a", "b", "c"],
+      ["NEED_FOOD", "NEED_WOOD", "NEED_STONE"],
+    );
     expect(assigned.get("a")).toEqual(["NEED_FOOD"]);
     expect(assigned.get("b")).toEqual(["NEED_WOOD"]);
     expect(assigned.get("c")).toEqual(["NEED_STONE"]);
@@ -301,7 +326,14 @@ describe("planCitizen without assigned jobs", () => {
       llmGoal: "mine_ore",
       llmReason: "Need iron for better tools",
       authorizedStorage: { x: -1038, y: 65, z: 839 },
-      knownSites: [{ kind: "ore", origin: { x: -953, y: 58, z: 945 }, citizenId: "citizen_maya", seenAt: "2026-09-20T00:00:00.000Z" }],
+      knownSites: [
+        {
+          kind: "ore",
+          origin: { x: -953, y: 58, z: 945 },
+          citizenId: "citizen_maya",
+          seenAt: "2026-09-20T00:00:00.000Z",
+        },
+      ],
     });
     expect(planned.source).toBe("llm");
     expect(planned.action).toBe("deferCapability");
@@ -411,7 +443,14 @@ describe("planCitizen without assigned jobs", () => {
         origin: { x: -1089, y: 68, z: 817 },
         status: "active",
       },
-      knownSites: [{ kind: "ore", origin: { x: -953, y: 58, z: 945 }, citizenId: "citizen_atlas", seenAt: "2026-09-20T00:00:00.000Z" }],
+      knownSites: [
+        {
+          kind: "ore",
+          origin: { x: -953, y: 58, z: 945 },
+          citizenId: "citizen_atlas",
+          seenAt: "2026-09-20T00:00:00.000Z",
+        },
+      ],
     });
     expect(planned.action).toBe("sleep");
     expect(planned.action).not.toBe("mineOre");
@@ -458,7 +497,14 @@ describe("planCitizen without assigned jobs", () => {
         origin: { x: -1089, y: 68, z: 817 },
         status: "active",
       },
-      knownSites: [{ kind: "ore", origin: { x: -953, y: 58, z: 945 }, citizenId: "citizen_atlas", seenAt: "2026-09-20T00:00:00.000Z" }],
+      knownSites: [
+        {
+          kind: "ore",
+          origin: { x: -953, y: 58, z: 945 },
+          citizenId: "citizen_atlas",
+          seenAt: "2026-09-20T00:00:00.000Z",
+        },
+      ],
     });
     expect(planned.action).not.toBe("waitInsideHome");
     expect(planned.action).not.toBe("sleep");
@@ -759,7 +805,10 @@ describe("planCitizen without assigned jobs", () => {
         isNight: false,
         gameTime: 1_000,
         position: { x: -1088.5, y: 68, z: 817.5 },
-        inventory: [{ name: "stone_pickaxe", count: 1 }, { name: "oak_log", count: 8 }],
+        inventory: [
+          { name: "stone_pickaxe", count: 1 },
+          { name: "oak_log", count: 8 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
@@ -784,7 +833,10 @@ describe("planCitizen without assigned jobs", () => {
         food: 12,
         gameTime: 1_000,
         position: { x: -1096, y: 69, z: 730 },
-        inventory: [{ name: "fishing_rod", count: 1 }, { name: "stone_pickaxe", count: 1 }],
+        inventory: [
+          { name: "fishing_rod", count: 1 },
+          { name: "stone_pickaxe", count: 1 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: ["NEED_FOOD"] },
       assignedNeeds: [],
@@ -810,7 +862,10 @@ describe("planCitizen without assigned jobs", () => {
         food: 12,
         gameTime: 1_000,
         position: { x: -1043, y: 63, z: 980 },
-        inventory: [{ name: "fishing_rod", count: 1 }, { name: "stone_pickaxe", count: 1 }],
+        inventory: [
+          { name: "fishing_rod", count: 1 },
+          { name: "stone_pickaxe", count: 1 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: ["NEED_FOOD"] },
       assignedNeeds: [],
@@ -827,7 +882,10 @@ describe("planCitizen without assigned jobs", () => {
         food: 12,
         gameTime: 1_000,
         position: { x: -1043, y: 63, z: 980 },
-        inventory: [{ name: "fishing_rod", count: 1 }, { name: "stone_pickaxe", count: 1 }],
+        inventory: [
+          { name: "fishing_rod", count: 1 },
+          { name: "stone_pickaxe", count: 1 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: ["NEED_FOOD"] },
       assignedNeeds: [],
@@ -856,7 +914,14 @@ describe("planCitizen without assigned jobs", () => {
       assignedNeeds: [],
       llmGoal: "mine_ore",
       llmReason: "Need iron for better tools",
-      knownSites: [{ kind: "ore", origin: { x: -953, y: 58, z: 945 }, citizenId: "citizen_maya", seenAt: "2026-09-20T00:00:00.000Z" }],
+      knownSites: [
+        {
+          kind: "ore",
+          origin: { x: -953, y: 58, z: 945 },
+          citizenId: "citizen_maya",
+          seenAt: "2026-09-20T00:00:00.000Z",
+        },
+      ],
     });
     expect(planned.action).toBe("deferCapability");
     expect(planned.action).not.toBe("mine_ore");
@@ -948,10 +1013,30 @@ describe("planCitizen without assigned jobs", () => {
     const stand = { x: -1043, y: 63, z: 980 };
     const planned = planCitizen({
       citizenId: "citizen_atlas",
-      observation: obs({ food: 6, inventory: [{ name: "fishing_rod", count: 1 }], position: { x: -1043.5, y: 63, z: 981.5 } }),
-      settlement: emptySettlement(), assignedNeeds: [],
-      knownSites: [{ kind: "shore", origin: stand, stand, citizenId: "citizen_atlas", seenAt: "2026-01-01T00:00:00.000Z" }],
-      lastOutcome: { task: "acquire_food", action: "gatherFood", success: false, code: "FOOD_NOT_FOUND", streak: 3, retryable: false },
+      observation: obs({
+        food: 6,
+        inventory: [{ name: "fishing_rod", count: 1 }],
+        position: { x: -1043.5, y: 63, z: 981.5 },
+      }),
+      settlement: emptySettlement(),
+      assignedNeeds: [],
+      knownSites: [
+        {
+          kind: "shore",
+          origin: stand,
+          stand,
+          citizenId: "citizen_atlas",
+          seenAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      lastOutcome: {
+        task: "acquire_food",
+        action: "gatherFood",
+        success: false,
+        code: "FOOD_NOT_FOUND",
+        streak: 3,
+        retryable: false,
+      },
     });
     expect(planned.action).toBe("fishShore");
     expect(planned.target).toEqual(stand);
@@ -994,7 +1079,10 @@ describe("planCitizen without assigned jobs", () => {
       citizenId: "citizen_atlas",
       observation: obs({
         food: 20,
-        inventory: [{ name: "wooden_pickaxe", count: 1 }, { name: "oak_log", count: 8 }],
+        inventory: [
+          { name: "wooden_pickaxe", count: 1 },
+          { name: "oak_log", count: 8 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
@@ -1016,7 +1104,10 @@ describe("planCitizen without assigned jobs", () => {
       citizenId: "citizen_atlas",
       observation: obs({
         food: 20,
-        inventory: [{ name: "wooden_pickaxe", count: 1 }, { name: "oak_log", count: 16 }],
+        inventory: [
+          { name: "wooden_pickaxe", count: 1 },
+          { name: "oak_log", count: 16 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: false, wood: 20, needs: [] },
       assignedNeeds: [],
@@ -1038,7 +1129,10 @@ describe("planCitizen without assigned jobs", () => {
       citizenId: "citizen_atlas",
       observation: obs({
         food: 20,
-        inventory: [{ name: "wooden_pickaxe", count: 1 }, { name: "bread", count: 4 }],
+        inventory: [
+          { name: "wooden_pickaxe", count: 1 },
+          { name: "bread", count: 4 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
@@ -1062,7 +1156,10 @@ describe("planCitizen without assigned jobs", () => {
       citizenId: "citizen_atlas",
       observation: obs({
         food: 20,
-        inventory: [{ name: "wooden_pickaxe", count: 1 }, { name: "oak_log", count: 32 }],
+        inventory: [
+          { name: "wooden_pickaxe", count: 1 },
+          { name: "oak_log", count: 32 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],
@@ -1086,7 +1183,10 @@ describe("planCitizen without assigned jobs", () => {
       citizenId: "citizen_atlas",
       observation: obs({
         food: 20,
-        inventory: [{ name: "wooden_pickaxe", count: 1 }, { name: "oak_log", count: 8 }],
+        inventory: [
+          { name: "wooden_pickaxe", count: 1 },
+          { name: "oak_log", count: 8 },
+        ],
       }),
       settlement: { ...emptySettlement(), shelterComplete: true, needs: [] },
       assignedNeeds: [],

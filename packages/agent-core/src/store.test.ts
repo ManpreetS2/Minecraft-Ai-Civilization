@@ -33,7 +33,10 @@ describe("CivilizationStore", () => {
     const store = new CivilizationStore(path);
     expect(store.safeRead("settlement", () => store.getSettlement()).ok).toBe(true);
     store.close();
-    expect(store.safeRead("settlement", () => store.getSettlement())).toEqual({ ok: false, reason: "closed" });
+    expect(store.safeRead("settlement", () => store.getSettlement())).toEqual({
+      ok: false,
+      reason: "closed",
+    });
   });
 
   it("distinguishes closed skips from unexpected write errors", () => {
@@ -88,7 +91,11 @@ describe("CivilizationStore", () => {
     const store = new CivilizationStore(path);
     const settlement = store.getSettlement();
     settlement.projectJson = JSON.stringify({ id: "project_starter_shelter", status: "BUILDING" });
-    settlement.workstations = { craftingTables: [{ x: 1, y: 64, z: 1 }], chests: [{ x: 2, y: 64, z: 2 }], furnaces: [] };
+    settlement.workstations = {
+      craftingTables: [{ x: 1, y: 64, z: 1 }],
+      chests: [{ x: 2, y: 64, z: 2 }],
+      furnaces: [],
+    };
     settlement.storageContents = { oak_log: 4 };
     store.saveSettlement(settlement);
     store.close();
@@ -129,8 +136,14 @@ describe("CivilizationStore", () => {
     expect(store.safeRead("meta", () => store.getMeta("k"))).toEqual({ ok: true, value: "v" });
     store.close();
     expect(store.isOpen()).toBe(false);
-    expect(store.safeWrite("late", () => store.setMeta("k", "nope"))).toEqual({ ok: false, reason: "closed" });
-    expect(store.safeRead("late", () => store.getMeta("k"))).toEqual({ ok: false, reason: "closed" });
+    expect(store.safeWrite("late", () => store.setMeta("k", "nope"))).toEqual({
+      ok: false,
+      reason: "closed",
+    });
+    expect(store.safeRead("late", () => store.getMeta("k"))).toEqual({
+      ok: false,
+      reason: "closed",
+    });
     store.close();
   });
 });

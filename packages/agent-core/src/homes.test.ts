@@ -170,7 +170,9 @@ describe("persistent citizen-chosen homes", () => {
     if (stolen.success) throw new Error("maya must not use atlas personal chest");
     expect(stolen.code).toBe("ACCESS_DENIED");
 
-    expect(assertChestAccess(store, "citizen_maya", householdChest, "household").success).toBe(true);
+    expect(assertChestAccess(store, "citizen_maya", householdChest, "household").success).toBe(
+      true,
+    );
     const outsider = assertChestAccess(store, "citizen_theo", householdChest, "household");
     expect(outsider.success).toBe(false);
     if (outsider.success) throw new Error("theo is not in the household");

@@ -12,11 +12,7 @@ export type WorldView = {
 };
 
 export type ReflexKind =
-  | "drowning"
-  | "fire"
-  | "eat_available_food"
-  | "critical_injury_threat"
-  | "lethal_mob";
+  "drowning" | "fire" | "eat_available_food" | "critical_injury_threat" | "lethal_mob";
 
 export type ReflexDecision = {
   kind: ReflexKind;
@@ -60,7 +56,9 @@ export function detectEmergencyReflex(view: WorldView): ReflexDecision | undefin
     };
   }
   const closeHostile = view.nearbyHostiles.find((h) => h.distance < 6);
-  const closeCreeper = view.nearbyHostiles.find((h) => h.name.toLowerCase().includes("creeper") && h.distance < 8);
+  const closeCreeper = view.nearbyHostiles.find(
+    (h) => h.name.toLowerCase().includes("creeper") && h.distance < 8,
+  );
   if ((view.health ?? 20) <= 6 && (closeHostile || closeCreeper)) {
     return {
       kind: "critical_injury_threat",
@@ -75,14 +73,18 @@ export function detectEmergencyReflex(view: WorldView): ReflexDecision | undefin
       kind: "lethal_mob",
       goal: "seek_safety",
       action: "flee",
-      reason: closeCreeper ? "Creeper is too close" : `Hostile ${closeHostile?.name ?? "mob"} is too close`,
+      reason: closeCreeper
+        ? "Creeper is too close"
+        : `Hostile ${closeHostile?.name ?? "mob"} is too close`,
       priority: 0.92,
     };
   }
   return undefined;
 }
 
-export function isPlanningInputNotReflex(kind: "night" | "low_wood" | "full_inventory" | "missing_tool" | "shelter"): true {
+export function isPlanningInputNotReflex(
+  kind: "night" | "low_wood" | "full_inventory" | "missing_tool" | "shelter",
+): true {
   void kind;
   return true;
 }

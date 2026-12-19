@@ -60,7 +60,12 @@ export interface ProviderCase {
 export function providerCases(): ProviderCase[] {
   return [
     { id: "gpt", model: "gpt-4o-mini", otherModel: "gpt-4.1-mini", make: createMockGptAdapter },
-    { id: "claude", model: "claude-sonnet-4-5", otherModel: "claude-haiku-4-5", make: createMockClaudeAdapter },
+    {
+      id: "claude",
+      model: "claude-sonnet-4-5",
+      otherModel: "claude-haiku-4-5",
+      make: createMockClaudeAdapter,
+    },
   ];
 }
 
@@ -97,7 +102,14 @@ export function makeRegistry(overrides: RegistryOverrides = {}): Harness {
     clock: overrides.clock ?? createFakeClock(),
     ids: overrides.ids ?? createIdFactory(),
   });
-  return { registry, gpt, claude, store, secrets, adapterFor: (provider) => (provider === "gpt" ? gpt : claude) };
+  return {
+    registry,
+    gpt,
+    claude,
+    store,
+    secrets,
+    adapterFor: (provider) => (provider === "gpt" ? gpt : claude),
+  };
 }
 
 export function modelFor(provider: ProviderId): string {
@@ -118,11 +130,15 @@ export function cfg(over: Partial<SessionConfig> = {}): SessionConfig {
   };
 }
 
-export function keyRef(who: "A" | "B" | "C", provider: ProviderId): { source: "mock"; name: string } {
+export function keyRef(
+  who: "A" | "B" | "C",
+  provider: ProviderId,
+): { source: "mock"; name: string } {
   return { source: "mock", name: `KEY_${who}_${provider.toUpperCase()}` };
 }
 
-export type Settled<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
+export type Settled<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
 
 /** Turns a promise into a value so a rejecting send never becomes an unhandled rejection. */
 export function settle<T>(promise: Promise<T>): Promise<Settled<T>> {

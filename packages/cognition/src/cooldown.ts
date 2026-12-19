@@ -22,11 +22,18 @@ export type DeliberateCheck = {
 /**
  * Do not ask the model every tick. Routine physical execution stays deterministic.
  */
-export function shouldDeliberate(check: DeliberateCheck, state: CooldownState): {
+export function shouldDeliberate(
+  check: DeliberateCheck,
+  state: CooldownState,
+): {
   allowed: boolean;
   reason: string;
 } {
-  if (check.trigger === "goal_completed" || check.trigger === "significant_event" || check.trigger === "reflection_updated") {
+  if (
+    check.trigger === "goal_completed" ||
+    check.trigger === "significant_event" ||
+    check.trigger === "reflection_updated"
+  ) {
     return { allowed: true, reason: check.trigger };
   }
   if (check.trigger === "goal_failed_repeatedly" || check.consecutiveFailures >= 3) {

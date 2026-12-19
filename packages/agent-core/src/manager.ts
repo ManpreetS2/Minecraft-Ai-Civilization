@@ -20,12 +20,21 @@ import {
   type SimEvent,
   type Vec3,
 } from "@civ/shared";
-import { assignSettlementNeeds, planCitizen, type LastOutcome, type PlannedTask } from "./planner.js";
+import {
+  assignSettlementNeeds,
+  planCitizen,
+  type LastOutcome,
+  type PlannedTask,
+} from "./planner.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { seedCommunitiesOnce } from "./community-config.js";
-import { COMMUNICATION_GUIDE, performCommunicationIntent, scopeSettlementForCitizen } from "./community-comms.js";
+import {
+  COMMUNICATION_GUIDE,
+  performCommunicationIntent,
+  scopeSettlementForCitizen,
+} from "./community-comms.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
@@ -33,7 +42,9 @@ import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped
 import { scopedStorageCandidate } from "./workstations.js";
 
 export type CitizenCognitionRouter = {
-  providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
+  providerFor(
+    citizenId: string,
+  ): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
   closeAll(): void;
 };
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
@@ -119,12 +130,19 @@ export class AgentManager {
   ) {
     this.config = config;
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
-    this.hooks = cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
-    this.cognition = cognitionOrHooks && "decide" in cognitionOrHooks
-      ? cognitionOrHooks
-      : this.hooks.cognitionRouter
-        ? { name: "router-only", decide: async () => { throw new Error("A routed citizen requires its own provider"); } }
-        : createCognition(config);
+    this.hooks =
+      cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
+    this.cognition =
+      cognitionOrHooks && "decide" in cognitionOrHooks
+        ? cognitionOrHooks
+        : this.hooks.cognitionRouter
+          ? {
+              name: "router-only",
+              decide: async () => {
+                throw new Error("A routed citizen requires its own provider");
+              },
+            }
+          : createCognition(config);
     this.snapshot = emptySnapshot();
     this.unsubscribeEvents = this.events.on((event) => {
       if (!this.store.isOpen()) return;
@@ -137,9 +155,14 @@ export class AgentManager {
         );
       }
       if (event.type === "CitizenDied") this.handleDeathEvent(event);
-      if (event.type === "CitizenBodyDied" || event.type === "CitizenDisconnected") this.handleBodyDied(event);
+      if (event.type === "CitizenBodyDied" || event.type === "CitizenDisconnected")
+        this.handleBodyDied(event);
       if (event.type === "CitizenSpawned" && event.citizenId) {
-        try { this.hooks.cognitionRouter?.providerFor(event.citizenId).resume?.(); } catch { /* Unassigned citizens stay isolated. */ }
+        try {
+          this.hooks.cognitionRouter?.providerFor(event.citizenId).resume?.();
+        } catch {
+          /* Unassigned citizens stay isolated. */
+        }
       }
     });
   }
@@ -149,10 +172,16 @@ export class AgentManager {
     return this.ops.size;
   }
 
-  pendingOps(): number { return this.ops.size; }
+  pendingOps(): number {
+    return this.ops.size;
+  }
 
   private cognitionScope(citizenId: string): string {
-    return JSON.stringify([this.store.hasCommunities(), this.store.getCommunityDirectory().communityOf(citizenId) ?? null, this.store.membershipRevision(citizenId)]);
+    return JSON.stringify([
+      this.store.hasCommunities(),
+      this.store.getCommunityDirectory().communityOf(citizenId) ?? null,
+      this.store.membershipRevision(citizenId),
+    ]);
   }
 
   private cognitionFor(citizenId: string): CognitionProvider {
@@ -172,7 +201,9 @@ export class AgentManager {
       const provider = this.hooks.cognitionRouter?.providerFor(id);
       if (event.type === "CitizenDisconnected") provider?.suspend?.("disconnected");
       else provider?.cancel();
-    } catch { /* An unassigned citizen has no session to cancel. */ }
+    } catch {
+      /* An unassigned citizen has no session to cancel. */
+    }
   }
 
   stopCitizen(nameOrId: string): void {
@@ -337,8 +368,9 @@ export class AgentManager {
       citizen.abort?.abort();
     }
 
-    try { this.hooks.cognitionRouter?.closeAll(); }
-    catch (error) {
+    try {
+      this.hooks.cognitionRouter?.closeAll();
+    } catch (error) {
       this.cleanupFailures.push("close cognition sessions");
       console.error(`[shutdown] close cognition sessions failed: ${String(error)}`);
     }
@@ -517,14 +549,16 @@ export class AgentManager {
   private async tickCitizen(
     citizen: RuntimeCitizen,
     sharedSettlement: SettlementState,
-    sharedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
-      ? V
-      : never,
+    sharedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V> ? V : never,
     _sharedWorkRole?: string,
   ): Promise<void> {
     if (!this.ops.canAcceptWork()) return;
     seedCommunitiesOnce(this.store, this.config);
-    const { scoped, settlement } = scopeSettlementForCitizen(this.store, citizen.record.id, sharedSettlement);
+    const { scoped, settlement } = scopeSettlementForCitizen(
+      this.store,
+      citizen.record.id,
+      sharedSettlement,
+    );
     const assignedNeeds = scoped ? [] : sharedNeeds;
     if (citizen.record.status === "dead" || citizen.body.isDeceased()) {
       citizen.record.status = "dead";
@@ -547,19 +581,35 @@ export class AgentManager {
     }
 
     const currentScope = this.cognitionScope(citizen.record.id);
-    const llmDecision: HighLevelDecision | undefined = citizen.pendingScope !== undefined && citizen.pendingScope !== currentScope ? undefined : citizen.pendingLlm;
-    const bulletinIds = llmDecision ? citizen.pendingBulletinEventIds ?? [] : [];
+    const llmDecision: HighLevelDecision | undefined =
+      citizen.pendingScope !== undefined && citizen.pendingScope !== currentScope
+        ? undefined
+        : citizen.pendingLlm;
+    const bulletinIds = llmDecision ? (citizen.pendingBulletinEventIds ?? []) : [];
     citizen.pendingLlm = undefined;
     citizen.pendingScope = undefined;
     citizen.pendingBulletinEventIds = undefined;
     if (llmDecision?.communication && scoped && this.ops.canAcceptWork()) {
       performCommunicationIntent({
-        store: this.store, speakerId: citizen.record.id, body: citizen.body,
+        store: this.store,
+        speakerId: citizen.record.id,
+        body: citizen.body,
         resolve: (username) => {
-          const other = [...this.citizens.values()].find((entry) => entry.record.minecraftUsername.toLowerCase() === username.toLowerCase() || entry.record.name.toLowerCase() === username.toLowerCase());
-          return other ? { id: other.record.id, alive: other.record.status !== "dead" && !other.body.isDeceased() } : undefined;
+          const other = [...this.citizens.values()].find(
+            (entry) =>
+              entry.record.minecraftUsername.toLowerCase() === username.toLowerCase() ||
+              entry.record.name.toLowerCase() === username.toLowerCase(),
+          );
+          return other
+            ? {
+                id: other.record.id,
+                alive: other.record.status !== "dead" && !other.body.isDeceased(),
+              }
+            : undefined;
         },
-        intent: llmDecision.communication, bulletinEventIds: bulletinIds, emit: (event) => this.emitIfLive(event),
+        intent: llmDecision.communication,
+        bulletinEventIds: bulletinIds,
+        emit: (event) => this.emitIfLive(event),
       });
     }
     const now = Date.now();
@@ -567,7 +617,8 @@ export class AgentManager {
       this.config.LLM_ENABLED &&
       (this.hooks.cognitionRouter ? !citizen.llmBusy : llmInFlight === 0) &&
       now - citizen.lastLlmAt > this.config.LLM_COOLDOWN_MS &&
-      (scoped || assignedNeeds.length > 1 ||
+      (scoped ||
+        assignedNeeds.length > 1 ||
         (observation.food ?? 20) < 12 ||
         Boolean(observation.nearby.find((e) => e.hostile)));
 
@@ -578,9 +629,20 @@ export class AgentManager {
       const memoryRead = this.hooks.cognitionRouter
         ? { ok: true as const, value: this.store.getMemories(citizen.record.id) }
         : this.store.safeRead("getMemories", () => this.store.getMemories(citizen.record.id));
-      const memories = memoryRead.ok ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5) : [];
-      const contextPack = scoped ? buildCitizenContextPack({ store: this.store, config: this.config, citizenId: citizen.record.id, deferDelivery: true }) : undefined;
-      const persistentFacts = scoped ? persistentFactsForCognition(this.store, citizen.record.id) : [];
+      const memories = memoryRead.ok
+        ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5)
+        : [];
+      const contextPack = scoped
+        ? buildCitizenContextPack({
+            store: this.store,
+            config: this.config,
+            citizenId: citizen.record.id,
+            deferDelivery: true,
+          })
+        : undefined;
+      const persistentFacts = scoped
+        ? persistentFactsForCognition(this.store, citizen.record.id)
+        : [];
       const prompt = {
         citizenName: citizen.record.name,
         health: observation.health,
@@ -606,23 +668,57 @@ export class AgentManager {
         .then((decision) => {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
-          if ((citizen.llmEpoch ?? 0) !== epoch || this.cognitionScope(citizen.record.id) !== currentScope) {
-            this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it was cancelled", provider: providerName }, citizen.record.id));
+          if (
+            (citizen.llmEpoch ?? 0) !== epoch ||
+            this.cognitionScope(citizen.record.id) !== currentScope
+          ) {
+            this.emitIfLive(
+              createEvent(
+                "LLMSkipped",
+                { error: "decision arrived after it was cancelled", provider: providerName },
+                citizen.record.id,
+              ),
+            );
             return;
           }
           const acknowledged = new Set(contextPack?.acknowledge() ?? []);
           citizen.pendingLlm = decision;
           citizen.pendingScope = currentScope;
-          citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds.map((id) => acknowledged.has(id) ? id : "");
-          this.persistLlmCall({ citizenId: citizen.record.id, latencyMs: lastLlmMs, ok: true, goal: decision.goal, reason: decision.reason });
-          this.emitIfLive(createEvent("LLMDecisionMade", { goal: decision.goal, reason: decision.reason, provider: providerName }, citizen.record.id));
+          citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds.map((id) =>
+            acknowledged.has(id) ? id : "",
+          );
+          this.persistLlmCall({
+            citizenId: citizen.record.id,
+            latencyMs: lastLlmMs,
+            ok: true,
+            goal: decision.goal,
+            reason: decision.reason,
+          });
+          this.emitIfLive(
+            createEvent(
+              "LLMDecisionMade",
+              { goal: decision.goal, reason: decision.reason, provider: providerName },
+              citizen.record.id,
+            ),
+          );
         })
         .catch((error: unknown) => {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
           const message = error instanceof Error ? error.message : String(error);
-          this.persistLlmCall({ citizenId: citizen.record.id, latencyMs: lastLlmMs, ok: false, error: message });
-          this.emitIfLive(createEvent("LLMSkipped", { error: message, provider: providerName }, citizen.record.id));
+          this.persistLlmCall({
+            citizenId: citizen.record.id,
+            latencyMs: lastLlmMs,
+            ok: false,
+            error: message,
+          });
+          this.emitIfLive(
+            createEvent(
+              "LLMSkipped",
+              { error: message, provider: providerName },
+              citizen.record.id,
+            ),
+          );
         })
         .finally(() => {
           llmInFlight = Math.max(0, llmInFlight - 1);
@@ -641,11 +737,28 @@ export class AgentManager {
       lastOutcome: citizen.lastOutcome,
       home: (() => {
         const home = this.store.getCitizenHome(citizen.record.id);
-        return home ? { homeId: home.homeId, bed: home.bed, status: home.status, origin: home.origin, entrance: home.entrance, personalChest: home.personalChest } : undefined;
+        return home
+          ? {
+              homeId: home.homeId,
+              bed: home.bed,
+              status: home.status,
+              origin: home.origin,
+              entrance: home.entrance,
+              personalChest: home.personalChest,
+            }
+          : undefined;
       })(),
       availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
-      knownSites: scoped ? [...scopedFarmSites(this.store, citizen.record.id, observation.dimension), ...scopedFishingSites(this.store, citizen.record.id, observation.dimension), ...scopedMiningSites(this.store, citizen.record.id, observation.dimension)] : undefined,
-      authorizedStorage: scoped ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension) : undefined,
+      knownSites: scoped
+        ? [
+            ...scopedFarmSites(this.store, citizen.record.id, observation.dimension),
+            ...scopedFishingSites(this.store, citizen.record.id, observation.dimension),
+            ...scopedMiningSites(this.store, citizen.record.id, observation.dimension),
+          ]
+        : undefined,
+      authorizedStorage: scoped
+        ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension)
+        : undefined,
     });
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
@@ -657,15 +770,52 @@ export class AgentManager {
     this.persistCitizen(citizen.record);
 
     // Only actions with a scoped executor may use community state.
-    const scopedHomeUse = ["returnHome", "waitInsideHome", "sleep", "seekSafety"].includes(plan.action) && Boolean(scoped && scopedHome(this.store, citizen.record.id, observation.dimension));
-    if (scoped && !scopedHomeUse && !new Set(["depositItems", "withdrawItems", "buildStructure", "buildShelter", "gatherFood", "eatFood", "mineBlock", "mineOre", "craftItem", "obtainItem", "workFarmPlot", "fishShore", "travelTowardHousing", "returnToSettlement", "blocked", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
+    const scopedHomeUse =
+      ["returnHome", "waitInsideHome", "sleep", "seekSafety"].includes(plan.action) &&
+      Boolean(scoped && scopedHome(this.store, citizen.record.id, observation.dimension));
+    if (
+      scoped &&
+      !scopedHomeUse &&
+      !new Set([
+        "depositItems",
+        "withdrawItems",
+        "buildStructure",
+        "buildShelter",
+        "gatherFood",
+        "eatFood",
+        "mineBlock",
+        "mineOre",
+        "craftItem",
+        "obtainItem",
+        "workFarmPlot",
+        "fishShore",
+        "travelTowardHousing",
+        "returnToSettlement",
+        "blocked",
+        "flee",
+        "attack",
+        "observeNearby",
+        "wander",
+        "deferCapability",
+        "claimHome",
+      ]).has(plan.action)
+    ) {
       citizen.record.currentAction = undefined;
       citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
       this.persistCitizen(citizen.record);
-      this.emitIfLive(createEvent("TaskFailed", {
-        task: plan.task, success: false, code: "UNSUPPORTED_ACTION", error: citizen.record.reason,
-        visibility: { class: "actor_private" },
-      }, citizen.record.id));
+      this.emitIfLive(
+        createEvent(
+          "TaskFailed",
+          {
+            task: plan.task,
+            success: false,
+            code: "UNSUPPORTED_ACTION",
+            error: citizen.record.reason,
+            visibility: { class: "actor_private" },
+          },
+          citizen.record.id,
+        ),
+      );
       return;
     }
 
@@ -693,7 +843,12 @@ export class AgentManager {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
-        this.reportWrite("lastOutcome", this.store.safeWrite("lastOutcome", () => persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!)));
+        this.reportWrite(
+          "lastOutcome",
+          this.store.safeWrite("lastOutcome", () =>
+            persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
+          ),
+        );
         if (plan.task !== "observe") {
           this.emitIfLive(
             createEvent(

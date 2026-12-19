@@ -1,13 +1,27 @@
 import { z } from "zod";
-import { CLAUDE_ALLOWED_MODELS, hasCloudModelPrice, OPENAI_ALLOWED_MODELS } from "../cloud-prices.js";
+import {
+  CLAUDE_ALLOWED_MODELS,
+  hasCloudModelPrice,
+  OPENAI_ALLOWED_MODELS,
+} from "../cloud-prices.js";
 import type { CognitionPrompt } from "../schema.js";
-import type { CitizenAssignment, CitizenProviderRegistry, CredentialRef } from "./citizen-registry.js";
+import type {
+  CitizenAssignment,
+  CitizenProviderRegistry,
+  CredentialRef,
+} from "./citizen-registry.js";
 import { isClaudeApiKeyFormat } from "./paid-request-gate.js";
 
 const fallbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
   z.object({ kind: z.literal("heuristic") }).strict(),
-  z.object({ kind: z.literal("loopback-ollama"), host: z.string().min(1), model: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal("loopback-ollama"),
+      host: z.string().min(1),
+      model: z.string().min(1),
+    })
+    .strict(),
 ]);
 
 const assignmentSchema = z
@@ -24,7 +38,10 @@ const assignmentSchema = z
     maxRetries: z.number().int().min(0).max(2),
     effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
     limits: z
-      .object({ maxRequests: z.number().int().nonnegative().optional(), spendAllowanceUsd: z.number().nonnegative().optional() })
+      .object({
+        maxRequests: z.number().int().nonnegative().optional(),
+        spendAllowanceUsd: z.number().nonnegative().optional(),
+      })
       .strict()
       .optional(),
     fallback: fallbackSchema.optional(),
@@ -63,23 +80,32 @@ export function preflightCitizenAssignments(args: {
     if (seen.has(citizenId)) problems.push(`${citizenId}: assigned twice`);
     seen.add(citizenId);
     families.add(family);
-    const allowed: readonly string[] = family === "gpt" ? OPENAI_ALLOWED_MODELS : CLAUDE_ALLOWED_MODELS;
-    if (!allowed.includes(model)) problems.push(`${citizenId}: '${model}' is not an allowed ${family} model`);
-    else if (!hasCloudModelPrice(model)) problems.push(`${citizenId}: no configured price for '${model}'`);
+    const allowed: readonly string[] =
+      family === "gpt" ? OPENAI_ALLOWED_MODELS : CLAUDE_ALLOWED_MODELS;
+    if (!allowed.includes(model))
+      problems.push(`${citizenId}: '${model}' is not an allowed ${family} model`);
+    else if (!hasCloudModelPrice(model))
+      problems.push(`${citizenId}: no configured price for '${model}'`);
     const secret = args.resolveSecret(credential);
     const credentialPresent = Boolean(secret?.trim());
     if (!credentialPresent) problems.push(`${citizenId}: credential ${credential.env} is not set`);
     else if (family === "claude" && !isClaudeApiKeyFormat(secret)) {
       problems.push(`${citizenId}: credential ${credential.env} is not a Claude Console API key`);
     }
-    if (family === "claude" && !args.hasClaudeTransport) problems.push(`${citizenId}: no Claude transport is available`);
+    if (family === "claude" && !args.hasClaudeTransport)
+      problems.push(`${citizenId}: no Claude transport is available`);
     return { citizenId, family, model, credentialPresent };
   });
   if (!args.allowPaidRequests) problems.push("paid requests are disabled");
   if (citizens.length > 0 && !(families.has("gpt") && families.has("claude"))) {
     problems.push("the experiment needs at least one GPT and one Claude citizen");
   }
-  return { ready: problems.length === 0, problems, citizens, paidRequestsDisabled: !args.allowPaidRequests };
+  return {
+    ready: problems.length === 0,
+    problems,
+    citizens,
+    paidRequestsDisabled: !args.allowPaidRequests,
+  };
 }
 
 /** A live smoke check is deliberately small: one decision per citizen, under this ceiling. */
@@ -96,7 +122,14 @@ export type LiveSmokeAuthorization = {
 export type LiveSmokeResult = {
   ownerApprovalReference: string;
   runId: string;
-  citizens: Array<{ citizenId: string; family: string; model: string; ok: boolean; goal?: string; failure?: string }>;
+  citizens: Array<{
+    citizenId: string;
+    family: string;
+    model: string;
+    ok: boolean;
+    goal?: string;
+    failure?: string;
+  }>;
   accounting: ReturnType<CitizenProviderRegistry["accounting"]>;
 };
 
@@ -106,14 +139,16 @@ export function liveSmokeRefusal(
   registry: Pick<CitizenProviderRegistry, "accounting">,
   runId: string,
 ): string | undefined {
-  if (!authorization?.ownerApprovalReference?.trim()) return "no owner approval reference was supplied";
+  if (!authorization?.ownerApprovalReference?.trim())
+    return "no owner approval reference was supplied";
   if (authorization.runId !== runId) return "the owner approval is for a different run";
   const limit = authorization.maxSpendUsd;
   if (!Number.isFinite(limit) || limit <= 0 || limit > LIVE_SMOKE_MAX_SPEND_USD) {
     return `the smoke ceiling must be above 0 and at most $${LIVE_SMOKE_MAX_SPEND_USD}`;
   }
   const { spendAllowanceUsd, spendUsd, heldUsd, requestsUsed } = registry.accounting().experiment;
-  if (spendAllowanceUsd > limit) return "the experiment allowance is above the approved smoke ceiling";
+  if (spendAllowanceUsd > limit)
+    return "the experiment allowance is above the approved smoke ceiling";
   if (spendUsd > 0 || heldUsd > 0 || requestsUsed > 0) return "the registry has already been used";
   return undefined;
 }
@@ -138,7 +173,11 @@ export async function runLiveSmoke(args: {
         const decision = await session.decide(args.promptFor(citizenId));
         return { ...identity, ok: true, goal: decision.goal };
       } catch (error) {
-        return { ...identity, ok: false, failure: error instanceof Error ? error.message : String(error) };
+        return {
+          ...identity,
+          ok: false,
+          failure: error instanceof Error ? error.message : String(error),
+        };
       }
     }),
   );

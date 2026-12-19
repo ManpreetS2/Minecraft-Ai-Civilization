@@ -19,13 +19,15 @@ export const DIRECTIVE_INTENTS = [
 
 export type DirectiveIntent = (typeof DIRECTIVE_INTENTS)[number];
 export type DirectiveMode = "SUGGESTION" | "DIRECTIVE" | "ADMIN_OVERRIDE";
-export type DirectiveStatus = "PENDING" | "ACTIVE" | "COMPLETED" | "FAILED" | "REJECTED" | "CANCELLED";
+export type DirectiveStatus =
+  "PENDING" | "ACTIVE" | "COMPLETED" | "FAILED" | "REJECTED" | "CANCELLED";
 
 export const DIRECTIVE_MODES: DirectiveMode[] = ["SUGGESTION", "DIRECTIVE", "ADMIN_OVERRIDE"];
 
 export const DIRECTIVE_MODE_HELP: Record<DirectiveMode, string> = {
   SUGGESTION: "The citizen hears this as context and may choose not to follow it.",
-  DIRECTIVE: "A high-priority request. Followed unless there is an emergency, missing tools, or the world makes it impossible.",
+  DIRECTIVE:
+    "A high-priority request. Followed unless there is an emergency, missing tools, or the world makes it impossible.",
   ADMIN_OVERRIDE:
     "Development mode. Cancels the current high-level task and prioritizes this. Still cannot bypass Minecraft physics, inventory, pathfinding, or emergency reflexes.",
 };
@@ -58,12 +60,22 @@ export type DirectiveParseResult =
 
 const INTENT_PATTERNS: Array<{ intent: DirectiveIntent; pattern: RegExp }> = [
   { intent: "stop_current_task", pattern: /\b(stop|cancel|halt|quit)\b/i },
-  { intent: "return_to_settlement", pattern: /\b(return|come back|go back|head back).*(village|settlement|camp|home)\b/i },
-  { intent: "contribute_to_project", pattern: /\b(help|finish|work on|build).*(shelter|project|roof|house)\b/i },
+  {
+    intent: "return_to_settlement",
+    pattern: /\b(return|come back|go back|head back).*(village|settlement|camp|home)\b/i,
+  },
+  {
+    intent: "contribute_to_project",
+    pattern: /\b(help|finish|work on|build).*(shelter|project|roof|house)\b/i,
+  },
   { intent: "deposit_items", pattern: /\b(put|store|deposit|dump).*(chest|storage|wood|log)/i },
   { intent: "withdraw_items", pattern: /\b(take|withdraw|get).*(from|out of).*(chest|storage)\b/i },
   { intent: "transfer_item", pattern: /\b(give|hand|bring)\b/i },
-  { intent: "obtain_item", pattern: /\b((oak[_ ]?)?door|wooden[_ ]pickaxe|stone[_ ]pickaxe|crafting[_ ]table|workbench|chest|torch|bread)\b/i },
+  {
+    intent: "obtain_item",
+    pattern:
+      /\b((oak[_ ]?)?door|wooden[_ ]pickaxe|stone[_ ]pickaxe|crafting[_ ]table|workbench|chest|torch|bread)\b/i,
+  },
   { intent: "obtain_item", pattern: /\b(craft|make|obtain)\s+(an?\s+)?[a-z]/i },
   { intent: "craft_tools", pattern: /\b(stone tools?|tools?|pickaxe|axe|craft)\b/i },
   { intent: "gather_wood", pattern: /\b(wood|logs?|timber|chop|lumber)\b/i },
@@ -93,7 +105,8 @@ export function parseHumanDirective(
   const targetNames = everyone ? citizens.map((c) => c.name) : named.map((c) => c.name);
 
   const matched = INTENT_PATTERNS.find((row) => row.pattern.test(text));
-  if (!matched) return { ok: false, error: "I don't recognize a safe high-level task in that instruction." };
+  if (!matched)
+    return { ok: false, error: "I don't recognize a safe high-level task in that instruction." };
 
   let assistName: string | undefined;
   if (matched.intent === "assist_citizen" || matched.intent === "transfer_item") {
@@ -140,7 +153,8 @@ export function resolveDirectiveTargets(
   }
   if (parsed.everyone) return { ok: true, targetIds: citizens.map((c) => c.id) };
   const named = citizens.filter((c) => parsed.targetNames.includes(c.name)).map((c) => c.id);
-  if (named.length === 0) return { ok: false, error: "Say who should do this, or choose Everyone." };
+  if (named.length === 0)
+    return { ok: false, error: "Say who should do this, or choose Everyone." };
   return { ok: true, targetIds: named };
 }
 
@@ -168,24 +182,35 @@ export function normalizeDirectiveStatus(value: unknown): DirectiveStatus {
   return "ACTIVE";
 }
 
-export function adaptDirective(raw: unknown, fallbackCitizens: Array<{ id: string; name: string }> = []): HumanDirective | undefined {
+export function adaptDirective(
+  raw: unknown,
+  fallbackCitizens: Array<{ id: string; name: string }> = [],
+): HumanDirective | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const row = raw as Record<string, unknown>;
   const id = String(row.id ?? "");
   if (!id) return undefined;
-  const targetIds = Array.isArray(row.targetIds) ? row.targetIds.map(String) : fallbackCitizens.map((c) => c.id);
+  const targetIds = Array.isArray(row.targetIds)
+    ? row.targetIds.map(String)
+    : fallbackCitizens.map((c) => c.id);
   const intent = String(row.parsedIntent ?? row.intent ?? "");
   if (intent && !isDirectiveIntent(intent) && intent !== "socialize") return undefined;
   const parsedIntent: DirectiveIntent = isDirectiveIntent(intent) ? intent : "explore";
   const status = normalizeDirectiveStatus(row.status);
-  const outcomesRaw = row.outcomes && typeof row.outcomes === "object" ? (row.outcomes as Record<string, unknown>) : {};
+  const outcomesRaw =
+    row.outcomes && typeof row.outcomes === "object"
+      ? (row.outcomes as Record<string, unknown>)
+      : {};
   const outcomes: Record<string, DirectiveStatus> = Object.fromEntries(
-    targetIds.map((targetId) => [targetId, normalizeDirectiveStatus(outcomesRaw[targetId] ?? status)]),
+    targetIds.map((targetId) => [
+      targetId,
+      normalizeDirectiveStatus(outcomesRaw[targetId] ?? status),
+    ]),
   );
   return {
     id,
     targetIds,
-    mode: isDirectiveMode(String(row.mode)) ? String(row.mode) as DirectiveMode : "DIRECTIVE",
+    mode: isDirectiveMode(String(row.mode)) ? (String(row.mode) as DirectiveMode) : "DIRECTIVE",
     rawText: String(row.rawText ?? row.instruction ?? ""),
     parsedIntent,
     item: typeof row.item === "string" ? row.item : undefined,
@@ -193,7 +218,12 @@ export function adaptDirective(raw: unknown, fallbackCitizens: Array<{ id: strin
     status,
     createdAt: String(row.createdAt ?? new Date().toISOString()),
     completedAt: typeof row.completedAt === "string" ? row.completedAt : undefined,
-    failureReason: typeof row.failureReason === "string" ? row.failureReason : typeof row.reason === "string" ? row.reason : undefined,
+    failureReason:
+      typeof row.failureReason === "string"
+        ? row.failureReason
+        : typeof row.reason === "string"
+          ? row.reason
+          : undefined,
     outcomes,
   };
 }

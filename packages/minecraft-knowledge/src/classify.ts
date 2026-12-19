@@ -5,9 +5,19 @@ import { classifyBlockUse } from "./world.js";
 import { knownThreat, getThreatInfo, type EntityAttitude } from "./mobs.js";
 import { normalizeBlockName, normalizeItemName } from "./names.js";
 
-export type InteractionType = "mine" | "open" | "craft" | "sleep" | "door" | "place" | "use" | "none";
+export type InteractionType =
+  "mine" | "open" | "craft" | "sleep" | "door" | "place" | "use" | "none";
 
-const CONTAINERS = new Set(["chest", "trapped_chest", "barrel", "ender_chest", "shulker_box", "hopper", "dispenser", "dropper"]);
+const CONTAINERS = new Set([
+  "chest",
+  "trapped_chest",
+  "barrel",
+  "ender_chest",
+  "shulker_box",
+  "hopper",
+  "dispenser",
+  "dropper",
+]);
 const WORKSTATIONS = new Set([
   "crafting_table",
   "furnace",
@@ -74,7 +84,14 @@ export function isDisposableScaffold(name: string): boolean {
 
 export function isPassable(name: string, data: McData): boolean {
   const n = normalizeBlockName(name);
-  if (PASSABLE_EXTRA.has(n) || isReplaceable(n) || isDoor(n) || n.endsWith("_carpet") || n.endsWith("_sign")) return true;
+  if (
+    PASSABLE_EXTRA.has(n) ||
+    isReplaceable(n) ||
+    isDoor(n) ||
+    n.endsWith("_carpet") ||
+    n.endsWith("_sign")
+  )
+    return true;
   const block = data.blocksByName[n];
   if (!block) return false;
   return block.boundingBox !== "block" || Boolean(block.transparent && !isSolid(n, data));
@@ -97,7 +114,8 @@ export function interactionType(name: string): InteractionType {
   if (isContainer(n)) return "open";
   if (isBed(n)) return "sleep";
   if (isDoor(n)) return "door";
-  if (isWorkstation(n) || n.endsWith("_button") || n.includes("lever") || n.includes("gate")) return "use";
+  if (isWorkstation(n) || n.endsWith("_button") || n.includes("lever") || n.includes("gate"))
+    return "use";
   return "mine";
 }
 
@@ -111,7 +129,12 @@ export function entityAttitude(name: string, data: McData): EntityAttitude {
   if (known) return known.attitude;
   const entity = data.entitiesByName?.[n];
   if (entity?.type === "hostile") return "HOSTILE";
-  if (entity?.type === "animal" || entity?.type === "passive" || entity?.category?.toLowerCase().includes("passive")) return "PASSIVE";
+  if (
+    entity?.type === "animal" ||
+    entity?.type === "passive" ||
+    entity?.category?.toLowerCase().includes("passive")
+  )
+    return "PASSIVE";
   if (entity?.type === "projectile") return "OTHER";
   return getThreatInfo(n).attitude;
 }
@@ -119,7 +142,9 @@ export function entityAttitude(name: string, data: McData): EntityAttitude {
 export function isProjectileEntity(name: string, data: McData): boolean {
   const n = normalizeItemName(name);
   const entity = data.entitiesByName?.[n];
-  return entity?.type === "projectile" || entity?.category?.toLowerCase().includes("projectile") === true;
+  return (
+    entity?.type === "projectile" || entity?.category?.toLowerCase().includes("projectile") === true
+  );
 }
 
 export function isIronDoor(name: string): boolean {
@@ -132,7 +157,9 @@ export function isWoodenDoor(name: string): boolean {
 }
 
 export function isFenceGate(name: string): boolean {
-  return normalizeBlockName(name).endsWith("_fence_gate") || normalizeBlockName(name).endsWith("_gate");
+  return (
+    normalizeBlockName(name).endsWith("_fence_gate") || normalizeBlockName(name).endsWith("_gate")
+  );
 }
 
 export function isTrapdoor(name: string): boolean {

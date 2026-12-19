@@ -38,16 +38,24 @@ describe("LLM decision validation", () => {
     });
     expect(decision.goal).toBe("gather_wood");
     expect(decision.priority).toBe(0.82);
-    expect(validateDecision({ goal: "gather wood", priority: 0.4, reason: "Logs" }).goal).toBe("gather_wood");
-    expect(validateDecision({ goal: "GATHER_WOOD", priority: 0.4, reason: "Logs" }).goal).toBe("gather_wood");
+    expect(validateDecision({ goal: "gather wood", priority: 0.4, reason: "Logs" }).goal).toBe(
+      "gather_wood",
+    );
+    expect(validateDecision({ goal: "GATHER_WOOD", priority: 0.4, reason: "Logs" }).goal).toBe(
+      "gather_wood",
+    );
   });
 
   it("still rejects unknown goals after normalization", () => {
-    expect(() => validateDecision({ goal: "take over the server", priority: 1, reason: "nope" })).toThrow();
+    expect(() =>
+      validateDecision({ goal: "take over the server", priority: 1, reason: "nope" }),
+    ).toThrow();
   });
 
   it("rejects non-numeric priority instead of coercing it to NaN success", () => {
-    expect(() => validateDecision({ goal: "gather_wood", priority: "high", reason: "Need logs" })).toThrow();
+    expect(() =>
+      validateDecision({ goal: "gather_wood", priority: "high", reason: "Need logs" }),
+    ).toThrow();
   });
 });
 

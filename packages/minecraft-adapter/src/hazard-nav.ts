@@ -84,11 +84,7 @@ export function isSafeDetour(bot: Bot, from: Vec3, to: Vec3): boolean {
   return true;
 }
 
-export function pathContainsUnsafeCell(
-  bot: Bot,
-  path: unknown,
-  fromY?: number,
-): boolean {
+export function pathContainsUnsafeCell(bot: Bot, path: unknown, fromY?: number): boolean {
   if (!Array.isArray(path)) return false;
   const originY = fromY ?? bot.entity?.position.y;
   for (const node of path) {
@@ -136,12 +132,13 @@ export function hazardAhead(bot: Bot, goal?: Vec3): HazardSighting | undefined {
     const step = { x: column.x, y, z: column.z };
     if (cellIsUnsafeToEnter(bot, step)) {
       const below = sample(bot, step.x, step.y - 1, step.z);
-      const kind = classifyHazardName(below?.name) ?? classifyHazardName(sample(bot, step.x, step.y, step.z)?.name) ?? "fall";
+      const kind =
+        classifyHazardName(below?.name) ??
+        classifyHazardName(sample(bot, step.x, step.y, step.z)?.name) ??
+        "fall";
       const named = kind === "water" ? "fall" : kind;
       const cell =
-        below && classifyHazardName(below.name)
-          ? { x: step.x, y: step.y - 1, z: step.z }
-          : step;
+        below && classifyHazardName(below.name) ? { x: step.x, y: step.y - 1, z: step.z } : step;
       return { kind: named, cell, name: below?.name ?? "air" };
     }
   }
@@ -149,22 +146,41 @@ export function hazardAhead(bot: Bot, goal?: Vec3): HazardSighting | undefined {
   const belowLanding = sample(bot, landing.x, landing.y - 1, landing.z);
   const landingKind = classifyHazardName(belowLanding?.name);
   if (landingKind === "lava" || landingKind === "magma" || landingKind === "fire") {
-    return { kind: landingKind, cell: { x: landing.x, y: landing.y - 1, z: landing.z }, name: belowLanding!.name };
+    return {
+      kind: landingKind,
+      cell: { x: landing.x, y: landing.y - 1, z: landing.z },
+      name: belowLanding!.name,
+    };
   }
-  if (!canStandOn(bot, landing) && !canOccupyFeet(bot, { x: landing.x, y: landing.y - 1, z: landing.z })) {
+  if (
+    !canStandOn(bot, landing) &&
+    !canOccupyFeet(bot, { x: landing.x, y: landing.y - 1, z: landing.z })
+  ) {
     const down = sample(bot, landing.x, landing.y - 2, landing.z);
     if (!down || isAirName(down.name) || classifyHazardName(down.name)) {
-      return { kind: classifyHazardName(down?.name) ?? "fall", cell: landing, name: down?.name ?? "air" };
+      return {
+        kind: classifyHazardName(down?.name) ?? "fall",
+        cell: landing,
+        name: down?.name ?? "air",
+      };
     }
   }
   return undefined;
 }
 
 export function retreatCell(from: Vec3, heading: { dx: number; dz: number }): Vec3 {
-  return { x: Math.floor(from.x) - heading.dx, y: Math.floor(from.y), z: Math.floor(from.z) - heading.dz };
+  return {
+    x: Math.floor(from.x) - heading.dx,
+    y: Math.floor(from.y),
+    z: Math.floor(from.z) - heading.dz,
+  };
 }
 
-export function retreatCellIfVerified(bot: Bot, from: Vec3, heading: { dx: number; dz: number }): Vec3 | undefined {
+export function retreatCellIfVerified(
+  bot: Bot,
+  from: Vec3,
+  heading: { dx: number; dz: number },
+): Vec3 | undefined {
   const dest = retreatCell(from, heading);
   if (!isVerifiedStanding(bot, dest, { fromY: from.y, maxDrop: 0 })) return undefined;
   if (cellIsUnsafeToEnter(bot, dest)) return undefined;
@@ -205,11 +221,22 @@ export const SAME_LEVEL_MAX_STEPS = 8;
 export const SAME_LEVEL_MAX_CELLS = 32;
 
 export type HazardRecoveryPlan =
-  | { action: "bypass"; cell: Vec3; drop: number; hazard: HazardSighting; reason: string; alternatives: Vec3[] }
+  | {
+      action: "bypass";
+      cell: Vec3;
+      drop: number;
+      hazard: HazardSighting;
+      reason: string;
+      alternatives: Vec3[];
+    }
   | { action: "blocked"; reason: string; hazard: HazardSighting };
 
 function cellEq(a: Vec3, b: Vec3): boolean {
-  return Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
+  return (
+    Math.floor(a.x) === Math.floor(b.x) &&
+    Math.floor(a.y) === Math.floor(b.y) &&
+    Math.floor(a.z) === Math.floor(b.z)
+  );
 }
 
 function cellKey(cell: Vec3): string {
@@ -221,7 +248,10 @@ function xzRemain(cell: Vec3, target: Vec3): number {
 }
 
 function chebyshev(a: Vec3, b: Vec3): number {
-  return Math.max(Math.abs(Math.floor(a.x) - Math.floor(b.x)), Math.abs(Math.floor(a.z) - Math.floor(b.z)));
+  return Math.max(
+    Math.abs(Math.floor(a.x) - Math.floor(b.x)),
+    Math.abs(Math.floor(a.z) - Math.floor(b.z)),
+  );
 }
 
 function sameLevelOk(bot: Bot, cell: Vec3, fromY: number): boolean {
@@ -294,7 +324,10 @@ function sameLevelContinuesAround(
   target: Vec3,
   hazard: HazardSighting,
 ): boolean {
-  const graph = sameLevelWalkGraph(bot, start, { avoid: [hazard.cell], maxSteps: SAME_LEVEL_MAX_STEPS });
+  const graph = sameLevelWalkGraph(bot, start, {
+    avoid: [hazard.cell],
+    maxSteps: SAME_LEVEL_MAX_STEPS,
+  });
   const originRemain = xzRemain(
     { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) },
     target,
@@ -303,12 +336,21 @@ function sameLevelContinuesAround(
   for (const node of graph.values()) {
     if (node.steps === 0) continue;
     if (cellEq(node.cell, hazard.cell)) continue;
-    if (towardHazardColumn(origin, node.cell, hazard) && chebyshev(node.cell, hazard.cell) <= 1) continue;
+    if (towardHazardColumn(origin, node.cell, hazard) && chebyshev(node.cell, hazard.cell) <= 1)
+      continue;
     if (xzRemain(node.cell, target) + 0.2 < originRemain) return true;
-    if (heading.dx !== 0 && (node.cell.x - Math.floor(hazard.cell.x)) * heading.dx > 0 && Math.abs(node.cell.z - Math.floor(hazard.cell.z)) >= 1) {
+    if (
+      heading.dx !== 0 &&
+      (node.cell.x - Math.floor(hazard.cell.x)) * heading.dx > 0 &&
+      Math.abs(node.cell.z - Math.floor(hazard.cell.z)) >= 1
+    ) {
       return true;
     }
-    if (heading.dz !== 0 && (node.cell.z - Math.floor(hazard.cell.z)) * heading.dz > 0 && Math.abs(node.cell.x - Math.floor(hazard.cell.x)) >= 1) {
+    if (
+      heading.dz !== 0 &&
+      (node.cell.z - Math.floor(hazard.cell.z)) * heading.dz > 0 &&
+      Math.abs(node.cell.x - Math.floor(hazard.cell.x)) >= 1
+    ) {
       return true;
     }
   }
@@ -317,19 +359,34 @@ function sameLevelContinuesAround(
 
 function stepsPastHazard(bot: Bot, start: Vec3, origin: Vec3, hazard: HazardSighting): number {
   const originCell = { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) };
-  const graph = sameLevelWalkGraph(bot, start, { avoid: [hazard.cell, originCell], maxSteps: SAME_LEVEL_MAX_STEPS });
+  const graph = sameLevelWalkGraph(bot, start, {
+    avoid: [hazard.cell, originCell],
+    maxSteps: SAME_LEVEL_MAX_STEPS,
+  });
   const heading = headingToward(origin, hazard.cell);
   let best = SAME_LEVEL_MAX_STEPS + 1;
   for (const node of graph.values()) {
     if (node.steps === 0) continue;
-    const pastX = heading.dx !== 0 && (node.cell.x - Math.floor(hazard.cell.x)) * heading.dx > 0 && Math.abs(node.cell.z - Math.floor(hazard.cell.z)) >= 1;
-    const pastZ = heading.dz !== 0 && (node.cell.z - Math.floor(hazard.cell.z)) * heading.dz > 0 && Math.abs(node.cell.x - Math.floor(hazard.cell.x)) >= 1;
+    const pastX =
+      heading.dx !== 0 &&
+      (node.cell.x - Math.floor(hazard.cell.x)) * heading.dx > 0 &&
+      Math.abs(node.cell.z - Math.floor(hazard.cell.z)) >= 1;
+    const pastZ =
+      heading.dz !== 0 &&
+      (node.cell.z - Math.floor(hazard.cell.z)) * heading.dz > 0 &&
+      Math.abs(node.cell.x - Math.floor(hazard.cell.x)) >= 1;
     if (pastX || pastZ) best = Math.min(best, node.steps);
   }
   return best;
 }
 
-function rankSameLevelSteps(bot: Bot, origin: Vec3, target: Vec3, hazard: HazardSighting, steps: Vec3[]): Vec3[] {
+function rankSameLevelSteps(
+  bot: Bot,
+  origin: Vec3,
+  target: Vec3,
+  hazard: HazardSighting,
+  steps: Vec3[],
+): Vec3[] {
   const heading = headingToward(origin, hazard.cell);
   return [...steps].sort((a, b) => {
     const towardA = towardHazardColumn(origin, a, hazard) ? 1 : 0;
@@ -341,14 +398,24 @@ function rankSameLevelSteps(bot: Bot, origin: Vec3, target: Vec3, hazard: Hazard
     const aroundA = sameLevelContinuesAround(bot, a, origin, target, hazard) ? 0 : 1;
     const aroundB = sameLevelContinuesAround(bot, b, origin, target, hazard) ? 0 : 1;
     if (aroundA !== aroundB) return aroundA - aroundB;
-    const latA = heading.dx !== 0 ? Math.abs(a.z - Math.floor(origin.z)) : Math.abs(a.x - Math.floor(origin.x));
-    const latB = heading.dx !== 0 ? Math.abs(b.z - Math.floor(origin.z)) : Math.abs(b.x - Math.floor(origin.x));
+    const latA =
+      heading.dx !== 0
+        ? Math.abs(a.z - Math.floor(origin.z))
+        : Math.abs(a.x - Math.floor(origin.x));
+    const latB =
+      heading.dx !== 0
+        ? Math.abs(b.z - Math.floor(origin.z))
+        : Math.abs(b.x - Math.floor(origin.x));
     if (latA !== latB) return latB - latA;
     return xzRemain(a, target) - xzRemain(b, target);
   });
 }
 
-function verifiedFallLandings(bot: Bot, origin: Vec3, hazard: HazardSighting): Array<{ cell: Vec3; drop: number }> {
+function verifiedFallLandings(
+  bot: Bot,
+  origin: Vec3,
+  hazard: HazardSighting,
+): Array<{ cell: Vec3; drop: number }> {
   if (hazard.kind !== "fall") return [];
   const here = { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) };
   const landings: Array<{ cell: Vec3; drop: number }> = [];
@@ -361,7 +428,8 @@ function verifiedFallLandings(bot: Bot, origin: Vec3, hazard: HazardSighting): A
         const key = cellKey(cell);
         if (seen.has(key) || cellEq(cell, hazard.cell)) continue;
         if (cellIsUnsafeToEnter(bot, cell)) continue;
-        if (!isVerifiedStanding(bot, cell, { fromY: origin.y, maxDrop: SAFE_FALL_MAX_DROP })) continue;
+        if (!isVerifiedStanding(bot, cell, { fromY: origin.y, maxDrop: SAFE_FALL_MAX_DROP }))
+          continue;
         const below = sample(bot, cell.x, cell.y - 1, cell.z);
         const belowKind = classifyHazardName(below?.name);
         if (belowKind === "lava" || belowKind === "magma" || belowKind === "fire") continue;
@@ -379,12 +447,20 @@ function verifiedFallLandings(bot: Bot, origin: Vec3, hazard: HazardSighting): A
  * (walk around a roof hole, never the drop edge), then a verified short drop.
  * Never teleports, never mines, never steps into lava/magma/fire.
  */
-export function planHazardRecovery(bot: Bot, origin: Vec3, target: Vec3, hazard: HazardSighting): HazardRecoveryPlan {
+export function planHazardRecovery(
+  bot: Bot,
+  origin: Vec3,
+  target: Vec3,
+  hazard: HazardSighting,
+): HazardRecoveryPlan {
   const blockedReason = `${hazard.kind} at ${hazard.cell.x},${hazard.cell.y},${hazard.cell.z}; no verified standing bypass; will not teleport or break structures`;
 
   const adjacent = adjacentSameLevel(bot, origin, [hazard.cell]);
   const laterals = adjacent.filter((cell) => !towardHazardColumn(origin, cell, hazard));
-  const rankedLaterals = rankSameLevelSteps(bot, origin, target, hazard, laterals).slice(0, MAX_HAZARD_BYPASS_TRIES);
+  const rankedLaterals = rankSameLevelSteps(bot, origin, target, hazard, laterals).slice(
+    0,
+    MAX_HAZARD_BYPASS_TRIES,
+  );
   if (rankedLaterals[0]) {
     return {
       action: "bypass",
@@ -408,7 +484,9 @@ export function planHazardRecovery(bot: Bot, origin: Vec3, target: Vec3, hazard:
     };
   }
 
-  const forwardEdge = adjacent.filter((cell) => towardHazardColumn(origin, cell, hazard) && chebyshev(cell, hazard.cell) > 1);
+  const forwardEdge = adjacent.filter(
+    (cell) => towardHazardColumn(origin, cell, hazard) && chebyshev(cell, hazard.cell) > 1,
+  );
   const rankedForward = rankSameLevelSteps(bot, origin, target, hazard, forwardEdge);
   const forward = rankedForward[0];
   if (forward) {
@@ -426,8 +504,7 @@ export function planHazardRecovery(bot: Bot, origin: Vec3, target: Vec3, hazard:
 }
 
 export type BridgePlan =
-  | { ok: true; placeAt: Vec3; item: string; against: Vec3 }
-  | { ok: false; reason: string };
+  { ok: true; placeAt: Vec3; item: string; against: Vec3 } | { ok: false; reason: string };
 
 export function evaluateHazardBridge(
   bot: Bot,
@@ -437,8 +514,13 @@ export function evaluateHazardBridge(
   if (!options.allowConstruction) {
     return { ok: false, reason: "construction not permitted for this movement" };
   }
-  const items = options.inventory ?? bot.inventory?.items?.().map((item) => ({ name: item.name, count: item.count })) ?? [];
-  const item = items.find((entry) => entry.count > 0 && DISPOSABLE_SCAFFOLD.includes(entry.name))?.name;
+  const items =
+    options.inventory ??
+    bot.inventory?.items?.().map((item) => ({ name: item.name, count: item.count })) ??
+    [];
+  const item = items.find(
+    (entry) => entry.count > 0 && DISPOSABLE_SCAFFOLD.includes(entry.name),
+  )?.name;
   if (!item) return { ok: false, reason: "no disposable scaffold in inventory" };
 
   const origin = bot.entity?.position;
@@ -454,13 +536,22 @@ export function evaluateHazardBridge(
   const cover = { x: lx, y: ly + 1, z: lz };
   const coverBlock = sample(bot, cover.x, cover.y, cover.z);
   if (coverBlock && (coverBlock.name === "air" || coverBlock.name === "cave_air")) {
-    if (!(Math.floor(origin.x) === cover.x && Math.floor(origin.y) === cover.y && Math.floor(origin.z) === cover.z)) {
+    if (!(
+      Math.floor(origin.x) === cover.x &&
+      Math.floor(origin.y) === cover.y &&
+      Math.floor(origin.z) === cover.z
+    )) {
       for (const dir of CARDINALS) {
         const against = { x: cover.x + dir.dx, y: cover.y, z: cover.z + dir.dz };
         const support = sample(bot, against.x, against.y, against.z);
         if (!support || support.boundingBox !== "block") continue;
-        if (classifyHazardName(support.name) === "lava" || isProtectedFromPathfinder(support.name)) continue;
-        const dist = Math.hypot(cover.x + 0.5 - origin.x, cover.y - origin.y, cover.z + 0.5 - origin.z);
+        if (classifyHazardName(support.name) === "lava" || isProtectedFromPathfinder(support.name))
+          continue;
+        const dist = Math.hypot(
+          cover.x + 0.5 - origin.x,
+          cover.y - origin.y,
+          cover.z + 0.5 - origin.z,
+        );
         if (dist > 4.5 || dist < 0.6) continue;
         return { ok: true, placeAt: cover, item, against };
       }
@@ -474,12 +565,17 @@ export function evaluateHazardBridge(
     const below = sample(bot, placeAt.x, placeAt.y - 1, placeAt.z);
     if (!feet || (feet.name !== "air" && feet.name !== "cave_air")) continue;
     if (classifyHazardName(feet.name) || classifyHazardName(below?.name) === "lava") continue;
-    if (isProtectedFromPathfinder(feet.name) || (below && isProtectedFromPathfinder(below.name))) continue;
+    if (isProtectedFromPathfinder(feet.name) || (below && isProtectedFromPathfinder(below.name)))
+      continue;
     if (!below || below.boundingBox !== "block") continue;
     const against = { x: placeAt.x - dir.dx, y: placeAt.y, z: placeAt.z - dir.dz };
     const support = sample(bot, against.x, against.y, against.z);
     if (!support || support.boundingBox !== "block") continue;
-    if (Math.floor(origin.x) === placeAt.x && Math.floor(origin.z) === placeAt.z && Math.floor(origin.y) === placeAt.y) {
+    if (
+      Math.floor(origin.x) === placeAt.x &&
+      Math.floor(origin.z) === placeAt.z &&
+      Math.floor(origin.y) === placeAt.y
+    ) {
       continue;
     }
     candidates.push({ placeAt, against });
@@ -488,7 +584,8 @@ export function evaluateHazardBridge(
     const dist = Math.hypot(entry.placeAt.x + 0.5 - origin.x, entry.placeAt.z + 0.5 - origin.z);
     return dist <= 4.5 && dist >= 0.6;
   });
-  if (!reachable) return { ok: false, reason: "no safe adjacent cell to place without stepping into lava" };
+  if (!reachable)
+    return { ok: false, reason: "no safe adjacent cell to place without stepping into lava" };
   return { ok: true, placeAt: reachable.placeAt, item, against: reachable.against };
 }
 
@@ -507,7 +604,11 @@ export async function attemptHazardBridge(
   }
   const origin = bot.entity?.position;
   if (!origin) return fail("NOT_CONNECTED", "Cannot place a bridge without a body", 0);
-  if (Math.floor(origin.x) === plan.placeAt.x && Math.floor(origin.y) === plan.placeAt.y && Math.floor(origin.z) === plan.placeAt.z) {
+  if (
+    Math.floor(origin.x) === plan.placeAt.x &&
+    Math.floor(origin.y) === plan.placeAt.y &&
+    Math.floor(origin.z) === plan.placeAt.z
+  ) {
     return fail("HAZARD_BLOCKED", "refusing to place a block in the bot's cell", 0, false);
   }
   const existing = sample(bot, plan.placeAt.x, plan.placeAt.y, plan.placeAt.z);
@@ -541,7 +642,12 @@ export async function attemptHazardBridge(
     return fail("PLACE_FAILED", error instanceof Error ? error.message : String(error), 0, true);
   }
   const after = sample(bot, plan.placeAt.x, plan.placeAt.y, plan.placeAt.z);
-  if (!after || after.name === "air" || after.name === "cave_air" || classifyHazardName(after.name) === "lava") {
+  if (
+    !after ||
+    after.name === "air" ||
+    after.name === "cave_air" ||
+    classifyHazardName(after.name) === "lava"
+  ) {
     return fail("PLACE_FAILED", "placed bridge block was not verified in the world", 0, true);
   }
   return ok({ placed: plan.placeAt, item: after.name }, 0);
@@ -580,7 +686,12 @@ export async function retreatFromHazard(
   const dest = retreatCellIfVerified(bot, start, heading);
   if (!dest) {
     const here = { x: start.x, y: start.y, z: start.z };
-    return fail("HAZARD_BLOCKED", `retreat cell unverified from ${Math.floor(here.x)} ${Math.floor(here.y)} ${Math.floor(here.z)}`, 0, false);
+    return fail(
+      "HAZARD_BLOCKED",
+      `retreat cell unverified from ${Math.floor(here.x)} ${Math.floor(here.y)} ${Math.floor(here.z)}`,
+      0,
+      false,
+    );
   }
   if (bot.entity) {
     const faceX = start.x + heading.dx;
@@ -594,7 +705,10 @@ export async function retreatFromHazard(
   releaseMovementControls(bot);
   const end = bot.entity?.position ?? start;
   const here = { x: end.x, y: end.y, z: end.z };
-  if (cellIsUnsafeToEnter(bot, here) || !isVerifiedStanding(bot, here, { fromY: start.y, maxDrop: 0 })) {
+  if (
+    cellIsUnsafeToEnter(bot, here) ||
+    !isVerifiedStanding(bot, here, { fromY: start.y, maxDrop: 0 })
+  ) {
     return fail(
       "HAZARD_BLOCKED",
       `retreat landed unverified at ${Math.floor(here.x)} ${Math.floor(here.y)} ${Math.floor(here.z)}`,
@@ -604,7 +718,12 @@ export async function retreatFromHazard(
   }
   const feet = sample(bot, here.x, here.y, here.z);
   if (classifyHazardName(feet?.name) === "lava" || classifyHazardName(feet?.name) === "magma") {
-    return fail("HAZARD_BLOCKED", `retreat still in ${feet?.name} at ${Math.floor(here.x)} ${Math.floor(here.y)} ${Math.floor(here.z)}`, 0, false);
+    return fail(
+      "HAZARD_BLOCKED",
+      `retreat still in ${feet?.name} at ${Math.floor(here.x)} ${Math.floor(here.y)} ${Math.floor(here.z)}`,
+      0,
+      false,
+    );
   }
   return ok({ position: here }, 0);
 }

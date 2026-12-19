@@ -9,7 +9,12 @@ import { depositItems, sleep, withdrawItems, type SkillContext } from "@civ/skil
 import { Vec3 as Vec3Class } from "vec3";
 import { cellClaimKey } from "./claims.js";
 import { assertMayUseChest } from "./property-safety.js";
-import { resolveHomeSleepTarget, resolveStorageTarget, sameCell, type StorageAccess } from "./homes.js";
+import {
+  resolveHomeSleepTarget,
+  resolveStorageTarget,
+  sameCell,
+  type StorageAccess,
+} from "./homes.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 import type { CivilizationStore } from "./store.js";
 import { forgetWorkstation, verifyWorkstation } from "./workstations.js";
@@ -34,8 +39,14 @@ export async function executeSleepAtHome(
   const denied = () => fail("ACCESS_DENIED", "Home access is no longer authorized", 0, false);
   const authorized = () => {
     if (!store.isOpen() || (hooks?.authorized && !hooks.authorized())) return false;
-    try { return !store.hasCommunities() || Boolean(scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)); }
-    catch { return false; }
+    try {
+      return (
+        !store.hasCommunities() ||
+        Boolean(scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension))
+      );
+    } catch {
+      return false;
+    }
   };
   if (!authorized()) return denied();
   const target = resolveHomeSleepTarget(store, ctx.citizenId);
@@ -43,18 +54,36 @@ export async function executeSleepAtHome(
   const home = ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
   if (!home || home.status !== "active") return target;
   const authorizedBed = (position: Vec3) => {
-    if (!authorized() || !sameCell(position, home.bed) || (ctx.authorizeBed && !ctx.authorizeBed(position))) return false;
+    if (
+      !authorized() ||
+      !sameCell(position, home.bed) ||
+      (ctx.authorizeBed && !ctx.authorizeBed(position))
+    )
+      return false;
     const current = ctx.citizenId && store.getCitizenHome(ctx.citizenId);
-    return Boolean(current && current.status === "active" && current.homeId === home.homeId && sameCell(current.bed, home.bed));
+    return Boolean(
+      current &&
+      current.status === "active" &&
+      current.homeId === home.homeId &&
+      sameCell(current.bed, home.bed),
+    );
   };
-  const block = ctx.bot.blockAt(new Vec3Class(target.data.bed.x, target.data.bed.y, target.data.bed.z));
+  const block = ctx.bot.blockAt(
+    new Vec3Class(target.data.bed.x, target.data.bed.y, target.data.bed.z),
+  );
   const name = block && "name" in block ? String(block.name) : undefined;
   if (!isBedName(name)) {
     if (ctx.citizenId) store.markHomeDisplaced(ctx.citizenId, "bed_missing");
-    return fail("BED_MISSING", "Designated home bed is missing; ownership was not reassigned", 0, true, {
-      homeId: target.data.homeId,
-      bed: target.data.bed,
-    });
+    return fail(
+      "BED_MISSING",
+      "Designated home bed is missing; ownership was not reassigned",
+      0,
+      true,
+      {
+        homeId: target.data.homeId,
+        bed: target.data.bed,
+      },
+    );
   }
 
   const interior = cellCenter(home.origin);
@@ -206,35 +235,72 @@ async function executeStorage(
   itemName?: string,
   count = 1,
 ): Promise<ActionResult> {
-  if (store.hasCommunities() && !scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)) return fail("ACCESS_DENIED", "Home storage requires an authorized current home", 0, false);
+  if (store.hasCommunities() && !scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension))
+    return fail("ACCESS_DENIED", "Home storage requires an authorized current home", 0, false);
   const resolved = resolveStorageTarget(store, ctx.citizenId, purpose);
   if (!resolved.success) return resolved;
-  const access = assertMayUseChest(store, ctx.citizenId, resolved.data.position, purpose, ctx.bot.game?.dimension);
+  const access = assertMayUseChest(
+    store,
+    ctx.citizenId,
+    resolved.data.position,
+    purpose,
+    ctx.bot.game?.dimension,
+  );
   if (!access.success) return access;
   const chest = resolved.data.position;
   if (!verifyWorkstation(ctx, chest, "chest")) {
     if (ctx.citizenId) store.markHomeDisplaced(ctx.citizenId, "chest_missing");
-    return fail("CONTAINER_NOT_FOUND", "Designated home chest is missing; ownership was not reassigned", 0, true, {
-      position: chest,
-      access: purpose,
-    });
+    return fail(
+      "CONTAINER_NOT_FOUND",
+      "Designated home chest is missing; ownership was not reassigned",
+      0,
+      true,
+      {
+        position: chest,
+        access: purpose,
+      },
+    );
   }
-  if (ctx.citizenId && !runtime.claims.tryClaim("container", cellClaimKey(chest.x, chest.y, chest.z), ctx.citizenId, 30_000)) {
+  if (
+    ctx.citizenId &&
+    !runtime.claims.tryClaim(
+      "container",
+      cellClaimKey(chest.x, chest.y, chest.z),
+      ctx.citizenId,
+      30_000,
+    )
+  ) {
     return fail("CONTAINER_BUSY", "Chest is in use", 0, true, { position: chest });
   }
   try {
     const previousAuthorization = ctx.authorizeContainer;
-    const storageContext: SkillContext = { ...ctx, authorizeContainer: (position) => {
-      if (previousAuthorization && !previousAuthorization(position)) return false;
-      if (!store.isOpen() || ctx.signal?.aborted) return false;
-      try { return assertMayUseChest(store, ctx.citizenId, position, purpose, ctx.bot.game?.dimension).success; }
-      catch { return false; }
-    } };
+    const storageContext: SkillContext = {
+      ...ctx,
+      authorizeContainer: (position) => {
+        if (previousAuthorization && !previousAuthorization(position)) return false;
+        if (!store.isOpen() || ctx.signal?.aborted) return false;
+        try {
+          return assertMayUseChest(store, ctx.citizenId, position, purpose, ctx.bot.game?.dimension)
+            .success;
+        } catch {
+          return false;
+        }
+      },
+    };
     if (action === "deposit") {
       const result = await depositItems(storageContext, itemName, chest);
       if (result.success) {
         events.emit(
-          createEvent("ItemDeposited", { count: result.data.deposited, contents: result.data.contents, position: chest, access: purpose }, ctx.citizenId),
+          createEvent(
+            "ItemDeposited",
+            {
+              count: result.data.deposited,
+              contents: result.data.contents,
+              position: chest,
+              access: purpose,
+            },
+            ctx.citizenId,
+          ),
         );
       }
       return result;
@@ -244,7 +310,13 @@ async function executeStorage(
     }
     const result = await withdrawItems(storageContext, itemName, count, chest);
     if (result.success) {
-      events.emit(createEvent("ItemWithdrawn", { item: itemName, count: result.data.count, position: chest, access: purpose }, ctx.citizenId));
+      events.emit(
+        createEvent(
+          "ItemWithdrawn",
+          { item: itemName, count: result.data.count, position: chest, access: purpose },
+          ctx.citizenId,
+        ),
+      );
     }
     return result;
   } finally {
@@ -252,7 +324,10 @@ async function executeStorage(
   }
 }
 
-export function skipCommunalChestIfPersonal(store: CivilizationStore, pos: Vec3 | undefined): boolean {
+export function skipCommunalChestIfPersonal(
+  store: CivilizationStore,
+  pos: Vec3 | undefined,
+): boolean {
   return Boolean(pos && store.isClaimedPersonalChest(pos));
 }
 

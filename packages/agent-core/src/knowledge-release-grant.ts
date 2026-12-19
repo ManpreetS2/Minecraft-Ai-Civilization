@@ -41,7 +41,8 @@ export function signKnowledgeRelease(
   grant: Omit<KnowledgeReleaseGrant, "mac">,
   key: string,
 ): KnowledgeReleaseGrant {
-  if (key.length < MIN_KEY_LENGTH) throw new Error(`release key must be at least ${MIN_KEY_LENGTH} characters`);
+  if (key.length < MIN_KEY_LENGTH)
+    throw new Error(`release key must be at least ${MIN_KEY_LENGTH} characters`);
   return { ...grant, mac: macFor(grant, key) };
 }
 

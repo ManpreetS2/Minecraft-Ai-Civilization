@@ -42,5 +42,8 @@ export function sharedAutoJumpPolicy() {
 }
 
 export function citizenInheritsSharedAutoJump(username: string, backendName: string): boolean {
-  return (CITIZEN_NAMES as readonly string[]).includes(username) && backendName === SHARED_AUTO_JUMP.navigator;
+  return (
+    (CITIZEN_NAMES as readonly string[]).includes(username) &&
+    backendName === SHARED_AUTO_JUMP.navigator
+  );
 }

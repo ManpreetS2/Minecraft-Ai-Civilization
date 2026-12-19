@@ -54,7 +54,8 @@ export async function waitInsideHomeUntilSleepTime(
   input: WaitInsideHomeInput,
 ): Promise<ActionResult<WaitInsideHomeData>> {
   const now = input.now ?? Date.now;
-  const delay = input.delayMs ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const delay =
+    input.delayMs ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const pollMs = input.pollMs ?? WAIT_INSIDE_POLL_MS;
   const startedAt = now();
   const startTick = input.timeOfDay();
@@ -68,33 +69,54 @@ export async function waitInsideHomeUntilSleepTime(
     });
   }
   const remainingToNight = msUntilVanillaSleep(startTick);
-  const maxWaitMs = Math.min(input.maxWaitMs ?? WAIT_INSIDE_MAX_MS, remainingToNight + WAIT_INSIDE_SLACK_MS);
+  const maxWaitMs = Math.min(
+    input.maxWaitMs ?? WAIT_INSIDE_MAX_MS,
+    remainingToNight + WAIT_INSIDE_SLACK_MS,
+  );
   let polls = 0;
 
   const inspect = (): ActionResult<WaitInsideHomeData> | "continue" | "ready" => {
     const elapsed = now() - startedAt;
     if (input.signal?.aborted) {
-      return fail("CANCELLED", "WAIT_INSIDE_HOME aborted; stayed inside claimed home", elapsed, true, {
-        ...snapshot(polls, false),
-        workComplete: false,
-        teleported: false,
-        stayedInside: true,
-      });
+      return fail(
+        "CANCELLED",
+        "WAIT_INSIDE_HOME aborted; stayed inside claimed home",
+        elapsed,
+        true,
+        {
+          ...snapshot(polls, false),
+          workComplete: false,
+          teleported: false,
+          stayedInside: true,
+        },
+      );
     }
     if (!input.connected()) {
-      return fail("NOT_CONNECTED", "Disconnected while waiting inside claimed home", elapsed, true, {
-        ...snapshot(polls, false),
-        workComplete: false,
-        teleported: false,
-      });
+      return fail(
+        "NOT_CONNECTED",
+        "Disconnected while waiting inside claimed home",
+        elapsed,
+        true,
+        {
+          ...snapshot(polls, false),
+          workComplete: false,
+          teleported: false,
+        },
+      );
     }
     if (!input.bedPresent()) {
-      return fail("BED_MISSING", "Designated home bed is missing; ownership was not reassigned", elapsed, true, {
-        ...snapshot(polls, false),
-        workComplete: false,
-        teleported: false,
-        stayedInside: true,
-      });
+      return fail(
+        "BED_MISSING",
+        "Designated home bed is missing; ownership was not reassigned",
+        elapsed,
+        true,
+        {
+          ...snapshot(polls, false),
+          workComplete: false,
+          teleported: false,
+          stayedInside: true,
+        },
+      );
     }
     const here = input.position();
     if (!here) {
@@ -124,21 +146,33 @@ export async function waitInsideHomeUntilSleepTime(
       return "ready";
     }
     if (vanillaNightWindowEnded(startTick, tick)) {
-      return fail("NOT_SLEEP_TIME", "Daylight returned before vanilla sleep; stayed inside claimed home", elapsed, true, {
-        ...snapshot(polls, false),
-        daylight: true,
-        workComplete: false,
-        teleported: false,
-        stayedInside: true,
-      });
+      return fail(
+        "NOT_SLEEP_TIME",
+        "Daylight returned before vanilla sleep; stayed inside claimed home",
+        elapsed,
+        true,
+        {
+          ...snapshot(polls, false),
+          daylight: true,
+          workComplete: false,
+          teleported: false,
+          stayedInside: true,
+        },
+      );
     }
     if (elapsed >= maxWaitMs) {
-      return fail("NOT_SLEEP_TIME", "WAIT_INSIDE_HOME timed out before vanilla sleep; stayed inside claimed home", elapsed, true, {
-        ...snapshot(polls, false),
-        workComplete: false,
-        teleported: false,
-        stayedInside: true,
-      });
+      return fail(
+        "NOT_SLEEP_TIME",
+        "WAIT_INSIDE_HOME timed out before vanilla sleep; stayed inside claimed home",
+        elapsed,
+        true,
+        {
+          ...snapshot(polls, false),
+          workComplete: false,
+          teleported: false,
+          stayedInside: true,
+        },
+      );
     }
     return "continue";
   };

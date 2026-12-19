@@ -59,7 +59,11 @@ describe("two-block oak_log detour", () => {
     expect(sides.length).toBeGreaterThan(0);
     expect(sides.some((cell) => cell.z === 4 || cell.z === 6)).toBe(true);
     expect(sides.every((cell) => cell.x !== 6 || cell.z !== 5)).toBe(true);
-    expect(sides.every((cell) => !segmentHitsColumn({ x: 5.5, y: 64, z: 5.5 }, cell, { x: 6, y: 64, z: 5 }))).toBe(true);
+    expect(
+      sides.every(
+        (cell) => !segmentHitsColumn({ x: 5.5, y: 64, z: 5.5 }, cell, { x: 6, y: 64, z: 5 }),
+      ),
+    ).toBe(true);
     const recovery = twoBlockRecovery(bot, { x: 8, y: 64, z: 5 }, memory);
     expect(recovery.action).toBe("detour");
     if (recovery.action === "detour") {
@@ -88,7 +92,9 @@ describe("two-block oak_log detour", () => {
       expect(recovery.reason).toMatch(/no verified around/);
       expect(recovery.obstacle).toBe("oak_log");
     }
-    expect(planTwoBlockDetour(bot, { x: 5.5, y: 64, z: 5.5 }, { dx: 1, dz: 0 }, memory)).toEqual([]);
+    expect(planTwoBlockDetour(bot, { x: 5.5, y: 64, z: 5.5 }, { dx: 1, dz: 0 }, memory)).toEqual(
+      [],
+    );
   });
 
   it("does not treat a verified one-block dirt hop as a two-block detour", () => {

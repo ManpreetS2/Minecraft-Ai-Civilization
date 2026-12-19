@@ -28,7 +28,10 @@ import {
   dispatchCitizenBuildIntention,
   type BuildStructureProject,
 } from "./build-structure.js";
-import { planConstructionProcurement, releaseConstructionReservations } from "./construction-procurement.js";
+import {
+  planConstructionProcurement,
+  releaseConstructionReservations,
+} from "./construction-procurement.js";
 import { selectConstructionSite } from "./construction-site-select.js";
 import { createBuildSession } from "@civ/skills";
 
@@ -49,7 +52,13 @@ export function simGetBlockProperties(props: SimProps): (pos: Vec3) => BlockProp
 }
 
 /** Fill a flat grass pad so site selection sees loaded solid ground. */
-export function seedFlatPad(world: SimWorld, origin: Vec3, width: number, depth: number, y = 70): void {
+export function seedFlatPad(
+  world: SimWorld,
+  origin: Vec3,
+  width: number,
+  depth: number,
+  y = 70,
+): void {
   for (let dx = -2; dx < width + 2; dx += 1) {
     for (let dz = -2; dz < depth + 2; dz += 1) {
       world.set(worldKey({ x: origin.x + dx, y: y - 1, z: origin.z + dz }), "grass_block");
@@ -136,7 +145,12 @@ export function simulatePlaceNext(args: {
   // Multiblock: write implied siblings into the simulated world (one inventory item).
   args.expanded.blocks.forEach((block, index) => {
     if (!block.impliedBySibling) return;
-    if (pick.block.role === "door" && block.role === "door" && block.dx === pick.block.dx && block.dz === pick.block.dz) {
+    if (
+      pick.block.role === "door" &&
+      block.role === "door" &&
+      block.dx === pick.block.dx &&
+      block.dz === pick.block.dz
+    ) {
       const up = worldPosition(
         args.origin,
         block.dx,

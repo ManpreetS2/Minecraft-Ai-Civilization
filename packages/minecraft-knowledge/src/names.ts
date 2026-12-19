@@ -17,7 +17,12 @@ const ALIASES: Record<string, string> = {
 
 export function normalizeItemName(name: string | undefined): string {
   if (!name) return "";
-  let value = name.trim().toLowerCase().replace(/^minecraft:/, "").replaceAll(" ", "_").replaceAll("-", "_");
+  let value = name
+    .trim()
+    .toLowerCase()
+    .replace(/^minecraft:/, "")
+    .replaceAll(" ", "_")
+    .replaceAll("-", "_");
   value = value.replace(/_+/g, "_");
   return ALIASES[value] ?? value;
 }

@@ -38,7 +38,10 @@ describe("structure blueprint library", () => {
 
   it("expands a shelter from footprint metadata instead of a giant coordinate dump", () => {
     const blueprint = getBlueprint(BASIC_SHELTER_ID)!;
-    const expanded = expandBlueprint(blueprint, resolveMaterials(blueprint, { oak_planks: 64, oak_door: 1, chest: 1, torch: 1 }));
+    const expanded = expandBlueprint(
+      blueprint,
+      resolveMaterials(blueprint, { oak_planks: 64, oak_door: 1, chest: 1, torch: 1 }),
+    );
     expect(expanded.blocks.length).toBeGreaterThan(20);
     expect(expanded.blocks.every((block) => block.stage && block.role)).toBe(true);
     expect(expanded.blocks.some((block) => block.role === "door")).toBe(true);
@@ -50,7 +53,12 @@ describe("structure blueprint library", () => {
   it("substitutes spruce planks when oak is missing", () => {
     expect(chooseMaterial("WALL_MATERIAL", { spruce_planks: 12 })).toBe("spruce_planks");
     const blueprint = getBlueprint(BASIC_SHELTER_ID)!;
-    const materials = resolveMaterials(blueprint, { spruce_planks: 40, oak_door: 1, chest: 1, torch: 1 });
+    const materials = resolveMaterials(blueprint, {
+      spruce_planks: 40,
+      oak_door: 1,
+      chest: 1,
+      torch: 1,
+    });
     expect(materials.WALL_MATERIAL).toBe("spruce_planks");
     expect(materials.FLOOR_MATERIAL).toBe("spruce_planks");
   });
@@ -95,7 +103,12 @@ describe("structure blueprint library", () => {
 
   it("does not treat a visually present incomplete roof as valid", () => {
     const blueprint = getBlueprint(BASIC_SHELTER_ID)!;
-    const materials = resolveMaterials(blueprint, { oak_planks: 64, oak_door: 1, chest: 1, torch: 1 });
+    const materials = resolveMaterials(blueprint, {
+      oak_planks: 64,
+      oak_door: 1,
+      chest: 1,
+      torch: 1,
+    });
     const expanded = expandBlueprint(blueprint, materials);
     const origin = { x: 0, y: 64, z: 0 };
     const world = new Map<string, string>();
@@ -104,28 +117,37 @@ describe("structure blueprint library", () => {
       const pos = worldPosition(origin, block.dx, block.dy, block.dz, blueprint.footprint, "south");
       world.set(`${pos.x},${pos.y},${pos.z}`, block.role === "door" ? "oak_door" : "oak_planks");
     }
-    const report = validateExpandedStructure(expanded, origin, (pos) => world.get(`${pos.x},${pos.y},${pos.z}`));
+    const report = validateExpandedStructure(expanded, origin, (pos) =>
+      world.get(`${pos.x},${pos.y},${pos.z}`),
+    );
     expect(report.ok).toBe(false);
     expect(report.failures).toContain("ROOF_INCOMPLETE");
   });
 
   it("prefers a usable nearby shelter instead of implying a new build", () => {
-    const chosen = chooseExistingStructure("BASIC_SHELTER", [
-      {
-        id: "hut",
-        blueprintId: BASIC_SHELTER_ID,
-        blueprintVersion: 1,
-        structureType: "SMALL_HOUSE",
-        origin: { x: 10, y: 64, z: 10 },
-        facing: "south",
-        quality: "usable",
-      },
-    ], { x: 12, y: 64, z: 12 });
+    const chosen = chooseExistingStructure(
+      "BASIC_SHELTER",
+      [
+        {
+          id: "hut",
+          blueprintId: BASIC_SHELTER_ID,
+          blueprintVersion: 1,
+          structureType: "SMALL_HOUSE",
+          origin: { x: 10, y: 64, z: 10 },
+          facing: "south",
+          quality: "usable",
+        },
+      ],
+      { x: 12, y: 64, z: 12 },
+    );
     expect(chosen?.id).toBe("hut");
   });
 
   it("versions learned citizen designs without colliding baseline ids", () => {
-    const version = nextBlueprintVersion("maya_farm_layout", ["maya_farm_layout_v1", "maya_farm_layout_v3"]);
+    const version = nextBlueprintVersion("maya_farm_layout", [
+      "maya_farm_layout_v1",
+      "maya_farm_layout_v3",
+    ]);
     expect(version).toBe(4);
     const learned = createLearnedBlueprint({
       id: `maya_farm_layout_v${version}`,

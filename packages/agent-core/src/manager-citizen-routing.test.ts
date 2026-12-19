@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { offlineRegistry, OFFLINE_2V2_ASSIGNMENTS, createInMemoryCitizenSessionStore, type CitizenAssignment, type CitizenSessionStore, type ScriptedReply } from "@civ/cognition/routing";
+import {
+  offlineRegistry,
+  OFFLINE_2V2_ASSIGNMENTS,
+  createInMemoryCitizenSessionStore,
+  type CitizenAssignment,
+  type CitizenSessionStore,
+  type ScriptedReply,
+} from "@civ/cognition/routing";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
 import { createEvent, loadConfig, ok, type BodyObservation } from "@civ/shared";
 import { applyCommunityConfig } from "./community-config.js";
@@ -16,7 +23,12 @@ import { CivilizationStore } from "./store.js";
  */
 vi.mock("./planner.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./planner.js")>()),
-  planCitizen: () => ({ task: "observe", goal: "offline", source: "planner", reason: "no physical action" }),
+  planCitizen: () => ({
+    task: "observe",
+    goal: "offline",
+    source: "planner",
+    reason: "no physical action",
+  }),
 }));
 
 const COMMUNITIES = [
@@ -32,12 +44,22 @@ class RoutedWorld {
   readonly manager: AgentManager;
   readonly citizens = new Map<string, ReturnType<AgentManager["list"]>[number]>();
 
-  constructor(script: (citizen: string) => ScriptedReply = () => ({}), extraCitizens: string[] = [],
-    options: { assignments?: readonly CitizenAssignment[]; databasePath?: string; sessionStore?: CitizenSessionStore } = {}) {
+  constructor(
+    script: (citizen: string) => ScriptedReply = () => ({}),
+    extraCitizens: string[] = [],
+    options: {
+      assignments?: readonly CitizenAssignment[];
+      databasePath?: string;
+      sessionStore?: CitizenSessionStore;
+    } = {},
+  ) {
     this.store = new CivilizationStore(options.databasePath ?? ":memory:");
     const assignments = options.assignments ?? OFFLINE_2V2_ASSIGNMENTS;
     const assigned = new Set(assignments.map((a) => a.citizenId));
-    const communities = COMMUNITIES.map((c) => ({ ...c, memberIds: c.memberIds.filter((id) => assigned.has(id)) }));
+    const communities = COMMUNITIES.map((c) => ({
+      ...c,
+      memberIds: c.memberIds.filter((id) => assigned.has(id)),
+    }));
     const config = loadConfig({
       DEMO_PROFILE: "none",
       LLM_PROVIDER: "none",
@@ -48,9 +70,19 @@ class RoutedWorld {
       HUMAN_DIRECTIVES_ENABLED: "false",
       COMMUNITIES_JSON: JSON.stringify(communities),
     });
-    const roster = [...assignments.map((a) => [a.citizenId, a.citizenName] as const), ...extraCitizens.map((id) => [id, id] as const)];
+    const roster = [
+      ...assignments.map((a) => [a.citizenId, a.citizenName] as const),
+      ...extraCitizens.map((id) => [id, id] as const),
+    ];
     for (const [id, name] of roster) {
-      if (!this.store.getCitizen(id)) this.store.upsertCitizen({ id, name, minecraftUsername: name, createdAt: SEEDED, status: "online" });
+      if (!this.store.getCitizen(id))
+        this.store.upsertCitizen({
+          id,
+          name,
+          minecraftUsername: name,
+          createdAt: SEEDED,
+          status: "online",
+        });
     }
     applyCommunityConfig(this.store, config);
     this.fixture = offlineRegistry({ script, assignments, store: options.sessionStore });
@@ -64,21 +96,41 @@ class RoutedWorld {
         getBot: () => null,
         inventory: () => [],
         position: () => ({ x: 0, y: 64, z: 0 }),
-        observe: (): BodyObservation => ({ username: name, connected: true, spawned: true, health: 20, food: 10, inventory: [], players: [], nearby: [] }),
+        observe: (): BodyObservation => ({
+          username: name,
+          connected: true,
+          spawned: true,
+          health: 20,
+          food: 10,
+          inventory: [],
+          players: [],
+          nearby: [],
+        }),
         nearbyPlayers: () => [],
         whisperTo: (to: readonly string[]) => ok({ sent: [...to] }, 0),
         chat: async (message: string) => ok({ message }, 0),
         disconnect: async () => undefined,
         stopPathfinding: () => undefined,
       };
-      const citizen = { record: this.store.getCitizen(id)!, body: body as unknown as MinecraftBody, busy: false, lastLlmAt: 0, lastChatAt: 0 };
+      const citizen = {
+        record: this.store.getCitizen(id)!,
+        body: body as unknown as MinecraftBody,
+        busy: false,
+        lastLlmAt: 0,
+        lastChatAt: 0,
+      };
       registry.set(id, citizen);
       this.citizens.set(id, citizen as never);
     }
   }
 
   tickOnly(id: string): Promise<void> {
-    return this.manager["tickCitizen"](this.citizens.get(id)!, this.store.getSettlement(), ["NEED_WOOD", "NEED_STONE"], "build") as Promise<void>;
+    return this.manager["tickCitizen"](
+      this.citizens.get(id)!,
+      this.store.getSettlement(),
+      ["NEED_WOOD", "NEED_STONE"],
+      "build",
+    ) as Promise<void>;
   }
 
   async tick(id: string): Promise<void> {
@@ -89,12 +141,18 @@ class RoutedWorld {
   sent(id: string): string {
     const assignment = OFFLINE_2V2_ASSIGNMENTS.find((a) => a.citizenId === id)!;
     return assignment.family === "gpt"
-      ? this.fixture.openai.calls.filter((c) => c.apiKey === `synthetic-${assignment.credential.env}`).map((c) => c.body).join("\n")
+      ? this.fixture.openai.calls
+          .filter((c) => c.apiKey === `synthetic-${assignment.credential.env}`)
+          .map((c) => c.body)
+          .join("\n")
       : JSON.stringify(this.fixture.claude.get(id)?.calls ?? []);
   }
 
   skips(): string[] {
-    return this.store.listAllEventsForObserver().filter((e) => e.type === "LLMSkipped").map((e) => String(e.payload.error));
+    return this.store
+      .listAllEventsForObserver()
+      .filter((e) => e.type === "LLMSkipped")
+      .map((e) => String(e.payload.error));
   }
 }
 
@@ -125,18 +183,31 @@ afterEach(() => {
 
 describe("AgentManager routes each citizen to its own session", () => {
   it("four citizens decide through four sessions, and each decision returns to its own citizen", async () => {
-    const goals = { "gpt-a": "gather_food", "gpt-b": "gather_wood", "claude-a": "mine_stone", "claude-b": "explore" } as Record<string, string>;
+    const goals = {
+      "gpt-a": "gather_food",
+      "gpt-b": "gather_wood",
+      "claude-a": "mine_stone",
+      "claude-b": "explore",
+    } as Record<string, string>;
     const w = world((c) => ({ goal: goals[c] }));
     for (const id of IDS) await w.tick(id);
     for (const id of IDS) {
-      expect(w.sent(id)).toContain(`Citizen: ${OFFLINE_2V2_ASSIGNMENTS.find((a) => a.citizenId === id)!.citizenName}`);
+      expect(w.sent(id)).toContain(
+        `Citizen: ${OFFLINE_2V2_ASSIGNMENTS.find((a) => a.citizenId === id)!.citizenName}`,
+      );
       expect(w.citizens.get(id)!.pendingLlm?.goal).toBe(goals[id]);
       expect(w.fixture.registry.accounting().citizens[id]!.requests).toBe(1);
     }
-    const providers = w.store.listAllEventsForObserver().filter((e) => e.type === "LLMDecisionMade");
+    const providers = w.store
+      .listAllEventsForObserver()
+      .filter((e) => e.type === "LLMDecisionMade");
     expect(new Set(providers.map((e) => e.citizenId))).toEqual(new Set(IDS));
-    expect(providers.find((e) => e.citizenId === "claude-a")!.payload.provider).toBe("anthropic-messages");
-    expect(providers.find((e) => e.citizenId === "gpt-b")!.payload.provider).toBe("openai-responses");
+    expect(providers.find((e) => e.citizenId === "claude-a")!.payload.provider).toBe(
+      "anthropic-messages",
+    );
+    expect(providers.find((e) => e.citizenId === "gpt-b")!.payload.provider).toBe(
+      "openai-responses",
+    );
   });
 
   it("citizens think at the same time: one slow citizen does not stop the others starting", async () => {
@@ -160,9 +231,23 @@ describe("AgentManager routes each citizen to its own session", () => {
     const w = world();
     for (const id of IDS) {
       const secret = `PRIVATE-OF-${id}`;
-      const event = createEvent("TaskCompleted", { summary: secret, visibility: { class: "actor_private" } }, id);
+      const event = createEvent(
+        "TaskCompleted",
+        { summary: secret, visibility: { class: "actor_private" } },
+        id,
+      );
       w.store.appendEvent(event);
-      w.store.addMemory({ id: `m-${id}`, citizenId: id, kind: "episodic", content: secret, importance: 1, createdAt: new Date().toISOString() }, { sourceEventId: event.id });
+      w.store.addMemory(
+        {
+          id: `m-${id}`,
+          citizenId: id,
+          kind: "episodic",
+          content: secret,
+          importance: 1,
+          createdAt: new Date().toISOString(),
+        },
+        { sourceEventId: event.id },
+      );
     }
     for (const id of IDS) await w.tick(id);
     for (const reader of IDS) {
@@ -177,7 +262,14 @@ describe("AgentManager routes each citizen to its own session", () => {
     const w = world();
     const event = createEvent(
       "ConversationOccurred",
-      { message: "NORTH-PLAN", speakerId: "gpt-a", visibility: { class: "settlement_public", audience: { scope: "community", communityId: "north" } } },
+      {
+        message: "NORTH-PLAN",
+        speakerId: "gpt-a",
+        visibility: {
+          class: "settlement_public",
+          audience: { scope: "community", communityId: "north" },
+        },
+      },
       "gpt-a",
     );
     w.store.appendEvent(event);
@@ -238,12 +330,25 @@ describe("AgentManager routes each citizen to its own session", () => {
     await w.tick("gpt-a");
     await w.manager.stop();
     for (const id of IDS) {
-      await expect(w.fixture.registry.providerFor(id).decide({ citizenName: OFFLINE_2V2_ASSIGNMENTS.find((a) => a.citizenId === id)!.citizenName, inventory: [], settlementNeeds: [], memories: [], nearbyCitizens: [] })).rejects.toMatchObject({ code: "CLOSED" });
+      await expect(
+        w.fixture.registry.providerFor(id).decide({
+          citizenName: OFFLINE_2V2_ASSIGNMENTS.find((a) => a.citizenId === id)!.citizenName,
+          inventory: [],
+          settlementNeeds: [],
+          memories: [],
+          nearbyCitizens: [],
+        }),
+      ).rejects.toMatchObject({ code: "CLOSED" });
     }
   });
 
   it("without a router the manager keeps its existing single-provider path", async () => {
-    const config = loadConfig({ DEMO_PROFILE: "none", LLM_PROVIDER: "none", LLM_ENABLED: "false", CLOUD_LLM_ENABLED: "false" });
+    const config = loadConfig({
+      DEMO_PROFILE: "none",
+      LLM_PROVIDER: "none",
+      LLM_ENABLED: "false",
+      CLOUD_LLM_ENABLED: "false",
+    });
     const store = new CivilizationStore(":memory:");
     const manager = new AgentManager(config, store);
     expect(manager["cognitionFor"]("anyone").name).toBe("heuristic");
@@ -255,7 +360,7 @@ describe("Routing lifecycle regressions", () => {
   it("discards an in-flight decision after a citizen leaves and rejoins", async () => {
     let release!: () => void;
     const after = new Promise<void>((resolve) => (release = resolve));
-    const w = world((id) => id === "gpt-a" ? { after } : {});
+    const w = world((id) => (id === "gpt-a" ? { after } : {}));
     await w.tickOnly("gpt-a");
     await vi.waitFor(() => expect(w.fixture.registry.accounting().experiment.inFlight).toBe(1));
     const audit = { actor: "orchestrator-config" as const, reason: "membership change" };
@@ -268,29 +373,51 @@ describe("Routing lifecycle regressions", () => {
   });
 
   it("announces to the current community only and drops queued speech after membership changes", async () => {
-    const text = JSON.stringify({ goal: "explore", priority: 0.5, reason: "explore", communication: { kind: "announce_to_community", message: "NORTH-ONLY" } });
+    const text = JSON.stringify({
+      goal: "explore",
+      priority: 0.5,
+      reason: "explore",
+      communication: { kind: "announce_to_community", message: "NORTH-ONLY" },
+    });
     const w = world(() => ({ text }));
     await w.tick("gpt-a");
     await w.tick("gpt-a");
-    const announced = w.store.listAllEventsForObserver().filter((event) => event.type === "ConversationOccurred" && event.payload.message === "NORTH-ONLY");
+    const announced = w.store
+      .listAllEventsForObserver()
+      .filter(
+        (event) => event.type === "ConversationOccurred" && event.payload.message === "NORTH-ONLY",
+      );
     expect(announced).toHaveLength(1);
     expect(JSON.stringify(announced[0]!.payload)).toContain("north");
     const audit = { actor: "orchestrator-config" as const, reason: "membership change" };
     w.store.removeCommunityMember("north", "gpt-a", audit);
     w.store.addCommunityMember("south", "gpt-a", audit);
     await w.tick("gpt-a");
-    const after = w.store.listAllEventsForObserver().filter((event) => event.type === "ConversationOccurred" && event.payload.message === "NORTH-ONLY");
+    const after = w.store
+      .listAllEventsForObserver()
+      .filter(
+        (event) => event.type === "ConversationOccurred" && event.payload.message === "NORTH-ONLY",
+      );
     expect(after).toHaveLength(1);
   });
 
   it("does not initialize an unused global paid provider when a citizen router is supplied", () => {
     const w = world();
-    const config = loadConfig({ DEMO_PROFILE: "none", LLM_PROVIDER: "openai", LLM_ENABLED: "true", CLOUD_LLM_ENABLED: "true", OPENAI_API_KEY: "" });
-    expect(() => new AgentManager(config, w.store, { cognitionRouter: w.fixture.registry })).not.toThrow();
+    const config = loadConfig({
+      DEMO_PROFILE: "none",
+      LLM_PROVIDER: "openai",
+      LLM_ENABLED: "true",
+      CLOUD_LLM_ENABLED: "true",
+      OPENAI_API_KEY: "",
+    });
+    expect(
+      () => new AgentManager(config, w.store, { cognitionRouter: w.fixture.registry }),
+    ).not.toThrow();
   });
 
   it("death discards a decision that was already queued before the body died", async () => {
-    const w = world(); await w.tick("gpt-a");
+    const w = world();
+    await w.tick("gpt-a");
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeDefined();
     w.manager["handleBodyDied"](createEvent("CitizenBodyDied", {}, "gpt-a"));
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeUndefined();
@@ -298,58 +425,99 @@ describe("Routing lifecycle regressions", () => {
   });
 
   it("suspends disconnected sessions and resumes the same identity on spawn", async () => {
-    const w = world(); const session = w.fixture.registry.providerFor("gpt-a");
+    const w = world();
+    const session = w.fixture.registry.providerFor("gpt-a");
     const identity = session.sessionId;
     await w.tick("gpt-a");
     w.manager.events.emit(createEvent("CitizenDisconnected", {}, "gpt-a"));
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeUndefined();
-    const prompt = { citizenName: "GPT-A", inventory: [], settlementNeeds: [], memories: [], nearbyCitizens: [] };
+    const prompt = {
+      citizenName: "GPT-A",
+      inventory: [],
+      settlementNeeds: [],
+      memories: [],
+      nearbyCitizens: [],
+    };
     await expect(session.decide(prompt)).rejects.toMatchObject({ code: "SUSPENDED" });
-    await w.tick("claude-b"); expect(w.citizens.get("claude-b")!.pendingLlm).toBeDefined();
+    await w.tick("claude-b");
+    expect(w.citizens.get("claude-b")!.pendingLlm).toBeDefined();
     w.manager.events.emit(createEvent("CitizenSpawned", {}, "gpt-a"));
     expect(w.fixture.registry.providerFor("gpt-a").sessionId).toBe(identity);
-    w.citizens.get("gpt-a")!.lastLlmAt = 0; await w.tick("gpt-a");
+    w.citizens.get("gpt-a")!.lastLlmAt = 0;
+    await w.tick("gpt-a");
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeDefined();
   });
 
   it("does not strand inference slots when preparing context throws", async () => {
-    const w = world(); vi.spyOn(w.store, "getMemories").mockImplementationOnce(() => { throw new Error("synthetic context failure"); });
+    const w = world();
+    vi.spyOn(w.store, "getMemories").mockImplementationOnce(() => {
+      throw new Error("synthetic context failure");
+    });
     await expect(w.tickOnly("gpt-a")).rejects.toThrow("synthetic context failure");
     expect(w.citizens.get("gpt-a")!.llmBusy).not.toBe(true);
-    w.citizens.get("gpt-a")!.lastLlmAt = 0; await w.tick("gpt-a");
+    w.citizens.get("gpt-a")!.lastLlmAt = 0;
+    await w.tick("gpt-a");
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeDefined();
   });
 
   it("recovers that citizen's inference slot after a synchronous provider throw", async () => {
-    const w = world(); const session = w.fixture.registry.providerFor("gpt-a");
-    vi.spyOn(session, "decide").mockImplementationOnce(() => { throw new Error("synchronous provider failure"); });
+    const w = world();
+    const session = w.fixture.registry.providerFor("gpt-a");
+    vi.spyOn(session, "decide").mockImplementationOnce(() => {
+      throw new Error("synchronous provider failure");
+    });
     await expect(w.tick("gpt-a")).resolves.toBeUndefined();
     expect(w.citizens.get("gpt-a")!.llmBusy).toBe(false);
-    w.citizens.get("gpt-a")!.lastLlmAt = 0; await w.tick("gpt-a");
+    w.citizens.get("gpt-a")!.lastLlmAt = 0;
+    await w.tick("gpt-a");
     expect(w.citizens.get("gpt-a")!.pendingLlm).toBeDefined();
-    await w.tick("claude-b"); expect(w.citizens.get("claude-b")!.pendingLlm).toBeDefined();
+    await w.tick("claude-b");
+    expect(w.citizens.get("claude-b")!.pendingLlm).toBeDefined();
   });
 });
 
 describe("1v1 and restart routing acceptance (body/planner mocked)", () => {
   it("runs exactly one GPT and one Claude session in separate communities", async () => {
-    const assignments = OFFLINE_2V2_ASSIGNMENTS.filter((a) => a.citizenId === "gpt-a" || a.citizenId === "claude-b");
-    const w = world((id) => ({ goal: id === "gpt-a" ? "gather_wood" : "explore" }), [], { assignments });
+    const assignments = OFFLINE_2V2_ASSIGNMENTS.filter(
+      (a) => a.citizenId === "gpt-a" || a.citizenId === "claude-b",
+    );
+    const w = world((id) => ({ goal: id === "gpt-a" ? "gather_wood" : "explore" }), [], {
+      assignments,
+    });
     expect(w.manager.list()).toHaveLength(2);
     await Promise.all(assignments.map((a) => w.tickOnly(a.citizenId)));
     await vi.waitFor(() => expect(w.manager.pendingOps()).toBe(0));
     expect(w.citizens.get("gpt-a")!.pendingLlm?.goal).toBe("gather_wood");
     expect(w.citizens.get("claude-b")!.pendingLlm?.goal).toBe("explore");
-    expect(w.store.getCommunityDirectory().communityOf("gpt-a")).not.toBe(w.store.getCommunityDirectory().communityOf("claude-b"));
+    expect(w.store.getCommunityDirectory().communityOf("gpt-a")).not.toBe(
+      w.store.getCommunityDirectory().communityOf("claude-b"),
+    );
     expect(w.fixture.registry.accounting().experiment.requestsUsed).toBe(2);
   });
 
   it("restores private history, model session identity and attributed usage after SQLite restart", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "t3-routed-manager-")); tempDirs.push(dir);
-    const databasePath = join(dir, "fixture.sqlite"); const sessionStore = createInMemoryCitizenSessionStore();
+    const dir = mkdtempSync(join(tmpdir(), "t3-routed-manager-"));
+    tempDirs.push(dir);
+    const databasePath = join(dir, "fixture.sqlite");
+    const sessionStore = createInMemoryCitizenSessionStore();
     const w = world(undefined, [], { databasePath, sessionStore });
-    const e = createEvent("TaskCompleted", { summary: "PRIVATE-ROUTE-A", visibility: { class: "actor_private" } }, "gpt-a");
-    w.store.appendEvent(e); w.store.addMemory({ id: "private-route-a", citizenId: "gpt-a", kind: "episodic", content: "PRIVATE-ROUTE-A", importance: 1, createdAt: new Date().toISOString() }, { sourceEventId: e.id });
+    const e = createEvent(
+      "TaskCompleted",
+      { summary: "PRIVATE-ROUTE-A", visibility: { class: "actor_private" } },
+      "gpt-a",
+    );
+    w.store.appendEvent(e);
+    w.store.addMemory(
+      {
+        id: "private-route-a",
+        citizenId: "gpt-a",
+        kind: "episodic",
+        content: "PRIVATE-ROUTE-A",
+        importance: 1,
+        createdAt: new Date().toISOString(),
+      },
+      { sourceEventId: e.id },
+    );
     await w.tick("gpt-a");
     const identity = w.fixture.registry.providerFor("gpt-a").sessionId;
     const spent = w.fixture.registry.accounting().citizens["gpt-a"]!.estimatedSpendUsd;
@@ -358,20 +526,42 @@ describe("1v1 and restart routing acceptance (body/planner mocked)", () => {
     expect(resumed.fixture.registry.providerFor("gpt-a").sessionId).toBe(identity);
     expect(resumed.fixture.registry.accounting().citizens["gpt-a"]!.estimatedSpendUsd).toBe(spent);
     resumed.citizens.get("gpt-a")!.lastLlmAt = 0;
-    await resumed.tick("gpt-a"); await resumed.tick("claude-a");
+    await resumed.tick("gpt-a");
+    await resumed.tick("claude-a");
     expect(resumed.sent("gpt-a")).toContain("PRIVATE-ROUTE-A");
     expect(resumed.sent("claude-a")).not.toContain("PRIVATE-ROUTE-A");
     expect(resumed.fixture.registry.accounting().citizens["gpt-a"]!.requests).toBe(2);
   });
 
   it("affiliation changes preserve the underlying family/session and legitimate personal experience", async () => {
-    const w = world(); await w.tick("gpt-a");
+    const w = world();
+    await w.tick("gpt-a");
     const session = w.fixture.registry.providerFor("gpt-a");
-    const e = createEvent("TaskCompleted", { summary: "own experience survives", visibility: { class: "actor_private" } }, "gpt-a");
-    w.store.appendEvent(e); w.store.addMemory({ id: "own-experience", citizenId: "gpt-a", kind: "episodic", content: "own experience survives", importance: 1, createdAt: new Date().toISOString() }, { sourceEventId: e.id });
-    const audit = { actor: "orchestrator-config" as const, reason: "offline voluntary affiliation transition" };
-    w.store.removeCommunityMember("north", "gpt-a", audit); w.store.addCommunityMember("south", "gpt-a", audit);
-    w.citizens.get("gpt-a")!.lastLlmAt = 0; await w.tick("gpt-a");
+    const e = createEvent(
+      "TaskCompleted",
+      { summary: "own experience survives", visibility: { class: "actor_private" } },
+      "gpt-a",
+    );
+    w.store.appendEvent(e);
+    w.store.addMemory(
+      {
+        id: "own-experience",
+        citizenId: "gpt-a",
+        kind: "episodic",
+        content: "own experience survives",
+        importance: 1,
+        createdAt: new Date().toISOString(),
+      },
+      { sourceEventId: e.id },
+    );
+    const audit = {
+      actor: "orchestrator-config" as const,
+      reason: "offline voluntary affiliation transition",
+    };
+    w.store.removeCommunityMember("north", "gpt-a", audit);
+    w.store.addCommunityMember("south", "gpt-a", audit);
+    w.citizens.get("gpt-a")!.lastLlmAt = 0;
+    await w.tick("gpt-a");
     expect(w.fixture.registry.providerFor("gpt-a")).toBe(session);
     expect(session.family).toBe("gpt");
     expect(w.store.getMemories("gpt-a").map((m) => m.content)).toContain("own experience survives");

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "mineflayer";
 import { fail, ok } from "@civ/shared";
-import { createNavigationBackend, setNavigationBackend, type NavigationBackend } from "@civ/minecraft-adapter";
+import {
+  createNavigationBackend,
+  setNavigationBackend,
+  type NavigationBackend,
+} from "@civ/minecraft-adapter";
 import {
   CROP_BLOCKS,
   cropKindFromBlock,
@@ -74,7 +78,10 @@ describe("farm geometry and crop maturity", () => {
     const cells: Record<string, { name: string; getProperties?: () => { age?: number } }> = {};
     for (const soil of plotCells({ x: 20, y: 68, z: 240 }, 3)) {
       cells[`${soil.x},${soil.y},${soil.z}`] = { name: "farmland" };
-      cells[`${soil.x},${soil.y + 1},${soil.z}`] = { name: "wheat", getProperties: () => ({ age: 7 }) };
+      cells[`${soil.x},${soil.y + 1},${soil.z}`] = {
+        name: "wheat",
+        getProperties: () => ({ age: 7 }),
+      };
     }
     cells["23,68,241"] = { name: "dirt" };
     const bot = {
@@ -82,13 +89,21 @@ describe("farm geometry and crop maturity", () => {
         return cells[`${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`];
       },
     };
-    const dry = inspectFarm(bot as never, { x: 20, y: 68, z: 240 }, 3, "wheat", { x: 23, y: 68, z: 241 });
+    const dry = inspectFarm(bot as never, { x: 20, y: 68, z: 240 }, 3, "wheat", {
+      x: 23,
+      y: 68,
+      z: 241,
+    });
     expect(dry.hydrated).toBe(false);
     expect(dry.mature).toBe(9);
     expect(evaluateFarmPreconditions(dry, { hoe: true, seeds: 9 }).ok).toBe(false);
 
     cells["23,68,241"] = { name: "water" };
-    const wet = inspectFarm(bot as never, { x: 20, y: 68, z: 240 }, 3, "wheat", { x: 23, y: 68, z: 241 });
+    const wet = inspectFarm(bot as never, { x: 20, y: 68, z: 240 }, 3, "wheat", {
+      x: 23,
+      y: 68,
+      z: 241,
+    });
     expect(wet.hydrated).toBe(true);
     expect(wet.water).toEqual({ x: 23, y: 68, z: 241 });
     expect(evaluateFarmPreconditions(wet, { hoe: true, seeds: 9 }).ok).toBe(true);
@@ -115,7 +130,14 @@ describe("farm geometry and crop maturity", () => {
       "wheat",
     );
     const gate = evaluateFarmPreconditions(
-      { ...inspection, hydrated: true, water: { x: 23, y: 68, z: 241 }, untilled: 9, empty: 9, blocked: 0 },
+      {
+        ...inspection,
+        hydrated: true,
+        water: { x: 23, y: 68, z: 241 },
+        untilled: 9,
+        empty: 9,
+        blocked: 0,
+      },
       { hoe: true, seeds: 0 },
     );
     expect(gate.ok).toBe(false);
@@ -147,15 +169,16 @@ function farmWorld(kind: "untilled" | "immature"): {
   for (const soil of plotCells(origin, 3)) {
     cells[`${soil.x},${soil.y},${soil.z}`] = { name: kind === "untilled" ? "dirt" : "farmland" };
     cells[`${soil.x},${soil.y + 1},${soil.z}`] =
-      kind === "untilled"
-        ? { name: "air" }
-        : { name: "wheat", getProperties: () => ({ age: 3 }) };
+      kind === "untilled" ? { name: "air" } : { name: "wheat", getProperties: () => ({ age: 3 }) };
   }
   cells["23,68,241"] = { name: "water" };
   const hoe = { name: "wooden_hoe", count: 1 };
   const seeds = { name: "wheat_seeds", count: 9 };
   const items = [hoe, seeds];
-  const slots: Array<{ name: string; count: number; slot: number } | null> = Array.from({ length: 46 }, () => null);
+  const slots: Array<{ name: string; count: number; slot: number } | null> = Array.from(
+    { length: 46 },
+    () => null,
+  );
   slots[9] = { ...hoe, slot: 9 };
   slots[10] = { ...seeds, slot: 10 };
   const bot = {
@@ -168,7 +191,9 @@ function farmWorld(kind: "untilled" | "immature"): {
       bot.heldItem = { name: item.name, count: item.count ?? 1 };
     },
     blockAt(pos: { x: number; y: number; z: number }) {
-      return cells[`${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`] ?? { name: "air" };
+      return (
+        cells[`${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`] ?? { name: "air" }
+      );
     },
     async activateBlock() {
       return undefined;
@@ -193,8 +218,13 @@ describe("workFarmPlot verified progress", () => {
     ctx.authorizeFarmCell = () => authorized;
     const activate = vi.fn();
     ctx.bot.activateBlock = activate;
-    ctx.bot.lookAt = async () => { authorized = false; };
-    setNavigationBackend({ ...failingNav(), navigateToInteractWithBlock: async (_bot, target) => ok({ position: target, distance: 1 }, 0) });
+    ctx.bot.lookAt = async () => {
+      authorized = false;
+    };
+    setNavigationBackend({
+      ...failingNav(),
+      navigateToInteractWithBlock: async (_bot, target) => ok({ position: target, distance: 1 }, 0),
+    });
     const result = await tillSoil(ctx, { x: 20, y: 68, z: 240 });
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe("ACCESS_DENIED");

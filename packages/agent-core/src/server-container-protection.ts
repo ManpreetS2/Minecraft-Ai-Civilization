@@ -22,12 +22,14 @@ export interface ProtectedHandoffLease {
 }
 
 export type ProtectedHandoffResult =
-  | { ok: true; lease: ProtectedHandoffLease }
-  | { ok: false; reason: string };
+  { ok: true; lease: ProtectedHandoffLease } | { ok: false; reason: string };
 
 /** Provider-neutral contract only; implementations must authenticate principals server-side. */
 export interface ServerContainerProtection {
-  acquireHandoff(request: ProtectedHandoffRequest, signal?: AbortSignal): Promise<ProtectedHandoffResult>;
+  acquireHandoff(
+    request: ProtectedHandoffRequest,
+    signal?: AbortSignal,
+  ): Promise<ProtectedHandoffResult>;
 }
 
 /** The default cannot authorize a handoff; no server enforcement is configured. */

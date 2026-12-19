@@ -24,7 +24,13 @@ describe("available WORLD-LAB homes", () => {
   it("picks the nearest unclaimed house, not H1 by default", () => {
     expect(nearestClaimableHome(h9.origin, WORLD_LAB_CLAIMABLE_HOMES)?.id).toBe("home_h9");
     expect(nearestClaimableHome(h1.origin, WORLD_LAB_CLAIMABLE_HOMES)?.id).toBe("home_h1");
-    expect(nearestClaimableHome({ x: -1043, y: 63, z: 980 }, WORLD_LAB_CLAIMABLE_HOMES, HOME_CLAIM_REACH_BLOCKS)).toBeUndefined();
+    expect(
+      nearestClaimableHome(
+        { x: -1043, y: 63, z: 980 },
+        WORLD_LAB_CLAIMABLE_HOMES,
+        HOME_CLAIM_REACH_BLOCKS,
+      ),
+    ).toBeUndefined();
   });
 
   it("persists a citizen-chosen home for that citizen in the given sqlite", () => {

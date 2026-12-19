@@ -35,7 +35,10 @@ describe("quota counts and provenance", () => {
 
   it("keeps Kai and Atlas inventories on separate ledgers", () => {
     const kai = creditCatch(createCitizenFishLedger("Kai", "Kai", []), { salmon: 2 });
-    const atlas = creditCatch(createCitizenFishLedger("Atlas", "Atlas", [{ name: "cod", count: 3 }]), { cod: 1 });
+    const atlas = creditCatch(
+      createCitizenFishLedger("Atlas", "Atlas", [{ name: "cod", count: 3 }]),
+      { cod: 1 },
+    );
     expect(kai.caught.salmon).toBe(2);
     expect(kai.caught.cod).toBe(0);
     expect(atlas.initialQuota.cod).toBe(3);
@@ -104,7 +107,11 @@ describe("stop conditions never fake 5/5", () => {
     });
     expect(stop.continue).toBe(false);
     if (!stop.continue && !stop.complete) expect(stop.code).toBe("TIMEOUT");
-    expect(fishQuotaVerdict(ledger)).toMatchObject({ fishing: "PARTIAL", progress: "3/5", storage: "FAIL" });
+    expect(fishQuotaVerdict(ledger)).toMatchObject({
+      fishing: "PARTIAL",
+      progress: "3/5",
+      storage: "FAIL",
+    });
   });
 
   it("reports CURFEW_STOP at 1/2 instead of completing the quota", () => {
@@ -121,7 +128,11 @@ describe("stop conditions never fake 5/5", () => {
     });
     expect(stop.continue).toBe(false);
     if (!stop.continue && !stop.complete) expect(stop.code).toBe("CURFEW_STOP");
-    expect(fishQuotaVerdict(ledger, 2)).toMatchObject({ fishing: "PARTIAL", progress: "1/2", storage: "FAIL" });
+    expect(fishQuotaVerdict(ledger, 2)).toMatchObject({
+      fishing: "PARTIAL",
+      progress: "1/2",
+      storage: "FAIL",
+    });
   });
 
   it("cancels, denies storage, and stops on a broken rod", () => {
@@ -148,7 +159,9 @@ describe("stop conditions never fake 5/5", () => {
     });
     expect(!denied.continue && !denied.complete && denied.code).toBe("ACCESS_DENIED");
 
-    expect(rodUsable([{ name: "fishing_rod", count: 1, durabilityUsed: 64, maxDurability: 64 }])).toEqual({
+    expect(
+      rodUsable([{ name: "fishing_rod", count: 1, durabilityUsed: 64, maxDurability: 64 }]),
+    ).toEqual({
       present: true,
       broken: true,
     });
@@ -299,10 +312,15 @@ describe("runFishQuotaLoop", () => {
     expect(kaiDone.result.caught.cod).toBe(0);
     expect(atlasDone.result.caught.cod).toBe(5);
     expect(atlasDone.result.caught.salmon).toBe(0);
-    expect(evaluateTwoBotConcurrency({ startedAt: started, endedAt: ended }, { startedAt: started, endedAt: ended })).toBe(
-      "PASS",
+    expect(
+      evaluateTwoBotConcurrency(
+        { startedAt: started, endedAt: ended },
+        { startedAt: started, endedAt: ended },
+      ),
+    ).toBe("PASS");
+    expect(sessionsOverlap({ startedAt: 0, endedAt: 10 }, { startedAt: 10, endedAt: 20 })).toBe(
+      false,
     );
-    expect(sessionsOverlap({ startedAt: 0, endedAt: 10 }, { startedAt: 10, endedAt: 20 })).toBe(false);
   });
 
   it("does not burn the 12-cast budget on INTERACTION_FAILED recasts", async () => {
@@ -314,7 +332,11 @@ describe("runFishQuotaLoop", () => {
       attempt: async () => {
         if (fails < 8) {
           fails += 1;
-          return { ok: false, code: "INTERACTION_FAILED", error: "Fishing rod did not cast a bobber" };
+          return {
+            ok: false,
+            code: "INTERACTION_FAILED",
+            error: "Fishing rod did not cast a bobber",
+          };
         }
         return { ok: true, caught: { cod: 1 } };
       },

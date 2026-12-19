@@ -162,11 +162,13 @@ describe("homeless/out-of-range -> travel -> in-range claim", () => {
     expect(housingOpportunity(pond, [h9]).kind).toBe("travel");
     expect(housingOpportunity(pond, [h5]).kind).toBe("travel");
     if (housingOpportunity(pond, [h5]).kind !== "travel") throw new Error("h5 still a walk");
-    expect(evaluateClaimHomeAction({
-      store: tempStore(),
-      citizenId: "citizen_atlas",
-      homeId: h5.id,
-      position: pond,
-    }).success).toBe(false);
+    expect(
+      evaluateClaimHomeAction({
+        store: tempStore(),
+        citizenId: "citizen_atlas",
+        homeId: h5.id,
+        position: pond,
+      }).success,
+    ).toBe(false);
   });
 });

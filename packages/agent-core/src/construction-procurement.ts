@@ -56,7 +56,10 @@ export function planConstructionProcurement(args: {
   const next = Object.entries(shortfall).sort((a, b) => b[1] - a[1])[0]!;
   const needsCraft = craftHints.some((h) => h.item === next[0]);
   // Incremental: ask for a stack-sized bite, not the entire remaining building.
-  const bite = Math.min(next[1], next[0].endsWith("_planks") ? 16 : next[0].endsWith("_log") ? 8 : 1);
+  const bite = Math.min(
+    next[1],
+    next[0].endsWith("_planks") ? 16 : next[0].endsWith("_log") ? 8 : 1,
+  );
   return {
     remaining: args.remainingBill,
     shortfall,

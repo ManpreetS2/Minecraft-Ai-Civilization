@@ -11,7 +11,14 @@ import {
   relationshipPercent,
   sentenceFromType,
 } from "./friendly-names.js";
-export { citizenDisplayName, failedTask, formatLocalTime, friendlyGoal, friendlyTask, relationshipPercent } from "./friendly-names.js";
+export {
+  citizenDisplayName,
+  failedTask,
+  formatLocalTime,
+  friendlyGoal,
+  friendlyTask,
+  relationshipPercent,
+} from "./friendly-names.js";
 
 export type PresentedEventKind = "success" | "warning" | "failure" | "social" | "info" | "human";
 export type EventImportance = "MAJOR" | "NORMAL" | "DEBUG";
@@ -49,14 +56,21 @@ function decisionKindLabel(payload: Record<string, unknown>): string | undefined
   return undefined;
 }
 
-function withDecisionKind(extra: string | undefined, payload: Record<string, unknown>): string | undefined {
+function withDecisionKind(
+  extra: string | undefined,
+  payload: Record<string, unknown>,
+): string | undefined {
   const label = decisionKindLabel(payload);
-  const skill = typeof payload.skillStatus === "string" ? `Skill ${payload.skillStatus}` : undefined;
+  const skill =
+    typeof payload.skillStatus === "string" ? `Skill ${payload.skillStatus}` : undefined;
   const parts = [label, extra, skill].filter(Boolean);
   return parts.length ? parts.join(". ") : undefined;
 }
 
-export function presentEvent(event: PresentableEvent, names: Record<string, string> = {}): PresentedEvent {
+export function presentEvent(
+  event: PresentableEvent,
+  names: Record<string, string> = {},
+): PresentedEvent {
   const name = citizenDisplayName(event.citizenId, names);
   const payload = event.payload ?? {};
   const timeLabel = formatLocalTime(event.timestamp);
@@ -120,7 +134,9 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
       }
       return {
         ...base,
-        headline: translated?.headline ? `${name} ${translated.headline}.` : `${name} couldn't ${failedTask(payload.task)}.`,
+        headline: translated?.headline
+          ? `${name} ${translated.headline}.`
+          : `${name} couldn't ${failedTask(payload.task)}.`,
         subtext: withDecisionKind(translated?.subtext, payload) ?? translated?.subtext,
         kind: "failure",
       };
@@ -132,16 +148,24 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
       const timeout = /timeout|keepalive|timed out/i.test(String(payload.reason ?? error ?? ""));
       return {
         ...base,
-        headline: timeout ? `${name} lost connection to the Minecraft server.` : `${name} disconnected.`,
+        headline: timeout
+          ? `${name} lost connection to the Minecraft server.`
+          : `${name} disconnected.`,
         subtext: timeout ? "Trying to reconnect..." : reason,
         kind: "warning",
       };
     }
     case "CitizenKicked":
-      return { ...base, headline: `${name} was kicked from the world.`, subtext: reason, kind: "warning" };
+      return {
+        ...base,
+        headline: `${name} was kicked from the world.`,
+        subtext: reason,
+        kind: "warning",
+      };
     case "CitizenDied":
     case "CitizenBodyDied": {
-      const permanent = payload.permanent === true || payload.permadeath === true || payload.terminal === true;
+      const permanent =
+        payload.permanent === true || payload.permadeath === true || payload.terminal === true;
       return {
         ...base,
         headline: permanent ? `${name} died permanently.` : `${name} died.`,
@@ -152,7 +176,11 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "CitizenInjured":
       return { ...base, headline: `${name} was hurt.`, kind: "warning" };
     case "CitizenRespawned":
-      return { ...base, headline: `${name} respawned and returned to the simulation.`, kind: "warning" };
+      return {
+        ...base,
+        headline: `${name} respawned and returned to the simulation.`,
+        kind: "warning",
+      };
     case "ConstructionStarted":
       return { ...base, headline: "Construction of the starter shelter began.", kind: "info" };
     case "ConstructionProgress": {
@@ -167,7 +195,11 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "ConstructionCompleted":
       return { ...base, headline: "The first shelter was completed.", kind: "success" };
     case "SettlementProjectCreated":
-      return { ...base, headline: "The settlement started planning its first shelter.", kind: "info" };
+      return {
+        ...base,
+        headline: "The settlement started planning its first shelter.",
+        kind: "info",
+      };
     case "ConversationOccurred":
       return {
         ...base,
@@ -178,7 +210,9 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "RelationshipChanged":
       return {
         ...base,
-        headline: other ? `${name}'s relationship with ${other} changed.` : `${name}'s relationship changed.`,
+        headline: other
+          ? `${name}'s relationship with ${other} changed.`
+          : `${name}'s relationship changed.`,
         subtext: relationshipSubtext(payload),
         kind: "social",
       };
@@ -195,25 +229,37 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
         kind: "info",
       };
     case "LLMSkipped":
-      return { ...base, headline: `${name} could not get a high-level decision.`, subtext: error, kind: "warning" };
+      return {
+        ...base,
+        headline: `${name} could not get a high-level decision.`,
+        subtext: error,
+        kind: "warning",
+      };
     case "ErrorOccurred": {
       const lost = translateError(error ?? reason ?? "", payload.task);
       return {
         ...base,
-        headline: lost.headline ? `${name} ${lost.headline}.` : `Something went wrong while controlling ${name}.`,
+        headline: lost.headline
+          ? `${name} ${lost.headline}.`
+          : `Something went wrong while controlling ${name}.`,
         subtext: lost.subtext,
         kind: "failure",
       };
     }
     case "ItemCrafted":
     case "CraftingCompleted":
-      return { ...base, headline: `${name} crafted ${friendlyItem(payload.item ?? payload.name)}.`, kind: "success" };
+      return {
+        ...base,
+        headline: `${name} crafted ${friendlyItem(payload.item ?? payload.name)}.`,
+        kind: "success",
+      };
     case "CraftingFailed": {
       const missing = payload.missing ?? payload.need;
       return {
         ...base,
         headline: `${name} couldn't craft ${friendlyItem(payload.item ?? payload.name)}.`,
-        subtext: typeof missing === "string" ? `Missing ${friendlyItem(missing)}.` : translated?.subtext,
+        subtext:
+          typeof missing === "string" ? `Missing ${friendlyItem(missing)}.` : translated?.subtext,
         kind: "failure",
       };
     }
@@ -231,7 +277,10 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
       return {
         ...base,
         headline: "A functional block was blocked because it had no valid purpose.",
-        subtext: typeof payload.reason === "string" ? payload.reason : "This is a mechanics bug, not something a citizen learned.",
+        subtext:
+          typeof payload.reason === "string"
+            ? payload.reason
+            : "This is a mechanics bug, not something a citizen learned.",
         kind: "warning",
         citizenName: undefined,
       };
@@ -289,7 +338,10 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "ResourceTransferred": {
       const count = Number(payload.count ?? 1);
       const item = friendlyItem(payload.item ?? payload.name, count);
-      const receiver = citizenDisplayName(String(payload.to ?? payload.receiver ?? payload.other ?? ""), names);
+      const receiver = citizenDisplayName(
+        String(payload.to ?? payload.receiver ?? payload.other ?? ""),
+        names,
+      );
       return {
         ...base,
         headline: `${count} ${item} moved from ${name} to ${receiver}.`,
@@ -302,7 +354,10 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "ItemTransferCompleted": {
       const count = Number(payload.count ?? 1);
       const item = friendlyItem(payload.item ?? payload.name, count);
-      const receiver = citizenDisplayName(String(payload.receiver ?? payload.other ?? payload.otherId ?? ""), names);
+      const receiver = citizenDisplayName(
+        String(payload.receiver ?? payload.other ?? payload.otherId ?? ""),
+        names,
+      );
       return {
         ...base,
         headline: `${name} gave ${receiver} ${count === 1 ? item : `${count} ${item}`}.`,
@@ -312,9 +367,19 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "SimulationStarted":
       return { ...base, headline: "The simulation started.", kind: "info", citizenName: undefined };
     case "SimulationStopped":
-      return { ...base, headline: "The simulation stopped.", kind: "warning", citizenName: undefined };
+      return {
+        ...base,
+        headline: "The simulation stopped.",
+        kind: "warning",
+        citizenName: undefined,
+      };
     case "PaperServerReady":
-      return { ...base, headline: "The Minecraft server is ready.", kind: "success", citizenName: undefined };
+      return {
+        ...base,
+        headline: "The Minecraft server is ready.",
+        kind: "success",
+        citizenName: undefined,
+      };
     case "SettlementNeedDetected":
       return {
         ...base,
@@ -361,7 +426,12 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
         kind: "failure",
       };
     case "HumanDirectiveRejected":
-      return { ...base, headline: "That instruction was rejected.", subtext: reason, kind: "warning" };
+      return {
+        ...base,
+        headline: "That instruction was rejected.",
+        subtext: reason,
+        kind: "warning",
+      };
     case "WorkstationCreated":
       return {
         ...base,
@@ -419,7 +489,9 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
     case "ConstructionBlockFailed":
       return {
         ...base,
-        headline: `${String(event.type).replace(/([A-Z])/g, " $1").trim()}.`,
+        headline: `${String(event.type)
+          .replace(/([A-Z])/g, " $1")
+          .trim()}.`,
         kind: event.type === "ConstructionBlockFailed" ? "warning" : "info",
       };
     default: {
@@ -433,12 +505,16 @@ export function presentEvent(event: PresentableEvent, names: Record<string, stri
   }
 }
 
-export function formatSimEvent(event: SimEvent, names: Record<string, string> = {}): PresentedEvent {
+export function formatSimEvent(
+  event: SimEvent,
+  names: Record<string, string> = {},
+): PresentedEvent {
   const presented = presentEvent(event, names);
   const error = event.payload?.error;
   if (event.type === "TaskFailed" && typeof error === "string") {
     const match = error.match(/timed out heading to (-?\d+) (-?\d+) (-?\d+)/i);
-    if (match) presented.subtext = `Movement timed out near X ${match[1]}, Y ${match[2]}, Z ${match[3]}.`;
+    if (match)
+      presented.subtext = `Movement timed out near X ${match[1]}, Y ${match[2]}, Z ${match[3]}.`;
   }
   return presented;
 }
@@ -451,7 +527,10 @@ export const NOISY_EVENT_TYPES = new Set([
   "ResourceReleased",
 ]);
 
-export function eventImportance(type: string, payload: Record<string, unknown> = {}): EventImportance {
+export function eventImportance(
+  type: string,
+  payload: Record<string, unknown> = {},
+): EventImportance {
   if (
     NOISY_EVENT_TYPES.has(type) ||
     /Claim|Reserv|BlockPlaced|Scheduler|RouteRecalc|ActionStarted|ActionCompleted/i.test(type)
@@ -482,7 +561,10 @@ export function eventIcon(type: string, importance: EventImportance): string {
   return "•";
 }
 
-export function filterPresentedEvents(events: PresentedEvent[], showDebug = false): PresentedEvent[] {
+export function filterPresentedEvents(
+  events: PresentedEvent[],
+  showDebug = false,
+): PresentedEvent[] {
   return events.filter((event) => showDebug || event.importance !== "DEBUG");
 }
 
@@ -494,9 +576,15 @@ export function aggregatePresentedEvents(events: PresentedEvent[]): PresentedEve
       const added = event.count ?? 1;
       const count = (prev.count ?? 1) + added;
       prev.count = count;
-      prev.technical.ids = [...(prev.technical.ids ?? [prev.technical.timestamp]), event.technical.timestamp];
+      prev.technical.ids = [
+        ...(prev.technical.ids ?? [prev.technical.timestamp]),
+        event.technical.timestamp,
+      ];
       if (isCollectType(prev.technical.type)) {
-        const item = prev.technical.payload.name ?? prev.technical.payload.item ?? event.technical.payload.name;
+        const item =
+          prev.technical.payload.name ??
+          prev.technical.payload.item ??
+          event.technical.payload.name;
         prev.headline = `${prev.citizenName ?? "A citizen"} collected ${count} ${friendlyItem(item, count)}.`;
       } else if (isBuildType(prev.technical.type)) {
         prev.headline = `${prev.citizenName ?? "A citizen"} added ${count} blocks to the starter shelter.`;
@@ -504,7 +592,10 @@ export function aggregatePresentedEvents(events: PresentedEvent[]): PresentedEve
       }
       continue;
     }
-    out.push({ ...event, technical: { ...event.technical, payload: { ...event.technical.payload } } });
+    out.push({
+      ...event,
+      technical: { ...event.technical, payload: { ...event.technical.payload } },
+    });
   }
   return out;
 }
@@ -529,7 +620,10 @@ function itemKey(event: PresentedEvent): string {
   return String(event.technical.payload.name ?? event.technical.payload.item ?? "");
 }
 
-function otherName(payload: Record<string, unknown>, names: Record<string, string>): string | undefined {
+function otherName(
+  payload: Record<string, unknown>,
+  names: Record<string, string>,
+): string | undefined {
   const raw = payload.other ?? payload.otherId ?? payload.receiver;
   return typeof raw === "string" ? citizenDisplayName(raw, names) : undefined;
 }
@@ -544,17 +638,21 @@ function humanReason(reason: string): string {
 function formatPosition(position: unknown): string | undefined {
   if (!position || typeof position !== "object") return undefined;
   const pos = position as { x?: number; y?: number; z?: number };
-  if (typeof pos.x !== "number" || typeof pos.y !== "number" || typeof pos.z !== "number") return undefined;
+  if (typeof pos.x !== "number" || typeof pos.y !== "number" || typeof pos.z !== "number")
+    return undefined;
   return `At X ${pos.x.toFixed(0)}, Y ${pos.y.toFixed(0)}, Z ${pos.z.toFixed(0)}.`;
 }
 
 function relationshipSubtext(payload: Record<string, unknown>): string {
   const parts: string[] = [];
-  if (typeof payload.trigger === "string") parts.push(`Because: ${payload.trigger.replaceAll("_", " ")}`);
+  if (typeof payload.trigger === "string")
+    parts.push(`Because: ${payload.trigger.replaceAll("_", " ")}`);
   if (typeof payload.reason === "string") parts.push(payload.reason);
   for (const key of ["trust", "affection", "respect", "resentment", "familiarity"] as const) {
     if (typeof payload[key] === "number") {
-      parts.push(`${key.charAt(0).toUpperCase()}${key.slice(1)} ${relationshipPercent(payload[key])}%`);
+      parts.push(
+        `${key.charAt(0).toUpperCase()}${key.slice(1)} ${relationshipPercent(payload[key])}%`,
+      );
     }
   }
   return parts.join(" · ");

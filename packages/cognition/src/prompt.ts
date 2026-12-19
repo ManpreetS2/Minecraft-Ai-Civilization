@@ -14,7 +14,7 @@ export function buildDeliberationMessages(
   const trimmed = trimCognitionContext(ctx, contextSize);
   const system = [
     "You are a high-level advisor for one Minecraft citizen.",
-    "Reply with JSON only: {\"goal\":\"gather_wood\",\"priority\":0.7,\"reason\":\"short sentence\"} plus optional targetCitizenId, targetProjectId, targetResource, uncertainty.",
+    'Reply with JSON only: {"goal":"gather_wood","priority":0.7,"reason":"short sentence"} plus optional targetCitizenId, targetProjectId, targetResource, uncertainty.',
     "priority must be a number from 0 to 1, not a word such as high.",
     "Choose exactly one high-level goal. Do not choose block-level actions, paths, or specific trees.",
     "Do not invent world facts or claim actions that are not in the evidence.",
@@ -51,7 +51,10 @@ export function buildDeliberationMessages(
     ...(gameKnowledge?.facts?.length
       ? [
           "## Relevant Minecraft facts (engine knowledge, compact)",
-          gameKnowledge.facts.slice(0, 8).map((fact) => `- ${fact}`).join("\n"),
+          gameKnowledge.facts
+            .slice(0, 8)
+            .map((fact) => `- ${fact}`)
+            .join("\n"),
           "",
         ]
       : []),
@@ -73,7 +76,9 @@ export function buildDeliberationMessages(
       .join("; ") || "none",
     "",
     "## Habits",
-    trimmed.habits.map((h) => `${h.action} in ${h.contextKey} (${h.strength.toFixed(2)})`).join("; ") || "none",
+    trimmed.habits
+      .map((h) => `${h.action} in ${h.contextKey} (${h.strength.toFixed(2)})`)
+      .join("; ") || "none",
     "",
     "## Recent important events",
     trimmed.recentImportantEvents.map((e) => e.summary).join(" | ") || "none",
@@ -106,7 +111,10 @@ function formatActivities(ctx: CognitionContext): string {
   if (entries.length === 0) return "none";
   return entries
     .slice(0, 6)
-    .map((a) => `${a.activity} familiarity=${a.familiarity.toFixed(2)} confidence=${a.confidence.toFixed(2)}`)
+    .map(
+      (a) =>
+        `${a.activity} familiarity=${a.familiarity.toFixed(2)} confidence=${a.confidence.toFixed(2)}`,
+    )
     .join("; ");
 }
 

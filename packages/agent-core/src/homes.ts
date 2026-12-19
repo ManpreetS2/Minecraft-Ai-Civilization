@@ -25,7 +25,11 @@ export function floorCell(pos: Vec3): Vec3 {
 }
 
 export function sameCell(a: Vec3, b: Vec3): boolean {
-  return Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
+  return (
+    Math.floor(a.x) === Math.floor(b.x) &&
+    Math.floor(a.y) === Math.floor(b.y) &&
+    Math.floor(a.z) === Math.floor(b.z)
+  );
 }
 
 export function homeWaypoint(home: Pick<CitizenHome, "entrance" | "origin" | "bed">): Vec3 {
@@ -33,7 +37,10 @@ export function homeWaypoint(home: Pick<CitizenHome, "entrance" | "origin" | "be
 }
 
 function constraintConflict(error: unknown): boolean {
-  const code = typeof error === "object" && error && "code" in error ? String((error as { code: unknown }).code) : "";
+  const code =
+    typeof error === "object" && error && "code" in error
+      ? String((error as { code: unknown }).code)
+      : "";
   return code.includes("CONSTRAINT") || String(error).toUpperCase().includes("UNIQUE");
 }
 
@@ -41,7 +48,10 @@ function constraintConflict(error: unknown): boolean {
  * Persist a citizen-chosen home. Does not assign House 1 to Atlas or any roster order.
  * Joining a household requires an explicit homeId. Moving requires move=true.
  */
-export function claimHome(store: CivilizationStore, request: ClaimHomeRequest): ActionResult<{ home: HomeRecord; membership: HomeMembership }> {
+export function claimHome(
+  store: CivilizationStore,
+  request: ClaimHomeRequest,
+): ActionResult<{ home: HomeRecord; membership: HomeMembership }> {
   const citizen = store.getCitizen(request.citizenId);
   if (!citizen) {
     return fail("INVALID_ARGUMENT", `Unknown citizen ${request.citizenId}`, 0, false);
@@ -49,9 +59,16 @@ export function claimHome(store: CivilizationStore, request: ClaimHomeRequest): 
   if (!request.bed) {
     return fail("INVALID_ARGUMENT", "A designated bed is required to claim a home", 0, false);
   }
-  const access: StorageAccess = request.storageAccess ?? (request.personalChest ? "personal" : request.householdChest ? "household" : "communal");
+  const access: StorageAccess =
+    request.storageAccess ??
+    (request.personalChest ? "personal" : request.householdChest ? "household" : "communal");
   if (access === "personal" && !request.personalChest) {
-    return fail("INVALID_ARGUMENT", "Personal storage access requires designated personal-chest coordinates", 0, false);
+    return fail(
+      "INVALID_ARGUMENT",
+      "Personal storage access requires designated personal-chest coordinates",
+      0,
+      false,
+    );
   }
 
   const existing = store.getCitizenHome(request.citizenId);
@@ -60,7 +77,9 @@ export function claimHome(store: CivilizationStore, request: ClaimHomeRequest): 
     const sameBed = sameCell(existing.bed, request.bed);
     const sameChest =
       (!request.personalChest && !existing.personalChest) ||
-      (request.personalChest && existing.personalChest && sameCell(existing.personalChest, request.personalChest));
+      (request.personalChest &&
+        existing.personalChest &&
+        sameCell(existing.personalChest, request.personalChest));
     if (!(joiningSame && sameBed && sameChest && existing.status === "active")) {
       return fail(
         "CLAIM_CONFLICT",
@@ -82,11 +101,17 @@ export function claimHome(store: CivilizationStore, request: ClaimHomeRequest): 
 
   const bedOwner = store.bedClaimOwner(bed);
   if (bedOwner && bedOwner !== request.citizenId) {
-    return fail("CLAIM_CONFLICT", `Bed ${bed.x},${bed.y},${bed.z} is already claimed by ${bedOwner}`, 0, false, {
-      resource: "bed",
-      ownerId: bedOwner,
-      position: bed,
-    });
+    return fail(
+      "CLAIM_CONFLICT",
+      `Bed ${bed.x},${bed.y},${bed.z} is already claimed by ${bedOwner}`,
+      0,
+      false,
+      {
+        resource: "bed",
+        ownerId: bedOwner,
+        position: bed,
+      },
+    );
   }
   if (personalChest) {
     const chestOwner = store.personalChestOwner(personalChest);
@@ -125,7 +150,12 @@ export function claimHome(store: CivilizationStore, request: ClaimHomeRequest): 
     });
   } catch (error) {
     if (constraintConflict(error)) {
-      return fail("CLAIM_CONFLICT", "That bed or personal chest is already exclusively claimed", 0, false);
+      return fail(
+        "CLAIM_CONFLICT",
+        "That bed or personal chest is already exclusively claimed",
+        0,
+        false,
+      );
     }
     return fail("DATABASE_ERROR", error instanceof Error ? error.message : String(error), 0, true);
   }
@@ -138,7 +168,10 @@ export function claimHome(store: CivilizationStore, request: ClaimHomeRequest): 
   return ok({ home, membership }, 0);
 }
 
-export function leaveHome(store: CivilizationStore, citizenId: string): ActionResult<{ left: true; homeId?: string }> {
+export function leaveHome(
+  store: CivilizationStore,
+  citizenId: string,
+): ActionResult<{ left: true; homeId?: string }> {
   const existing = store.getCitizenHome(citizenId);
   if (!existing) {
     return fail("HOME_MISSING", "Citizen has not claimed a home", 0, false);
@@ -160,7 +193,10 @@ export function markHomeInaccessible(
   return ok({ status: "displaced", homeId: existing.homeId }, 0);
 }
 
-export function resolveHomeSleepTarget(store: CivilizationStore, citizenId: string | undefined): ActionResult<{ bed: Vec3; homeId: string; waypoint: Vec3 }> {
+export function resolveHomeSleepTarget(
+  store: CivilizationStore,
+  citizenId: string | undefined,
+): ActionResult<{ bed: Vec3; homeId: string; waypoint: Vec3 }> {
   if (!citizenId) {
     return fail("HOME_MISSING", "No citizen identity for home sleep", 0, false);
   }
@@ -195,10 +231,16 @@ export function resolveStorageTarget(
     }
     const owner = store.personalChestOwner(settlement.storage);
     if (owner && owner !== citizenId) {
-      return fail("ACCESS_DENIED", "Settlement storage points at another citizen's personal chest", 0, true, {
-        ownerId: owner,
-        position: settlement.storage,
-      });
+      return fail(
+        "ACCESS_DENIED",
+        "Settlement storage points at another citizen's personal chest",
+        0,
+        true,
+        {
+          ownerId: owner,
+          position: settlement.storage,
+        },
+      );
     }
     return ok({ position: settlement.storage, access: "communal" }, 0);
   }
@@ -210,18 +252,28 @@ export function resolveStorageTarget(
     return fail("HOME_MISSING", "Citizen has not claimed a home", 0, true);
   }
   if (home.status === "displaced") {
-    return fail("HOME_INACCESSIBLE", "Claimed home storage is currently inaccessible; ownership was not reassigned", 0, true, {
-      homeId: home.homeId,
-    });
+    return fail(
+      "HOME_INACCESSIBLE",
+      "Claimed home storage is currently inaccessible; ownership was not reassigned",
+      0,
+      true,
+      {
+        homeId: home.homeId,
+      },
+    );
   }
   if (purpose === "personal") {
     if (!home.personalChest) {
-      return fail("CONTAINER_NOT_FOUND", "Citizen has no designated personal chest", 0, true, { homeId: home.homeId });
+      return fail("CONTAINER_NOT_FOUND", "Citizen has no designated personal chest", 0, true, {
+        homeId: home.homeId,
+      });
     }
     return ok({ position: home.personalChest, access: "personal", homeId: home.homeId }, 0);
   }
   if (!home.householdChest) {
-    return fail("CONTAINER_NOT_FOUND", "Household has no shared chest", 0, true, { homeId: home.homeId });
+    return fail("CONTAINER_NOT_FOUND", "Household has no shared chest", 0, true, {
+      homeId: home.homeId,
+    });
   }
   return ok({ position: home.householdChest, access: "household", homeId: home.homeId }, 0);
 }
@@ -235,51 +287,95 @@ export function assertChestAccess(
 ): ActionResult<{ position: Vec3; access: StorageAccess }> {
   const cell = floorCell(position);
   if (store.hasCommunities()) {
-    const denied = () => fail("ACCESS_DENIED", "Storage access requires current identity and explicit scoped authorization", 0, false, { position: cell });
-    if (!citizenId || !store.getCitizen(citizenId) || !store.getCommunityDirectory().communityOf(citizenId) || isTestFixtureChest(cell)) return denied();
+    const denied = () =>
+      fail(
+        "ACCESS_DENIED",
+        "Storage access requires current identity and explicit scoped authorization",
+        0,
+        false,
+        { position: cell },
+      );
+    if (
+      !citizenId ||
+      !store.getCitizen(citizenId) ||
+      !store.getCommunityDirectory().communityOf(citizenId) ||
+      isTestFixtureChest(cell)
+    )
+      return denied();
     if (purpose === "communal") {
       // Legacy callers have no dimension. Refuse rather than assuming these coordinates refer to the overworld.
-      if (typeof dimension !== "string" || !dimension.replace(/^minecraft:/, "").trim()) return denied();
+      if (typeof dimension !== "string" || !dimension.replace(/^minecraft:/, "").trim())
+        return denied();
       const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), cell);
-      const permitted = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets().some((a) => a.kind === "chest" && a.key === key);
+      const permitted = communityPhysicalState(store)
+        .forCitizen(citizenId)
+        .accessibleAssets()
+        .some((a) => a.kind === "chest" && a.key === key);
       return permitted ? ok({ position: cell, access: purpose }, 0) : denied();
     }
     // Legacy identity-only queries omit dimension; physical use must call assertMayUseChest with a dimension.
-    const home = dimension ? scopedHome(store, citizenId, dimension) : store.getCitizenHome(citizenId);
+    const home = dimension
+      ? scopedHome(store, citizenId, dimension)
+      : store.getCitizenHome(citizenId);
     const designated = purpose === "personal" ? home?.personalChest : home?.householdChest;
-    if (!home || home.status !== "active" || !designated || !sameCell(designated, cell)) return denied();
+    if (!home || home.status !== "active" || !designated || !sameCell(designated, cell))
+      return denied();
     const owner = store.personalChestOwner(cell);
     if (owner && owner !== citizenId) return denied();
     if (!dimension) return ok({ position: cell, access: purpose }, 0);
     const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), cell);
-    const registered = store.db.prepare("SELECT 1 FROM physical_assets WHERE resource_key=?").get(key);
-    const granted = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets().some((asset) => asset.kind === "chest" && asset.key === key);
+    const registered = store.db
+      .prepare("SELECT 1 FROM physical_assets WHERE resource_key=?")
+      .get(key);
+    const granted = communityPhysicalState(store)
+      .forCitizen(citizenId)
+      .accessibleAssets()
+      .some((asset) => asset.kind === "chest" && asset.key === key);
     if ((purpose === "household" || registered) && !granted) return denied();
     return ok({ position: cell, access: purpose }, 0);
   }
   const personalOwner = store.personalChestOwner(cell);
   if (purpose === "personal") {
-    if (!citizenId) return fail("ACCESS_DENIED", "Personal storage requires a citizen identity", 0, false);
+    if (!citizenId)
+      return fail("ACCESS_DENIED", "Personal storage requires a citizen identity", 0, false);
     if (personalOwner && personalOwner !== citizenId) {
-      return fail("ACCESS_DENIED", "Cannot use another citizen's private chest", 0, false, { ownerId: personalOwner, position: cell });
+      return fail("ACCESS_DENIED", "Cannot use another citizen's private chest", 0, false, {
+        ownerId: personalOwner,
+        position: cell,
+      });
     }
     const home = citizenId ? store.getCitizenHome(citizenId) : undefined;
     if (!home?.personalChest || !sameCell(home.personalChest, cell)) {
-      return fail("ACCESS_DENIED", "That chest is not this citizen's designated personal storage", 0, false, { position: cell });
+      return fail(
+        "ACCESS_DENIED",
+        "That chest is not this citizen's designated personal storage",
+        0,
+        false,
+        { position: cell },
+      );
     }
     return ok({ position: cell, access: "personal" }, 0);
   }
   if (personalOwner && personalOwner !== citizenId) {
-    return fail("ACCESS_DENIED", "Cannot withdraw from another citizen's private chest without authorized access", 0, false, {
-      ownerId: personalOwner,
-      position: cell,
-    });
+    return fail(
+      "ACCESS_DENIED",
+      "Cannot withdraw from another citizen's private chest without authorized access",
+      0,
+      false,
+      {
+        ownerId: personalOwner,
+        position: cell,
+      },
+    );
   }
   if (purpose === "household") {
-    if (!citizenId) return fail("ACCESS_DENIED", "Household storage requires a citizen identity", 0, false);
+    if (!citizenId)
+      return fail("ACCESS_DENIED", "Household storage requires a citizen identity", 0, false);
     const home = store.getCitizenHome(citizenId);
     if (!home?.householdChest || !sameCell(home.householdChest, cell)) {
-      return fail("ACCESS_DENIED", "That chest is not this household's shared storage", 0, false, { position: cell });
+      return fail("ACCESS_DENIED", "That chest is not this household's shared storage", 0, false, {
+        position: cell,
+      });
     }
     return ok({ position: cell, access: "household" }, 0);
   }
@@ -303,7 +399,9 @@ export function assertChestAccess(
     );
   }
   if (isTestFixtureChest(settlement.storage)) {
-    return fail("ACCESS_DENIED", "TEST_CONTROL fixture chests are not communal storage", 0, false, { position: cell });
+    return fail("ACCESS_DENIED", "TEST_CONTROL fixture chests are not communal storage", 0, false, {
+      position: cell,
+    });
   }
   return ok({ position: cell, access: "communal" }, 0);
 }

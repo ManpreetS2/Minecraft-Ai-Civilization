@@ -87,7 +87,11 @@ describe("citizen curfew runtime decision", () => {
     ).toBe(false);
 
     atlas.abort.abort();
-    const stopped = curfewWorkInterrupted({ plan, durationMs: 50, inventory: { ...atlas.inventory } });
+    const stopped = curfewWorkInterrupted({
+      plan,
+      durationMs: 50,
+      inventory: { ...atlas.inventory },
+    });
     expect(classifySkill(stopped)).toBe("INTERRUPTED");
     expect(curfewDidNotCompleteWork(stopped.code)).toBe(true);
     expect(stopped.success).toBe(false);

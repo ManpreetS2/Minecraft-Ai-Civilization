@@ -8,7 +8,10 @@ afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
 describe("crafting table authorization", () => {
   it("refuses a table when authorization is revoked during navigation", async () => {
     const fx = createMineflayerCraftFixture({
-      inventory: [{ name: "oak_planks", count: 3 }, { name: "stick", count: 2 }],
+      inventory: [
+        { name: "oak_planks", count: 3 },
+        { name: "stick", count: 2 },
+      ],
       craftingTables: [{ x: 1, y: 64, z: 0 }],
     });
     setNavigationBackend(fx.nav);

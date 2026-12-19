@@ -39,11 +39,17 @@ export function evaluateCitizenCurfew(input: {
   isNight?: boolean;
 }): CitizenCurfewDecision {
   if (!input.home || input.home.status !== "active" || !input.home.bed) {
-    return { shouldLeaveWork: false, alreadyInside: false, reason: "no claimed home; do not invent H1" };
+    return {
+      shouldLeaveWork: false,
+      alreadyInside: false,
+      reason: "no claimed home; do not invent H1",
+    };
   }
   const destination = claimedHomeDestination(input.home);
   const entrance = input.home.entrance ? cellCenter(input.home.entrance) : undefined;
-  const alreadyInside = Boolean(input.position && alreadyInsideClaimedHome(input.position, destination));
+  const alreadyInside = Boolean(
+    input.position && alreadyInsideClaimedHome(input.position, destination),
+  );
   if (input.position === undefined || input.timeOfDay === undefined) {
     if (input.isNight) {
       return {
@@ -56,7 +62,15 @@ export function evaluateCitizenCurfew(input: {
         reason: "night; sleep in the claimed home bed, not the nearest bed",
       };
     }
-    return { shouldLeaveWork: false, homeId: input.home.homeId, bed: input.home.bed, destination, entrance, alreadyInside, reason: "no clock or position for curfew ETA" };
+    return {
+      shouldLeaveWork: false,
+      homeId: input.home.homeId,
+      bed: input.home.bed,
+      destination,
+      entrance,
+      alreadyInside,
+      reason: "no clock or position for curfew ETA",
+    };
   }
   const plan = evaluateReturnHome({
     position: input.position,
@@ -90,7 +104,13 @@ export function evaluateCitizenCurfew(input: {
 }
 
 const RESTING_ACTIONS = new Set(["sleep", "waitInsideHome", "returnHome", "flee", "eatFood"]);
-const RESTING_TASKS = new Set(["sleep_at_home", "WAIT_INSIDE_HOME", "return_home", "flee_danger", "eat"]);
+const RESTING_TASKS = new Set([
+  "sleep_at_home",
+  "WAIT_INSIDE_HOME",
+  "return_home",
+  "flee_danger",
+  "eat",
+]);
 
 export type CurfewBedtimeAction = {
   task: "WAIT_INSIDE_HOME" | "sleep_at_home";
@@ -117,7 +137,11 @@ export function planCurfewBedtimeAction(input: {
   ) {
     return undefined;
   }
-  if (tick !== undefined && input.curfew.alreadyInside && !vanillaSleepTimeValid(tick, input.thundering)) {
+  if (
+    tick !== undefined &&
+    input.curfew.alreadyInside &&
+    !vanillaSleepTimeValid(tick, input.thundering)
+  ) {
     return {
       task: "WAIT_INSIDE_HOME",
       action: "waitInsideHome",

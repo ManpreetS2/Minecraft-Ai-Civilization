@@ -51,7 +51,9 @@ export async function equipItem(
   return ok({ item: result.data.item }, result.durationMs);
 }
 
-export async function eatFood(ctx: SkillContext): Promise<ActionResult<{ item: string; food: number; consumed: boolean }>> {
+export async function eatFood(
+  ctx: SkillContext,
+): Promise<ActionResult<{ item: string; food: number; consumed: boolean }>> {
   const started = Date.now();
   // Shutdown must not cancel an already running eat action: it is allowed to finish and be drained.
   const knowledge = minecraftKnowledge();
@@ -75,7 +77,12 @@ export async function eatFood(ctx: SkillContext): Promise<ActionResult<{ item: s
     await ctx.bot.equip(food, "hand");
     await ctx.bot.consume();
   } catch (error) {
-    return fail("EAT_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "EAT_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   const afterHunger = ctx.bot.food ?? 0;
   // consume() resolving is this branch's success signal (lifecycle drain tests rely on it); the observed
@@ -95,13 +102,31 @@ type MineflayerRecipe = {
 };
 
 function recipeApi(bot: SkillContext["bot"]): {
-  recipesAll: (itemType: number, metadata: number | null, craftingTable: unknown) => MineflayerRecipe[];
-  recipesFor: (itemType: number, metadata: number | null, minResultCount: number | null, craftingTable: unknown) => MineflayerRecipe[];
+  recipesAll: (
+    itemType: number,
+    metadata: number | null,
+    craftingTable: unknown,
+  ) => MineflayerRecipe[];
+  recipesFor: (
+    itemType: number,
+    metadata: number | null,
+    minResultCount: number | null,
+    craftingTable: unknown,
+  ) => MineflayerRecipe[];
   craft: (recipe: MineflayerRecipe, count: number, craftingTable?: unknown) => Promise<void>;
 } {
   return bot as unknown as {
-    recipesAll: (itemType: number, metadata: number | null, craftingTable: unknown) => MineflayerRecipe[];
-    recipesFor: (itemType: number, metadata: number | null, minResultCount: number | null, craftingTable: unknown) => MineflayerRecipe[];
+    recipesAll: (
+      itemType: number,
+      metadata: number | null,
+      craftingTable: unknown,
+    ) => MineflayerRecipe[];
+    recipesFor: (
+      itemType: number,
+      metadata: number | null,
+      minResultCount: number | null,
+      craftingTable: unknown,
+    ) => MineflayerRecipe[];
     craft: (recipe: MineflayerRecipe, count: number, craftingTable?: unknown) => Promise<void>;
   };
 }
@@ -138,7 +163,8 @@ function recipeIngredientIds(recipe: MineflayerRecipe): Map<number, number> {
   }
   if (needed.size === 0 && Array.isArray(recipe.delta)) {
     for (const delta of recipe.delta) {
-      if (delta.count < 0) needed.set(delta.id, (needed.get(delta.id) ?? 0) + Math.abs(delta.count));
+      if (delta.count < 0)
+        needed.set(delta.id, (needed.get(delta.id) ?? 0) + Math.abs(delta.count));
     }
   }
   return needed;
@@ -208,7 +234,10 @@ export function synthesizeKnowledgeRecipe(
   if (ingredients.length === 0) return undefined;
   return {
     requiresTable: Boolean(known.needsTable),
-    result: { id: resultMeta.id, count: known.resultCount ?? (knowledge.getRecipeOutputCount(name) || 1) },
+    result: {
+      id: resultMeta.id,
+      count: known.resultCount ?? (knowledge.getRecipeOutputCount(name) || 1),
+    },
     ingredients,
   };
 }
@@ -231,7 +260,12 @@ function scoreOwnedRecipe(bot: SkillContext["bot"], recipe: MineflayerRecipe): n
     const name = bot.registry.items[id]?.name ?? "";
     score += Math.min(bag[name] ?? 0, amount);
     if (name.includes("oak_") || name === "stick" || name === "cobblestone") score += 8;
-    if (name.includes("cherry_") || name.includes("pale_oak_") || name.includes("bamboo_") || name.includes("mangrove_")) {
+    if (
+      name.includes("cherry_") ||
+      name.includes("pale_oak_") ||
+      name.includes("bamboo_") ||
+      name.includes("mangrove_")
+    ) {
       score -= 12;
     }
   }
@@ -249,7 +283,12 @@ async function closeCraftWindow(bot: SkillContext["bot"]): Promise<void> {
 }
 
 async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
-  const safe = bot.inventory.items().find((item) => item.name === "cooked_beef" || item.name === "stick" || item.name.endsWith("_sapling"));
+  const safe = bot.inventory
+    .items()
+    .find(
+      (item) =>
+        item.name === "cooked_beef" || item.name === "stick" || item.name.endsWith("_sapling"),
+    );
   try {
     if (safe) await bot.equip(safe, "hand");
     else await bot.unequip("hand");
@@ -262,11 +301,18 @@ async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
-function faceTowardBlock(bot: SkillContext["bot"], block: { position: { x: number; y: number; z: number } }) {
+function faceTowardBlock(
+  bot: SkillContext["bot"],
+  block: { position: { x: number; y: number; z: number } },
+) {
   const origin = bot.entity?.position;
   if (!origin) return new Vec3Class(0, 1, 0);
   const eye = origin.offset(0, 1.62, 0);
-  const center = new Vec3Class(block.position.x + 0.5, block.position.y + 0.5, block.position.z + 0.5);
+  const center = new Vec3Class(
+    block.position.x + 0.5,
+    block.position.y + 0.5,
+    block.position.z + 0.5,
+  );
   const dx = center.x - eye.x;
   const dy = center.y - eye.y;
   const dz = center.z - eye.z;
@@ -323,7 +369,9 @@ export async function craftItem(
   const name = knowledge.normalizeItemName(itemName) || itemName;
   const item = bot.registry.itemsByName[name] ?? knowledge.getItem(name);
   if (!item) {
-    return fail("UNKNOWN_ITEM", `Unknown item ${itemName}`, Date.now() - started, false, { item: name });
+    return fail("UNKNOWN_ITEM", `Unknown item ${itemName}`, Date.now() - started, false, {
+      item: name,
+    });
   }
 
   const bag: Record<string, number> = {};
@@ -363,7 +411,13 @@ export async function craftItem(
       );
     }
     if (ctx.authorizeCraftingTable && !ctx.authorizeCraftingTable(found.data.position)) {
-      return fail("ACCESS_DENIED", "Crafting table is not authorized", Date.now() - started, false, { item: name });
+      return fail(
+        "ACCESS_DENIED",
+        "Crafting table is not authorized",
+        Date.now() - started,
+        false,
+        { item: name },
+      );
     }
     const move = await navigationBackend().navigateToInteractWithBlock(bot, found.data.position, {
       timeoutMs: ctx.timeoutMs ?? 18_000,
@@ -371,7 +425,11 @@ export async function craftItem(
     });
     if (!move.success) return move;
     craftingTable = bot.blockAt(
-      new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
+      new Vec3Class(
+        Math.floor(found.data.position.x),
+        Math.floor(found.data.position.y),
+        Math.floor(found.data.position.z),
+      ),
     );
     if (!craftingTable || craftingTable.name !== "crafting_table") {
       craftingTable = bot.findBlock({
@@ -380,7 +438,9 @@ export async function craftItem(
       });
     }
     if (!craftingTable || craftingTable.name !== "crafting_table") {
-      return fail("TARGET_GONE", "Crafting table vanished", Date.now() - started, true, { item: name });
+      return fail("TARGET_GONE", "Crafting table vanished", Date.now() - started, true, {
+        item: name,
+      });
     }
   }
 
@@ -440,11 +500,18 @@ export async function craftItem(
         `Need ${firstMissing[1]} ${firstMissing[0].replaceAll("_", " ")} to craft ${name.replaceAll("_", " ")}.`,
         Date.now() - started,
         true,
-        { item: name, missing: firstMissing[0], missingCount: firstMissing[1], next: firstMissing[0] },
+        {
+          item: name,
+          missing: firstMissing[0],
+          missingCount: firstMissing[1],
+          next: firstMissing[0],
+        },
       );
     }
     if (needsTable && !craftingTable) {
-      return fail("NEED_WORKSTATION", "Need a crafting table nearby", Date.now() - started, true, { item: name });
+      return fail("NEED_WORKSTATION", "Need a crafting table nearby", Date.now() - started, true, {
+        item: name,
+      });
     }
     return fail(
       "CRAFT_FAILED",
@@ -465,7 +532,9 @@ export async function craftItem(
     });
   }
 
-  const owned = craftable.filter((recipe) => recipeIngredientsOwned(bot, recipe)).sort((a, b) => scoreOwnedRecipe(bot, b) - scoreOwnedRecipe(bot, a));
+  const owned = craftable
+    .filter((recipe) => recipeIngredientsOwned(bot, recipe))
+    .sort((a, b) => scoreOwnedRecipe(bot, b) - scoreOwnedRecipe(bot, a));
   if (owned.length === 0) {
     const firstMissing = Object.entries(analysis.missingIngredients)[0];
     return fail(
@@ -488,7 +557,10 @@ export async function craftItem(
         workComplete: false,
       });
     }
-    const resultCount = Math.max(1, recipe.result?.count ?? (knowledge.getRecipeOutputCount(name) || 1));
+    const resultCount = Math.max(
+      1,
+      recipe.result?.count ?? (knowledge.getRecipeOutputCount(name) || 1),
+    );
     const crafts = Math.max(1, Math.ceil(count / resultCount));
     for (const [id, amount] of recipeIngredientIds(recipe)) {
       const ingredientName = bot.registry.items[id]?.name;
@@ -504,15 +576,27 @@ export async function craftItem(
         );
       }
     }
-    if (tableContext && ctx.authorizeCraftingTable && !ctx.authorizeCraftingTable(tableContext.position)) {
-      return fail("ACCESS_DENIED", "Crafting table authorization changed", Date.now() - started, false, { item: name });
+    if (
+      tableContext &&
+      ctx.authorizeCraftingTable &&
+      !ctx.authorizeCraftingTable(tableContext.position)
+    ) {
+      return fail(
+        "ACCESS_DENIED",
+        "Crafting table authorization changed",
+        Date.now() - started,
+        false,
+        { item: name },
+      );
     }
     const beforeNow = countItem(ctx, name);
     try {
       await withDelayedActivate(bot, () =>
         Promise.race([
           api.craft(recipe, crafts, tableContext ?? undefined),
-          wait(6_000).then(() => Promise.reject(new Error("craft timed out waiting for the crafting window"))),
+          wait(6_000).then(() =>
+            Promise.reject(new Error("craft timed out waiting for the crafting window")),
+          ),
         ]),
       );
     } catch (error) {
@@ -527,13 +611,17 @@ export async function craftItem(
     await closeCraftWindow(bot);
     await wait(600);
     const afterNow = countItem(ctx, name);
-    if (afterNow > beforeNow) return ok({ item: name, count: afterNow - beforeNow }, Date.now() - started);
+    if (afterNow > beforeNow)
+      return ok({ item: name, count: afterNow - beforeNow }, Date.now() - started);
     await syncInventory(bot);
     await wait(250);
     const synced = countItem(ctx, name);
-    if (synced > beforeNow) return ok({ item: name, count: synced - beforeNow }, Date.now() - started);
+    if (synced > beforeNow)
+      return ok({ item: name, count: synced - beforeNow }, Date.now() - started);
     lastError = "inventory did not increase";
-    const used = [...recipeIngredientIds(recipe).keys()].map((id) => bot.registry.items[id]?.name ?? String(id));
+    const used = [...recipeIngredientIds(recipe).keys()].map(
+      (id) => bot.registry.items[id]?.name ?? String(id),
+    );
     console.warn(`craft ${name} recipe ${used.join("+")} did not increase inventory`);
   }
   return fail(
@@ -553,7 +641,10 @@ export async function depositItems(
   const started = Date.now();
   const names = itemName
     ? [itemName]
-    : ctx.bot.inventory.items().map((item) => item.name).filter(keepForStorage);
+    : ctx.bot.inventory
+        .items()
+        .map((item) => item.name)
+        .filter(keepForStorage);
   const unique = [...new Set(names)];
   if (unique.length === 0) {
     return fail("ITEM_NOT_FOUND", "Nothing to deposit", Date.now() - started, true);
@@ -586,13 +677,18 @@ export async function withdrawItems(
   const result = await withdrawItem(ctx, itemName, count, container);
   if (!result.success) return result;
   return ok(
-    { item: result.data.item, count: result.data.count, contents: { [result.data.item]: result.data.containerAfter } },
+    {
+      item: result.data.item,
+      count: result.data.count,
+      contents: { [result.data.item]: result.data.containerAfter },
+    },
     result.durationMs,
   );
 }
 
 function keepForStorage(name: string): boolean {
-  if (name.endsWith("_sword") || name.endsWith("_helmet") || name.endsWith("_chestplate")) return false;
+  if (name.endsWith("_sword") || name.endsWith("_helmet") || name.endsWith("_chestplate"))
+    return false;
   if (name === "crafting_table") return false;
   return true;
 }

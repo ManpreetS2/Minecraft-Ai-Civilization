@@ -18,7 +18,12 @@ import { associationFromRow } from "./associations.js";
 import { activityFromRow } from "./activity.js";
 import { DeterministicAppraisal, type AppraisalProvider } from "./appraisal.js";
 import { deriveBehaviorProfile } from "./behavior-profile.js";
-import { buildCognitionContext, formatCognitionContext, toLegacyPromptMemories, type ContextInput } from "./context.js";
+import {
+  buildCognitionContext,
+  formatCognitionContext,
+  toLegacyPromptMemories,
+  type ContextInput,
+} from "./context.js";
 import { consolidateCitizen } from "./consolidation.js";
 import { ingestHeardClaim, ingestObjectiveEvent } from "./ingestion.js";
 import { generateCitizenNarrative } from "./narrative.js";

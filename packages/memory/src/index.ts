@@ -12,7 +12,14 @@ export {
   reinforce,
   weaken,
 } from "./bounds.js";
-export { createIdFactory, fixedClock, mutableClock, periodKey, randomId, systemClock } from "./clock.js";
+export {
+  createIdFactory,
+  fixedClock,
+  mutableClock,
+  periodKey,
+  randomId,
+  systemClock,
+} from "./clock.js";
 export {
   citizenAttackedCitizenEvent,
   citizenDamagedEvent,

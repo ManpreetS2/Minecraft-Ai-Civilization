@@ -1,4 +1,5 @@
-export type ReservationPurpose = "construction" | "tool_crafting" | "food_emergency" | "workstation_creation";
+export type ReservationPurpose =
+  "construction" | "tool_crafting" | "food_emergency" | "workstation_creation";
 
 export type ResourceReservation = {
   id: string;
@@ -46,7 +47,9 @@ export class ReservationBook {
 
   reservedOf(item: string, now = Date.now()): number {
     this.expire(now);
-    return [...this.holds.values()].filter((hold) => hold.item === item).reduce((sum, hold) => sum + hold.quantity, 0);
+    return [...this.holds.values()]
+      .filter((hold) => hold.item === item)
+      .reduce((sum, hold) => sum + hold.quantity, 0);
   }
 
   available(item: string, physical: number, now = Date.now()): number {

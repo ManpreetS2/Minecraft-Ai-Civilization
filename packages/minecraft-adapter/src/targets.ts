@@ -28,12 +28,14 @@ export function rankResourceTargets(
     const probe = probeReachability(bot, interaction ?? block.position);
     const origin = bot.entity?.position;
     const distance = origin
-      ? Math.hypot(block.position.x - origin.x, block.position.y - origin.y, block.position.z - origin.z)
+      ? Math.hypot(
+          block.position.x - origin.x,
+          block.position.y - origin.y,
+          block.position.z - origin.z,
+        )
       : 99;
     const inReach =
-      Boolean(origin) &&
-      distance <= 4.5 &&
-      Math.abs(block.position.y - (origin?.y ?? 0)) <= 2;
+      Boolean(origin) && distance <= 4.5 && Math.abs(block.position.y - (origin?.y ?? 0)) <= 2;
     const congested = occupantNear(interaction ?? block.position, bot.username, 1.1);
     const score = scoreResourceTarget({
       distance,

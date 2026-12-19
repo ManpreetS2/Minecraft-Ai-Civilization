@@ -28,7 +28,8 @@ export function declaredRootCommands(packet: unknown): ReadonlySet<string> | und
   for (const index of root.children) {
     const node = typeof index === "number" ? (nodes[index] as CommandNode | undefined) : undefined;
     const name = node?.extraNodeData?.name;
-    if (node?.flags?.command_node_type === LITERAL_NODE && typeof name === "string") names.add(name);
+    if (node?.flags?.command_node_type === LITERAL_NODE && typeof name === "string")
+      names.add(name);
   }
   return names;
 }

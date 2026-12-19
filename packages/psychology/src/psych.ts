@@ -1,10 +1,4 @@
-import {
-  clamp01,
-  clampDelta,
-  clampSigned,
-  DEFAULT_PSYCH,
-  type PsychRow,
-} from "@civ/memory";
+import { clamp01, clampDelta, clampSigned, DEFAULT_PSYCH, type PsychRow } from "@civ/memory";
 import { parseJson, toJson } from "./json.js";
 import type { CitizenPsychState, CurrentConcern, PsychDeltas } from "./types.js";
 
@@ -47,7 +41,11 @@ export function defaultPsych(citizenId: string, at: string): CitizenPsychState {
   };
 }
 
-export function applyPsychDeltas(state: CitizenPsychState, deltas: PsychDeltas, at: string): CitizenPsychState {
+export function applyPsychDeltas(
+  state: CitizenPsychState,
+  deltas: PsychDeltas,
+  at: string,
+): CitizenPsychState {
   return {
     ...state,
     moodValence: clampSigned(state.moodValence + clampDelta(deltas.moodDelta ?? 0)),
@@ -75,7 +73,10 @@ export function dominantAffect(state: CitizenPsychState): { dominant: string; in
   return { dominant: top[0] ?? "neutral", intensity: top[1] ?? 0 };
 }
 
-export function upsertConcern(state: CitizenPsychState, concern: CurrentConcern): CitizenPsychState {
+export function upsertConcern(
+  state: CitizenPsychState,
+  concern: CurrentConcern,
+): CitizenPsychState {
   const rest = state.currentConcerns.filter((item) => item.description !== concern.description);
   const next = [...rest, concern].sort((a, b) => b.urgency - a.urgency).slice(0, 6);
   return { ...state, currentConcerns: next };
@@ -84,7 +85,9 @@ export function upsertConcern(state: CitizenPsychState, concern: CurrentConcern)
 export function clearConcern(state: CitizenPsychState, match: string): CitizenPsychState {
   return {
     ...state,
-    currentConcerns: state.currentConcerns.filter((item) => !item.description.toLowerCase().includes(match.toLowerCase())),
+    currentConcerns: state.currentConcerns.filter(
+      (item) => !item.description.toLowerCase().includes(match.toLowerCase()),
+    ),
   };
 }
 

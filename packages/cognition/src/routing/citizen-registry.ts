@@ -4,7 +4,11 @@ import { CloudBudgetGate } from "../cloud-budget.js";
 import { hasCloudModelPrice, isAllowedClaudeModel, isAllowedOpenAiModel } from "../cloud-prices.js";
 import { HeuristicProvider } from "../heuristic.js";
 import { OllamaProvider } from "../ollama.js";
-import { isLoopbackHostname, OpenAiResponsesProvider, type FetchLike } from "../openai-responses.js";
+import {
+  isLoopbackHostname,
+  OpenAiResponsesProvider,
+  type FetchLike,
+} from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
 import {
   CitizenBudgetView,
@@ -12,7 +16,11 @@ import {
   type CitizenAccount,
   type CitizenBudgetLimits,
 } from "./citizen-budget.js";
-import { ClaudeMessagesProvider, type ClaudeEffort, type ClaudeMessagesTransport } from "./claude-messages.js";
+import {
+  ClaudeMessagesProvider,
+  type ClaudeEffort,
+  type ClaudeMessagesTransport,
+} from "./claude-messages.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -44,12 +52,7 @@ export type CitizenAssignment = {
 };
 
 export type CitizenRoutingErrorCode =
-  | "UNASSIGNED"
-  | "MISROUTED"
-  | "BUSY"
-  | "SUSPENDED"
-  | "CLOSED"
-  | "STALE_RESPONSE";
+  "UNASSIGNED" | "MISROUTED" | "BUSY" | "SUSPENDED" | "CLOSED" | "STALE_RESPONSE";
 
 export class CitizenRoutingError extends Error {
   constructor(
@@ -117,7 +120,9 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
 /** One JSON file, replaced atomically, so a crash leaves the previous complete state. */
 export function createJsonFileCitizenSessionStore(filePath: string): CitizenSessionStore {
   const read = (): Record<string, CitizenSessionRecord> =>
-    existsSync(filePath) ? (JSON.parse(readFileSync(filePath, "utf8")) as Record<string, CitizenSessionRecord>) : {};
+    existsSync(filePath)
+      ? (JSON.parse(readFileSync(filePath, "utf8")) as Record<string, CitizenSessionRecord>)
+      : {};
   return {
     load: (citizenId) => read()[citizenId],
     save: (record) => {
@@ -198,21 +203,32 @@ export class CitizenCognitionSession implements CognitionProvider {
   }
 
   async decide(prompt: CognitionPrompt, timeoutMs?: number): Promise<HighLevelDecision> {
-    if (this.closed) throw new CitizenRoutingError("CLOSED", `session for ${this.citizenId} is closed`);
+    if (this.closed)
+      throw new CitizenRoutingError("CLOSED", `session for ${this.citizenId} is closed`);
     if (this.suspendedFor) {
-      throw new CitizenRoutingError("SUSPENDED", `session for ${this.citizenId} is suspended: ${this.suspendedFor}`);
+      throw new CitizenRoutingError(
+        "SUSPENDED",
+        `session for ${this.citizenId} is suspended: ${this.suspendedFor}`,
+      );
     }
     if (prompt.citizenName !== this.assignment.citizenName) {
-      throw new CitizenRoutingError("MISROUTED", `prompt for another citizen reached the session for ${this.citizenId}`);
+      throw new CitizenRoutingError(
+        "MISROUTED",
+        `prompt for another citizen reached the session for ${this.citizenId}`,
+      );
     }
-    if (this.inFlight) throw new CitizenRoutingError("BUSY", `${this.citizenId} already has a decision in flight`);
+    if (this.inFlight)
+      throw new CitizenRoutingError("BUSY", `${this.citizenId} already has a decision in flight`);
 
     const epoch = this.epoch;
     const correlationId = this.hooks.correlationId();
     const startedMs = this.hooks.now().getTime();
     const limit = Math.min(timeoutMs ?? Number.POSITIVE_INFINITY, this.assignment.timeoutMs);
     this.inFlight = true;
-    const record = (entry: Pick<DecisionEvidence, "outcome" | "decidedBy" | "goal" | "failure">, usedPrimary: boolean) => {
+    const record = (
+      entry: Pick<DecisionEvidence, "outcome" | "decidedBy" | "goal" | "failure">,
+      usedPrimary: boolean,
+    ) => {
       const last = usedPrimary ? this.provider.recentDecisions.at(-1) : undefined;
       this.hooks.evidence({
         at: this.hooks.now().toISOString(),
@@ -251,11 +267,20 @@ export class CitizenCognitionSession implements CognitionProvider {
       }
       // Nothing that was cancelled may steer the citizen, even if its reply arrives anyway.
       if (epoch !== this.epoch) {
-        record({ outcome: "stale", decidedBy, goal: decision.goal }, decidedBy === this.provider.name);
-        throw new CitizenRoutingError("STALE_RESPONSE", `reply for ${this.citizenId} arrived after it was cancelled`);
+        record(
+          { outcome: "stale", decidedBy, goal: decision.goal },
+          decidedBy === this.provider.name,
+        );
+        throw new CitizenRoutingError(
+          "STALE_RESPONSE",
+          `reply for ${this.citizenId} arrived after it was cancelled`,
+        );
       }
       const usedPrimary = decidedBy === this.provider.name;
-      record({ outcome: usedPrimary ? "decided" : "fallback", decidedBy, goal: decision.goal }, usedPrimary);
+      record(
+        { outcome: usedPrimary ? "decided" : "fallback", decidedBy, goal: decision.goal },
+        usedPrimary,
+      );
       this.hooks.decided(this);
       return decision;
     } finally {
@@ -324,7 +349,8 @@ export class CitizenProviderRegistry {
       if (prior) {
         const closure: unknown = prior.experimentClosedReason;
         if (closure !== undefined) {
-          if (typeof closure !== "string" || !closure.trim()) throw new Error("stored budget closure is malformed");
+          if (typeof closure !== "string" || !closure.trim())
+            throw new Error("stored budget closure is malformed");
           this.gate.close(closure);
         }
         prior.account.unverifiedHoldUsd += prior.account.reservedUsd;
@@ -368,7 +394,9 @@ export class CitizenProviderRegistry {
           return true;
         } catch {
           // A restart could now forget spending. Work not yet sent is refused, and work already sent can only settle.
-          this.gate.close("cloud admissions closed for this run: session accounting could not be persisted");
+          this.gate.close(
+            "cloud admissions closed for this run: session accounting could not be persisted",
+          );
           return false;
         }
       };
@@ -402,7 +430,11 @@ export class CitizenProviderRegistry {
   /** There is deliberately no default: an unassigned citizen gets an error, never another citizen's model. */
   providerFor(citizenId: string): CitizenCognitionSession {
     const session = this.sessions.get(citizenId);
-    if (!session) throw new CitizenRoutingError("UNASSIGNED", `citizen ${citizenId} has no provider assignment`);
+    if (!session)
+      throw new CitizenRoutingError(
+        "UNASSIGNED",
+        `citizen ${citizenId} has no provider assignment`,
+      );
     return session;
   }
 
@@ -429,9 +461,14 @@ export class CitizenProviderRegistry {
 
 function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistryOptions): void {
   const { citizenId, family, model } = assignment;
-  const allowed = family === "gpt" ? isAllowedOpenAiModel(model) : family === "claude" && isAllowedClaudeModel(model);
-  if (!allowed) throw new Error(`citizen ${citizenId}: '${model}' is not an allowed ${family} model`);
-  if (!hasCloudModelPrice(model)) throw new Error(`citizen ${citizenId}: no configured price for '${model}'`);
+  const allowed =
+    family === "gpt"
+      ? isAllowedOpenAiModel(model)
+      : family === "claude" && isAllowedClaudeModel(model);
+  if (!allowed)
+    throw new Error(`citizen ${citizenId}: '${model}' is not an allowed ${family} model`);
+  if (!hasCloudModelPrice(model))
+    throw new Error(`citizen ${citizenId}: no configured price for '${model}'`);
   if (family === "gpt" && assignment.effort) {
     throw new Error(`citizen ${citizenId}: effort is not a setting for the allowed GPT models`);
   }
@@ -439,10 +476,14 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
     throw new Error(`citizen ${citizenId}: credential ${assignment.credential.env} is not set`);
   }
   if (family === "gpt" && !options.fetchImpl && !options.allowPaidRequests) {
-    throw new Error(`citizen ${citizenId}: paid requests are not enabled and no offline fetch was supplied`);
+    throw new Error(
+      `citizen ${citizenId}: paid requests are not enabled and no offline fetch was supplied`,
+    );
   }
   if (family === "claude" && !options.claudeTransportFor) {
-    throw new Error(`citizen ${citizenId}: no Claude transport was supplied, and none ships with this repository`);
+    throw new Error(
+      `citizen ${citizenId}: no Claude transport was supplied, and none ships with this repository`,
+    );
   }
   if (assignment.fallback?.kind === "loopback-ollama") {
     let hostname: string;
@@ -451,7 +492,8 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
     } catch {
       throw new Error(`citizen ${citizenId}: fallback Ollama host is not a valid URL`);
     }
-    if (!isLoopbackHostname(hostname)) throw new Error(`citizen ${citizenId}: fallback Ollama host must be loopback`);
+    if (!isLoopbackHostname(hostname))
+      throw new Error(`citizen ${citizenId}: fallback Ollama host must be loopback`);
   }
 }
 
@@ -480,7 +522,9 @@ function buildProvider(
   }
   const transport = options.claudeTransportFor!(assignment, apiKey);
   if (transport.paid && !options.allowPaidRequests) {
-    throw new Error(`citizen ${assignment.citizenId}: a paid Claude transport needs allowPaidRequests`);
+    throw new Error(
+      `citizen ${assignment.citizenId}: a paid Claude transport needs allowPaidRequests`,
+    );
   }
   return new ClaudeMessagesProvider({
     ...shared,

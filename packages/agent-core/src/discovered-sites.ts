@@ -23,14 +23,22 @@ function floor(pos: Vec3): Vec3 {
 }
 
 function sameCell(a: Vec3, b: Vec3): boolean {
-  return Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
+  return (
+    Math.floor(a.x) === Math.floor(b.x) &&
+    Math.floor(a.y) === Math.floor(b.y) &&
+    Math.floor(a.z) === Math.floor(b.z)
+  );
 }
 
 export function siteDistance(from: Vec3, site: Vec3): number {
   return Math.hypot(from.x - site.x, from.y - site.y, from.z - site.z);
 }
 
-export function siteIsReachable(from: Vec3 | undefined, site: Vec3, maxBlocks = SITE_REACH_BLOCKS): boolean {
+export function siteIsReachable(
+  from: Vec3 | undefined,
+  site: Vec3,
+  maxBlocks = SITE_REACH_BLOCKS,
+): boolean {
   if (!from) return false;
   return siteDistance(from, site) <= maxBlocks;
 }
@@ -45,9 +53,12 @@ export function parseDiscoveredSites(raw: string | undefined): DiscoveredSite[] 
       const site = entry as DiscoveredSite;
       return (
         (site.kind === "shore" || site.kind === "ore" || site.kind === "farm") &&
-        typeof site.citizenId === "string" && site.citizenId.length > 0 &&
-        typeof site.seenAt === "string" && Number.isFinite(Date.parse(site.seenAt)) &&
-        site.origin && [site.origin.x, site.origin.y, site.origin.z].every(Number.isFinite) &&
+        typeof site.citizenId === "string" &&
+        site.citizenId.length > 0 &&
+        typeof site.seenAt === "string" &&
+        Number.isFinite(Date.parse(site.seenAt)) &&
+        site.origin &&
+        [site.origin.x, site.origin.y, site.origin.z].every(Number.isFinite) &&
         (!site.stand || [site.stand.x, site.stand.y, site.stand.z].every(Number.isFinite))
       );
     });
@@ -60,17 +71,32 @@ export function listDiscoveredSites(store: CivilizationStore): DiscoveredSite[] 
   return parseDiscoveredSites(store.getMeta(META_KEY));
 }
 
-export function rememberDiscoveredSite(store: CivilizationStore, site: DiscoveredSite): DiscoveredSite[] {
-  if (parseDiscoveredSites(JSON.stringify([site])).length !== 1) throw new Error("invalid discovered site");
+export function rememberDiscoveredSite(
+  store: CivilizationStore,
+  site: DiscoveredSite,
+): DiscoveredSite[] {
+  if (parseDiscoveredSites(JSON.stringify([site])).length !== 1)
+    throw new Error("invalid discovered site");
   const origin = floor(site.origin);
   const current = listDiscoveredSites(store);
-  const next = current.filter((entry) => !(entry.citizenId === site.citizenId && entry.kind === site.kind && sameCell(entry.origin, origin)));
+  const next = current.filter(
+    (entry) =>
+      !(
+        entry.citizenId === site.citizenId &&
+        entry.kind === site.kind &&
+        sameCell(entry.origin, origin)
+      ),
+  );
   next.push({ ...site, origin, stand: site.stand ? floor(site.stand) : undefined });
   store.setMeta(META_KEY, JSON.stringify(next));
   return next;
 }
 
-export function visibleShoresFromWorld(origin: Vec3, getBlock: WorldGetter, radius = FISHING_RADIUS_CAP): ShoreCast[] {
+export function visibleShoresFromWorld(
+  origin: Vec3,
+  getBlock: WorldGetter,
+  radius = FISHING_RADIUS_CAP,
+): ShoreCast[] {
   return findShoreCasts(origin, Math.min(FISHING_RADIUS_CAP, Math.max(1, radius)), getBlock);
 }
 
@@ -79,7 +105,11 @@ export function nearestReachableSite(
   sites: readonly DiscoveredSite[],
   kind: DiscoveredSiteKind,
 ): DiscoveredSite | undefined {
-  const matches = sites.filter((site) => site.kind === kind && siteIsReachable(from, site.stand ?? site.origin));
+  const matches = sites.filter(
+    (site) => site.kind === kind && siteIsReachable(from, site.stand ?? site.origin),
+  );
   if (!from || matches.length === 0) return undefined;
-  return [...matches].sort((a, b) => siteDistance(from, a.stand ?? a.origin) - siteDistance(from, b.stand ?? b.origin))[0];
+  return [...matches].sort(
+    (a, b) => siteDistance(from, a.stand ?? a.origin) - siteDistance(from, b.stand ?? b.origin),
+  )[0];
 }

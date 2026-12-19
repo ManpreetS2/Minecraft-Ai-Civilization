@@ -43,7 +43,9 @@ export function preferredLog(inv: IngredientBag): string {
 }
 
 export function preferredPlank(inv: IngredientBag): string {
-  return PLANKS.find((name) => (inv[name] ?? 0) > 0) ?? plankForLog(preferredLog(inv)) ?? "oak_planks";
+  return (
+    PLANKS.find((name) => (inv[name] ?? 0) > 0) ?? plankForLog(preferredLog(inv)) ?? "oak_planks"
+  );
 }
 
 export function planCraft(
@@ -66,8 +68,10 @@ export function nextCraftStep(
 
 export function gatherCategory(item: string): "wood" | "stone" | "crop" | "other" {
   if (LOGS.includes(item) || item === "any_log" || item.endsWith("_log")) return "wood";
-  if (item === "cobblestone" || item === "stone" || item === "deepslate" || item === "coal") return "stone";
-  if (item === "wheat" || item === "carrot" || item === "potato" || item === "beetroot") return "crop";
+  if (item === "cobblestone" || item === "stone" || item === "deepslate" || item === "coal")
+    return "stone";
+  if (item === "wheat" || item === "carrot" || item === "potato" || item === "beetroot")
+    return "crop";
   return "other";
 }
 

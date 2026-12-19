@@ -159,7 +159,9 @@ export function computeDimensions(args: {
   const threatKey = str(facts, "threatKey") ?? str(facts, "attackerType");
   if (threatKey) {
     const known = associations.find(
-      (item) => item.subjectKey === threatKey && (item.associationType === "danger" || item.associationType === "threat"),
+      (item) =>
+        item.subjectKey === threatKey &&
+        (item.associationType === "danger" || item.associationType === "threat"),
     );
     if (known) {
       dims.threatLevel = clamp01(dims.threatLevel + known.strength * 0.2);
@@ -248,7 +250,8 @@ export function factualSummary(event: ObjectiveWorldEvent, observerId: string): 
 }
 
 function nameOf(id: string): string {
-  if (id.startsWith("citizen_")) return id.slice("citizen_".length).replace(/^\w/, (c) => c.toUpperCase());
+  if (id.startsWith("citizen_"))
+    return id.slice("citizen_".length).replace(/^\w/, (c) => c.toUpperCase());
   return id;
 }
 

@@ -33,7 +33,11 @@ export const OPENAI_MODEL_PRICES: Record<string, CloudModelPrice> = {
  * Explicit allowlist of models a Claude citizen may be assigned, with first-party list prices as of 2026-10-06. Unlike
  * the OpenAI table above, these were not checked against an invoice. Update both tables intentionally.
  */
-export const CLAUDE_ALLOWED_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+export const CLAUDE_ALLOWED_MODELS = [
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+] as const;
 
 export const CLAUDE_MODEL_PRICES: Record<string, CloudModelPrice> = {
   "claude-opus-5-5": { inputPerMillionUsd: 4, outputPerMillionUsd: 20 },
@@ -51,10 +55,14 @@ export function isAllowedOpenAiModel(model: string): model is OpenAiAllowedModel
 }
 
 function priceForModel(model: string): CloudModelPrice | undefined {
-  const table = [OPENAI_MODEL_PRICES, CLAUDE_MODEL_PRICES].find((prices) => Object.hasOwn(prices, model));
+  const table = [OPENAI_MODEL_PRICES, CLAUDE_MODEL_PRICES].find((prices) =>
+    Object.hasOwn(prices, model),
+  );
   if (!table) return undefined;
   const price = table[model]!;
-  const valid = [price.inputPerMillionUsd, price.outputPerMillionUsd].every((rate) => Number.isFinite(rate) && rate > 0);
+  const valid = [price.inputPerMillionUsd, price.outputPerMillionUsd].every(
+    (rate) => Number.isFinite(rate) && rate > 0,
+  );
   return valid ? price : undefined;
 }
 

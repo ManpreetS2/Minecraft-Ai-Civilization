@@ -1,7 +1,16 @@
 import { createRequire } from "node:module";
 import type { Bot } from "mineflayer";
 import { Vec3 as Vec3Class } from "vec3";
-import { distance, fail, ok, abortedResult, classifyEntityPresence, entityGoneMessage, type ActionResult, type Vec3 } from "@civ/shared";
+import {
+  distance,
+  fail,
+  ok,
+  abortedResult,
+  classifyEntityPresence,
+  entityGoneMessage,
+  type ActionResult,
+  type Vec3,
+} from "@civ/shared";
 import {
   DISPOSABLE_SCAFFOLD,
   PROTECTED_BLOCK_NAMES,
@@ -29,7 +38,18 @@ import {
   waitUntilOnGround,
 } from "./step-jump.js";
 import { terrainMemory } from "./terrain-memory.js";
-import { attemptHazardBridge, cellIsUnsafeToEnter, classifyHazardName, headingToward, hazardAhead, pathContainsUnsafeCell, planHazardRecovery, MAX_HAZARD_REROUTES, SAFE_FALL_MAX_DROP, retreatFromHazard } from "./hazard-nav.js";
+import {
+  attemptHazardBridge,
+  cellIsUnsafeToEnter,
+  classifyHazardName,
+  headingToward,
+  hazardAhead,
+  pathContainsUnsafeCell,
+  planHazardRecovery,
+  MAX_HAZARD_REROUTES,
+  SAFE_FALL_MAX_DROP,
+  retreatFromHazard,
+} from "./hazard-nav.js";
 import { installModernMovement } from "./movement-sync.js";
 import { stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
 
@@ -41,7 +61,11 @@ const pathfinderModule = require("mineflayer-pathfinder") as {
     GoalNear: new (x: number, y: number, z: number, range: number) => unknown;
     GoalFollow: new (entity: unknown, range: number) => unknown;
     GoalGetToBlock: new (x: number, y: number, z: number) => unknown;
-    GoalLookAtBlock: new (pos: { x: number; y: number; z: number }, world: unknown, options?: { reach?: number }) => unknown;
+    GoalLookAtBlock: new (
+      pos: { x: number; y: number; z: number },
+      world: unknown,
+      options?: { reach?: number },
+    ) => unknown;
   };
 };
 const { pathfinder, Movements, goals } = pathfinderModule;
@@ -79,7 +103,11 @@ export type PathfinderApi = {
   setGoal: (goal: unknown, dynamic?: boolean) => void;
   stop: () => void;
   goto: (goal: unknown) => Promise<void>;
-  getPathTo?: (movements: MovementSettings, goal: unknown, timeout?: number) => { status?: string; cost?: number };
+  getPathTo?: (
+    movements: MovementSettings,
+    goal: unknown,
+    timeout?: number,
+  ) => { status?: string; cost?: number };
 };
 
 const configured = new WeakMap<Bot, { api: PathfinderApi; key: string }>();
@@ -135,7 +163,10 @@ export function invalidateMovementCache(bot: Bot): void {
   configured.delete(bot);
 }
 
-export function configureMovements(bot: Bot, profile: MovementProfile = "SAFE_NAVIGATION"): PathfinderApi {
+export function configureMovements(
+  bot: Bot,
+  profile: MovementProfile = "SAFE_NAVIGATION",
+): PathfinderApi {
   bot.loadPlugin(pathfinder);
   const scaffold = scaffoldingIds(bot);
   const key = `${profile}:${scaffold.join(",")}`;
@@ -159,7 +190,16 @@ export function configureMovements(bot: Bot, profile: MovementProfile = "SAFE_NA
   movements.digCost = 10;
   movements.placeCost = 8;
   if (typeof movements.canOpenDoors === "boolean") movements.canOpenDoors = true;
-  const hazards = ["lava", "flowing_lava", "fire", "soul_fire", "magma_block", "cactus", "campfire", "soul_campfire"];
+  const hazards = [
+    "lava",
+    "flowing_lava",
+    "fire",
+    "soul_fire",
+    "magma_block",
+    "cactus",
+    "campfire",
+    "soul_campfire",
+  ];
   for (const name of hazards) {
     const id = bot.registry.blocksByName[name]?.id;
     if (typeof id === "number") movements.blocksToAvoid?.add(id);
@@ -221,7 +261,10 @@ export async function moveToPosition(
       const remaining = budget - (Date.now() - started);
       if (remaining > 900) {
         const escaped = await tryLocalReposition(bot, Math.min(6_000, remaining), options.signal);
-        if (escaped.success === false && (escaped.code === "CANCELLED" || escaped.code === "NOT_CONNECTED")) {
+        if (
+          escaped.success === false &&
+          (escaped.code === "CANCELLED" || escaped.code === "NOT_CONNECTED")
+        ) {
           return escaped;
         }
       }
@@ -235,7 +278,8 @@ export async function moveToPosition(
       ? Math.floor(target.y)
       : Math.floor(bot.entity.position.y)
     : undefined;
-  const standing = chooseStandingDestination(bot, target, 3, minY !== undefined ? { minY } : undefined) ?? target;
+  const standing =
+    chooseStandingDestination(bot, target, 3, minY !== undefined ? { minY } : undefined) ?? target;
   const attempts = recover
     ? recoveryAttempts(standing, options.range ?? 2, 3, { climb, noDrop: !goingDown })
     : [{ x: standing.x, y: standing.y, z: standing.z, range: options.range ?? 2 }];
@@ -264,7 +308,11 @@ export async function moveToPosition(
     }
     if (last.code === "CANCELLED" || last.code === "NOT_CONNECTED") return last;
     if (!last.retryable) return last;
-    if (!triedEscape && recover && (last.code === "NAV_NO_INITIAL_PROGRESS" || last.code === "PATH_FAILED")) {
+    if (
+      !triedEscape &&
+      recover &&
+      (last.code === "NAV_NO_INITIAL_PROGRESS" || last.code === "PATH_FAILED")
+    ) {
       triedEscape = true;
       const leftover = budget - (Date.now() - started);
       if (leftover > 900) {
@@ -290,15 +338,25 @@ async function tryLocalReposition(
     return ok({ position: report.position, distance: 0, kind: report.kind }, 0);
   }
   if (report.kind === "deep_pit") {
-    return fail("PATH_BLOCKED", `no walkable rim out of pit without mining (${report.reason})`, 0, true);
+    return fail(
+      "PATH_BLOCKED",
+      `no walkable rim out of pit without mining (${report.reason})`,
+      0,
+      true,
+    );
   }
   const jumped = await localEscape(bot, { timeoutMs: Math.min(timeoutMs, 5_000), signal });
-  if (jumped.success || jumped.code === "CANCELLED" || jumped.code === "NOT_CONNECTED") return jumped;
+  if (jumped.success || jumped.code === "CANCELLED" || jumped.code === "NOT_CONNECTED")
+    return jumped;
   const rim = localEscapeCells(bot)[0];
   if (!rim) return jumped;
   const remaining = timeoutMs - jumped.durationMs;
   if (remaining < 800) return jumped;
-  const moved = await attemptGoto(bot, { x: rim.x, y: rim.y, z: rim.z, range: 1 }, { timeoutMs: Math.min(3_500, remaining), signal });
+  const moved = await attemptGoto(
+    bot,
+    { x: rim.x, y: rim.y, z: rim.z, range: 1 },
+    { timeoutMs: Math.min(3_500, remaining), signal },
+  );
   if (moved.success) return ok({ ...moved.data, kind: report.kind }, moved.durationMs);
   return jumped;
 }
@@ -341,7 +399,12 @@ export async function moveToLookAtBlock(
     bot.world,
     { reach: options.reach ?? 4.5 },
   );
-  return runGoto(bot, goal, { ...block, range: options.reach ?? 4.5 }, { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal });
+  return runGoto(
+    bot,
+    goal,
+    { ...block, range: options.reach ?? 4.5 },
+    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  );
 }
 
 export async function moveToGetToBlock(
@@ -349,8 +412,17 @@ export async function moveToGetToBlock(
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<ActionResult<{ position: Vec3; distance: number }>> {
-  const goal = new goals.GoalGetToBlock(Math.floor(block.x), Math.floor(block.y), Math.floor(block.z));
-  return runGoto(bot, goal, { ...block, range: 2 }, { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal });
+  const goal = new goals.GoalGetToBlock(
+    Math.floor(block.x),
+    Math.floor(block.y),
+    Math.floor(block.z),
+  );
+  return runGoto(
+    bot,
+    goal,
+    { ...block, range: 2 },
+    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  );
 }
 
 function climbMinY(bot: Bot, target: { x: number; y: number; z: number }): number | undefined {
@@ -421,7 +493,13 @@ async function runGoto(
       const here = bot.entity?.position;
       if (!here) break;
       const hazard = hazardAhead(bot, target);
-      if (hazard && (hazard.kind === "lava" || hazard.kind === "magma" || hazard.kind === "fire" || hazard.kind === "fall")) {
+      if (
+        hazard &&
+        (hazard.kind === "lava" ||
+          hazard.kind === "magma" ||
+          hazard.kind === "fire" ||
+          hazard.kind === "fall")
+      ) {
         lastObstacle = hazard.name;
         releaseMovementControls(bot);
         if (hazardReroutes >= MAX_HAZARD_REROUTES) {
@@ -431,7 +509,13 @@ async function runGoto(
             `${hazard.kind} at ${hazard.cell.x},${hazard.cell.y},${hazard.cell.z}; halted at ${fmt(here)}; reroute budget exhausted`,
             Date.now() - started,
             false,
-            { goal: target, position: here, attempts: hazardReroutes, obstacle: hazard.name, teleported: false },
+            {
+              goal: target,
+              position: here,
+              attempts: hazardReroutes,
+              obstacle: hazard.name,
+              teleported: false,
+            },
           );
         }
         const heading = headingToward(here, target);
@@ -494,7 +578,13 @@ async function runGoto(
             : `${hazard.kind} at ${hazard.cell.x},${hazard.cell.y},${hazard.cell.z}; halted at ${fmt(stand)}; bypass did not move`,
           Date.now() - started,
           false,
-          { goal: target, position: stand, attempts: hazardReroutes, obstacle: hazard.name, teleported: false },
+          {
+            goal: target,
+            position: stand,
+            attempts: hazardReroutes,
+            obstacle: hazard.name,
+            teleported: false,
+          },
         );
       }
       if (recoveries >= STEP_JUMP_LIMITS.maxRecoveries) break;
@@ -546,27 +636,40 @@ async function runGoto(
               : `two-block ${detour.obstacle} at ${detour.obstacleCell.x},${detour.obstacleCell.y},${detour.obstacleCell.z}; side-step did not move`,
             Date.now() - started,
             false,
-            { goal: target, position: here, attempts: recoveries, obstacle: detour.obstacle, teleported: false },
+            {
+              goal: target,
+              position: here,
+              attempts: recoveries,
+              obstacle: detour.obstacle,
+              teleported: false,
+            },
           );
         }
         if (jump.obstacle) {
           const obsHeading = headingToward(here, target);
           memory.markEdgeBlocked(
             here,
-            { x: Math.floor(here.x) + obsHeading.dx, y: Math.floor(here.y), z: Math.floor(here.z) + obsHeading.dz },
+            {
+              x: Math.floor(here.x) + obsHeading.dx,
+              y: Math.floor(here.y),
+              z: Math.floor(here.z) + obsHeading.dz,
+            },
             jump.reason,
             jump.obstacle,
           );
         }
       }
-      const avoid = new Set(
-        memory.treeCells().map((cell) => `${cell.x},${cell.y},${cell.z}`),
-      );
+      const avoid = new Set(memory.treeCells().map((cell) => `${cell.x},${cell.y},${cell.z}`));
       const nearby =
         memory.aroundStanding(bot, target, 3).find((cell) => !memory.isEdgeBlocked(here, cell)) ??
         chooseStandingDestination(bot, target, 2, { avoid, minY: climbMinY(bot, target) });
       if (nearby && !memory.isEdgeBlocked(here, nearby)) {
-        goal = new goals.GoalNear(Math.floor(nearby.x), Math.floor(nearby.y), Math.floor(nearby.z), Math.max(1, Math.floor(target.range ?? 2)));
+        goal = new goals.GoalNear(
+          Math.floor(nearby.x),
+          Math.floor(nearby.y),
+          Math.floor(nearby.z),
+          Math.max(1, Math.floor(target.range ?? 2)),
+        );
         continue;
       }
     } finally {
@@ -586,7 +689,13 @@ async function runGoto(
       `${failed.error}; at ${here} heading to ${fmt(target)}; recoveries=${recoveries} obstacle=${lastObstacle}`,
       Date.now() - started,
       false,
-      { goal: target, position: pos, attempts: recoveries, obstacle: lastObstacle, teleported: false },
+      {
+        goal: target,
+        position: pos,
+        attempts: recoveries,
+        obstacle: lastObstacle,
+        teleported: false,
+      },
     );
   }
   if (failed.code === "PATH_BLOCKED") {
@@ -596,7 +705,13 @@ async function runGoto(
       `${failed.error}; at ${here} heading to ${fmt(target)}; recoveries=${recoveries} obstacle=${lastObstacle}`,
       Date.now() - started,
       failed.retryable,
-      { goal: target, position: pos, attempts: recoveries, obstacle: lastObstacle, teleported: false },
+      {
+        goal: target,
+        position: pos,
+        attempts: recoveries,
+        obstacle: lastObstacle,
+        teleported: false,
+      },
     );
   }
   if (failed.code === "NOT_CONNECTED") {
@@ -633,7 +748,13 @@ async function runGotoOnce(
   }
   terrainMemory(bot).observeVisible(bot);
   const preHazard = hazardAhead(bot, target);
-  if (preHazard && (preHazard.kind === "lava" || preHazard.kind === "magma" || preHazard.kind === "fire" || preHazard.kind === "fall")) {
+  if (
+    preHazard &&
+    (preHazard.kind === "lava" ||
+      preHazard.kind === "magma" ||
+      preHazard.kind === "fire" ||
+      preHazard.kind === "fall")
+  ) {
     releaseMovementControls(bot);
     haltPathfinder(bot, pf);
     const here0 = bot.entity.position;
@@ -650,7 +771,11 @@ async function runGotoOnce(
   }
   let pathStatus = "running";
   let unsafePath = false;
-  const originPos = { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z };
+  const originPos = {
+    x: bot.entity.position.x,
+    y: bot.entity.position.y,
+    z: bot.entity.position.z,
+  };
   let lastSafe = { ...originPos };
   const stall = startStallWatch(bot, options.timeoutMs, options.signal, () => {
     const pos = bot.entity?.position;
@@ -660,9 +785,13 @@ async function runGotoOnce(
     }
     lastSafe = { x: pos.x, y: pos.y, z: pos.z };
     if (cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
-    const feetKind = classifyHazardName(bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name);
+    const feetKind = classifyHazardName(
+      bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name,
+    );
     if (feetKind === "lava" || feetKind === "magma" || feetKind === "fire") return "HAZARD_BLOCKED";
-    const below = bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y) - 1, Math.floor(pos.z)));
+    const below = bot.blockAt?.(
+      new Vec3Class(Math.floor(pos.x), Math.floor(pos.y) - 1, Math.floor(pos.z)),
+    );
     if (classifyHazardName(below?.name) === "lava" || classifyHazardName(below?.name) === "magma") {
       return "HAZARD_BLOCKED";
     }
@@ -704,9 +833,16 @@ async function runGotoOnce(
       const here = bot.entity?.position;
       const inHazard = Boolean(
         here &&
-          (cellIsUnsafeToEnter(bot, here) ||
-            classifyHazardName(bot.blockAt?.(new Vec3Class(Math.floor(here.x), Math.floor(here.y), Math.floor(here.z)))?.name) ||
-            classifyHazardName(bot.blockAt?.(new Vec3Class(Math.floor(here.x), Math.floor(here.y) - 1, Math.floor(here.z)))?.name)),
+        (cellIsUnsafeToEnter(bot, here) ||
+          classifyHazardName(
+            bot.blockAt?.(new Vec3Class(Math.floor(here.x), Math.floor(here.y), Math.floor(here.z)))
+              ?.name,
+          ) ||
+          classifyHazardName(
+            bot.blockAt?.(
+              new Vec3Class(Math.floor(here.x), Math.floor(here.y) - 1, Math.floor(here.z)),
+            )?.name,
+          )),
       );
       return fail(
         "HAZARD_BLOCKED",
@@ -724,7 +860,9 @@ async function runGotoOnce(
     }
     const lower = message.toLowerCase();
     const end = bot.entity?.position;
-    const traveled = end ? Math.hypot(end.x - originPos.x, end.y - originPos.y, end.z - originPos.z) : 0;
+    const traveled = end
+      ? Math.hypot(end.x - originPos.x, end.y - originPos.y, end.z - originPos.z)
+      : 0;
     if (traveled < 0.25 && message === "STUCK") {
       return fail(
         "NAV_NO_INITIAL_PROGRESS",
@@ -758,10 +896,20 @@ async function runGotoOnce(
       return fail("TIMEOUT", `moveTo timed out heading to ${fmt(target)}`, duration, true);
     }
     if (lower.includes("place") || lower.includes("scaffold")) {
-      return fail("PLACE_FAILED", `placement failure heading to ${fmt(target)}: ${message}`, duration, true);
+      return fail(
+        "PLACE_FAILED",
+        `placement failure heading to ${fmt(target)}: ${message}`,
+        duration,
+        true,
+      );
     }
     if (lower.includes("dig") || lower.includes("break")) {
-      return fail("DIG_FAILED", `dig failure heading to ${fmt(target)}: ${message}`, duration, true);
+      return fail(
+        "DIG_FAILED",
+        `dig failure heading to ${fmt(target)}: ${message}`,
+        duration,
+        true,
+      );
     }
     if (lower.includes("stopped before")) {
       return fail("PATH_FAILED", `path interrupted heading to ${fmt(target)}`, duration, true);
@@ -779,9 +927,16 @@ async function runGotoOnce(
     const here = bot.entity?.position;
     const inHazard = Boolean(
       here &&
-        (cellIsUnsafeToEnter(bot, here) ||
-          classifyHazardName(bot.blockAt?.(new Vec3Class(Math.floor(here.x), Math.floor(here.y), Math.floor(here.z)))?.name) ||
-          classifyHazardName(bot.blockAt?.(new Vec3Class(Math.floor(here.x), Math.floor(here.y) - 1, Math.floor(here.z)))?.name)),
+      (cellIsUnsafeToEnter(bot, here) ||
+        classifyHazardName(
+          bot.blockAt?.(new Vec3Class(Math.floor(here.x), Math.floor(here.y), Math.floor(here.z)))
+            ?.name,
+        ) ||
+        classifyHazardName(
+          bot.blockAt?.(
+            new Vec3Class(Math.floor(here.x), Math.floor(here.y) - 1, Math.floor(here.z)),
+          )?.name,
+        )),
     );
     return fail(
       "HAZARD_BLOCKED",
@@ -799,7 +954,12 @@ async function runGotoOnce(
   const current = { x: pos.x, y: pos.y, z: pos.z };
   const dist = distance(current, { x: target.x, y: target.y, z: target.z });
   if (!arrivalAccepted(current, { x: target.x, y: target.y, z: target.z }, target.range ?? 2)) {
-    return fail("VERIFY_FAILED", `goal unreachable; finished ${dist.toFixed(1)} from ${fmt(target)}`, Date.now() - started, true);
+    return fail(
+      "VERIFY_FAILED",
+      `goal unreachable; finished ${dist.toFixed(1)} from ${fmt(target)}`,
+      Date.now() - started,
+      true,
+    );
   }
   registerOccupancy(bot.username, current);
   pathSuccess += 1;
@@ -858,12 +1018,15 @@ function startStallWatch(
         last = now;
         lastMove = Date.now();
         progressed = true;
-      } else if (isMovementStall({
-        activity: movementActivity(bot),
-        pathStarted,
-        progressed,
-        msSinceMove: Date.now() - lastMove,
-      }) && !recoveryLock.has(bot)) {
+      } else if (
+        isMovementStall({
+          activity: movementActivity(bot),
+          pathStarted,
+          progressed,
+          msSinceMove: Date.now() - lastMove,
+        }) &&
+        !recoveryLock.has(bot)
+      ) {
         cancel();
         reject(new Error(progressed ? "STUCK" : "NAV_NO_INITIAL_PROGRESS"));
       }
@@ -877,7 +1040,13 @@ function startStallWatch(
       { once: true },
     );
   });
-  return { promise, cancel, markPathStarted: () => { pathStarted = true; } };
+  return {
+    promise,
+    cancel,
+    markPathStarted: () => {
+      pathStarted = true;
+    },
+  };
 }
 
 function fmt(target: { x: number; y: number; z: number }): string {
@@ -894,7 +1063,12 @@ export async function followPlayer(
   const timeoutMs = options.timeoutMs ?? 45_000;
   const entity = bot.players[username]?.entity;
   if (!entity) {
-    return fail("PLAYER_NOT_FOUND", `Player ${username} is not loaded nearby`, Date.now() - started, true);
+    return fail(
+      "PLAYER_NOT_FOUND",
+      `Player ${username} is not loaded nearby`,
+      Date.now() - started,
+      true,
+    );
   }
   const pf = configureMovements(bot);
   const goal = new goals.GoalFollow(entity, range);
@@ -951,11 +1125,20 @@ export async function followPlayer(
   return ok({ username, position: { x: pos.x, y: pos.y, z: pos.z } }, Date.now() - started);
 }
 
-export function startFollowing(bot: Bot, username: string, range = 3): ActionResult<{ username: string }> {
+export function startFollowing(
+  bot: Bot,
+  username: string,
+  range = 3,
+): ActionResult<{ username: string }> {
   const started = Date.now();
   const entity = bot.players[username]?.entity;
   if (!entity) {
-    return fail("PLAYER_NOT_FOUND", `Player ${username} is not loaded nearby`, Date.now() - started, true);
+    return fail(
+      "PLAYER_NOT_FOUND",
+      `Player ${username} is not loaded nearby`,
+      Date.now() - started,
+      true,
+    );
   }
   const pf = configureMovements(bot);
   pf.setGoal(new goals.GoalFollow(entity, range), true);

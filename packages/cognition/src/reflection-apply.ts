@@ -57,7 +57,12 @@ export function applyReflectionProposal(
   }
 
   for (const raw of proposal.associationProposals ?? []) {
-    const existing = store.getAssociation(citizenId, raw.subjectType, raw.subjectKey, raw.associationType);
+    const existing = store.getAssociation(
+      citizenId,
+      raw.subjectType,
+      raw.subjectKey,
+      raw.associationType,
+    );
     const updated = applyAssociationProposal(
       existing ? associationFromRow(existing) : undefined,
       {

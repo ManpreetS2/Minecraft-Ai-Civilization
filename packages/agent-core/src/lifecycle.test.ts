@@ -653,14 +653,38 @@ function realTickManager(
 describe("community context across shutdown", () => {
   it("does not start legacy shared-state actions for a community citizen", async () => {
     const dir = mkdtempSync(join(tmpdir(), "civ-scope-action-"));
-    const { manager, store } = realTickManager(dir, "scope.sqlite", { name: "unused", decide: async () => ({ goal: "gather_food", priority: 0.5, reason: "food" }) }, {}, { LLM_ENABLED: "false" });
+    const { manager, store } = realTickManager(
+      dir,
+      "scope.sqlite",
+      {
+        name: "unused",
+        decide: async () => ({ goal: "gather_food", priority: 0.5, reason: "food" }),
+      },
+      {},
+      { LLM_ENABLED: "false" },
+    );
     const citizen = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
     store.upsertCitizen(citizen.record as never);
     const audit = { actor: "orchestrator-config" as const, reason: "test setup" };
     store.upsertCommunity("north", "North", audit);
     store.addCommunityMember("north", "citizen_atlas", audit);
     const observe = citizen.body.observe.bind(citizen.body);
-    vi.spyOn(citizen.body, "observe").mockImplementation(() => ({ ...observe(), food: 20, inventory: [{ name: "oak_log", count: 8 }], isNight: true, nearby: [{ id: 1, name: "zombie", type: "mob", hostile: true, position: { x: 1, y: 64, z: 1 }, distance: 9 }] }));
+    vi.spyOn(citizen.body, "observe").mockImplementation(() => ({
+      ...observe(),
+      food: 20,
+      inventory: [{ name: "oak_log", count: 8 }],
+      isNight: true,
+      nearby: [
+        {
+          id: 1,
+          name: "zombie",
+          type: "mob",
+          hostile: true,
+          position: { x: 1, y: 64, z: 1 },
+          distance: 9,
+        },
+      ],
+    }));
     const getBot = vi.spyOn(citizen.body, "getBot");
     const shared = store.getSettlement();
     await (manager as unknown as TickableManager).tickCitizen(citizen, shared, ["NEED_FOOD"]);
@@ -677,10 +701,18 @@ describe("community context across shutdown", () => {
     const dir = mkdtempSync(join(tmpdir(), "civ-scope-shutdown-"));
     const gate = deferred<{ goal: "gather_food"; priority: number; reason: string }>();
     let seenNeeds: unknown;
-    const { manager, store } = realTickManager(dir, "scope.sqlite", {
-      name: "deferred",
-      decide: ((prompt: { settlementNeeds: unknown }) => { seenNeeds = prompt.settlementNeeds; return gate.promise; }) as never,
-    }, { drainTimeoutMs: 2_000 });
+    const { manager, store } = realTickManager(
+      dir,
+      "scope.sqlite",
+      {
+        name: "deferred",
+        decide: ((prompt: { settlementNeeds: unknown }) => {
+          seenNeeds = prompt.settlementNeeds;
+          return gate.promise;
+        }) as never,
+      },
+      { drainTimeoutMs: 2_000 },
+    );
     const citizen = seedCitizen(manager, dir, "Atlas", "citizen_atlas");
     store.upsertCitizen(citizen.record as never);
     const audit = { actor: "orchestrator-config" as const, reason: "test setup" };

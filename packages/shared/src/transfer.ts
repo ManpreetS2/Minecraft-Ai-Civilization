@@ -66,8 +66,15 @@ export type StorageSlotRange = {
 };
 
 /** Player main inventory + hotbar. Excludes armor, offhand, and crafting grid. */
-export function storageSlotRange(inventory: { inventoryStart?: number; inventoryEnd?: number; hotbarStart?: number }): StorageSlotRange {
-  const start = Math.max(9, typeof inventory.inventoryStart === "number" ? inventory.inventoryStart : 9);
+export function storageSlotRange(inventory: {
+  inventoryStart?: number;
+  inventoryEnd?: number;
+  hotbarStart?: number;
+}): StorageSlotRange {
+  const start = Math.max(
+    9,
+    typeof inventory.inventoryStart === "number" ? inventory.inventoryStart : 9,
+  );
   const hotbarStart = typeof inventory.hotbarStart === "number" ? inventory.hotbarStart : 36;
   const defaultEnd = hotbarStart + 8;
   const rawEnd = typeof inventory.inventoryEnd === "number" ? inventory.inventoryEnd : defaultEnd;
@@ -107,7 +114,9 @@ export function countEmptyStorageSlots(args: {
   return empty;
 }
 
-export function countsFromStacks(stacks: Array<{ name: string; count: number }>): Record<string, number> {
+export function countsFromStacks(
+  stacks: Array<{ name: string; count: number }>,
+): Record<string, number> {
   const bag: Record<string, number> = {};
   for (const stack of stacks) {
     bag[stack.name] = (bag[stack.name] ?? 0) + stack.count;
@@ -191,7 +200,14 @@ export function compactCarriedFacts(args: {
     .filter(([name, count]) => count > 0 && args.isTool(name))
     .map(([name]) => name);
   const importantResources = Object.entries(counts)
-    .filter(([name, count]) => count > 0 && (IMPORTANT.has(name) || name.endsWith("_log") || name.endsWith("_planks") || name.endsWith("_door")))
+    .filter(
+      ([name, count]) =>
+        count > 0 &&
+        (IMPORTANT.has(name) ||
+          name.endsWith("_log") ||
+          name.endsWith("_planks") ||
+          name.endsWith("_door")),
+    )
     .map(([name, count]) => ({ name, count }));
   const occupied = args.snapshot.stacks.length;
   const total = occupied + args.snapshot.freeSlots;

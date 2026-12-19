@@ -9,7 +9,10 @@ export type ScoredLesson = {
 /**
  * Compact relevant lessons only. Never dumps the full mistake ledger.
  */
-export function retrieveLessons(lessons: LearningLesson[], query: LessonRetrievalQuery): ScoredLesson[] {
+export function retrieveLessons(
+  lessons: LearningLesson[],
+  query: LessonRetrievalQuery,
+): ScoredLesson[] {
   const goal = query.goal?.toLowerCase() ?? "";
   const error = query.errorCode?.toLowerCase() ?? "";
   const resource = query.resource?.toLowerCase() ?? "";

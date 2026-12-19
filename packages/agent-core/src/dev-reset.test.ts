@@ -11,7 +11,12 @@ describe("dev reset safety", () => {
     const dir = mkdtempSync(join(tmpdir(), "civ-reset-"));
     const dbPath = join(dir, "civilization.sqlite");
     writeFileSync(dbPath, "keep");
-    const result = resetDevelopmentState({ yes: false, world: false, dbPath, worldDir: join(dir, "world") });
+    const result = resetDevelopmentState({
+      yes: false,
+      world: false,
+      dbPath,
+      worldDir: join(dir, "world"),
+    });
     expect(result.ok).toBe(false);
     expect(existsSync(dbPath)).toBe(true);
     expect(result.deleted).toEqual([]);

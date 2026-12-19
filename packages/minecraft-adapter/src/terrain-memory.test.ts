@@ -39,7 +39,9 @@ describe("local terrain memory", () => {
     cells["6,66,5"] = { name: "oak_leaves", boundingBox: "block" };
     const memory = new LocalTerrainMemory();
     const seen = memory.observeVisible(fakeBot(cells), 2);
-    expect(seen.some((cell) => cell.x === 6 && cell.y === 64 && cell.z === 5 && cell.name === "oak_log")).toBe(true);
+    expect(
+      seen.some((cell) => cell.x === 6 && cell.y === 64 && cell.z === 5 && cell.name === "oak_log"),
+    ).toBe(true);
     expect(memory.treeCells().every((cell) => isTreePart(cell.name))).toBe(true);
     expect(memory.get({ x: 99, y: 64, z: 99 })).toBeUndefined();
   });
@@ -51,7 +53,12 @@ describe("local terrain memory", () => {
     const bot = fakeBot(cells);
     const memory = new LocalTerrainMemory();
     memory.observeVisible(bot, 3);
-    memory.markEdgeBlocked({ x: 5, y: 64, z: 5 }, { x: 6, y: 64, z: 5 }, "taller than one block", "oak_log");
+    memory.markEdgeBlocked(
+      { x: 5, y: 64, z: 5 },
+      { x: 6, y: 64, z: 5 },
+      "taller than one block",
+      "oak_log",
+    );
     expect(memory.isEdgeBlocked({ x: 5, y: 64, z: 5 }, { x: 6, y: 64, z: 5 })).toBe(true);
     const around = memory.aroundStanding(bot, { x: 8, y: 64, z: 5 }, 3);
     expect(around.some((cell) => cell.x === 6 && cell.z === 5)).toBe(false);

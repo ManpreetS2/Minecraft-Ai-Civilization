@@ -99,7 +99,8 @@ function isDoorwayOpening(
   y: number,
   z: number,
 ): boolean {
-  if (!isReplaceableCell(getBlock(x, y, z)) || !isReplaceableCell(getBlock(x, y + 1, z))) return false;
+  if (!isReplaceableCell(getBlock(x, y, z)) || !isReplaceableCell(getBlock(x, y + 1, z)))
+    return false;
   if (!isSolidCell(getBlock(x, y - 1, z))) return false;
   const eastWest =
     isSolidCell(getBlock(x + 1, y, z)) &&
@@ -170,13 +171,21 @@ export function evaluateFunctionalPlacement(args: {
 
   if (item.endsWith("_bed")) {
     if (purpose !== "sleeping_berth" && purpose !== "shelter_blueprint") {
-      return { ok: false, code: "PURPOSELESS_PLACEMENT", reason: "Beds require a sleeping/housing purpose." };
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: "Beds require a sleeping/housing purpose.",
+      };
     }
     if (!isSolidCell(args.getBlock(x, y - 1, z))) {
       return { ok: false, code: "PLACE_FAILED", reason: "Bed needs a solid block underneath." };
     }
     if (!hasRoof(args.getBlock, x, y, z)) {
-      return { ok: false, code: "PURPOSELESS_PLACEMENT", reason: "Beds belong under a roof, not in an open field." };
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: "Beds belong under a roof, not in an open field.",
+      };
     }
     const headNeighbors = [
       { x: x + 1, z },
@@ -185,17 +194,27 @@ export function evaluateFunctionalPlacement(args: {
       { x, z: z - 1 },
     ];
     const headOk = headNeighbors.some(
-      (cell) => isReplaceableCell(args.getBlock(cell.x, y, cell.z)) && isSolidCell(args.getBlock(cell.x, y - 1, cell.z)),
+      (cell) =>
+        isReplaceableCell(args.getBlock(cell.x, y, cell.z)) &&
+        isSolidCell(args.getBlock(cell.x, y - 1, cell.z)),
     );
     if (!headOk) {
-      return { ok: false, code: "PLACE_FAILED", reason: "Bed needs a second support cell for the head." };
+      return {
+        ok: false,
+        code: "PLACE_FAILED",
+        reason: "Bed needs a second support cell for the head.",
+      };
     }
     return { ok: true };
   }
 
   if (item.endsWith("_door")) {
     if (purpose !== "doorway" && purpose !== "shelter_blueprint") {
-      return { ok: false, code: "PURPOSELESS_PLACEMENT", reason: "Doors require a real doorway or building opening." };
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: "Doors require a real doorway or building opening.",
+      };
     }
     if (!isDoorwayOpening(args.getBlock, x, y, z)) {
       return {
@@ -207,8 +226,17 @@ export function evaluateFunctionalPlacement(args: {
     return { ok: true };
   }
 
-  if (item === "crafting_table" || item === "furnace" || item === "blast_furnace" || item === "smoker") {
-    if (purpose !== "temporary_worksite" && purpose !== "shelter_blueprint" && purpose !== "project_workstation") {
+  if (
+    item === "crafting_table" ||
+    item === "furnace" ||
+    item === "blast_furnace" ||
+    item === "smoker"
+  ) {
+    if (
+      purpose !== "temporary_worksite" &&
+      purpose !== "shelter_blueprint" &&
+      purpose !== "project_workstation"
+    ) {
       return {
         ok: false,
         code: "PURPOSELESS_PLACEMENT",
@@ -220,7 +248,11 @@ export function evaluateFunctionalPlacement(args: {
     }
     const below = args.getBlock(x, y - 1, z);
     if (below?.name === "dirt_path" || below?.name.endsWith("_path")) {
-      return { ok: false, code: "PURPOSELESS_PLACEMENT", reason: `Do not dump a ${item} on a village path.` };
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: `Do not dump a ${item} on a village path.`,
+      };
     }
     if (isDoorwayOpening(args.getBlock, x, y, z)) {
       return { ok: false, code: "PLACE_FAILED", reason: `Do not block a doorway with a ${item}.` };
@@ -229,14 +261,26 @@ export function evaluateFunctionalPlacement(args: {
   }
 
   if (item === "chest" || item === "barrel" || item === "trapped_chest") {
-    if (purpose !== "household_storage" && purpose !== "shelter_blueprint" && purpose !== "project_workstation") {
-      return { ok: false, code: "PURPOSELESS_PLACEMENT", reason: "Chests belong to storage, household, or a project." };
+    if (
+      purpose !== "household_storage" &&
+      purpose !== "shelter_blueprint" &&
+      purpose !== "project_workstation"
+    ) {
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: "Chests belong to storage, household, or a project.",
+      };
     }
     if (!isSolidCell(args.getBlock(x, y - 1, z))) {
       return { ok: false, code: "PLACE_FAILED", reason: "Chest needs support underneath." };
     }
     if (purpose !== "project_workstation" && !isInteriorish(args.getBlock, x, y, z)) {
-      return { ok: false, code: "PURPOSELESS_PLACEMENT", reason: "Chests should sit in a sheltered interior." };
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: "Chests should sit in a sheltered interior.",
+      };
     }
     return { ok: true };
   }

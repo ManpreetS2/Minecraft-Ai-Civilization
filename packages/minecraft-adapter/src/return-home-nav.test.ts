@@ -32,7 +32,14 @@ function stubNav(options: {
         if (options.moveOnFail && bot.entity?.position) {
           bot.entity.position.x += 2;
         }
-        return Promise.resolve(fail(options.failCode, `${options.failCode} on long return`, 40, options.retryable ?? true));
+        return Promise.resolve(
+          fail(
+            options.failCode,
+            `${options.failCode} on long return`,
+            40,
+            options.retryable ?? true,
+          ),
+        );
       }
       if (bot.entity?.position) {
         bot.entity.position.x = Math.floor(target.x) + 0.5;
@@ -42,8 +49,10 @@ function stubNav(options: {
       return Promise.resolve(ok({ position: { ...bot.entity!.position }, distance: 1 }, 8));
     },
     navigateNear: (bot, target) => Promise.resolve(ok({ position: target, distance: 1 }, 1)),
-    navigateToInteractWithBlock: (bot, block) => Promise.resolve(ok({ position: block, distance: 1 }, 1)),
-    navigateToPlaceBlock: (bot, target) => Promise.resolve(ok({ position: target, distance: 1 }, 1)),
+    navigateToInteractWithBlock: (bot, block) =>
+      Promise.resolve(ok({ position: block, distance: 1 }, 1)),
+    navigateToPlaceBlock: (bot, target) =>
+      Promise.resolve(ok({ position: target, distance: 1 }, 1)),
     followEntity: async () => ok({ username: "x", position: pond }, 1),
     escapeFrom: async (_bot, from) => ok({ position: from, distance: 1 }, 1),
     probeReachability: () => ({ reachable: true, cost: 1 }),

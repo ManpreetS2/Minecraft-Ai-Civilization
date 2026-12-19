@@ -1,5 +1,10 @@
 import { randomId } from "@civ/memory";
-import type { CitizenMind, CognitionContext, ReflectionContext, ReflectionTrigger } from "@civ/psychology";
+import type {
+  CitizenMind,
+  CognitionContext,
+  ReflectionContext,
+  ReflectionTrigger,
+} from "@civ/psychology";
 import { prepareReflection } from "@civ/psychology";
 import { resolveCognitionConfig, type CognitionConfig } from "./config.js";
 import { CognitionContextBuilder } from "./context-builder.js";
@@ -12,7 +17,12 @@ import { InferenceQueue } from "./queue.js";
 import { applyReflectionProposal } from "./reflection-apply.js";
 import { validateReflectionProposal, type ReflectionProposal } from "./reflection-schema.js";
 import { detectEmergencyReflex, type ReflexDecision, type WorldView } from "./reflex.js";
-import { ModelRouter, type CognitionMode, type DeliberationTrigger, type RouteResult } from "./router.js";
+import {
+  ModelRouter,
+  type CognitionMode,
+  type DeliberationTrigger,
+  type RouteResult,
+} from "./router.js";
 import { validateCognitionDecision, type CognitionDecision } from "./schema.js";
 import { isDecisionStale, type DecisionAssumptions } from "./stale.js";
 import type { AppConfig } from "@civ/shared";
@@ -88,11 +98,7 @@ export class CognitionService {
   private readonly deliberator: Deliberator;
   private readonly mind?: CitizenMind;
 
-  constructor(args: {
-    config: CognitionConfig;
-    mind?: CitizenMind;
-    deliberator?: Deliberator;
-  }) {
+  constructor(args: { config: CognitionConfig; mind?: CitizenMind; deliberator?: Deliberator }) {
     this.config = args.config;
     this.mind = args.mind;
     this.builder = args.mind ? new CognitionContextBuilder(args.mind) : undefined;
@@ -101,7 +107,11 @@ export class CognitionService {
     this.deliberator = args.deliberator ?? createOllamaDeliberator(args.config);
   }
 
-  static fromAppConfig(app: AppConfig, mind?: CitizenMind, deliberator?: Deliberator): CognitionService {
+  static fromAppConfig(
+    app: AppConfig,
+    mind?: CitizenMind,
+    deliberator?: Deliberator,
+  ): CognitionService {
     return new CognitionService({ config: resolveCognitionConfig(app), mind, deliberator });
   }
 
@@ -268,8 +278,11 @@ export class CognitionService {
   async reflect(req: ReflectRequest): Promise<ReflectResult> {
     const now = req.now ?? Date.now();
     const prompt = reflectionPrompt(req);
-    const tryModel = async (kind: "reflection_model" | "routine_model"): Promise<ReflectResult | undefined> => {
-      const model = kind === "reflection_model" ? this.config.reflectionModel : this.config.routineModel;
+    const tryModel = async (
+      kind: "reflection_model" | "routine_model",
+    ): Promise<ReflectResult | undefined> => {
+      const model =
+        kind === "reflection_model" ? this.config.reflectionModel : this.config.routineModel;
       try {
         const queued = await this.queue.enqueue({
           id: randomId(),
@@ -344,7 +357,14 @@ export class CognitionService {
       memoryCount: req.context.relevantMemories.length,
       timestamp: new Date(now).toISOString(),
     });
-    return { mode: "DEEP_REFLECTION", proposal, fallback: "deterministic", accepted: true, applied, log };
+    return {
+      mode: "DEEP_REFLECTION",
+      proposal,
+      fallback: "deterministic",
+      accepted: true,
+      applied,
+      log,
+    };
   }
 
   private finish(args: {
@@ -401,7 +421,10 @@ export class CognitionService {
   }
 }
 
-export function assumptionsFrom(view: WorldView, req: Pick<DecideRequest, "currentGoal" | "settlementNeeds" | "significantEventId">): DecisionAssumptions {
+export function assumptionsFrom(
+  view: WorldView,
+  req: Pick<DecideRequest, "currentGoal" | "settlementNeeds" | "significantEventId">,
+): DecisionAssumptions {
   return {
     version: 1,
     createdAtMs: Date.now(),
@@ -459,7 +482,10 @@ function fallbackContext(req: DecideRequest, ctx?: CognitionContext): CognitionC
 function createOllamaDeliberator(config: CognitionConfig): Deliberator {
   return {
     async decide(ctx, timeoutMs) {
-      const knowledge = "relevantGameKnowledge" in ctx ? (ctx as { relevantGameKnowledge?: { facts: string[] } }).relevantGameKnowledge : undefined;
+      const knowledge =
+        "relevantGameKnowledge" in ctx
+          ? (ctx as { relevantGameKnowledge?: { facts: string[] } }).relevantGameKnowledge
+          : undefined;
       const messages = buildDeliberationMessages(ctx, config.contextSize, knowledge);
       const chat = await ollamaChat({
         host: config.host,
@@ -482,7 +508,8 @@ function createOllamaDeliberator(config: CognitionConfig): Deliberator {
       const chat = await ollamaChat({
         host: config.host,
         model,
-        system: "Reply with JSON only for a rare citizen reflection. No chain-of-thought. Do not invent Minecraft world facts.",
+        system:
+          "Reply with JSON only for a rare citizen reflection. No chain-of-thought. Do not invent Minecraft world facts.",
         user: prompt,
         timeoutMs,
         numPredict: 220,
@@ -502,7 +529,12 @@ function createOllamaDeliberator(config: CognitionConfig): Deliberator {
 function reflectionPrompt(req: ReflectRequest): string {
   return [
     `Rare reflection: ${req.trigger.kind} (salience ${req.trigger.salience.toFixed(2)})`,
-    `Memories: ${req.context.relevantMemories.map((m) => m.summary).slice(0, 8).join(" | ") || "none"}`,
+    `Memories: ${
+      req.context.relevantMemories
+        .map((m) => m.summary)
+        .slice(0, 8)
+        .join(" | ") || "none"
+    }`,
     "Return JSON: {significance, beliefUpdates, goalReconsideration, associationProposals, narrativeSummary}",
     "Do not claim actions that did not happen. Do not write chain-of-thought.",
   ].join("\n");

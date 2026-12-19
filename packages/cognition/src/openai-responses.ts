@@ -50,7 +50,13 @@ const MAX_ERROR_BODY_BYTES = 8192;
  * 429 codes OpenAI documents as rate limiting. OpenAI states that retrying billing, spend or quota errors will not
  * restore access, and those can share status 429 (and error.type insufficient_quota), so anything else is not retried.
  */
-const RETRYABLE_429_CODES = new Set(["rate_limit_exceeded", "rate_limit_error", "slow_down", "requests", "tokens"]);
+const RETRYABLE_429_CODES = new Set([
+  "rate_limit_exceeded",
+  "rate_limit_error",
+  "slow_down",
+  "requests",
+  "tokens",
+]);
 
 /** Service tier that bills at the standard rates the price table models. */
 const STANDARD_SERVICE_TIER = "default";
@@ -259,7 +265,8 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           const waitMs = this.retryWaitMs(error as OpenAiHttpError, attempt, deadlineMs);
           // Check cancellation first so a retry that will never be sent is not charged to the request budget.
           const cancelledDuringRetryableFailure =
-            isRetryableFailure(error as OpenAiHttpError) && (controller.signal.aborted || this.closed);
+            isRetryableFailure(error as OpenAiHttpError) &&
+            (controller.signal.aborted || this.closed);
           if (cancelledDuringRetryableFailure) message = "OpenAI request cancelled";
           if (
             waitMs === undefined ||
@@ -304,7 +311,11 @@ export class OpenAiResponsesProvider implements CognitionProvider {
   }
 
   /** How long to wait before retrying, or undefined if this failure must not be retried. */
-  private retryWaitMs(error: OpenAiHttpError, attempt: number, deadlineMs: number): number | undefined {
+  private retryWaitMs(
+    error: OpenAiHttpError,
+    attempt: number,
+    deadlineMs: number,
+  ): number | undefined {
     if (!isRetryableFailure(error)) return undefined;
     const base = this.config.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
     const max = this.config.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS;
@@ -366,7 +377,9 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       const { code, type } = await readApiErrorCode(response);
       // Only vetted tokens reach the message: an error body can echo prompt text or model output.
       const suffix = code ?? type;
-      const err = new Error(`OpenAI HTTP ${response.status}${suffix ? ` (${suffix})` : ""}`) as OpenAiHttpError;
+      const err = new Error(
+        `OpenAI HTTP ${response.status}${suffix ? ` (${suffix})` : ""}`,
+      ) as OpenAiHttpError;
       err.httpStatus = response.status;
       err.retryAfterMs = parseRetryAfterMs(response.headers);
       err.apiCode = code;
@@ -398,7 +411,9 @@ export class OpenAiResponsesProvider implements CognitionProvider {
     const tier = (payload as { service_tier?: unknown } | null)?.service_tier;
     if (tier !== undefined && tier !== null && tier !== STANDARD_SERVICE_TIER) {
       // Flex bills below and priority above the modeled rate, so the cost of this call cannot be bounded.
-      throw closeForUnknownUsage(`response used non-standard service tier '${safeToken(tier) ?? "unrecognized"}'`);
+      throw closeForUnknownUsage(
+        `response used non-standard service tier '${safeToken(tier) ?? "unrecognized"}'`,
+      );
     }
     const usage = readUsage(payload, this.config.model);
     if (usage === "missing") {
@@ -595,7 +610,8 @@ async function readApiErrorCode(response: Response): Promise<{ code?: string; ty
     }
     await reader.cancel().catch(() => undefined);
     const text = new TextDecoder().decode(Buffer.concat(chunks));
-    const error = (JSON.parse(text) as { error?: { code?: unknown; type?: unknown } } | null)?.error;
+    const error = (JSON.parse(text) as { error?: { code?: unknown; type?: unknown } } | null)
+      ?.error;
     return { code: safeToken(error?.code), type: safeToken(error?.type) };
   } catch {
     return {};

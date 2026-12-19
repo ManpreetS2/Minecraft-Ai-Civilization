@@ -75,7 +75,11 @@ export type PersistProjectFn = (project: BuildStructureProject) => { ok: boolean
 
 const SITE_CLAIM_KIND = "construction_site";
 
-export function constructionProjectId(blueprintId: string, citizenId: string, origin: Vec3): string {
+export function constructionProjectId(
+  blueprintId: string,
+  citizenId: string,
+  origin: Vec3,
+): string {
   return `project_${blueprintId}_${citizenId}_${Math.floor(origin.x)}_${Math.floor(origin.y)}_${Math.floor(origin.z)}`;
 }
 
@@ -139,8 +143,13 @@ export function createStructureProjectFromPreflight(
   else if (preflight.nextStatusHint === "READY_TO_BUILD") status = "READY_TO_BUILD";
 
   const project: BuildStructureProject = {
-    id: constructionProjectId(preflight.blueprint.id, preflight.intention.citizenId, preflight.intention.origin),
-    type: preflight.blueprint.structureType === "BASIC_SHELTER" ? "STARTER_SHELTER" : "STRUCTURE_BUILD",
+    id: constructionProjectId(
+      preflight.blueprint.id,
+      preflight.intention.citizenId,
+      preflight.intention.origin,
+    ),
+    type:
+      preflight.blueprint.structureType === "BASIC_SHELTER" ? "STARTER_SHELTER" : "STRUCTURE_BUILD",
     ownerCitizenId: preflight.intention.citizenId,
     status,
     stage: session.stage,
@@ -198,7 +207,13 @@ export function applyWorldReconcileToSession(
   getBlockProperties?: (
     pos: Vec3,
   ) => import("@civ/minecraft-knowledge").BlockProperties | undefined | null,
-): { session: BuildSession; remaining: Record<string, number>; complete: boolean; unknown: number; unverified: number } {
+): {
+  session: BuildSession;
+  remaining: Record<string, number>;
+  complete: boolean;
+  unknown: number;
+  unverified: number;
+} {
   const remaining = remainingAfterPartialBuild(
     session.blueprintId,
     origin,
@@ -240,7 +255,10 @@ export function cancelConstructionProject(project: BuildStructureProject): Build
     cancelled: true,
     status: project.status === "COMPLETED" ? "COMPLETED" : "BLOCKED",
     session: project.session
-      ? { ...project.session, status: project.session.status === "COMPLETE" ? "COMPLETE" : "ABANDONED" }
+      ? {
+          ...project.session,
+          status: project.session.status === "COMPLETE" ? "COMPLETE" : "ABANDONED",
+        }
       : project.session,
   };
 }
@@ -342,7 +360,9 @@ export async function dispatchCitizenBuildIntention(args: {
     ...args.intention,
     blueprintId:
       args.intention.blueprintId ??
-      (args.intention.structureType === "WORKSHOP" ? WORKSHOP_CABIN_ID : args.intention.blueprintId),
+      (args.intention.structureType === "WORKSHOP"
+        ? WORKSHOP_CABIN_ID
+        : args.intention.blueprintId),
     inventory:
       args.intention.inventory ??
       authorizedInventoryForCitizen(
@@ -390,11 +410,11 @@ export async function dispatchCitizenBuildIntention(args: {
       };
       if (reconciled.complete) {
         project = {
-          ...transitionProject(project, {
+          ...(transitionProject(project, {
             type: "verified",
             verified: project.total,
             total: project.total,
-          }) as BuildStructureProject,
+          }) as BuildStructureProject),
           ownerCitizenId: project.ownerCitizenId,
           materialShortfall: {},
           remainingResources: {},
@@ -416,10 +436,7 @@ export async function dispatchCitizenBuildIntention(args: {
             shortfall: {},
             worldVerifiedComplete: true,
             reusedExisting: true,
-            actionResult: ok(
-              { complete: true, persisted: false },
-              0,
-            ),
+            actionResult: ok({ complete: true, persisted: false }, 0),
           };
         }
         project = { ...project, lastPersistOk: true };
@@ -437,7 +454,9 @@ export async function dispatchCitizenBuildIntention(args: {
         project = {
           ...project,
           status: "BLOCKED",
-          preflightBlockers: [...new Set([...(project.preflightBlockers ?? []), "WORLD_UNKNOWN_BLOCKS"])],
+          preflightBlockers: [
+            ...new Set([...(project.preflightBlockers ?? []), "WORLD_UNKNOWN_BLOCKS"]),
+          ],
         };
         args.runtime.project = project;
         return {
@@ -504,7 +523,9 @@ export async function dispatchCitizenBuildIntention(args: {
         ),
       };
     }
-    if (!args.runtime.claims.tryClaim(SITE_CLAIM_KIND, key, intention.citizenId, 30 * 60_000, now)) {
+    if (
+      !args.runtime.claims.tryClaim(SITE_CLAIM_KIND, key, intention.citizenId, 30 * 60_000, now)
+    ) {
       project = {
         ...project,
         status: "BLOCKED",
@@ -533,7 +554,14 @@ export async function dispatchCitizenBuildIntention(args: {
     if (project.status === "PROCURING" || Object.keys(project.materialShortfall ?? {}).length > 0) {
       // Reserve only what this citizen still needs — never invent stock.
       for (const [item, qty] of Object.entries(project.materialShortfall ?? {})) {
-        args.runtime.reservations.reserve(intention.citizenId, "construction", item, qty, 10 * 60_000, now);
+        args.runtime.reservations.reserve(
+          intention.citizenId,
+          "construction",
+          item,
+          qty,
+          10 * 60_000,
+          now,
+        );
       }
       return {
         phase: "PROCURING",
@@ -581,10 +609,9 @@ export async function dispatchCitizenBuildIntention(args: {
     forceNew: false,
   });
 
-  const session =
-    result.success
-      ? result.data.session
-      : ((result.details?.session as BuildSession | undefined) ?? project.session);
+  const session = result.success
+    ? result.data.session
+    : ((result.details?.session as BuildSession | undefined) ?? project.session);
 
   // Failed placement must not silently inflate progress beyond world truth.
   if (!result.success) {
@@ -630,11 +657,11 @@ export async function dispatchCitizenBuildIntention(args: {
   }
 
   project = {
-    ...transitionProject(project, {
+    ...(transitionProject(project, {
       type: "build_progress",
       placed: session.placed,
       verified: session.placed,
-    }) as BuildStructureProject,
+    }) as BuildStructureProject),
     session,
     ownerCitizenId: project.ownerCitizenId,
   };
@@ -754,7 +781,9 @@ export async function executeBuildStructurePlan(args: {
   const getBlock =
     args.getBlock ??
     ((pos: Vec3) => {
-      const block = args.ctx.bot.blockAt(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)));
+      const block = args.ctx.bot.blockAt(
+        new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+      );
       return block?.name;
     });
 
@@ -768,25 +797,25 @@ export async function executeBuildStructurePlan(args: {
         }
       : undefined);
 
-  let origin: Vec3 | undefined =
-    args.plan.target ?? args.runtime.project?.site ?? undefined;
+  let origin: Vec3 | undefined = args.plan.target ?? args.runtime.project?.site ?? undefined;
   let facing: Cardinal =
     (args.runtime.project as BuildStructureProject | undefined)?.facing ?? "south";
 
   if (!origin) {
     if (!body) {
-      return fail("NOT_CONNECTED", "Cannot build_structure without a site or body position", 0, true);
+      return fail(
+        "NOT_CONNECTED",
+        "Cannot build_structure without a site or body position",
+        0,
+        true,
+      );
     }
     const blueprintId = args.plan.item ?? WORKSHOP_CABIN_ID;
     const blueprint = getBlueprint(blueprintId);
     if (!blueprint?.implemented) {
-      return fail(
-        "INVALID_ARGUMENT",
-        `No implemented blueprint for ${blueprintId}`,
-        0,
-        false,
-        { workComplete: false },
-      );
+      return fail("INVALID_ARGUMENT", `No implemented blueprint for ${blueprintId}`, 0, false, {
+        workComplete: false,
+      });
     }
     const selected = selectConstructionSite({
       blueprint,
@@ -857,8 +886,7 @@ export async function executeBuildStructurePlan(args: {
       remainingBill: dispatched.shortfall,
       physicalInventory: physical,
     });
-    const missing =
-      proc.nextObtainItem ?? Object.keys(dispatched.shortfall)[0] ?? "materials";
+    const missing = proc.nextObtainItem ?? Object.keys(dispatched.shortfall)[0] ?? "materials";
     return fail(
       "ITEM_NOT_FOUND",
       `Construction procurement required: missing ${missing}`,

@@ -7,7 +7,12 @@ describe("settlement inventory view", () => {
     const book = new ReservationBook();
     book.reserve("citizen_atlas", "construction", "oak_planks", 10);
     const view = deriveSettlementInventory(
-      [[{ name: "oak_log", count: 8 }, { name: "oak_planks", count: 6 }]],
+      [
+        [
+          { name: "oak_log", count: 8 },
+          { name: "oak_planks", count: 6 },
+        ],
+      ],
       { oak_planks: 12, stick: 4, bread: 2 },
       book,
     );

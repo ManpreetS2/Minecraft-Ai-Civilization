@@ -48,7 +48,11 @@ export class PaidRequestGate {
     approval: PaidRequestApproval | undefined,
     options: { env?: Record<string, string | undefined>; now?: () => Date } = {},
   ): PaidRequestGate {
-    return new PaidRequestGate(approval, options.env ?? process.env, options.now ?? (() => new Date()));
+    return new PaidRequestGate(
+      approval,
+      options.env ?? process.env,
+      options.now ?? (() => new Date()),
+    );
   }
 
   /** Why a request may not be sent now, or undefined. Takes nothing. */
@@ -56,10 +60,14 @@ export class PaidRequestGate {
     const approval = this.approval;
     if (!approval) return "paid requests are not approved";
     if (this.revokedFor) return `paid request approval was revoked: ${this.revokedFor}`;
-    if (typeof approval.ownerApprovalReference !== "string" || !approval.ownerApprovalReference.trim()) {
+    if (
+      typeof approval.ownerApprovalReference !== "string" ||
+      !approval.ownerApprovalReference.trim()
+    ) {
       return "no owner approval reference was supplied";
     }
-    if (typeof approval.runId !== "string" || !approval.runId.trim()) return "the approval names no run";
+    if (typeof approval.runId !== "string" || !approval.runId.trim())
+      return "the approval names no run";
     if (this.env[PAID_RUN_APPROVAL_ENV] !== approval.runId) {
       return `${PAID_RUN_APPROVAL_ENV} does not name this run`;
     }

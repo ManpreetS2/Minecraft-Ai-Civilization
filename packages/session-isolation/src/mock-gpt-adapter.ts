@@ -1,6 +1,11 @@
 import { createMockAdapter, type WireShape } from "./mock-core.js";
 import { sha256Hex } from "./snapshot.js";
-import type { MockAdapter, MockAdapterOptions, ProviderRequest, ProviderResponse } from "./types.js";
+import type {
+  MockAdapter,
+  MockAdapterOptions,
+  ProviderRequest,
+  ProviderResponse,
+} from "./types.js";
 
 /** OpenAI Responses-shaped request (mock; shape reflects the existing openai-responses provider, not a conformance claim). */
 export interface GptWireRequest {

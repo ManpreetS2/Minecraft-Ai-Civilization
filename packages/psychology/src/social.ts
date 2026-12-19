@@ -115,13 +115,17 @@ export function applySocialEvidence(
   };
 }
 
-export function evidenceInterpretation(kind: SocialEvidence["kind"], source: KnowledgeSource): {
+export function evidenceInterpretation(
+  kind: SocialEvidence["kind"],
+  source: KnowledgeSource,
+): {
   trust?: number;
   affection?: number;
   respect?: number;
   resentment?: number;
 } {
-  const scale = source === "DIRECT" ? 1 : source === "WITNESSED" ? 0.7 : source === "HEARD" ? 0.35 : 0.5;
+  const scale =
+    source === "DIRECT" ? 1 : source === "WITNESSED" ? 0.7 : source === "HEARD" ? 0.35 : 0.5;
   switch (kind) {
     case "help_received":
     case "help_given":

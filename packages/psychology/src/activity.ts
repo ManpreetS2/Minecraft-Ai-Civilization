@@ -60,7 +60,9 @@ export function recordActivityAttempt(
   const recentSuccessRate = nextRecent.reduce((sum, value) => sum + value, 0) / nextRecent.length;
   const familiarity = clamp01(1 - Math.exp(-attempts / 8));
   const successRate = attempts === 0 ? 0 : successes / attempts;
-  const confidence = clamp01(0.25 + familiarity * 0.35 + recentSuccessRate * 0.3 + successRate * 0.1);
+  const confidence = clamp01(
+    0.25 + familiarity * 0.35 + recentSuccessRate * 0.3 + successRate * 0.1,
+  );
   return {
     experience: {
       citizenId,
@@ -80,14 +82,27 @@ export function recordActivityAttempt(
 export function normalizeActivity(raw: string): string {
   const key = raw.toLowerCase().replaceAll(/[\s-]+/g, "_");
   if (key.includes("wood") || key.includes("lumber") || key.includes("log")) return "gather_wood";
-  if (key.includes("food") || key.includes("hunt") || key.includes("fish") || key.includes("eat")) return "gather_food";
+  if (key.includes("food") || key.includes("hunt") || key.includes("fish") || key.includes("eat"))
+    return "gather_food";
   if (key.includes("mine") || key.includes("stone") || key.includes("ore")) return "mine_stone";
   if (key.includes("craft") || key.includes("tool")) return "craft_tools";
   if (key.includes("build") || key.includes("shelter") || key.includes("construct")) return "build";
   if (key.includes("explore") || key.includes("scout")) return "explore";
-  if (key.includes("fight") || key.includes("attack") || key.includes("defend") || key.includes("combat")) return "fight";
+  if (
+    key.includes("fight") ||
+    key.includes("attack") ||
+    key.includes("defend") ||
+    key.includes("combat")
+  )
+    return "fight";
   if (key.includes("trade") || key.includes("give") || key.includes("share")) return "trade";
-  if (key.includes("farm") || key.includes("crop") || key.includes("plant") || key.includes("harvest")) return "farm";
+  if (
+    key.includes("farm") ||
+    key.includes("crop") ||
+    key.includes("plant") ||
+    key.includes("harvest")
+  )
+    return "farm";
   if ((ACTIVITIES as readonly string[]).includes(key)) return key;
   return key;
 }

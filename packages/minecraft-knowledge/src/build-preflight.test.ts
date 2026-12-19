@@ -37,7 +37,11 @@ describe("directional state transforms", () => {
   });
 
   it("transforms door, bed, stair, and slab properties without inventing blocks", () => {
-    expect(doorPropertiesForEntrance("south")).toMatchObject({ facing: "south", half: "lower", hinge: "left" });
+    expect(doorPropertiesForEntrance("south")).toMatchObject({
+      facing: "south",
+      half: "lower",
+      hinge: "left",
+    });
     expect(transformBlockProperties(doorPropertiesForEntrance("south"), 90)?.facing).toBe("west");
     expect(bedProperties("north", "head")).toMatchObject({ facing: "north", part: "head" });
     expect(stairProperties("east").facing).toBe("east");
@@ -57,11 +61,18 @@ describe("workshop cabin catalog + cell validation", () => {
     const cabin = getBlueprint(WORKSHOP_CABIN_ID);
     expect(cabin?.implemented).toBe(true);
     expect(cabin?.structureType).toBe("WORKSHOP");
-    const expanded = expandBlueprint(cabin!, resolveMaterials(cabin!, { oak_planks: 128, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 }), "south", [
-      "chest",
-      "lighting",
-      "crafting_table",
-    ]);
+    const expanded = expandBlueprint(
+      cabin!,
+      resolveMaterials(cabin!, {
+        oak_planks: 128,
+        oak_door: 1,
+        chest: 1,
+        torch: 1,
+        crafting_table: 1,
+      }),
+      "south",
+      ["chest", "lighting", "crafting_table"],
+    );
     expect(expanded.blocks.some((block) => block.role === "crafting_table")).toBe(true);
     expect(validateExpandedCells(expanded)).toEqual([]);
   });
@@ -70,7 +81,14 @@ describe("workshop cabin catalog + cell validation", () => {
     const cabin = getBlueprint(WORKSHOP_CABIN_ID)!;
     const expanded = expandBlueprint(cabin, resolveMaterials(cabin, { oak_planks: 64 }), "south");
     expanded.blocks.push({ ...expanded.blocks[0]!, role: "wall" });
-    expanded.blocks.push({ dx: 99, dy: 0, dz: 0, stage: "FLOOR", role: "floor", category: "FLOOR_MATERIAL" });
+    expanded.blocks.push({
+      dx: 99,
+      dy: 0,
+      dz: 0,
+      stage: "FLOOR",
+      role: "floor",
+      category: "FLOOR_MATERIAL",
+    });
     const issues = validateExpandedCells(expanded);
     expect(issues.some((issue) => issue.code === "DUPLICATE_CELL")).toBe(true);
     expect(issues.some((issue) => issue.code === "OUT_OF_BOUNDS")).toBe(true);
@@ -95,21 +113,38 @@ describe("preflightBuildStructure", () => {
     expect(preflight.status).toBe("PROCURING");
     expect(Object.keys(preflight.inventoryShortfall).length).toBeGreaterThan(0);
     expect(preflight.cells.every((cell) => cell.item.length > 0)).toBe(true);
-    expect(preflight.cells.some((cell) => cell.role === "door" && cell.properties?.facing === "south")).toBe(true);
+    expect(
+      preflight.cells.some((cell) => cell.role === "door" && cell.properties?.facing === "south"),
+    ).toBe(true);
   });
 
   it("rejects wet sites and protected furniture without claiming success", () => {
     const origin = { x: 0, y: 64, z: 0 };
     const wet = preflightBuildStructure(
-      { citizenId: "citizen_atlas", blueprintId: WORKSHOP_CABIN_ID, origin, inventory: { oak_planks: 200, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 } },
+      {
+        citizenId: "citizen_atlas",
+        blueprintId: WORKSHOP_CABIN_ID,
+        origin,
+        inventory: { oak_planks: 200, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 },
+      },
       (pos) => (pos.x === 0 && pos.y === 64 ? "water" : pos.y === 63 ? "grass_block" : "air"),
     );
     expect(wet.status).toBe("BLOCKED");
     expect(wet.blockers).toContain("SITE_UNSUITABLE");
 
     const protectedSite = preflightBuildStructure(
-      { citizenId: "citizen_atlas", blueprintId: WORKSHOP_CABIN_ID, origin: { x: 50, y: 64, z: 50 }, inventory: { oak_planks: 200, oak_door: 1 } },
-      (pos) => (pos.x === 51 && pos.y === 64 && pos.z === 51 ? "chest" : pos.y === 63 ? "grass_block" : "air"),
+      {
+        citizenId: "citizen_atlas",
+        blueprintId: WORKSHOP_CABIN_ID,
+        origin: { x: 50, y: 64, z: 50 },
+        inventory: { oak_planks: 200, oak_door: 1 },
+      },
+      (pos) =>
+        pos.x === 51 && pos.y === 64 && pos.z === 51
+          ? "chest"
+          : pos.y === 63
+            ? "grass_block"
+            : "air",
     );
     expect(protectedSite.status).toBe("BLOCKED");
     expect(protectedSite.blockers).toContain("PROTECTED_STRUCTURE");
@@ -117,8 +152,18 @@ describe("preflightBuildStructure", () => {
 
   it("does not treat unknown/unloaded cells as correct placements", () => {
     const cabin = getBlueprint(WORKSHOP_CABIN_ID)!;
-    const materials = resolveMaterials(cabin, { oak_planks: 200, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 });
-    const expanded = expandBlueprint(cabin, materials, "south", ["chest", "lighting", "crafting_table"]);
+    const materials = resolveMaterials(cabin, {
+      oak_planks: 200,
+      oak_door: 1,
+      chest: 1,
+      torch: 1,
+      crafting_table: 1,
+    });
+    const expanded = expandBlueprint(cabin, materials, "south", [
+      "chest",
+      "lighting",
+      "crafting_table",
+    ]);
     const origin = { x: 10, y: 64, z: 10 };
     const compared = comparePlanToWorld(expanded, origin, () => undefined);
     expect(compared.remaining.unknown).toBeGreaterThan(0);
@@ -127,8 +172,18 @@ describe("preflightBuildStructure", () => {
 
   it("computes remaining materials after a partial honest world snapshot", () => {
     const cabin = getBlueprint(WORKSHOP_CABIN_ID)!;
-    const materials = resolveMaterials(cabin, { oak_planks: 200, oak_door: 1, chest: 1, torch: 1, crafting_table: 1 });
-    const expanded = expandBlueprint(cabin, materials, "east", ["chest", "lighting", "crafting_table"]);
+    const materials = resolveMaterials(cabin, {
+      oak_planks: 200,
+      oak_door: 1,
+      chest: 1,
+      torch: 1,
+      crafting_table: 1,
+    });
+    const expanded = expandBlueprint(cabin, materials, "east", [
+      "chest",
+      "lighting",
+      "crafting_table",
+    ]);
     const origin = { x: 0, y: 64, z: 0 };
     const world = new Map<string, string>();
     for (const block of expanded.blocks) {
@@ -149,6 +204,8 @@ describe("preflightBuildStructure", () => {
   });
 
   it("inventory shortfall accounts for plank substitutes", () => {
-    expect(inventoryShortfall({ oak_planks: 10, oak_door: 1 }, { spruce_planks: 10 })).toEqual({ oak_door: 1 });
+    expect(inventoryShortfall({ oak_planks: 10, oak_door: 1 }, { spruce_planks: 10 })).toEqual({
+      oak_door: 1,
+    });
   });
 });

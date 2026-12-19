@@ -26,8 +26,7 @@ export type ThreeCitizenDemoProfile = {
 };
 
 export type DemoProfileValidation =
-  | { ok: true; profile: ThreeCitizenDemoProfile }
-  | { ok: false; errors: string[] };
+  { ok: true; profile: ThreeCitizenDemoProfile } | { ok: false; errors: string[] };
 
 /**
  * Validate an opt-in three-citizen demo configuration.
@@ -39,13 +38,17 @@ export function validateThreeCitizenDemo(config: AppConfig): DemoProfileValidati
     return { ok: false, errors: ["DEMO_PROFILE is not three_citizen"] };
   }
   if (config.SIM_CITIZEN_COUNT !== 3) {
-    errors.push(`SIM_CITIZEN_COUNT must be 3 for three_citizen demo (got ${config.SIM_CITIZEN_COUNT})`);
+    errors.push(
+      `SIM_CITIZEN_COUNT must be 3 for three_citizen demo (got ${config.SIM_CITIZEN_COUNT})`,
+    );
   }
   if (config.SIM_ASSIGN_WORK_ROLES) {
     errors.push("SIM_ASSIGN_WORK_ROLES must be false (no predefined occupations)");
   }
   if (config.SIM_PERMADEATH_ENABLED) {
-    errors.push("SIM_PERMADEATH_ENABLED must be false for the first demo (vanilla respawn + persistent identity)");
+    errors.push(
+      "SIM_PERMADEATH_ENABLED must be false for the first demo (vanilla respawn + persistent identity)",
+    );
   }
   if (config.DEMO_RUN_MINUTES < 1 || config.DEMO_RUN_MINUTES > 180) {
     errors.push("DEMO_RUN_MINUTES out of accepted range (1–180)");
@@ -54,7 +57,8 @@ export function validateThreeCitizenDemo(config: AppConfig): DemoProfileValidati
     errors.push("DEMO_PERSONALITY_SEED must be non-empty");
   }
 
-  const cloudOn = config.LLM_PROVIDER === "openai" && config.CLOUD_LLM_ENABLED && config.LLM_ENABLED;
+  const cloudOn =
+    config.LLM_PROVIDER === "openai" && config.CLOUD_LLM_ENABLED && config.LLM_ENABLED;
   if (cloudOn) {
     if (!config.OPENAI_API_KEY?.trim()) {
       errors.push("OPENAI_API_KEY required when cloud LLM is enabled for the demo");

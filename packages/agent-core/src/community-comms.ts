@@ -1,5 +1,11 @@
 import type { CommunicationIntent } from "@civ/cognition";
-import { createEvent, type ActionResult, type PlayerInfo, type SettlementState, type SimEvent } from "@civ/shared";
+import {
+  createEvent,
+  type ActionResult,
+  type PlayerInfo,
+  type SettlementState,
+  type SimEvent,
+} from "@civ/shared";
 import { announceToOwnCommunity, shareEventWithCommunity } from "./community-share.js";
 import type { DiscoveredSite } from "./discovered-sites.js";
 import type { CivilizationStore } from "./store.js";
@@ -38,7 +44,8 @@ export function hearersOf(
   const hearers: Hearer[] = [];
   for (const player of body.nearbyPlayers(HEARING_RADIUS_BLOCKS)) {
     const citizen = resolve(player.username);
-    if (citizen?.alive && citizen.id !== speakerId) hearers.push({ id: citizen.id, username: player.username });
+    if (citizen?.alive && citizen.id !== speakerId)
+      hearers.push({ id: citizen.id, username: player.username });
   }
   return hearers;
 }
@@ -59,7 +66,10 @@ export function speakNearby(args: {
 }): SpeechResult {
   const { speakerId, body, hearers, message, emit, detail } = args;
   if (hearers.length === 0) return refuse(emit, speakerId, "NO_LISTENER", "nobody within hearing");
-  const sent = body.whisperTo(hearers.map((hearer) => hearer.username), message);
+  const sent = body.whisperTo(
+    hearers.map((hearer) => hearer.username),
+    message,
+  );
   if (!sent.success) return refuse(emit, speakerId, sent.code, sent.error);
   const reached = hearers.filter((hearer) => sent.data.sent.includes(hearer.username));
   if (reached.length === 0) return refuse(emit, speakerId, "NO_LISTENER", "no valid recipient");
@@ -94,7 +104,12 @@ export function performCommunicationIntent(args: {
 }): SpeechResult {
   const { store, speakerId, body, resolve, intent, bulletinEventIds, emit } = args;
   if (intent.kind === "announce_to_community") {
-    const result = announceToOwnCommunity(store, { actingCitizenId: speakerId }, { message: intent.message }, emit);
+    const result = announceToOwnCommunity(
+      store,
+      { actingCitizenId: speakerId },
+      { message: intent.message },
+      emit,
+    );
     return result.ok ? result : refuse(emit, speakerId, "ANNOUNCE_REFUSED", result.reason);
   }
 
@@ -114,11 +129,14 @@ export function performCommunicationIntent(args: {
   }
 
   const target = findByName(hearers, intent.toCitizen);
-  if (!target) return refuse(emit, speakerId, "TARGET_OUT_OF_HEARING", "share target is not within hearing");
+  if (!target)
+    return refuse(emit, speakerId, "TARGET_OUT_OF_HEARING", "share target is not within hearing");
   const sourceEventId = bulletinEventIds[intent.bulletinLine - 1];
-  if (!sourceEventId) return refuse(emit, speakerId, "UNKNOWN_BULLETIN_LINE", "no such line in the bulletin shown");
+  if (!sourceEventId)
+    return refuse(emit, speakerId, "UNKNOWN_BULLETIN_LINE", "no such line in the bulletin shown");
   const toCommunityId = store.getCommunityDirectory().communityOf(target.id);
-  if (!toCommunityId) return refuse(emit, speakerId, "SHARE_REFUSED", "target belongs to no community");
+  if (!toCommunityId)
+    return refuse(emit, speakerId, "SHARE_REFUSED", "target belongs to no community");
   const result = shareEventWithCommunity(
     store,
     { actingCitizenId: speakerId },
@@ -139,8 +157,19 @@ function findByName(hearers: readonly Hearer[], name: string): Hearer | undefine
   return hearers.find((hearer) => hearer.username.toLowerCase() === wanted);
 }
 
-function refuse(emit: (event: SimEvent) => void, citizenId: string, code: string, reason: string): SpeechResult {
-  emit(createEvent("ActionFailed", { action: "communicate", code, error: reason, visibility: { class: "observer_only" } }, citizenId));
+function refuse(
+  emit: (event: SimEvent) => void,
+  citizenId: string,
+  code: string,
+  reason: string,
+): SpeechResult {
+  emit(
+    createEvent(
+      "ActionFailed",
+      { action: "communicate", code, error: reason, visibility: { class: "observer_only" } },
+      citizenId,
+    ),
+  );
   return { ok: false, reason };
 }
 
@@ -160,7 +189,10 @@ export function scopeSettlementForCitizen(
   if (!store.hasCommunities()) return { scoped: false, settlement };
   const communityId = store.getCommunityDirectory().communityOf(citizenId);
   if (communityId && store.getCitizen(citizenId)) {
-    return { scoped: true, settlement: communityPhysicalState(store).forCitizen(citizenId).read().state };
+    return {
+      scoped: true,
+      settlement: communityPhysicalState(store).forCitizen(citizenId).read().state,
+    };
   }
   const id = "no_community";
   return {

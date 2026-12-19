@@ -1,4 +1,10 @@
-import type { BodyObservation, DecisionSource, SettlementNeed, SettlementState, Vec3 } from "@civ/shared";
+import type {
+  BodyObservation,
+  DecisionSource,
+  SettlementNeed,
+  SettlementState,
+  Vec3,
+} from "@civ/shared";
 import { FOOD_ITEM_NAMES } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { intentToPlan, type DirectiveIntent, type DirectiveMode } from "./directive-parse.js";
@@ -13,8 +19,16 @@ import type { CatalogHome } from "./available-homes.js";
 import { HOME_CLAIM_REACH_BLOCKS } from "./available-homes.js";
 import { housingOpportunity, housingTravelTarget } from "./home-discovery.js";
 import { nearestReachableSite, type DiscoveredSite } from "./discovered-sites.js";
-import { evaluateCitizenCurfew, planCurfewBedtimeAction, workHandoffToCurfew } from "./curfew-runtime.js";
-import { shouldBackoffToObserve, suppressedHomeIds, type UnresolvedBlock } from "./task-recovery.js";
+import {
+  evaluateCitizenCurfew,
+  planCurfewBedtimeAction,
+  workHandoffToCurfew,
+} from "./curfew-runtime.js";
+import {
+  shouldBackoffToObserve,
+  suppressedHomeIds,
+  type UnresolvedBlock,
+} from "./task-recovery.js";
 import {
   foodSearchBackoffReason,
   foodSearchHasAlternateOpportunity,
@@ -22,7 +36,10 @@ import {
   shouldBackoffFoodSearch,
   shouldBackoffHomeSleepRoute,
 } from "./failure-backoff.js";
-import { plannedTaskForConstructionProject, type BuildStructureProject } from "./build-structure.js";
+import {
+  plannedTaskForConstructionProject,
+  type BuildStructureProject,
+} from "./build-structure.js";
 import { enforceModelOriginatedPlan, resolveModelGoalForPlanner } from "./goal-dispatch.js";
 
 /**
@@ -108,9 +125,25 @@ export type PlannerInput = {
   };
 };
 
-const TOOL_PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"];
+const TOOL_PICKAXES = [
+  "wooden_pickaxe",
+  "stone_pickaxe",
+  "iron_pickaxe",
+  "diamond_pickaxe",
+  "netherite_pickaxe",
+];
 const TOOL_AXES = ["wooden_axe", "stone_axe", "iron_axe"];
-const LOG_ITEMS = ["oak_log", "birch_log", "spruce_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log"];
+const LOG_ITEMS = [
+  "oak_log",
+  "birch_log",
+  "spruce_log",
+  "jungle_log",
+  "acacia_log",
+  "dark_oak_log",
+  "mangrove_log",
+  "cherry_log",
+  "pale_oak_log",
+];
 
 function count(obs: BodyObservation, names: string[]): number {
   const set = new Set(names);
@@ -134,7 +167,14 @@ export function personalFoodCount(obs: BodyObservation): number {
 }
 
 export function planCitizen(input: PlannerInput): PlannedTask {
-  const { observation: obs, settlement, assignedNeeds, workRole, projectStatus, humanDirective } = input;
+  const {
+    observation: obs,
+    settlement,
+    assignedNeeds,
+    workRole,
+    projectStatus,
+    humanDirective,
+  } = input;
   const hostile = obs.nearby.find((e) => e.hostile && e.distance < 10);
   const heldFood = personalFoodCount(obs);
   const shelterReady = settlement.shelterComplete || projectStatus === "COMPLETED";
@@ -147,14 +187,28 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     return task("survive", "flee_danger", "flee", "reflex", "Health is critically low", 0.98);
   }
   if ((obs.food ?? 20) <= 7 && heldFood > 0) {
-    return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is in inventory", 0.95);
+    return task(
+      "survive",
+      "eat",
+      "eatFood",
+      "reflex",
+      "Hunger is low and food is in inventory",
+      0.95,
+    );
   }
   if ((obs.food ?? 20) <= 8 && heldFood === 0) {
     const stored = Object.entries(settlement.storageContents ?? {}).some(
       ([name, qty]) => FOOD_ITEM_NAMES.has(name) && Number(qty) > 0,
     );
     if (stored) {
-      return task("survive", "withdraw_food", "withdrawItems", "reflex", "Hunger is low; food is in shared storage", 0.94);
+      return task(
+        "survive",
+        "withdraw_food",
+        "withdrawItems",
+        "reflex",
+        "Hunger is low; food is in shared storage",
+        0.94,
+      );
     }
     // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
     if (shouldBackoffFoodSearch(input.lastOutcome)) {
@@ -210,12 +264,34 @@ export function planCitizen(input: PlannerInput): PlannedTask {
           return planned;
         }
       }
-      return task("idle", "observe", "observeNearby", "reflex", foodSearchBackoffReason(input.lastOutcome!), 0.4);
+      return task(
+        "idle",
+        "observe",
+        "observeNearby",
+        "reflex",
+        foodSearchBackoffReason(input.lastOutcome!),
+        0.4,
+      );
     }
-    return task("survive", "acquire_food", "gatherFood", "reflex", "Hunger is low and inventory has no food", 0.93);
+    return task(
+      "survive",
+      "acquire_food",
+      "gatherFood",
+      "reflex",
+      "Hunger is low and inventory has no food",
+      0.93,
+    );
   }
   if (hostile && hostile.distance < 8) {
-    return task("survive", "flee_danger", "flee", "reflex", `Hostile ${hostile.name} is too close`, 0.92, "guard");
+    return task(
+      "survive",
+      "flee_danger",
+      "flee",
+      "reflex",
+      `Hostile ${hostile.name} is too close`,
+      0.92,
+      "guard",
+    );
   }
 
   if (humanDirective && humanDirective.mode === "ADMIN_OVERRIDE" && !emergency) {
@@ -229,13 +305,17 @@ export function planCitizen(input: PlannerInput): PlannedTask {
       0.97,
     );
     planned.directiveId = humanDirective.id;
-    planned.item = humanDirective.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
+    planned.item =
+      humanDirective.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
     return planned;
   }
 
   // Resume owned structure intention (procurement or build) before generic settlement work.
   if (!emergency) {
-    const constructionPlan = plannedTaskForConstructionProject(input.constructionProject, input.citizenId);
+    const constructionPlan = plannedTaskForConstructionProject(
+      input.constructionProject,
+      input.citizenId,
+    );
     if (constructionPlan) return constructionPlan;
   }
 
@@ -249,7 +329,14 @@ export function planCitizen(input: PlannerInput): PlannedTask {
   if (bedtime) {
     // Day 2: sleep_at_home retried 19× on the same blocked route (crafting_table). Bound it.
     if (shouldBackoffHomeSleepRoute(input.lastOutcome)) {
-      return task("idle", "observe", "observeNearby", "planner", homeSleepBackoffReason(input.lastOutcome!), 0.42);
+      return task(
+        "idle",
+        "observe",
+        "observeNearby",
+        "planner",
+        homeSleepBackoffReason(input.lastOutcome!),
+        0.42,
+      );
     }
     const planned = task("rest", bedtime.task, bedtime.action, "planner", bedtime.reason, 0.88);
     planned.target = bedtime.target;
@@ -267,7 +354,8 @@ export function planCitizen(input: PlannerInput): PlannedTask {
       humanDirective.mode === "ADMIN_OVERRIDE" ? 0.97 : 0.91,
     );
     planned.directiveId = humanDirective.id;
-    planned.item = humanDirective.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
+    planned.item =
+      humanDirective.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
     return planned;
   }
 
@@ -285,7 +373,8 @@ export function planCitizen(input: PlannerInput): PlannedTask {
   // can pursue food vs shelter independently. Safety threats still override below.
   const modelResolution = resolveModelProposal(input);
   const nearbyHostile = Boolean(hostile);
-  const safetyOverride = Boolean(modelResolution.candidate) && shouldOverrideModelForSafety(obs, nearbyHostile);
+  const safetyOverride =
+    Boolean(modelResolution.candidate) && shouldOverrideModelForSafety(obs, nearbyHostile);
 
   if (modelResolution.candidate && !safetyOverride) {
     return modelResolution.candidate;
@@ -310,7 +399,14 @@ export function planCitizen(input: PlannerInput): PlannedTask {
 
   if (obs.isNight && hostile) {
     return annotateModelOverride(
-      task("survive", "seek_shelter", "seekSafety", "planner", "Night with nearby danger; use cover", 0.8),
+      task(
+        "survive",
+        "seek_shelter",
+        "seekSafety",
+        "planner",
+        "Night with nearby danger; use cover",
+        0.8,
+      ),
       modelResolution,
       "immediate hostile threat at night",
     );
@@ -327,59 +423,174 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     return task("survive", "deposit", "depositItems", "reflex", "Inventory is nearly full", 0.86);
   }
 
-  if (!hasAny(obs, TOOL_PICKAXES) && !hasAny(obs, LOG_ITEMS) && count(obs, ["oak_planks", "spruce_planks", "birch_planks"]) < 4) {
-    return task("bootstrap", "gather_wood", "mineBlock", "planner", "Need logs to craft the first tools", 0.84, "lumberjack");
+  if (
+    !hasAny(obs, TOOL_PICKAXES) &&
+    !hasAny(obs, LOG_ITEMS) &&
+    count(obs, ["oak_planks", "spruce_planks", "birch_planks"]) < 4
+  ) {
+    return task(
+      "bootstrap",
+      "gather_wood",
+      "mineBlock",
+      "planner",
+      "Need logs to craft the first tools",
+      0.84,
+      "lumberjack",
+    );
   }
   if (!hasAny(obs, TOOL_PICKAXES) && (hasAny(obs, LOG_ITEMS) || hasAny(obs, ["oak_planks"]))) {
-    const planned = task("bootstrap", "obtain_item", "obtainItem", "planner", "Have wood; craft a pickaxe through the recipe chain", 0.83, "crafter");
+    const planned = task(
+      "bootstrap",
+      "obtain_item",
+      "obtainItem",
+      "planner",
+      "Have wood; craft a pickaxe through the recipe chain",
+      0.83,
+      "crafter",
+    );
     planned.item = "wooden_pickaxe";
     return planned;
   }
 
-  if (!settlement.storage && (hasAny(obs, LOG_ITEMS) || count(obs, ["oak_planks"]) >= 8) && workRole === "build") {
-    return task("settlement", "craft_chest", "craftItem", "planner", "Settlement needs shared storage", 0.74, "builder");
+  if (
+    !settlement.storage &&
+    (hasAny(obs, LOG_ITEMS) || count(obs, ["oak_planks"]) >= 8) &&
+    workRole === "build"
+  ) {
+    return task(
+      "settlement",
+      "craft_chest",
+      "craftItem",
+      "planner",
+      "Settlement needs shared storage",
+      0.74,
+      "builder",
+    );
   }
 
   if (workRole === "food" || assignedNeeds[0] === "NEED_FOOD") {
-    return task("settlement", "gather_food", "gatherFood", "planner", "Assigned to obtain food", 0.7, "gatherer");
+    return task(
+      "settlement",
+      "gather_food",
+      "gatherFood",
+      "planner",
+      "Assigned to obtain food",
+      0.7,
+      "gatherer",
+    );
   }
   if (workRole === "wood" || assignedNeeds[0] === "NEED_WOOD") {
-    return task("settlement", "gather_wood", "mineBlock", "planner", "Assigned to gather wood", 0.68, "lumberjack");
+    return task(
+      "settlement",
+      "gather_wood",
+      "mineBlock",
+      "planner",
+      "Assigned to gather wood",
+      0.68,
+      "lumberjack",
+    );
   }
   if (workRole === "stone" || assignedNeeds[0] === "NEED_STONE") {
     if (!hasAny(obs, TOOL_PICKAXES)) {
-      const planned = task("bootstrap", "obtain_item", "obtainItem", "planner", "Need a pickaxe before mining stone", 0.67, "crafter");
+      const planned = task(
+        "bootstrap",
+        "obtain_item",
+        "obtainItem",
+        "planner",
+        "Need a pickaxe before mining stone",
+        0.67,
+        "crafter",
+      );
       planned.item = "wooden_pickaxe";
       return planned;
     }
-    return task("settlement", "mine_stone", "mineBlock", "planner", "Assigned to mine stone", 0.66, "miner");
+    return task(
+      "settlement",
+      "mine_stone",
+      "mineBlock",
+      "planner",
+      "Assigned to mine stone",
+      0.66,
+      "miner",
+    );
   }
   if (workRole === "tools" || assignedNeeds[0] === "NEED_TOOLS") {
-    const planned = task("settlement", "obtain_item", "obtainItem", "planner", "Assigned to craft tools", 0.64, "crafter");
+    const planned = task(
+      "settlement",
+      "obtain_item",
+      "obtainItem",
+      "planner",
+      "Assigned to craft tools",
+      0.64,
+      "crafter",
+    );
     planned.item = hasAny(obs, TOOL_PICKAXES) ? "stone_pickaxe" : "wooden_pickaxe";
     return planned;
   }
-  if ((workRole === "build" || assignedNeeds[0] === "NEED_HOUSING" || assignedNeeds[0] === "NEED_BEDS") && !shelterReady) {
-    return task("settlement", "build_shelter", "buildShelter", "planner", "Assigned to the starter shelter", 0.72, "builder");
+  if (
+    (workRole === "build" ||
+      assignedNeeds[0] === "NEED_HOUSING" ||
+      assignedNeeds[0] === "NEED_BEDS") &&
+    !shelterReady
+  ) {
+    return task(
+      "settlement",
+      "build_shelter",
+      "buildShelter",
+      "planner",
+      "Assigned to the starter shelter",
+      0.72,
+      "builder",
+    );
   }
 
   if (!shelterReady && settlement.wood >= 16) {
-    return task("settlement", "build_shelter", "buildShelter", "planner", "Enough wood to start the shelter", 0.62, "builder");
+    return task(
+      "settlement",
+      "build_shelter",
+      "buildShelter",
+      "planner",
+      "Enough wood to start the shelter",
+      0.62,
+      "builder",
+    );
   }
   if (!hasAny(obs, TOOL_AXES) && hasAny(obs, LOG_ITEMS)) {
-    const planned = task("bootstrap", "obtain_item", "obtainItem", "planner", "Craft an axe for faster gathering", 0.6, "crafter");
+    const planned = task(
+      "bootstrap",
+      "obtain_item",
+      "obtainItem",
+      "planner",
+      "Craft an axe for faster gathering",
+      0.6,
+      "crafter",
+    );
     planned.item = "wooden_axe";
     return planned;
   }
   if (heldFood >= 4 && settlement.storage) {
-    return task("settlement", "deposit", "depositItems", "planner", "Store surplus in the settlement chest", 0.45);
+    return task(
+      "settlement",
+      "deposit",
+      "depositItems",
+      "planner",
+      "Store surplus in the settlement chest",
+      0.45,
+    );
   }
 
   if (!workRole) {
     return autonomousWork(input);
   }
 
-  return task("idle", "observe", "observeNearby", "planner", "No urgent need; survey surroundings", 0.2);
+  return task(
+    "idle",
+    "observe",
+    "observeNearby",
+    "planner",
+    "No urgent need; survey surroundings",
+    0.2,
+  );
 }
 
 function task(
@@ -439,7 +650,10 @@ type ModelProposalResolution = {
  * Critical hunger/health reflexes already returned earlier in planCitizen.
  * Routine homelessness and night-without-hostile are NOT automatic overrides.
  */
-export function shouldOverrideModelForSafety(_obs: BodyObservation, nearbyHostile: boolean): boolean {
+export function shouldOverrideModelForSafety(
+  _obs: BodyObservation,
+  nearbyHostile: boolean,
+): boolean {
   return nearbyHostile;
 }
 
@@ -493,7 +707,9 @@ function resolveModelProposal(input: PlannerInput): ModelProposalResolution {
     mapped.task,
     mapped.action,
     "llm",
-    mapped.deferred ? `${llmReason} (deferred: no verified ${mapped.task} capability in this build)` : llmReason,
+    mapped.deferred
+      ? `${llmReason} (deferred: no verified ${mapped.task} capability in this build)`
+      : llmReason,
     mapped.deferred ? 0.2 : 0.8,
     mapped.occupation,
   );
@@ -508,7 +724,10 @@ function resolveModelProposal(input: PlannerInput): ModelProposalResolution {
   return { candidate: enforced, absentProvenance: { kind: "absent_fallback" } };
 }
 
-function withModelProvenance(planned: PlannedTask, provenance: ModelDecisionProvenance): PlannedTask {
+function withModelProvenance(
+  planned: PlannedTask,
+  provenance: ModelDecisionProvenance,
+): PlannedTask {
   planned.modelProvenance = provenance;
   return planned;
 }
@@ -518,7 +737,10 @@ function annotateModelOverride(
   resolution: ModelProposalResolution,
   reason: string,
 ): PlannedTask {
-  if (resolution.candidate?.modelProvenance?.kind === "accepted" || resolution.candidate?.source === "llm") {
+  if (
+    resolution.candidate?.modelProvenance?.kind === "accepted" ||
+    resolution.candidate?.source === "llm"
+  ) {
     const goal = resolution.candidate.goal;
     planned.modelProvenance = { kind: "overridden_safety", goal, reason };
     planned.reason = `${planned.reason} | model '${goal}' overridden: ${reason}`;
@@ -558,7 +780,8 @@ function attachDiscoveredTarget(planned: PlannedTask, input: PlannerInput): Plan
       planned.action = "blocked";
       planned.task = "blocked";
       planned.goal = "blocked";
-      planned.reason = "BLOCKED: llm asked to mine ore but no authorized chest; fixture chests are not storage";
+      planned.reason =
+        "BLOCKED: llm asked to mine ore but no authorized chest; fixture chests are not storage";
       planned.blocked = { code: "ACCESS_DENIED", missing: "authorized_storage" };
       return planned;
     }
@@ -666,7 +889,9 @@ function homesForClaim(input: PlannerInput): CatalogHome[] | undefined {
     !last.success &&
     last.item &&
     (last.action === "travelTowardHousing" || last.task === "seek_housing") &&
-    (last.code === "TARGET_UNREACHABLE" || last.code === "HAZARD_BLOCKED" || last.code === "PATH_BLOCKED")
+    (last.code === "TARGET_UNREACHABLE" ||
+      last.code === "HAZARD_BLOCKED" ||
+      last.code === "PATH_BLOCKED")
       ? last.item
       : undefined;
   return homes.filter((home) => !blocked.has(home.id) && home.id !== skipLast);
@@ -720,7 +945,10 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
   ) {
     return undefined;
   }
-  if (last.workComplete === false && (last.code === "CURFEW_STOP" || last.code === "CANCELLED" || last.code === "INTERRUPTED")) {
+  if (
+    last.workComplete === false &&
+    (last.code === "CURFEW_STOP" || last.code === "CANCELLED" || last.code === "INTERRUPTED")
+  ) {
     return undefined;
   }
   if (
@@ -730,29 +958,63 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
     return undefined;
   }
   const knowledge = minecraftKnowledge();
-  const bag = Object.fromEntries(input.observation.inventory.map((item) => [item.name, item.count]));
+  const bag = Object.fromEntries(
+    input.observation.inventory.map((item) => [item.name, item.count]),
+  );
   const item = typeof last.item === "string" && last.item ? last.item : undefined;
   const code = last.code ?? "";
 
   if (code === "INVENTORY_FULL") {
-    return task("survive", "deposit", "depositItems", "planner", "Inventory is full; store items", 0.88);
+    return task(
+      "survive",
+      "deposit",
+      "depositItems",
+      "planner",
+      "Inventory is full; store items",
+      0.88,
+    );
   }
   if (code === "MISSING_TOOL") {
-    const planned = task("bootstrap", "obtain_item", "obtainItem", "planner", "Need a usable tool first", 0.86, "crafter");
+    const planned = task(
+      "bootstrap",
+      "obtain_item",
+      "obtainItem",
+      "planner",
+      "Need a usable tool first",
+      0.86,
+      "crafter",
+    );
     planned.item = "wooden_pickaxe";
     return planned;
   }
   if (code === "NO_CRAFTING_TABLE" || code === "NEED_WORKSTATION") {
-    const planned = task("bootstrap", "obtain_item", "obtainItem", "planner", "Need a reachable crafting table", 0.86, "crafter");
+    const planned = task(
+      "bootstrap",
+      "obtain_item",
+      "obtainItem",
+      "planner",
+      "Need a reachable crafting table",
+      0.86,
+      "crafter",
+    );
     planned.item = "crafting_table";
     return planned;
   }
 
   if (
     last.nextTask === "gather_wood" ||
-    (last.task === "build_shelter" && /wood|oak_log|planks/i.test(`${last.error ?? ""} ${item ?? ""}`))
+    (last.task === "build_shelter" &&
+      /wood|oak_log|planks/i.test(`${last.error ?? ""} ${item ?? ""}`))
   ) {
-    return task("settlement", "gather_wood", "mineBlock", "planner", "Gathering wood for the shelter", 0.83, "lumberjack");
+    return task(
+      "settlement",
+      "gather_wood",
+      "mineBlock",
+      "planner",
+      "Gathering wood for the shelter",
+      0.83,
+      "lumberjack",
+    );
   }
 
   if (
@@ -764,8 +1026,18 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
     item
   ) {
     const analysis = knowledge.analyzeObtain(item, bag, []);
-    if ((code === "NO_RECIPE" || code === "UNKNOWN_RECIPE" || code === "UNKNOWN_ITEM") && !analysis.known) {
-      return task("idle", "observe", "observeNearby", "planner", `${item.replaceAll("_", " ")} is not a known Minecraft item or recipe`, 0.4);
+    if (
+      (code === "NO_RECIPE" || code === "UNKNOWN_RECIPE" || code === "UNKNOWN_ITEM") &&
+      !analysis.known
+    ) {
+      return task(
+        "idle",
+        "observe",
+        "observeNearby",
+        "planner",
+        `${item.replaceAll("_", " ")} is not a known Minecraft item or recipe`,
+        0.4,
+      );
     }
     const next = analysis.next;
     if (next?.kind === "gather") {
@@ -786,7 +1058,9 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
         "obtain_item",
         "obtainItem",
         "planner",
-        next.kind === "ensure_table" ? "Need a crafting table" : `Crafting ${next.item.replaceAll("_", " ")}`,
+        next.kind === "ensure_table"
+          ? "Need a crafting table"
+          : `Crafting ${next.item.replaceAll("_", " ")}`,
         0.84,
         "crafter",
       );
@@ -795,7 +1069,11 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
     }
   }
 
-  if (last.task === "seek_shelter" && (code === "TARGET_UNREACHABLE" || code === "TIMEOUT" || code === "PATH_BLOCKED") && last.streak >= 3) {
+  if (
+    last.task === "seek_shelter" &&
+    (code === "TARGET_UNREACHABLE" || code === "TIMEOUT" || code === "PATH_BLOCKED") &&
+    last.streak >= 3
+  ) {
     // Do not keep retrying an impossible local cover goal — change strategy.
     const housingFallback = planHomelessHousing(input);
     if (housingFallback) {
@@ -803,13 +1081,32 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
       return housingFallback;
     }
     if (!input.settlement.shelterComplete) {
-      return task("settlement", "build_shelter", "buildShelter", "planner", "Failed shelter coordinate; resume building", 0.7, "builder");
+      return task(
+        "settlement",
+        "build_shelter",
+        "buildShelter",
+        "planner",
+        "Failed shelter coordinate; resume building",
+        0.7,
+        "builder",
+      );
     }
-    return task("idle", "observe", "observeNearby", "planner", "Seek shelter unreachable and no housing fallback; back off", 0.4);
+    return task(
+      "idle",
+      "observe",
+      "observeNearby",
+      "planner",
+      "Seek shelter unreachable and no housing fallback; back off",
+      0.4,
+    );
   }
   if (shouldBackoffFoodSearch(last)) {
     const hasRod = input.observation.inventory.some((item) => item.name === "fishing_rod");
-    const knownShore = nearestReachableSite(input.observation.position, input.knownSites ?? [], "shore");
+    const knownShore = nearestReachableSite(
+      input.observation.position,
+      input.knownSites ?? [],
+      "shore",
+    );
     const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
     const farm = nearestReachableSite(input.observation.position, input.knownSites ?? [], "farm");
     const animals = animalsNearby(input.observation);
@@ -856,7 +1153,14 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
     return task("idle", "observe", "observeNearby", "planner", homeSleepBackoffReason(last), 0.35);
   }
   if (shouldBackoffToObserve(last)) {
-    return task("idle", "observe", "observeNearby", "planner", "Backing off after repeated failures", 0.35);
+    return task(
+      "idle",
+      "observe",
+      "observeNearby",
+      "planner",
+      "Backing off after repeated failures",
+      0.35,
+    );
   }
   return undefined;
 }

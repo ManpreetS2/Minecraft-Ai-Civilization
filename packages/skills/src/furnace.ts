@@ -8,7 +8,18 @@ import { countItem } from "./inventory-service.js";
 import { lookAtPosition } from "./look.js";
 
 const FURNACES = ["furnace", "smoker", "blast_furnace"];
-const FUELS = ["lava_bucket", "coal_block", "blaze_rod", "coal", "charcoal", "dried_kelp_block", "oak_planks", "spruce_planks", "birch_planks", "stick"];
+const FUELS = [
+  "lava_bucket",
+  "coal_block",
+  "blaze_rod",
+  "coal",
+  "charcoal",
+  "dried_kelp_block",
+  "oak_planks",
+  "spruce_planks",
+  "birch_planks",
+  "stick",
+];
 
 /** Vanilla smelts completed by one unit of fuel. Game table, not a copied routine. */
 export function smeltsPerFuelUnit(name: string): number {
@@ -18,7 +29,13 @@ export function smeltsPerFuelUnit(name: string): number {
   if (name === "blaze_rod") return 12;
   if (name === "coal" || name === "charcoal") return 8;
   if (name === "stick") return 0.5;
-  if (name.endsWith("_log") || name.endsWith("_wood") || name.endsWith("_stem") || name.endsWith("_hyphae") || name.endsWith("_planks")) {
+  if (
+    name.endsWith("_log") ||
+    name.endsWith("_wood") ||
+    name.endsWith("_stem") ||
+    name.endsWith("_hyphae") ||
+    name.endsWith("_planks")
+  ) {
     return 1.5;
   }
   return 0;
@@ -47,7 +64,10 @@ export function preferredFuel(ctx: SkillContext): string | undefined {
 }
 
 function itemType(ctx: SkillContext, name: string): number | undefined {
-  return ctx.bot.registry.itemsByName[name]?.id ?? ctx.bot.inventory.items().find((item) => item.name === name)?.type;
+  return (
+    ctx.bot.registry.itemsByName[name]?.id ??
+    ctx.bot.inventory.items().find((item) => item.name === name)?.type
+  );
 }
 
 export async function smeltItem(
@@ -62,17 +82,29 @@ export async function smeltItem(
   const inName = knowledge.normalizeItemName(input) || input;
   const outName = knowledge.normalizeItemName(output) || output;
   if (countItem(ctx, inName) < count) {
-    return fail("MISSING_INGREDIENT", `Need ${count} ${inName}`, Date.now() - started, true, { item: inName });
+    return fail("MISSING_INGREDIENT", `Need ${count} ${inName}`, Date.now() - started, true, {
+      item: inName,
+    });
   }
   const fuel = preferredFuel(ctx);
   if (!fuel) {
-    return fail("MISSING_FUEL", "No coal/charcoal/planks/sticks for smelting", Date.now() - started, true);
+    return fail(
+      "MISSING_FUEL",
+      "No coal/charcoal/planks/sticks for smelting",
+      Date.now() - started,
+      true,
+    );
   }
   const found = preferred
     ? { success: true as const, data: { name: "furnace", position: preferred } }
     : await findBlock(ctx, FURNACES, 24);
   if (!found.success) {
-    return fail("WORKSTATION_UNAVAILABLE", "No furnace/smoker reachable", Date.now() - started, true);
+    return fail(
+      "WORKSTATION_UNAVAILABLE",
+      "No furnace/smoker reachable",
+      Date.now() - started,
+      true,
+    );
   }
   const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, found.data.position, {
     timeoutMs: ctx.timeoutMs ?? 12_000,
@@ -80,10 +112,19 @@ export async function smeltItem(
   });
   if (!move.success) return move;
   const block = ctx.bot.blockAt(
-    new Vec3Class(Math.floor(found.data.position.x), Math.floor(found.data.position.y), Math.floor(found.data.position.z)),
+    new Vec3Class(
+      Math.floor(found.data.position.x),
+      Math.floor(found.data.position.y),
+      Math.floor(found.data.position.z),
+    ),
   );
   if (!block || !FURNACES.includes(block.name)) {
-    return fail("WORKSTATION_UNAVAILABLE", `Expected furnace, found ${block?.name ?? "none"}`, Date.now() - started, true);
+    return fail(
+      "WORKSTATION_UNAVAILABLE",
+      `Expected furnace, found ${block?.name ?? "none"}`,
+      Date.now() - started,
+      true,
+    );
   }
   await lookAtPosition(ctx, found.data.position);
   const before = countItem(ctx, outName);
@@ -109,7 +150,12 @@ export async function smeltItem(
     const produced = furnace.outputItem();
     if (!produced || produced.count < 1) {
       furnace.close();
-      return fail("SMELT_FAILED", `${inName} did not produce ${outName} in time`, Date.now() - started, true);
+      return fail(
+        "SMELT_FAILED",
+        `${inName} did not produce ${outName} in time`,
+        Date.now() - started,
+        true,
+      );
     }
     await furnace.takeOutput();
     if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
@@ -121,12 +167,25 @@ export async function smeltItem(
     } catch {
       // ignore
     }
-    return fail("SMELT_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "SMELT_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   await new Promise((resolve) => setTimeout(resolve, 300));
   const gained = countItem(ctx, outName) - before;
   if (gained < 1) {
-    return fail("VERIFY_FAILED", `Smelt finished but ${outName} inventory did not increase`, Date.now() - started, true);
+    return fail(
+      "VERIFY_FAILED",
+      `Smelt finished but ${outName} inventory did not increase`,
+      Date.now() - started,
+      true,
+    );
   }
-  return ok({ input: inName, output: outName, produced: gained, workstation: block.name }, Date.now() - started);
+  return ok(
+    { input: inName, output: outName, produced: gained, workstation: block.name },
+    Date.now() - started,
+  );
 }

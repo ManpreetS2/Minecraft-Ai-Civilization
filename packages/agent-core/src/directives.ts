@@ -1,4 +1,10 @@
-import { createEvent, parseHumanDirective, resolveDirectiveTargets, type EventBus, type HumanDirective } from "@civ/shared";
+import {
+  createEvent,
+  parseHumanDirective,
+  resolveDirectiveTargets,
+  type EventBus,
+  type HumanDirective,
+} from "@civ/shared";
 import { isDirectiveMode, type DirectiveIntent, type DirectiveMode } from "./directive-parse.js";
 import type { CivilizationStore } from "./store.js";
 
@@ -39,17 +45,13 @@ export class DirectiveBoard {
 
   activeFor(citizenId: string): RuntimeDirective | undefined {
     return this.open().find(
-      (directive) =>
-        directive.mode !== "SUGGESTION" &&
-        directive.targetIds.includes(citizenId),
+      (directive) => directive.mode !== "SUGGESTION" && directive.targetIds.includes(citizenId),
     );
   }
 
   suggestionsFor(citizenId: string): RuntimeDirective[] {
     return this.open().filter(
-      (directive) =>
-        directive.mode === "SUGGESTION" &&
-        directive.targetIds.includes(citizenId),
+      (directive) => directive.mode === "SUGGESTION" && directive.targetIds.includes(citizenId),
     );
   }
 
@@ -61,7 +63,8 @@ export class DirectiveBoard {
     citizens: Array<{ id: string; name: string }>;
   }): { ok: true; directives: RuntimeDirective[] } | { ok: false; error: string; status?: number } {
     if (!this.enabled()) return { ok: false, error: "Human directives are disabled.", status: 403 };
-    if (!isDirectiveMode(String(input.mode))) return { ok: false, error: "Unknown directive mode.", status: 400 };
+    if (!isDirectiveMode(String(input.mode)))
+      return { ok: false, error: "Unknown directive mode.", status: 400 };
     const parsed = parseHumanDirective(input.instruction, input.citizens);
     if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 };
     const selectedIds =
@@ -104,12 +107,22 @@ export class DirectiveBoard {
     return { ok: true, directives: [runtime] };
   }
 
-  mark(id: string, status: HumanDirective["status"], failureReason?: string, _verified?: string): void {
+  mark(
+    id: string,
+    status: HumanDirective["status"],
+    failureReason?: string,
+    _verified?: string,
+  ): void {
     const existing = this.store.getDirective(id);
     if (!existing) return;
     existing.status = status;
     if (failureReason) existing.failureReason = failureReason;
-    if (status === "COMPLETED" || status === "FAILED" || status === "CANCELLED" || status === "REJECTED") {
+    if (
+      status === "COMPLETED" ||
+      status === "FAILED" ||
+      status === "CANCELLED" ||
+      status === "REJECTED"
+    ) {
       existing.completedAt = new Date().toISOString();
     }
     for (const key of Object.keys(existing.outcomes)) {
@@ -124,10 +137,14 @@ export class DirectiveBoard {
           : status === "REJECTED"
             ? "HumanDirectiveRejected"
             : "HumanDirectiveFailed";
-    this.events.emit(createEvent(type, { id, status, failureReason, verified: _verified }, existing.targetIds[0]));
+    this.events.emit(
+      createEvent(type, { id, status, failureReason, verified: _verified }, existing.targetIds[0]),
+    );
   }
 
-  cancel(id: string): { ok: true; directive: RuntimeDirective } | { ok: false; error: string; status?: number } {
+  cancel(
+    id: string,
+  ): { ok: true; directive: RuntimeDirective } | { ok: false; error: string; status?: number } {
     const existing = this.store.getDirective(id);
     if (!existing) return { ok: false, error: "Directive not found.", status: 404 };
     this.mark(id, "CANCELLED", "cancelled by human");
@@ -151,10 +168,16 @@ export class DirectiveBoard {
   }
 }
 
-function resolveTarget(target: string | undefined, citizens: Array<{ id: string; name: string }>): string[] {
+function resolveTarget(
+  target: string | undefined,
+  citizens: Array<{ id: string; name: string }>,
+): string[] {
   if (!target || /^(everyone|\*|all)$/i.test(target)) return [];
   const match = citizens.find(
-    (c) => c.id === target || c.name.toLowerCase() === target.toLowerCase() || c.id === `citizen_${target.toLowerCase()}`,
+    (c) =>
+      c.id === target ||
+      c.name.toLowerCase() === target.toLowerCase() ||
+      c.id === `citizen_${target.toLowerCase()}`,
   );
   return match ? [match.id] : [];
 }

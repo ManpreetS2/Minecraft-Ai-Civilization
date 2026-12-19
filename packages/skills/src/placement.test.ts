@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { evaluateFunctionalPlacement, isFunctionalItem, type WorldCell } from "./placement.js";
 
-function grid(cells: Record<string, string>): (x: number, y: number, z: number) => WorldCell | undefined {
+function grid(
+  cells: Record<string, string>,
+): (x: number, y: number, z: number) => WorldCell | undefined {
   return (x, y, z) => {
     const name = cells[`${x},${y},${z}`];
     if (!name) return { name: "air", boundingBox: "empty" };

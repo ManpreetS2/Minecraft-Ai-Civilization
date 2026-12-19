@@ -1,20 +1,10 @@
 import type { Vec3 } from "@civ/shared";
-import {
-  BUILD_STAGES,
-  migrateLegacyStage,
-  type BuildStage,
-} from "@civ/minecraft-knowledge";
+import { BUILD_STAGES, migrateLegacyStage, type BuildStage } from "@civ/minecraft-knowledge";
 import { materialList, starterHut, type Blueprint, type BlueprintBlock } from "./blueprint.js";
 import type { BuildSession } from "@civ/skills";
 
 export type ProjectStatus =
-  | "PLANNED"
-  | "PROCURING"
-  | "READY_TO_BUILD"
-  | "BUILDING"
-  | "BLOCKED"
-  | "COMPLETED"
-  | "FAILED";
+  "PLANNED" | "PROCURING" | "READY_TO_BUILD" | "BUILDING" | "BLOCKED" | "COMPLETED" | "FAILED";
 
 export type { BuildStage };
 
@@ -60,11 +50,15 @@ export function createShelterProject(now = new Date().toISOString()): Settlement
   };
 }
 
-export function stageForBlock(block: BlueprintBlock): Exclude<BuildStage, "SITE_SELECTION" | "SITE_CLEARING" | "FINAL_VALIDATION"> {
+export function stageForBlock(
+  block: BlueprintBlock,
+): Exclude<BuildStage, "SITE_SELECTION" | "SITE_CLEARING" | "FINAL_VALIDATION"> {
   if (block.stage === "floor" || block.dy === 0) return "FLOOR";
   if (block.block.endsWith("_door") || block.stage === "door") return "DOOR_ACCESS";
-  if (block.block === "chest" || block.block === "crafting_table" || block.block === "furnace") return "WORKSTATIONS";
-  if (block.block === "torch" || block.block.endsWith("_bed") || block.stage === "interior") return "INTERIOR";
+  if (block.block === "chest" || block.block === "crafting_table" || block.block === "furnace")
+    return "WORKSTATIONS";
+  if (block.block === "torch" || block.block.endsWith("_bed") || block.stage === "interior")
+    return "INTERIOR";
   if (block.stage === "roof") return "ROOF";
   const hut = starterHut();
   const maxY = Math.max(...hut.blocks.map((entry) => entry.dy));
@@ -74,7 +68,12 @@ export function stageForBlock(block: BlueprintBlock): Exclude<BuildStage, "SITE_
 
 export function blocksForStage(blueprint: Blueprint, stage: BuildStage): BlueprintBlock[] {
   const canonical = migrateLegacyStage(stage);
-  if (canonical === "SITE_SELECTION" || canonical === "SITE_CLEARING" || canonical === "FINAL_VALIDATION") return [];
+  if (
+    canonical === "SITE_SELECTION" ||
+    canonical === "SITE_CLEARING" ||
+    canonical === "FINAL_VALIDATION"
+  )
+    return [];
   return blueprint.blocks.filter((block) => stageForBlock(block) === canonical);
 }
 
@@ -126,7 +125,12 @@ export function transitionProject(
       next.verified = event.verified;
       break;
     case "block_blocked":
-      if (!next.blocked.some((pos) => pos.x === event.position.x && pos.y === event.position.y && pos.z === event.position.z)) {
+      if (
+        !next.blocked.some(
+          (pos) =>
+            pos.x === event.position.x && pos.y === event.position.y && pos.z === event.position.z,
+        )
+      ) {
         next.blocked.push(event.position);
       }
       next.status = next.blocked.length > 12 ? "BLOCKED" : "BUILDING";

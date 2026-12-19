@@ -1,6 +1,7 @@
 import { estimateCloudCostUsd, hasCloudModelPrice } from "./cloud-prices.js";
 
-export type CloudRefusalCode = "closed" | "request_budget" | "concurrency" | "spend" | "input_too_large";
+export type CloudRefusalCode =
+  "closed" | "request_budget" | "concurrency" | "spend" | "input_too_large";
 
 export type CloudAdmissionDecision =
   | { ok: true; reservationId: string; reservedUsd: number }
@@ -102,7 +103,8 @@ export class CloudBudgetGate {
   /** Carries spending from before a restart in the same run, so restarting cannot reset the ceiling. */
   restoreCommitted(prior: { spendUsd: number; heldUsd: number; requestsUsed: number }): void {
     for (const value of Object.values(prior)) {
-      if (!Number.isFinite(value) || value < 0) throw new RangeError("restored budget values must be finite and non-negative");
+      if (!Number.isFinite(value) || value < 0)
+        throw new RangeError("restored budget values must be finite and non-negative");
     }
     this.spendUsd += prior.spendUsd;
     this.heldUsd += prior.heldUsd;
@@ -117,7 +119,11 @@ export class CloudBudgetGate {
 
   tryAdmit(estimate: CloudAdmissionEstimate): CloudAdmissionDecision {
     if (this.closed) {
-      return { ok: false, code: "closed", reason: this.closedReason ?? "cloud cognition shut down" };
+      return {
+        ok: false,
+        code: "closed",
+        reason: this.closedReason ?? "cloud cognition shut down",
+      };
     }
     if (this.requestsUsed >= this.limits.maxRequestsPerRun) {
       return { ok: false, code: "request_budget", reason: "cloud request budget exhausted" };
@@ -136,7 +142,8 @@ export class CloudBudgetGate {
       return { ok: false, code: "closed", reason };
     }
     const required = estimate.attemptBoundUsd * estimate.maxAttempts;
-    const available = this.limits.spendAllowanceUsd - this.spendUsd - this.heldUsd - this.reservedUsd();
+    const available =
+      this.limits.spendAllowanceUsd - this.spendUsd - this.heldUsd - this.reservedUsd();
     if (required > available) {
       return {
         ok: false,
@@ -145,7 +152,10 @@ export class CloudBudgetGate {
       };
     }
     const reservationId = crypto.randomUUID();
-    this.reservations.set(reservationId, { remainingUsd: required, attemptBoundUsd: estimate.attemptBoundUsd });
+    this.reservations.set(reservationId, {
+      remainingUsd: required,
+      attemptBoundUsd: estimate.attemptBoundUsd,
+    });
     this.inFlight += 1;
     this.requestsUsed += 1;
     return { ok: true, reservationId, reservedUsd: required };

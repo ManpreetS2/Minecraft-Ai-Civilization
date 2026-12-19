@@ -16,7 +16,9 @@ import type { SkillContext } from "@civ/skills";
 
 const tempStores: Array<{ dir: string; store?: CivilizationStore }> = [];
 function tempStore(): CivilizationStore {
-  const entry: { dir: string; store?: CivilizationStore } = { dir: mkdtempSync(join(tmpdir(), "civ-goal-")) };
+  const entry: { dir: string; store?: CivilizationStore } = {
+    dir: mkdtempSync(join(tmpdir(), "civ-goal-")),
+  };
   tempStores.push(entry);
   entry.store = new CivilizationStore(join(entry.dir, "t.sqlite"));
   return entry.store;
@@ -178,7 +180,19 @@ describe("goal semantic honesty", () => {
     const before = store.getSettlement();
     const ctx = fakeCtx();
     const physicalAction = vi.spyOn(ctx.body, "position");
-    const result = await executePlan(ctx, { source: "llm", goal: "summon_dragon", task: "build_structure", action: "buildStructure", reason: "request", priority: 1 }, store, new EventBus());
+    const result = await executePlan(
+      ctx,
+      {
+        source: "llm",
+        goal: "summon_dragon",
+        task: "build_structure",
+        action: "buildStructure",
+        reason: "request",
+        priority: 1,
+      },
+      store,
+      new EventBus(),
+    );
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe("UNSUPPORTED_ACTION");
     expect(store.getSettlement()).toEqual(before);

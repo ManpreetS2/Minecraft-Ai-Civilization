@@ -20,7 +20,10 @@ function key(x: number, y: number, z: number): string {
 function worldFromMap(cells: Record<string, string>): WorldGetter {
   return (pos) => {
     const name = cells[key(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z))] ?? "air";
-    return { name, boundingBox: name === "air" || name === "water" || name === "lava" ? "empty" : "block" };
+    return {
+      name,
+      boundingBox: name === "air" || name === "water" || name === "lava" ? "empty" : "block",
+    };
   };
 }
 

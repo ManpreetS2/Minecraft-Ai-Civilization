@@ -72,7 +72,11 @@ function sampleTrait(rng: () => number): number {
  * Generate personality for a citizen. Uses `${masterSeed}:${citizenId}:personality-v1`
  * so independent citizens vary under the same demo seed without hardcoding names.
  */
-export function generatePersonality(masterSeed: string, citizenId: string, at = new Date().toISOString()): PersonalityRecord {
+export function generatePersonality(
+  masterSeed: string,
+  citizenId: string,
+  at = new Date().toISOString(),
+): PersonalityRecord {
   const material = `${masterSeed.trim()}:${citizenId}:personality-v1`;
   const rng = mulberry32(hashSeed(material));
   const traits = {} as PersonalityTraits;
@@ -90,7 +94,8 @@ export function generatePersonality(masterSeed: string, citizenId: string, at = 
 export function isPersonalityRecord(value: unknown): value is PersonalityRecord {
   if (!value || typeof value !== "object") return false;
   const rec = value as Record<string, unknown>;
-  if (rec.version !== 1 || typeof rec.seed !== "string" || typeof rec.generatedAt !== "string") return false;
+  if (rec.version !== 1 || typeof rec.seed !== "string" || typeof rec.generatedAt !== "string")
+    return false;
   if (!rec.traits || typeof rec.traits !== "object") return false;
   const traits = rec.traits as Record<string, unknown>;
   for (const axis of PERSONALITY_AXES) {
@@ -106,7 +111,9 @@ export function formatPersonalityTendencies(traits: PersonalityTraits): string {
   return `Personality tendencies (0–100, not commands): ${parts.join("; ")}. Prefer goals consistent with these leanings when multiple options are reasonable; do not treat high/low scores as hard rules.`;
 }
 
-export function parsePersonalityJson(raw: string | null | undefined): PersonalityRecord | undefined {
+export function parsePersonalityJson(
+  raw: string | null | undefined,
+): PersonalityRecord | undefined {
   if (!raw) return undefined;
   try {
     const parsed = JSON.parse(raw) as unknown;

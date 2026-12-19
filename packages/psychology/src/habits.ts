@@ -11,7 +11,11 @@ export function habitToRow(value: Habit): HabitRow {
   return { ...value };
 }
 
-export function habitContext(psych: CitizenPsychState, snapshot: WorldSnapshot, citizenId: string): string {
+export function habitContext(
+  psych: CitizenPsychState,
+  snapshot: WorldSnapshot,
+  citizenId: string,
+): string {
   const parts: string[] = [];
   if (psych.stress >= 0.6) parts.push("stress_high");
   else if (psych.stress <= 0.25) parts.push("stress_low");
@@ -63,10 +67,19 @@ export function recordHabit(
   };
 }
 
-export function weakenUnusedHabits(habits: Habit[], usedKey: string, usedAction: string, at: string): Habit[] {
+export function weakenUnusedHabits(
+  habits: Habit[],
+  usedKey: string,
+  usedAction: string,
+  at: string,
+): Habit[] {
   return habits.map((habit) => {
     if (habit.contextKey !== usedKey || habit.action === usedAction) return habit;
     if (habit.strength <= 0.05) return habit;
-    return { ...habit, strength: weaken(habit.strength, 0.04), lastReinforcedAt: habit.lastReinforcedAt ?? at };
+    return {
+      ...habit,
+      strength: weaken(habit.strength, 0.04),
+      lastReinforcedAt: habit.lastReinforcedAt ?? at,
+    };
   });
 }

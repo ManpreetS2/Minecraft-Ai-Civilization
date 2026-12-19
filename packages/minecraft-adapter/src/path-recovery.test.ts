@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cellKey, movedEnough, nearbyOffsets, recoveryAttempts, shouldBlacklistTarget, TargetBlacklist } from "./path-recovery.js";
+import {
+  cellKey,
+  movedEnough,
+  nearbyOffsets,
+  recoveryAttempts,
+  shouldBlacklistTarget,
+  TargetBlacklist,
+} from "./path-recovery.js";
 
 describe("path recovery helpers", () => {
   it("detects lack of progress", () => {

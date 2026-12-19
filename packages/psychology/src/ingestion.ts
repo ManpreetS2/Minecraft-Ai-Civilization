@@ -13,11 +13,26 @@ import {
 } from "@civ/memory";
 import type { CommunityDirectory } from "@civ/shared";
 import { parseJson } from "./json.js";
-import { activityFromRow, activityToRow, normalizeActivity, recordActivityAttempt } from "./activity.js";
+import {
+  activityFromRow,
+  activityToRow,
+  normalizeActivity,
+  recordActivityAttempt,
+} from "./activity.js";
 import { applyAssociationProposal, associationFromRow, associationToRow } from "./associations.js";
-import { DeterministicAppraisal, buildAppraisalInput, type AppraisalProvider } from "./appraisal.js";
+import {
+  DeterministicAppraisal,
+  buildAppraisalInput,
+  type AppraisalProvider,
+} from "./appraisal.js";
 import { habitContext, habitFromRow, recordHabit, weakenUnusedHabits } from "./habits.js";
-import { applyPsychDeltas, clearConcern, psychFromRow, psychToRow, upsertConcern } from "./psych.js";
+import {
+  applyPsychDeltas,
+  clearConcern,
+  psychFromRow,
+  psychToRow,
+  upsertConcern,
+} from "./psych.js";
 import { detectReflectionTrigger } from "./reflection.js";
 import {
   applySocialEvidence,
@@ -97,7 +112,9 @@ function ingestForCitizen(
   const familiarity = Object.fromEntries(activities.map((row) => [row.activity, row.familiarity]));
   const other = event.participants.find((id) => id !== citizenId);
   const belief = other
-    ? beliefFromRow(store.getBelief(citizenId, other) ?? beliefToRow(emptyBelief(citizenId, other, opts.at)))
+    ? beliefFromRow(
+        store.getBelief(citizenId, other) ?? beliefToRow(emptyBelief(citizenId, other, opts.at)),
+      )
     : undefined;
   const recentMemories = store.listDurableMemories(citizenId, 12);
 
@@ -143,12 +160,29 @@ function ingestForCitizen(
   };
   store.putMemory(memory);
 
-  const activityName = typeof event.facts.activity === "string" ? normalizeActivity(event.facts.activity) : undefined;
+  const activityName =
+    typeof event.facts.activity === "string" ? normalizeActivity(event.facts.activity) : undefined;
   if (event.category === "task_succeeded" || event.category === "task_failed") {
     const success = event.category === "task_succeeded";
     updateActivity(store, citizenId, activityName ?? "unknown", success, opts.at);
-    updateHabit(store, citizenId, psych, snapshot, activityName ?? "unknown", success, opts.at, opts.id);
-    updateWorkObservations(store, citizenId, activityName ?? "unknown", success, familiarity, opts.at);
+    updateHabit(
+      store,
+      citizenId,
+      psych,
+      snapshot,
+      activityName ?? "unknown",
+      success,
+      opts.at,
+      opts.id,
+    );
+    updateWorkObservations(
+      store,
+      citizenId,
+      activityName ?? "unknown",
+      success,
+      familiarity,
+      opts.at,
+    );
     store.bumpRoutine(
       citizenId,
       `${event.category}:${activityName ?? "task"}`,
@@ -203,7 +237,12 @@ function ingestForCitizen(
   store.savePsych(psychToRow(nextPsych));
 
   for (const proposal of result.associationProposals) {
-    const existing = store.getAssociation(citizenId, proposal.subjectType, proposal.subjectKey, proposal.associationType);
+    const existing = store.getAssociation(
+      citizenId,
+      proposal.subjectType,
+      proposal.subjectKey,
+      proposal.associationType,
+    );
     const updated = applyAssociationProposal(
       existing ? associationFromRow(existing) : undefined,
       proposal,
@@ -231,7 +270,9 @@ function ingestForCitizen(
   if (result.socialEvidence) {
     const targetId = result.socialEvidence.targetCitizenId;
     const current = store.getBelief(citizenId, targetId);
-    const beliefState = current ? beliefFromRow(current) : emptyBelief(citizenId, targetId, opts.at);
+    const beliefState = current
+      ? beliefFromRow(current)
+      : emptyBelief(citizenId, targetId, opts.at);
     const evidence = {
       ...result.socialEvidence,
       id: opts.id(),
@@ -281,8 +322,14 @@ export function ingestHeardClaim(
     eventType: "heard_claim",
     timestamp: at,
     summary,
-    participants: [claim.observerId, claim.informantId, targetId].filter((id, i, all) => all.indexOf(id) === i),
-    objectiveFacts: { claim: claim.claim, informantId: claim.informantId, aboutCitizenId: claim.aboutCitizenId },
+    participants: [claim.observerId, claim.informantId, targetId].filter(
+      (id, i, all) => all.indexOf(id) === i,
+    ),
+    objectiveFacts: {
+      claim: claim.claim,
+      informantId: claim.informantId,
+      aboutCitizenId: claim.aboutCitizenId,
+    },
     subjectiveAppraisal: {
       goalImpact: 0,
       materialImpact: 0,
@@ -326,7 +373,9 @@ export function ingestHeardClaim(
   };
   store.addEvidence(evidence);
   store.saveBelief(
-    beliefToRow(applySocialEvidence(belief, evidence, evidenceInterpretation("rumor", "HEARD"), at)),
+    beliefToRow(
+      applySocialEvidence(belief, evidence, evidenceInterpretation("rumor", "HEARD"), at),
+    ),
   );
   return memory;
 }
@@ -364,9 +413,22 @@ function updateHabit(
 ): void {
   const contextKey = habitContext(psych, snapshot, citizenId);
   const existing = store.getHabit(citizenId, contextKey, action);
-  const updated = recordHabit(existing ? habitFromRow(existing) : undefined, citizenId, contextKey, action, success, at, existing?.id ?? id());
+  const updated = recordHabit(
+    existing ? habitFromRow(existing) : undefined,
+    citizenId,
+    contextKey,
+    action,
+    success,
+    at,
+    existing?.id ?? id(),
+  );
   store.saveHabit(updated);
-  for (const habit of weakenUnusedHabits(store.listHabits(citizenId).map(habitFromRow), contextKey, action, at)) {
+  for (const habit of weakenUnusedHabits(
+    store.listHabits(citizenId).map(habitFromRow),
+    contextKey,
+    action,
+    at,
+  )) {
     store.saveHabit(habit);
   }
 }
@@ -401,10 +463,15 @@ function relatedIds(event: ObjectiveWorldEvent): string[] {
   const item = typeof event.facts.item === "string" ? event.facts.item : undefined;
   const activity = typeof event.facts.activity === "string" ? event.facts.activity : undefined;
   const loc = locationKey(event.location);
-  return [...new Set([threat, item, activity, loc, ...ids].filter((value): value is string => Boolean(value)))];
+  return [
+    ...new Set(
+      [threat, item, activity, loc, ...ids].filter((value): value is string => Boolean(value)),
+    ),
+  ];
 }
 
 function displayName(id: string): string {
-  if (id.startsWith("citizen_")) return id.slice("citizen_".length).replace(/^\w/, (c) => c.toUpperCase());
+  if (id.startsWith("citizen_"))
+    return id.slice("citizen_".length).replace(/^\w/, (c) => c.toUpperCase());
   return id;
 }

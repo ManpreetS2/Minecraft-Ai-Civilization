@@ -30,7 +30,9 @@ const REPLACEABLE_ABOVE = new Set([
 ]);
 
 export function cropKindFromBlock(name: string): CropKind | undefined {
-  for (const [kind, spec] of Object.entries(CROP_BLOCKS) as Array<[CropKind, (typeof CROP_BLOCKS)[CropKind]]>) {
+  for (const [kind, spec] of Object.entries(CROP_BLOCKS) as Array<
+    [CropKind, (typeof CROP_BLOCKS)[CropKind]]
+  >) {
     if (spec.crop === name) return kind;
   }
   return undefined;
@@ -97,7 +99,9 @@ export function selectHydratedPlot(
   size = 3,
 ): { origin: Vec3; cells: Vec3[]; water: Vec3 } | undefined {
   if (size < 1 || soils.length === 0 || waters.length === 0) return undefined;
-  const soilKeys = new Set(soils.map((s) => `${Math.floor(s.x)},${Math.floor(s.y)},${Math.floor(s.z)}`));
+  const soilKeys = new Set(
+    soils.map((s) => `${Math.floor(s.x)},${Math.floor(s.y)},${Math.floor(s.z)}`),
+  );
   for (const soil of soils) {
     const origin = { x: Math.floor(soil.x), y: Math.floor(soil.y), z: Math.floor(soil.z) };
     const cells = plotCells(origin, size);
@@ -155,7 +159,11 @@ function isDesignatedChest(bot: SkillContext["bot"], pos: Vec3): boolean {
   return name === "chest" || name === "trapped_chest" || name === "barrel";
 }
 
-async function collectFarmDrops(ctx: SkillContext, kind: CropKind, authorized?: () => boolean): Promise<void> {
+async function collectFarmDrops(
+  ctx: SkillContext,
+  kind: CropKind,
+  authorized?: () => boolean,
+): Promise<void> {
   await wait(700);
   if (ctx.signal?.aborted || (authorized && !authorized())) return;
   await pickupDroppedItem(ctx, cropYieldItem(kind), 8);
@@ -217,11 +225,19 @@ export type FarmWorkRequest = {
   replant?: boolean;
 };
 
-function findHydratingWater(bot: SkillContext["bot"], soils: Vec3[], preferred?: Vec3): Vec3 | undefined {
+function findHydratingWater(
+  bot: SkillContext["bot"],
+  soils: Vec3[],
+  preferred?: Vec3,
+): Vec3 | undefined {
   if (preferred) {
     const block = bot.blockAt(vecAt(preferred));
     if (block?.name === "water") {
-      const water = { x: Math.floor(preferred.x), y: Math.floor(preferred.y), z: Math.floor(preferred.z) };
+      const water = {
+        x: Math.floor(preferred.x),
+        y: Math.floor(preferred.y),
+        z: Math.floor(preferred.z),
+      };
       if (plotHydrated(soils, [water])) return water;
     }
   }
@@ -231,7 +247,11 @@ function findHydratingWater(bot: SkillContext["bot"], soils: Vec3[], preferred?:
     maxDistance: 8,
     count: 16,
   });
-  const waters = found.map((pos) => ({ x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }));
+  const waters = found.map((pos) => ({
+    x: Math.floor(pos.x),
+    y: Math.floor(pos.y),
+    z: Math.floor(pos.z),
+  }));
   return waters.find((entry) => plotHydrated(soils, [entry]));
 }
 
@@ -247,17 +267,20 @@ export function inspectFarm(
     const crop = inspectCrop(bot, { x: soil.x, y: soil.y + 1, z: soil.z }, kind);
     const blocked = Boolean(
       crop.cropName &&
-        crop.cropName !== CROP_BLOCKS[kind].crop &&
-        !REPLACEABLE_ABOVE.has(crop.cropName) &&
-        !cropKindFromBlock(crop.cropName),
+      crop.cropName !== CROP_BLOCKS[kind].crop &&
+      !REPLACEABLE_ABOVE.has(crop.cropName) &&
+      !cropKindFromBlock(crop.cropName),
     );
     return { soil, crop, blocked };
   });
   const foundWater = findHydratingWater(bot, cells, water);
   const empty = reports.filter(
-    (cell) => cell.crop.farmland && (!cell.crop.cropName || REPLACEABLE_ABOVE.has(cell.crop.cropName)),
+    (cell) =>
+      cell.crop.farmland && (!cell.crop.cropName || REPLACEABLE_ABOVE.has(cell.crop.cropName)),
   ).length;
-  const immature = reports.filter((cell) => cell.crop.cropName === CROP_BLOCKS[kind].crop && !cell.crop.mature).length;
+  const immature = reports.filter(
+    (cell) => cell.crop.cropName === CROP_BLOCKS[kind].crop && !cell.crop.mature,
+  ).length;
   return {
     origin: { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) },
     size,
@@ -269,7 +292,10 @@ export function inspectFarm(
     immature,
     empty,
     untilled: reports.filter(
-      (cell) => cell.crop.soilName === "dirt" || cell.crop.soilName === "grass_block" || cell.crop.soilName === "dirt_path",
+      (cell) =>
+        cell.crop.soilName === "dirt" ||
+        cell.crop.soilName === "grass_block" ||
+        cell.crop.soilName === "dirt_path",
     ).length,
     blocked: reports.filter((cell) => cell.blocked).length,
   };
@@ -277,13 +303,27 @@ export function inspectFarm(
 
 export function evaluateFarmPreconditions(
   inspection: FarmInspection,
-  bag: { hoe: boolean; seeds: number; seedStorage?: Vec3; cropStorage?: Vec3; storagePresent?: boolean },
+  bag: {
+    hoe: boolean;
+    seeds: number;
+    seedStorage?: Vec3;
+    cropStorage?: Vec3;
+    storagePresent?: boolean;
+  },
 ): { ok: true } | { ok: false; code: ErrorCode; error: string } {
   if (!inspection.hydrated || !inspection.water) {
-    return { ok: false, code: "SITE_UNSUITABLE", error: "Farm is not hydrated; water is missing or cannot hydrate this plot" };
+    return {
+      ok: false,
+      code: "SITE_UNSUITABLE",
+      error: "Farm is not hydrated; water is missing or cannot hydrate this plot",
+    };
   }
   if (inspection.blocked > 0) {
-    return { ok: false, code: "SITE_UNSUITABLE", error: `${inspection.blocked} plot cells are blocked above the soil` };
+    return {
+      ok: false,
+      code: "SITE_UNSUITABLE",
+      error: `${inspection.blocked} plot cells are blocked above the soil`,
+    };
   }
   if (inspection.untilled > 0 && !bag.hoe) {
     return { ok: false, code: "MISSING_TOOL", error: "Need a hoe to till this farm" };
@@ -366,8 +406,15 @@ export async function workFarmPlot(
     planted.push({ x: cell.soil.x, y: cell.soil.y + 1, z: cell.soil.z });
   }
 
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil))) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil)))
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
   inspection = inspectFarm(ctx.bot, request.origin, size, kind, request.water);
   let remaining = request.maxHarvest ?? inspection.mature;
   for (const cell of inspection.cells) {
@@ -378,7 +425,10 @@ export async function workFarmPlot(
     if (!cell.crop.mature) continue;
     const cropPos = { x: cell.soil.x, y: cell.soil.y + 1, z: cell.soil.z };
     let result = await harvestCropAt(ctx, cropPos, kind, { replant });
-    if (!result.success && (result.code === "PATH_FAILED" || result.code === "TIMEOUT" || result.code === "PATH_BLOCKED")) {
+    if (
+      !result.success &&
+      (result.code === "PATH_FAILED" || result.code === "TIMEOUT" || result.code === "PATH_BLOCKED")
+    ) {
       await wait(400);
       result = await harvestCropAt(ctx, cropPos, kind, { replant });
     }
@@ -405,16 +455,36 @@ export async function workFarmPlot(
       );
     }
   }
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil))) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
-  await collectFarmDrops(ctx, kind, () => !ctx.authorizeFarmCell || inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil)));
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil))) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil)))
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
+  await collectFarmDrops(
+    ctx,
+    kind,
+    () =>
+      !ctx.authorizeFarmCell || inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil)),
+  );
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work interrupted", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !inspection.cells.every((cell) => ctx.authorizeFarmCell!(cell.soil)))
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
 
   let deposited = 0;
   if (request.cropStorage && countItem(ctx, cropYieldItem(kind)) > 0) {
     const stored = await depositItems(ctx, cropYieldItem(kind), request.cropStorage);
-    if (!stored.success && harvested.length === 0 && planted.length === 0 && tilled.length === 0) return stored;
+    if (!stored.success && harvested.length === 0 && planted.length === 0 && tilled.length === 0)
+      return stored;
     if (stored.success) deposited = stored.data.deposited;
   }
 
@@ -451,7 +521,12 @@ export async function findTillablePlot(
     count: 32,
   });
   if (waters.length === 0) {
-    return fail("SITE_UNSUITABLE", "No water nearby for a hydrated farm plot", Date.now() - started, true);
+    return fail(
+      "SITE_UNSUITABLE",
+      "No water nearby for a hydrated farm plot",
+      Date.now() - started,
+      true,
+    );
   }
   const soils = bot.findBlocks({
     matching: (block) => Boolean(block && TILLABLE_SOIL.has(block.name)),
@@ -464,7 +539,12 @@ export async function findTillablePlot(
   });
   const selected = selectHydratedPlot(openSoils, waters, size);
   if (!selected) {
-    return fail("SITE_UNSUITABLE", `No ${size}x${size} dirt/grass plot near water`, Date.now() - started, true);
+    return fail(
+      "SITE_UNSUITABLE",
+      `No ${size}x${size} dirt/grass plot near water`,
+      Date.now() - started,
+      true,
+    );
   }
   return ok(selected, Date.now() - started);
 }
@@ -495,31 +575,67 @@ export async function tillSoil(
   if (!hoe) return fail("MISSING_TOOL", "Need a hoe to till farmland", Date.now() - started, true);
   const equipped = await equipItem(ctx, hoe.name);
   if (!equipped.success) return equipped;
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell(position)) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
-  if (above && REPLACEABLE_ABOVE.has(above.name) && above.name !== "air" && above.name !== "cave_air") {
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell(position))
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
+  if (
+    above &&
+    REPLACEABLE_ABOVE.has(above.name) &&
+    above.name !== "air" &&
+    above.name !== "cave_air"
+  ) {
     try {
       if ((await digUnlessAborted(ctx, above)) === "aborted") {
-        return fail("CANCELLED", "Tilling cancelled during dig", Date.now() - started, false, { workComplete: false });
+        return fail("CANCELLED", "Tilling cancelled during dig", Date.now() - started, false, {
+          workComplete: false,
+        });
       }
     } catch (error) {
-      return fail("DIG_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+      return fail(
+        "DIG_FAILED",
+        error instanceof Error ? error.message : String(error),
+        Date.now() - started,
+        true,
+      );
     }
   }
   const move = await approachFarmBlock(ctx, position, ctx.timeoutMs ?? 10_000);
   if (!move.success) return move;
   await lookAtPosition(ctx, position);
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell(position)) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell(position))
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
   try {
     await ctx.bot.activateBlock(dirt);
   } catch (error) {
-    return fail("PLACE_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "PLACE_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   await new Promise((resolve) => setTimeout(resolve, 400));
   const soil = ctx.bot.blockAt(vecAt(position));
   if (soil?.name !== "farmland") {
-    return fail("PLACE_FAILED", `Hoe did not till farmland, still ${soil?.name ?? "none"}`, Date.now() - started, true);
+    return fail(
+      "PLACE_FAILED",
+      `Hoe did not till farmland, still ${soil?.name ?? "none"}`,
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ position, alreadyFarmland: false }, Date.now() - started);
 }
@@ -551,12 +667,23 @@ export async function harvestCropAt(
   }
   const block = ctx.bot.blockAt(vecAt(position));
   if (!block || block.name !== spec.crop) {
-    return fail("BLOCK_NOT_FOUND", `No ${spec.crop} at ${Math.floor(position.x)},${Math.floor(position.y)},${Math.floor(position.z)}`, Date.now() - started, true);
+    return fail(
+      "BLOCK_NOT_FOUND",
+      `No ${spec.crop} at ${Math.floor(position.x)},${Math.floor(position.y)},${Math.floor(position.z)}`,
+      Date.now() - started,
+      true,
+    );
   }
   if (!isMatureCrop(block, kind)) {
-    return fail("CROP_IMMATURE", `${spec.crop} at age ${cropAge(block) ?? "?"} is not mature`, Date.now() - started, true, {
-      item: spec.crop,
-    });
+    return fail(
+      "CROP_IMMATURE",
+      `${spec.crop} at age ${cropAge(block) ?? "?"} is not mature`,
+      Date.now() - started,
+      true,
+      {
+        item: spec.crop,
+      },
+    );
   }
   const move = await approachFarmBlock(ctx, block.position, ctx.timeoutMs ?? 12_000);
   if (!move.success) return move;
@@ -568,20 +695,42 @@ export async function harvestCropAt(
     });
   }
   await lookAtPosition(ctx, { x: block.position.x, y: block.position.y, z: block.position.z });
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell({ x: position.x, y: position.y - 1, z: position.z })) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (
+    ctx.authorizeFarmCell &&
+    !ctx.authorizeFarmCell({ x: position.x, y: position.y - 1, z: position.z })
+  )
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
   const beforeSeed = countItem(ctx, spec.seed);
   const beforeCrop = countItem(ctx, cropYieldItem(kind));
   try {
     if ((await digUnlessAborted(ctx, block)) === "aborted") {
-      return fail("CANCELLED", "Harvest cancelled during crop dig", Date.now() - started, false, { workComplete: false });
+      return fail("CANCELLED", "Harvest cancelled during crop dig", Date.now() - started, false, {
+        workComplete: false,
+      });
     }
   } catch (error) {
-    return fail("DIG_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "DIG_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   const afterBlock = ctx.bot.blockAt(block.position);
   if (afterBlock && afterBlock.name === spec.crop) {
-    return fail("VERIFY_FAILED", `${spec.crop} still present after harvest`, Date.now() - started, true);
+    return fail(
+      "VERIFY_FAILED",
+      `${spec.crop} still present after harvest`,
+      Date.now() - started,
+      true,
+    );
   }
   await wait(400);
   // Yield is inventory *delta* only — existing wheat/seeds must not count as new harvest.
@@ -591,7 +740,11 @@ export async function harvestCropAt(
   const collected = Math.max(0, kind === "wheat" ? cropDelta + seedDelta : seedDelta);
   let replanted = false;
   if (replant && countItem(ctx, spec.seed) >= 1) {
-    const planted = await plantCrop(ctx, kind, { x: block.position.x, y: block.position.y, z: block.position.z });
+    const planted = await plantCrop(ctx, kind, {
+      x: block.position.x,
+      y: block.position.y,
+      z: block.position.z,
+    });
     replanted = planted.success;
   }
   return ok(
@@ -623,13 +776,23 @@ export async function harvestCrop(
       maxDistance: 16,
     });
     if (immature) {
-      return fail("CROP_IMMATURE", `${spec.crop} at age ${cropAge(immature) ?? "?"} is not mature`, Date.now() - started, true, {
-        item: spec.crop,
-      });
+      return fail(
+        "CROP_IMMATURE",
+        `${spec.crop} at age ${cropAge(immature) ?? "?"} is not mature`,
+        Date.now() - started,
+        true,
+        {
+          item: spec.crop,
+        },
+      );
     }
     return fail("BLOCK_NOT_FOUND", `No ${spec.crop} nearby`, Date.now() - started, true);
   }
-  return harvestCropAt(ctx, { x: block.position.x, y: block.position.y, z: block.position.z }, kind);
+  return harvestCropAt(
+    ctx,
+    { x: block.position.x, y: block.position.y, z: block.position.z },
+    kind,
+  );
 }
 
 export async function plantCrop(
@@ -639,11 +802,20 @@ export async function plantCrop(
 ): Promise<ActionResult<{ crop: string; position: Vec3 }>> {
   const started = Date.now();
   const spec = CROP_BLOCKS[kind];
-  const soil = ctx.bot.blockAt(new Vec3Class(Math.floor(position.x), Math.floor(position.y) - 1, Math.floor(position.z)));
+  const soil = ctx.bot.blockAt(
+    new Vec3Class(Math.floor(position.x), Math.floor(position.y) - 1, Math.floor(position.z)),
+  );
   if (soil?.name !== "farmland") {
-    return fail("PLACE_FAILED", `Need farmland under plant cell, found ${soil?.name ?? "none"}`, Date.now() - started, true);
+    return fail(
+      "PLACE_FAILED",
+      `Need farmland under plant cell, found ${soil?.name ?? "none"}`,
+      Date.now() - started,
+      true,
+    );
   }
-  const cell = ctx.bot.blockAt(new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)));
+  const cell = ctx.bot.blockAt(
+    new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
+  );
   if (cell && cell.name !== "air" && cell.name !== "cave_air") {
     return fail("PLACE_FAILED", `Plant cell occupied by ${cell.name}`, Date.now() - started, true);
   }
@@ -655,17 +827,39 @@ export async function plantCrop(
   const move = await approachFarmBlock(ctx, position, ctx.timeoutMs ?? 10_000);
   if (!move.success) return move;
   await lookAtPosition(ctx, position);
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
-  if (ctx.authorizeFarmCell && !ctx.authorizeFarmCell({ x: position.x, y: position.y - 1, z: position.z })) return fail("ACCESS_DENIED", "Farm access is no longer authorized", Date.now() - started, false);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Farm work cancelled", Date.now() - started, false);
+  if (
+    ctx.authorizeFarmCell &&
+    !ctx.authorizeFarmCell({ x: position.x, y: position.y - 1, z: position.z })
+  )
+    return fail(
+      "ACCESS_DENIED",
+      "Farm access is no longer authorized",
+      Date.now() - started,
+      false,
+    );
   try {
     await ctx.bot.activateBlock(soil);
   } catch (error) {
-    return fail("PLACE_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "PLACE_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
   await new Promise((resolve) => setTimeout(resolve, 250));
-  const planted = ctx.bot.blockAt(new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)));
+  const planted = ctx.bot.blockAt(
+    new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
+  );
   if (!planted || planted.name !== spec.crop) {
-    return fail("VERIFY_FAILED", `Expected ${spec.crop} after plant, got ${planted?.name ?? "none"}`, Date.now() - started, true);
+    return fail(
+      "VERIFY_FAILED",
+      `Expected ${spec.crop} after plant, got ${planted?.name ?? "none"}`,
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ crop: spec.crop, position }, Date.now() - started);
 }
@@ -704,7 +898,9 @@ export async function tillAndPlantPlot(
   const failed: Array<{ position: Vec3; code: ErrorCode; error: string }> = [];
   for (const cell of cells) {
     if (ctx.signal?.aborted) {
-      return fail("CANCELLED", "Farm plot interrupted", Date.now() - started, false, { item: kind });
+      return fail("CANCELLED", "Farm plot interrupted", Date.now() - started, false, {
+        item: kind,
+      });
     }
     const soil = await tillSoil(ctx, cell);
     if (!soil.success) {
@@ -722,7 +918,12 @@ export async function tillAndPlantPlot(
   }
   if (planted.length === 0 && tilled.length === 0) {
     const first = failed[0];
-    return fail(first?.code ?? "PLACE_FAILED", first?.error ?? "Plot till/plant failed", Date.now() - started, true);
+    return fail(
+      first?.code ?? "PLACE_FAILED",
+      first?.error ?? "Plot till/plant failed",
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ origin, size, tilled, planted, failed }, Date.now() - started);
 }
@@ -752,7 +953,10 @@ export async function harvestPlot(
       return fail("CANCELLED", "Harvest interrupted", Date.now() - started, false);
     }
     let result = await harvestCropAt(ctx, cropPos, kind, { replant: opts?.replant ?? true });
-    if (!result.success && (result.code === "PATH_FAILED" || result.code === "TIMEOUT" || result.code === "PATH_BLOCKED")) {
+    if (
+      !result.success &&
+      (result.code === "PATH_FAILED" || result.code === "TIMEOUT" || result.code === "PATH_BLOCKED")
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 800));
       result = await harvestCropAt(ctx, cropPos, kind, { replant: opts?.replant ?? true });
     }
@@ -773,7 +977,12 @@ export async function harvestPlot(
   collected += kind === "wheat" ? yieldPicked + seedPicked : seedPicked;
   if (harvested.length === 0) {
     const first = failed[0];
-    return fail(first?.code ?? "BLOCK_NOT_FOUND", first?.error ?? "No mature crops in plot", Date.now() - started, true);
+    return fail(
+      first?.code ?? "BLOCK_NOT_FOUND",
+      first?.error ?? "No mature crops in plot",
+      Date.now() - started,
+      true,
+    );
   }
   return ok({ harvested, replanted, failed, collected }, Date.now() - started);
 }

@@ -71,20 +71,32 @@ export function travelTowardHousingResult(input: {
 }): ActionResult<TravelTowardHousingData> {
   const reach = input.claimReach ?? HOME_CLAIM_REACH_BLOCKS;
   if (!input.moved.success) {
-    return fail(input.moved.code, input.moved.error, input.moved.durationMs, input.moved.retryable, {
-      ...input.moved.details,
-      homeId: input.home.id,
-      workComplete: false,
-      claimed: false,
-    });
+    return fail(
+      input.moved.code,
+      input.moved.error,
+      input.moved.durationMs,
+      input.moved.retryable,
+      {
+        ...input.moved.details,
+        homeId: input.home.id,
+        workComplete: false,
+        claimed: false,
+      },
+    );
   }
   const position = input.position ?? input.moved.data.position;
   if (!position) {
-    return fail("NOT_CONNECTED", "BLOCKED: no body position after travel toward housing", input.moved.durationMs, true, {
-      homeId: input.home.id,
-      workComplete: false,
-      claimed: false,
-    });
+    return fail(
+      "NOT_CONNECTED",
+      "BLOCKED: no body position after travel toward housing",
+      input.moved.durationMs,
+      true,
+      {
+        homeId: input.home.id,
+        workComplete: false,
+        claimed: false,
+      },
+    );
   }
   const distance = catalogHomeDistance(position, input.home);
   return ok(

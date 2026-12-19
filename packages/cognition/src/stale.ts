@@ -34,10 +34,7 @@ export function isDecisionStale(
   if ((assumed.health ?? 20) > 6 && (current.health ?? 20) <= 4) {
     return { stale: true, reason: "critical_injury" };
   }
-  if (
-    current.significantEventId &&
-    current.significantEventId !== assumed.significantEventId
-  ) {
+  if (current.significantEventId && current.significantEventId !== assumed.significantEventId) {
     return { stale: true, reason: "significant_event" };
   }
   if (current.majorNeed && assumed.majorNeed && current.majorNeed !== assumed.majorNeed) {

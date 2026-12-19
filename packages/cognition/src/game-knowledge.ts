@@ -19,7 +19,9 @@ export type GameKnowledgeProvider = {
   getRelevantRules(query: GameKnowledgeQuery): RelevantGameKnowledge;
 };
 
-export function inventoryHasPickaxe(inventory: Array<{ name: string; count: number }> | string[]): boolean {
+export function inventoryHasPickaxe(
+  inventory: Array<{ name: string; count: number }> | string[],
+): boolean {
   return inventory.some((item) => {
     const name = typeof item === "string" ? item : item.name;
     const count = typeof item === "string" ? 1 : item.count;
@@ -55,7 +57,8 @@ export function decisionContradictsMechanics(
     ];
     return {
       contradicts: true,
-      reason: facts.find((fact) => /pickaxe/i.test(fact)) ?? "Stone collection needs a usable pickaxe.",
+      reason:
+        facts.find((fact) => /pickaxe/i.test(fact)) ?? "Stone collection needs a usable pickaxe.",
       suggestedGoal: "craft_tools",
     };
   }

@@ -49,7 +49,11 @@ describe.each(providerCases())("cancellation & timeout ($id)", ({ id, make }) =>
     expect(errorCode(result)).toBe("TIMEOUT");
     expect(!result.ok && isSessionError(result.error) && result.error.retryable).toBe(true);
     const after = s.snapshot();
-    expect([after.history, after.turn, after.usageTotal]).toEqual([before.history, before.turn, before.usageTotal]);
+    expect([after.history, after.turn, after.usageTotal]).toEqual([
+      before.history,
+      before.turn,
+      before.usageTotal,
+    ]);
     expect(after.requestsUsed).toBe(1);
     await vi.advanceTimersByTimeAsync(4000);
     expect(s.snapshot()).toEqual(after);
@@ -65,7 +69,13 @@ describe.each(providerCases())("cancellation & timeout ($id)", ({ id, make }) =>
       allowedModels: base.allowedModels,
       validateConfig: (config) => base.validateConfig(config),
       // ignores `signal` entirely and replies after 5000 ms
-      complete: (req) => new Promise((resolve) => setTimeout(() => void base.complete(req, new AbortController().signal).then(resolve), 5000)),
+      complete: (req) =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => void base.complete(req, new AbortController().signal).then(resolve),
+            5000,
+          ),
+        ),
     };
     const h = makeRegistry({ adapters: [ignoring] });
     const s = h.registry.open(cfg({ provider: id }));
@@ -104,7 +114,9 @@ describe.each(providerCases())("cancellation & timeout ($id)", ({ id, make }) =>
     const usedBefore = s.snapshot().requestsUsed;
     const pre = new AbortController();
     pre.abort();
-    expect(errorCode(await settle(s.send({ content: "never", signal: pre.signal })))).toBe("CANCELLED");
+    expect(errorCode(await settle(s.send({ content: "never", signal: pre.signal })))).toBe(
+      "CANCELLED",
+    );
     expect(h.adapterFor(id).calls.length).toBe(callsBefore);
     expect(s.snapshot().requestsUsed).toBe(usedBefore);
     expect(s.state).toBe("idle");
@@ -122,7 +134,9 @@ describe.each(providerCases())("cancellation & timeout ($id)", ({ id, make }) =>
     expect(errorCode(await pa)).toBe("CANCELLED");
     expect(a.state).toBe("closed");
     expect(errorCode(await settle(a.send({ content: "later" })))).toBe("SESSION_CLOSED");
-    expect(() => a.remember("late note")).toThrowError(expect.objectContaining({ code: "SESSION_CLOSED" }));
+    expect(() => a.remember("late note")).toThrowError(
+      expect.objectContaining({ code: "SESSION_CLOSED" }),
+    );
 
     const pb = settle(b.send({ content: "y" }));
     h.registry.closeAll();
@@ -155,11 +169,17 @@ describe.each(providerCases())("cancellation & timeout ($id)", ({ id, make }) =>
       [401, "AUTH_FAILED", false],
     ];
     for (const [status, code, retryable] of cases) {
-      const h = makeRegistry({ gpt: { failWithStatus: status }, claude: { failWithStatus: status } });
+      const h = makeRegistry({
+        gpt: { failWithStatus: status },
+        claude: { failWithStatus: status },
+      });
       const s = h.registry.open(cfg({ provider: id }));
       const result = await settle(s.send({ content: "x" }));
       expect(errorCode(result), `status ${status}`).toBe(code);
-      expect(!result.ok && isSessionError(result.error) && result.error.retryable, `status ${status}`).toBe(retryable);
+      expect(
+        !result.ok && isSessionError(result.error) && result.error.retryable,
+        `status ${status}`,
+      ).toBe(retryable);
       expect(s.snapshot().history).toEqual([]);
       expect(s.snapshot().turn).toBe(0);
       expect(s.snapshot().usageTotal).toEqual({ inputTokens: 0, outputTokens: 0 });
@@ -167,7 +187,10 @@ describe.each(providerCases())("cancellation & timeout ($id)", ({ id, make }) =>
   });
 
   it("AT-19 an empty or malformed reply is RESPONSE_INVALID and commits nothing", async () => {
-    const blank = makeRegistry({ gpt: { script: () => ({ text: "" }) }, claude: { script: () => ({ text: "   " }) } });
+    const blank = makeRegistry({
+      gpt: { script: () => ({ text: "" }) },
+      claude: { script: () => ({ text: "   " }) },
+    });
     const s = blank.registry.open(cfg({ provider: id }));
     expect(errorCode(await settle(s.send({ content: "x" })))).toBe("RESPONSE_INVALID");
     expect(s.snapshot().history).toEqual([]);
@@ -203,18 +226,30 @@ describe("late reply is discarded when it wins the promise race (AI-001 review)"
       }) as unknown as Promise<Awaited<ReturnType<ProviderAdapter["complete"]>>>,
   });
 
-  it.each(providerCases())("($id) a valid reply that settles before the abort is handled is still discarded: CANCELLED, nothing committed", async ({ id, make }) => {
-    const controller = new AbortController();
-    const h = makeRegistry({ adapters: [lateAdapter(make({ script: () => ({ text: "too late", usage: { inputTokens: 5, outputTokens: 5 } }) }), controller)] });
-    const s = h.registry.open(cfg({ provider: id }));
-    const before = s.snapshot();
-    const result = await settle(s.send({ content: "hi", signal: controller.signal }));
-    expect(errorCode(result)).toBe("CANCELLED");
-    const after = s.snapshot();
-    expect(after.history).toEqual(before.history);
-    expect(after.turn).toBe(0);
-    expect(after.usageTotal).toEqual(before.usageTotal);
-    expect(after.requestsUsed).toBe(1); // the adapter was invoked, so it still counts
-    expect(s.state).toBe("idle");
-  });
+  it.each(providerCases())(
+    "($id) a valid reply that settles before the abort is handled is still discarded: CANCELLED, nothing committed",
+    async ({ id, make }) => {
+      const controller = new AbortController();
+      const h = makeRegistry({
+        adapters: [
+          lateAdapter(
+            make({
+              script: () => ({ text: "too late", usage: { inputTokens: 5, outputTokens: 5 } }),
+            }),
+            controller,
+          ),
+        ],
+      });
+      const s = h.registry.open(cfg({ provider: id }));
+      const before = s.snapshot();
+      const result = await settle(s.send({ content: "hi", signal: controller.signal }));
+      expect(errorCode(result)).toBe("CANCELLED");
+      const after = s.snapshot();
+      expect(after.history).toEqual(before.history);
+      expect(after.turn).toBe(0);
+      expect(after.usageTotal).toEqual(before.usageTotal);
+      expect(after.requestsUsed).toBe(1); // the adapter was invoked, so it still counts
+      expect(s.state).toBe("idle");
+    },
+  );
 });
