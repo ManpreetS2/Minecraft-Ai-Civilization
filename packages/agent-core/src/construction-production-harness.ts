@@ -71,6 +71,7 @@ export function createProductionHarness(opts: ProductionHarnessOptions = {}): Pr
   seedPad(origin, 12, 12);
 
   const bot = {
+    game: { dimension: "minecraft:overworld" },
     entity: { position: { x: origin.x + 0.5, y: origin.y, z: origin.z + 0.5 } },
     registry: {
       blocksByName: {

@@ -540,8 +540,20 @@ async function withScopedGather(ctx: SkillContext, store: CivilizationStore, run
         return protectedRows.every((row) => accessible.has(row.resource_key));
       } catch { return false; }
     };
+    const placementPermitted = (position: Vec3) => {
+      if (!dimension || abort.signal.aborted || !store.isOpen() || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+      try {
+        // A grant to use an asset does not authorize replacing or obstructing it.
+        physical.accessibleAssets();
+        const targetKey = physicalBlockKey(dimension, position);
+        const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
+        selectedKeys.add(targetKey);
+        selectedKeys.add(soilKey);
+        return !store.db.prepare("SELECT 1 FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm') LIMIT 1").get(targetKey, soilKey);
+      } catch { return false; }
+    };
     try {
-      const result = await run({ ...memberCtx, signal: abort.signal, authorizeGatherBlock: permitted });
+      const result = await run({ ...memberCtx, signal: abort.signal, authorizeGatherBlock: permitted, authorizePlacement: placementPermitted });
       return abort.signal.aborted && result.success ? fail("CANCELLED", "Gathering access changed", result.durationMs, false) : result;
     } finally {
       unsubscribe();
@@ -765,7 +777,7 @@ async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: C
   for (const offset of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
     for (const dy of [0, 1]) {
       const dest = { x: Math.floor(pos.x) + offset.x, y: Math.floor(pos.y) + dy, z: Math.floor(pos.z) + offset.z };
-      const placed = await placeBlock(ctx, "crafting_table", dest, intent);
+      const placed = await withScopedGather(ctx, store, (placementCtx) => placeBlock(placementCtx, "crafting_table", dest, intent));
       if (ctx.signal?.aborted) return fail("CANCELLED", "Workstation placement cancelled", placed.durationMs, false);
       if (!placed.success) continue;
       let recorded = false;

@@ -158,4 +158,16 @@ describe("placement cancellation", () => {
     if (!result.success) expect(result.code).toBe("CANCELLED");
     expect(fixture.blocksNamed("crafting_table")).toBe(0);
   });
+
+  it.each(["denied", "revoked"] as const)("does not place when placement access is %s", async (mode) => {
+    const fixture = createMineflayerCraftFixture({ inventory: [{ name: "crafting_table", count: 1 }] });
+    let allowed = mode !== "denied";
+    fixture.ctx.authorizePlacement = () => allowed;
+    fixture.ctx.bot.lookAt = async () => { allowed = false; };
+    setNavigationBackend(fixture.nav);
+    const result = await placeBlock(fixture.ctx, "crafting_table", { x: 1, y: 64, z: 0 }, { purpose: "temporary_worksite", item: "crafting_table", temporary: true, cleanupPolicy: "pickup_when_idle" });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("ACCESS_DENIED");
+    expect(fixture.blocksNamed("crafting_table")).toBe(0);
+  });
 });
