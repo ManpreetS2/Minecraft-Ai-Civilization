@@ -636,16 +636,53 @@ async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResu
     }
     return mined;
   }
-  const mined = await mineBlock(ctx, LOG_BLOCK_NAMES, 48);
+  return gatherWood(ctx);
+}
+
+/** Count log items currently in inventory (evidence for wood success). */
+export function countInventoryLogs(ctx: SkillContext): number {
+  return ctx.bot.inventory
+    .items()
+    .filter((i) => (LOG_BLOCK_NAMES as readonly string[]).includes(i.name))
+    .reduce((s, i) => s + i.count, 0);
+}
+
+/**
+ * Wood gathering succeeds only when inventory logs newly increase.
+ * Excavating a log without gaining it in inventory is RESOURCE_NOT_ACQUIRED (retryable).
+ */
+export async function gatherWood(ctx: SkillContext): Promise<ActionResult> {
+  const logsBefore = countInventoryLogs(ctx);
+  let mined = await mineBlock(ctx, LOG_BLOCK_NAMES, 48);
   if (!mined.success && mined.code === "BLOCK_NOT_FOUND") {
     const walked = await wander(ctx, 28);
     if (!walked.success) return walked;
-    return mineBlock(ctx, LOG_BLOCK_NAMES, 48);
+    mined = await mineBlock(ctx, LOG_BLOCK_NAMES, 48);
   }
   if (mined.success) {
     await collectItem(ctx, undefined, 8);
   }
-  return mined;
+  return finalizeWoodGather(ctx, logsBefore, mined);
+}
+
+export function finalizeWoodGather(
+  ctx: SkillContext,
+  logsBefore: number,
+  attempt: ActionResult,
+): ActionResult {
+  if (!attempt.success) return attempt;
+  const gained = countInventoryLogs(ctx) - logsBefore;
+  if (gained > 0) {
+    const data = attempt.data as Record<string, unknown>;
+    return ok({ ...data, resourceAcquired: true, logsGained: gained }, attempt.durationMs);
+  }
+  return fail(
+    "RESOURCE_NOT_ACQUIRED",
+    "Excavated a log but inventory log count did not increase",
+    attempt.durationMs,
+    true,
+    { workComplete: false },
+  );
 }
 
 /** Count edible items currently in inventory (evidence for gather_food success). */
@@ -1431,7 +1468,7 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
   if (has(PICKAXES)) {
     return { success: true, data: { item: "already_equipped" }, durationMs: 0 };
   }
-  return mineBlock(ctx, LOG_BLOCK_NAMES, 48);
+  return gatherWood(ctx);
 }
 
 async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
@@ -1490,7 +1527,7 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
     if (logs) {
       return craftItem(ctx, logs.name.replace("_log", "_planks"), 1);
     }
-    return mineBlock(ctx, LOG_BLOCK_NAMES, 48);
+    return gatherWood(ctx);
   }
   void planksNeeded;
 
