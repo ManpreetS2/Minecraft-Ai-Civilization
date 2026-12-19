@@ -84,6 +84,9 @@ export async function collectResource(
         true,
       );
     }
+    if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(best.position)) {
+      return fail("ACCESS_DENIED", "Gathering target is not authorized", Date.now() - started, false);
+    }
     const key = `${best.position.x},${best.position.y},${best.position.z}`;
     const block = ctx.bot.blockAt(
       new Vec3Class(
@@ -176,6 +179,9 @@ export async function collectResource(
         if (!current || !names.includes(current.name)) {
           skipped.add(key);
           continue;
+        }
+        if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(best.position)) {
+          return fail("ACCESS_DENIED", "Gathering access changed before digging", Date.now() - started, false);
         }
         if (ctx.signal?.aborted) {
           return fail(

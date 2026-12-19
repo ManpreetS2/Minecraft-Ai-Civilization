@@ -27,6 +27,42 @@ function scenario(kind: "oak_log" | "sweet_berry_bush" = "oak_log") {
 }
 
 describe("community gather authorization", () => {
+  it("applies registered resource access to workstation prerequisites", async () => {
+    const { store, fx, owner } = scenario();
+    try {
+      const key = physicalBlockKey("overworld", target);
+      expect(owner.registerAsset("ore", "overworld", target)).toBe(true);
+      const craft = { ...base, action: "obtainItem", task: "obtain_item", item: "crafting_table" };
+      await executePlan(fx.ctx, craft, store, new EventBus());
+      expect(fx.stats.digs).toEqual([]);
+      expect(owner.grantAsset(key, "citizen_theo")).toBe(true);
+      await executePlan(fx.ctx, craft, store, new EventBus());
+      expect(fx.stats.digs).toContain("oak_log");
+    } finally { store.close(); }
+  });
+  it.each(["membership", "grant", "shutdown"] as const)("cancels prerequisite gathering when %s changes", async (change) => {
+    const { store, fx, owner } = scenario();
+    try {
+      const key = physicalBlockKey("overworld", target);
+      expect(owner.registerAsset("ore", "overworld", target)).toBe(true);
+      expect(owner.grantAsset(key, "citizen_theo")).toBe(true);
+      const abort = new AbortController();
+      fx.ctx.signal = abort.signal;
+      let changed = false;
+      const navigateToInteractWithBlock: NavigationBackend["navigateToInteractWithBlock"] = async (_bot, position) => {
+        if (change === "membership") changed = store.removeCommunityMember("south", "citizen_theo", audit);
+        else if (change === "grant") changed = owner.revokeAsset(key, "citizen_theo");
+        else { abort.abort(); changed = true; }
+        return ok({ position, distance: 1 }, 0);
+      };
+      setNavigationBackend({ ...fx.nav, navigateToInteractWithBlock });
+      const craft = { ...base, action: "obtainItem", task: "obtain_item", item: "crafting_table" };
+      const result = await executePlan(fx.ctx, craft, store, new EventBus());
+      expect(changed).toBe(true);
+      expect(result.success).toBe(false);
+      expect(fx.stats.digs).toEqual([]);
+    } finally { store.close(); }
+  });
   it("preserves gathering of unclaimed natural wood", async () => {
     const { store, fx } = scenario();
     try {
