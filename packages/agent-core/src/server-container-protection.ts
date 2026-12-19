@@ -12,8 +12,8 @@ export type ProtectedHandoffRequest = Readonly<{
 }>;
 
 /**
- * A server-enforced lease. A provider must keep the container protected against unauthorized
- * interaction, destruction and automated movement throughout its lifetime. `isActive` must
+ * An exclusive server-enforced lease. A provider must keep the container protected against
+ * unauthorized interaction, destruction and mechanical movement throughout its lifetime. `isActive` must
  * fail closed after revocation, expiry, loss of policy authority or server shutdown.
  */
 export interface ProtectedHandoffLease {
