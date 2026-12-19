@@ -2,7 +2,6 @@
 
 > **Architecture-in-progress notice:** The design below contains legacy five-citizen and single-settlement assumptions. The approved first demo is a 1v1 technical gate followed by 2v2 independent survival; restricted perception, per-citizen memory and authenticated cross-community communication are requirements, **not verified live features**. Read [project.md](../project.md) before treating historical architecture details as current.
 
-
 ## North star
 
 Give persistent people needs, memory, communication, physical capabilities, limited information, and meaningful decision freedom. Then watch what civilization they create.
@@ -72,17 +71,17 @@ Every skill returns a structured `ActionResult`. Failures emit events and can be
 
 ## Packages
 
-| Package | Role |
-| --- | --- |
-| `@civ/shared` | Types, config, events, result helpers |
-| `@civ/minecraft-adapter` | Mineflayer body, reconnect, locks |
-| `@civ/skills` | Verified skills with timeouts and cancellation |
-| `@civ/agent-core` | Identity, persistence, survival, settlement, orchestrator |
-| `@civ/cognition` | LLM provider abstraction + validation |
-| `@civ/memory` | Episodic / social / world memory retrieval |
-| `@civ/society` | Relationships and conversation triggers |
-| `@civ/orchestrator` | CLI, simulation loop, HTTP/WS dashboard API |
-| `@civ/dashboard` | Local observer UI |
+| Package                  | Role                                                      |
+| ------------------------ | --------------------------------------------------------- |
+| `@civ/shared`            | Types, config, events, result helpers                     |
+| `@civ/minecraft-adapter` | Mineflayer body, reconnect, locks                         |
+| `@civ/skills`            | Verified skills with timeouts and cancellation            |
+| `@civ/agent-core`        | Identity, persistence, survival, settlement, orchestrator |
+| `@civ/cognition`         | LLM provider abstraction + validation                     |
+| `@civ/memory`            | Episodic / social / world memory retrieval                |
+| `@civ/society`           | Relationships and conversation triggers                   |
+| `@civ/orchestrator`      | CLI, simulation loop, HTTP/WS dashboard API               |
+| `@civ/dashboard`         | Local observer UI                                         |
 
 ## Persistence
 

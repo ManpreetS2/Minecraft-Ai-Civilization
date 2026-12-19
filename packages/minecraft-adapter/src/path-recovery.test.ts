@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cellKey, movedEnough, nearbyOffsets, recoveryAttempts, shouldBlacklistTarget, TargetBlacklist } from "./path-recovery.js";
+import {
+  cellKey,
+  movedEnough,
+  nearbyOffsets,
+  recoveryAttempts,
+  shouldBlacklistTarget,
+  TargetBlacklist,
+} from "./path-recovery.js";
 
 describe("path recovery helpers", () => {
   it("detects lack of progress", () => {
@@ -26,7 +33,21 @@ describe("path recovery helpers", () => {
     expect(attempts[0]).toEqual({ x: 10, y: 70, z: 4, range: 2 });
     expect(attempts[1]?.range).toBeGreaterThan(2);
     expect(attempts.length).toBe(5);
+    expect(attempts.some((attempt) => attempt.y !== 70)).toBe(false);
+    const extended = recoveryAttempts({ x: 10, y: 70, z: 4 }, 2, 3, {});
+    expect(extended[0]).toEqual({ x: 10, y: 70, z: 4, range: 2 });
+    expect(extended[1]?.range).not.toBeGreaterThan(4);
+    expect(extended.some((attempt) => attempt.y === 71)).toBe(true);
+    expect(extended.some((attempt) => attempt.y === 69)).toBe(true);
+    expect(extended.length).toBeGreaterThan(5);
+    const climb = recoveryAttempts({ x: 10, y: 70, z: 4 }, 2, 3, { climb: true });
+    expect(climb.some((attempt) => attempt.y === 69)).toBe(false);
+    expect(climb.some((attempt) => attempt.y === 70)).toBe(true);
+    expect(climb[0]?.range).toBe(2);
+    const noDrop = recoveryAttempts({ x: 10, y: 70, z: 4 }, 2, 3, { noDrop: true });
+    expect(noDrop.some((attempt) => attempt.y === 69)).toBe(false);
     expect(shouldBlacklistTarget("TIMEOUT")).toBe(true);
+    expect(shouldBlacklistTarget("NAV_NO_INITIAL_PROGRESS")).toBe(true);
     expect(shouldBlacklistTarget("BLOCK_NOT_FOUND")).toBe(false);
   });
 });

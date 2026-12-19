@@ -47,7 +47,11 @@ describe("event bus", () => {
 describe("event presentation", () => {
   it("formats task and death events into readable sentences", () => {
     const started = formatSimEvent(
-      createEvent("TaskStarted", { task: "gather_wood", reason: "the settlement needs more wood" }, "citizen_atlas"),
+      createEvent(
+        "TaskStarted",
+        { task: "gather_wood", reason: "the settlement needs more wood" },
+        "citizen_atlas",
+      ),
     );
     expect(started.headline).toBe("Atlas started gathering wood.");
     expect(started.subtext).toMatch(/Reason: the settlement needs more wood/i);
@@ -67,13 +71,21 @@ describe("event presentation", () => {
     expect(connected.headline).toBe("Theo entered the world.");
 
     const talk = formatSimEvent(
-      createEvent("ConversationOccurred", { other: "Kai", message: "Kai, here. Eat." }, "citizen_maya"),
+      createEvent(
+        "ConversationOccurred",
+        { other: "Kai", message: "Kai, here. Eat." },
+        "citizen_maya",
+      ),
     );
     expect(talk.headline).toBe("Maya spoke with Kai.");
     expect(talk.subtext).toBe("Kai, here. Eat.");
 
     const llm = formatSimEvent(
-      createEvent("LLMDecisionMade", { goal: "gather_food", reason: "Hunger is low" }, "citizen_atlas"),
+      createEvent(
+        "LLMDecisionMade",
+        { goal: "gather_food", reason: "Hunger is low" },
+        "citizen_atlas",
+      ),
     );
     expect(llm.headline).toBe("Atlas reconsidered what to do.");
     expect(llm.subtext).toMatch(/Goal: gather food/);

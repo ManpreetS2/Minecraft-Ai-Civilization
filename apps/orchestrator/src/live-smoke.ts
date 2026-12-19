@@ -6,8 +6,9 @@ import { ensurePaper } from "./paper.js";
 async function main(): Promise<void> {
   loadEnv();
   const config = loadConfig();
-  const paper = await ensurePaper(config);
-  if (!paper) {
+  // One-shot dev tool: a Paper it starts is deliberately left running (detached), as before.
+  const paper = await ensurePaper(config, undefined, { keepRunning: true });
+  if (!paper.ready) {
     throw new Error(`Paper not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
   }
 
@@ -17,7 +18,9 @@ async function main(): Promise<void> {
     reconnect: false,
   });
 
-  console.log(`Connecting ${config.MINECRAFT_USERNAME} to ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}...`);
+  console.log(
+    `Connecting ${config.MINECRAFT_USERNAME} to ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}...`,
+  );
   const connected = await body.connect();
   if (!connected.success) {
     throw new Error(`Connect failed: ${connected.code} ${connected.error}`);

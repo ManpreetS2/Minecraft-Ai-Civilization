@@ -6,7 +6,13 @@ describe("memory retrieval", () => {
     const citizen = "citizen_atlas";
     const memories = [
       createMemory(citizen, "episodic", "Found a village well to the west", 0.4),
-      createMemory(citizen, "episodic", "Maya shared cooked beef after a hunt", 0.9, "citizen_maya"),
+      createMemory(
+        citizen,
+        "episodic",
+        "Maya shared cooked beef after a hunt",
+        0.9,
+        "citizen_maya",
+      ),
       createMemory(citizen, "world", "Oak trees are plentiful near spawn", 0.3),
     ];
     const found = retrieveRelevant(memories, "maya food hunt", 2);

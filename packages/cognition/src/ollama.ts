@@ -1,3 +1,4 @@
+import { sanitizePromptText } from "@civ/shared";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecision } from "./schema.js";
 
@@ -27,7 +28,7 @@ export class OllamaProvider implements CognitionProvider {
             {
               role: "system",
               content:
-                "You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {\"goal\",\"priority\",\"reason\"}. Do not include hidden chain-of-thought. Reason must be one short sentence.",
+                'You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {"goal","priority","reason"}. Do not include hidden chain-of-thought. Reason must be one short sentence.',
             },
             {
               role: "user",
@@ -48,15 +49,27 @@ export class OllamaProvider implements CognitionProvider {
   }
 }
 
+/** Room for 5 retrieved memories, 8 persistent facts and a few human suggestions, so one group cannot displace another. */
+const MAX_PROMPT_MEMORIES = 16;
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
+    prompt.sharedObjective ? `Shared objective: ${prompt.sharedObjective}` : "",
+    prompt.personalityContext ?? "",
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
-    `Relevant memories: ${prompt.memories.slice(0, 5).join(" | ") || "none"}`,
+    prompt.bulletin ?? "",
+    `Relevant memories: ${prompt.memories.slice(0, MAX_PROMPT_MEMORIES).map(sanitizePromptText).join(" | ") || "none"}`,
+    prompt.gameFacts?.length
+      ? `Relevant Minecraft facts:\n- ${prompt.gameFacts.slice(0, 8).join("\n- ")}`
+      : "",
+    prompt.communicationGuide ?? "",
     "Choose the single most useful high-level goal.",
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }

@@ -2,12 +2,27 @@
 
 > **Legacy developer setup:** These instructions document earlier local Paper/single-settlement workflows, not a ready-to-run 2v2 GPT/Claude demonstration. The first-demo contract and validation gates are in [project.md](../project.md). Treat any version, citizen-count or world-configuration defaults below as historical until they are separately validated; do not start a live server, modify a world or enable paid providers from an offline tutorial.
 
-
 ## Connect
 
 Use **`127.0.0.1:25565`**. On this machine `localhost` has produced a network-unreachable error.
 
 The Paper server is configured with `online-mode=false` so Mineflayer bots can join with offline usernames. This world is private/local only.
+
+## Paper ownership and shutdown
+
+`pnpm sim:start` only ever stops a Paper that **it spawned itself**. A server that was already reachable on `MINECRAFT_HOST:MINECRAFT_PORT` is never touched.
+
+On shutdown (Ctrl+C, Ctrl+Break, SIGTERM, startup failure) the order is: citizens disconnect, SQLite closes, the dashboard closes, then the Paper we spawned is stopped:
+
+1. `stop` is written to Paper's stdin (a normal, world-saving stop), up to `20s`.
+2. If it is still running: a terminate (POSIX `SIGTERM` to the process group we created; Windows `taskkill /PID <pid> /T`), up to 5s.
+3. If it is still running: a forced kill of the whole tree (POSIX `SIGKILL` to the group; Windows `taskkill /PID <pid> /T /F`), up to 5s.
+
+Only the pid we spawned is ever signalled, and never after it has exited. Nothing is killed by process name or port. The spawned JVM carries `-Dciv.paper.owner=civ-owner-<orchestrator pid>-<start time>` so you can tell it from any other Java process. If Paper cannot be stopped, the run exits with code **3** (unclean).
+
+Set `PAPER_KEEP_RUNNING=true` to keep the previous "detached by design" behaviour: Paper is started detached, outlives the orchestrator, and is not stopped on shutdown. The one-shot dev tools (`pnpm atlas`, `live-smoke`, `terrain`) always leave a Paper they start running.
+
+Related optional settings: `PAPER_DIR` (directory containing `paper.jar`, default `server/`) and `PAPER_HEAP` (default `4G`).
 
 ## Start Paper
 
@@ -16,7 +31,7 @@ cd server
 start.bat
 ```
 
-`pnpm sim:start` will start Paper itself when port 25565 is closed and `AUTO_START_PAPER=true`.
+`pnpm sim:start` will start Paper itself when port 25565 is closed, but only if `AUTO_START_PAPER=true` is set deliberately (default `false`).
 
 Do not upgrade this server to Minecraft 26.x until we choose to.
 

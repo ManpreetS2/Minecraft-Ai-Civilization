@@ -90,7 +90,9 @@ describe("cooldowns", () => {
       now: 20_000,
     });
     expect(second.shouldSpeak).toBe(false);
-    expect(["speaker_cooldown", "pair_cooldown", "repeated_event"]).toContain(second.suppressedReason);
+    expect(["speaker_cooldown", "pair_cooldown", "repeated_event"]).toContain(
+      second.suppressedReason,
+    );
   });
 });
 

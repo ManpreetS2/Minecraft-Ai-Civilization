@@ -1,8 +1,24 @@
-import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
+import {
+  fail,
+  ok,
+  createEvent,
+  classifyEntityPresence,
+  entityGoneMessage,
+  type ActionResult,
+  type Vec3,
+} from "@civ/shared";
+import { navigationBackend } from "@civ/minecraft-adapter";
+import { minecraftKnowledge, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { findBlock } from "./observe.js";
-import { moveTo } from "./movement.js";
+import { lookAtPosition } from "./look.js";
+import {
+  evaluateFunctionalPlacement,
+  isFunctionalItem,
+  worldGetterFromBot,
+  type PlacementIntent,
+} from "./placement.js";
 
 const BED_NAMES = [
   "white_bed",
@@ -23,31 +39,178 @@ const BED_NAMES = [
   "light_blue_bed",
 ];
 
-export async function sleep(ctx: SkillContext): Promise<ActionResult<{ rested: boolean }>> {
+function isBedBlock(block: { name: string } | null | undefined): boolean {
+  return Boolean(block?.name.endsWith("_bed"));
+}
+
+export async function sleep(
+  ctx: SkillContext,
+  preferred?: Vec3,
+): Promise<ActionResult<{ rested: boolean; designated: boolean; position: Vec3; name: string }>> {
   const started = Date.now();
   const bot = ctx.bot;
-  if (bot.time.timeOfDay < 12_500 || bot.time.timeOfDay > 23_000) {
-    return fail("SLEEP_FAILED", "It is not night enough to sleep", Date.now() - started, true);
+  const knowledge = minecraftKnowledge();
+  const hostiles = ctx.body.nearbyEntities(8).some((entity) => entity.hostile);
+  const designated = Boolean(preferred);
+  let target: { name: string; position: Vec3 } | undefined;
+  if (preferred) {
+    const cell = {
+      x: Math.floor(preferred.x),
+      y: Math.floor(preferred.y),
+      z: Math.floor(preferred.z),
+    };
+    const preferredBlock = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+    if (!preferredBlock || !isBedBlock(preferredBlock)) {
+      return fail(
+        "BED_MISSING",
+        "Designated home bed is missing or is not a bed; ownership was not reassigned",
+        Date.now() - started,
+        true,
+        { designated: true, position: cell },
+      );
+    }
+    target = { name: preferredBlock.name, position: cell };
+  } else {
+    const found = await findBlock(ctx, BED_NAMES, 32);
+    if (!found.success) {
+      return fail("BED_MISSING", "No bed nearby", Date.now() - started, true, {
+        designated: false,
+      });
+    }
+    target = found.data;
   }
-  const found = await findBlock(ctx, BED_NAMES, 16);
-  if (!found.success) {
-    return fail("NO_BED", "No bed nearby", Date.now() - started, true);
-  }
-  const move = await moveTo(ctx, found.data.position, 2);
-  if (!move.success) return move;
-  const bed = bot.findBlock({
-    matching: (b) => b.name.endsWith("_bed"),
-    maxDistance: 4,
+  const facts = knowledge.sleepFacts({
+    timeOfDay: bot.time.timeOfDay,
+    thundering: Boolean((bot as { thunderState?: number }).thunderState),
+    raining: Boolean(bot.isRaining),
+    bedPresent: true,
+    bedReachable: true,
+    hostilesNearby: hostiles,
   });
-  if (!bed) {
-    return fail("NO_BED", "Bed vanished", Date.now() - started, true);
+  if (!facts.validSleepTime) {
+    return fail(
+      "NOT_SLEEP_TIME",
+      facts.reasons.join(" ") || "It is not night enough to sleep",
+      Date.now() - started,
+      true,
+      {
+        designated,
+        position: target.position,
+      },
+    );
   }
+  if (hostiles) {
+    return fail("HOSTILE_NEARBY", "Hostiles are too close to sleep", Date.now() - started, true);
+  }
+  const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, target.position, {
+    timeoutMs: ctx.timeoutMs ?? 12_000,
+    signal: ctx.signal,
+  });
+  if (!move.success) {
+    return fail("BED_UNREACHABLE", move.error, Date.now() - started, true, {
+      designated,
+      position: target.position,
+    });
+  }
+  // Vanilla sleep is ~3 blocks. Eye-reach 4.5 can "arrive" on the stoop while bot.sleep still says too far.
+  const reach = bot.entity?.position;
+  const bedCenter = {
+    x: target.position.x + 0.5,
+    y: target.position.y,
+    z: target.position.z + 0.5,
+  };
+  if (reach && Math.hypot(reach.x - bedCenter.x, reach.z - bedCenter.z) > 2.6) {
+    const closer = await navigationBackend().navigateToPosition(ctx.bot, bedCenter, {
+      range: 1.2,
+      timeoutMs: Math.min(ctx.timeoutMs ?? 12_000, 10_000),
+      signal: ctx.signal,
+      recover: true,
+    });
+    if (!closer.success) {
+      const still = bot.entity?.position;
+      const xz = still ? Math.hypot(still.x - bedCenter.x, still.z - bedCenter.z) : 99;
+      if (xz > 2.9) {
+        return fail("BED_UNREACHABLE", closer.error, Date.now() - started, true, {
+          designated,
+          position: target.position,
+        });
+      }
+    }
+  }
+  const here = bot.entity?.position;
+  if (here) {
+    const onBed =
+      Math.floor(here.x) === Math.floor(target.position.x) &&
+      Math.floor(here.z) === Math.floor(target.position.z);
+    if (onBed) {
+      const step = {
+        x: target.position.x + 1,
+        y: target.position.y,
+        z: target.position.z,
+      };
+      await navigationBackend().navigateToPosition(ctx.bot, step, {
+        range: 1.2,
+        timeoutMs: 4_000,
+        signal: ctx.signal,
+      });
+    }
+  }
+  const bed = bot.blockAt(new Vec3Class(target.position.x, target.position.y, target.position.z));
+  if (!bed || !isBedBlock(bed)) {
+    return fail(
+      designated ? "BED_MISSING" : "BED_MISSING",
+      designated ? "Designated home bed vanished; ownership was not reassigned" : "Bed vanished",
+      Date.now() - started,
+      true,
+      { designated, position: target.position },
+    );
+  }
+  await lookAtPosition(ctx, target.position);
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Sleep cancelled before using the bed", Date.now() - started, false);
+  if (ctx.authorizeBed && !ctx.authorizeBed(target.position))
+    return fail("ACCESS_DENIED", "Bed access is no longer authorized", Date.now() - started, false);
   try {
     await bot.sleep(bed);
   } catch (error) {
-    return fail("SLEEP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    const message = error instanceof Error ? error.message : String(error);
+    const lower = message.toLowerCase();
+    if (lower.includes("occupied")) {
+      return fail("BED_OCCUPIED", message, Date.now() - started, true);
+    }
+    if (lower.includes("night") || lower.includes("thunder") || lower.includes("day")) {
+      return fail("NOT_SLEEP_TIME", message, Date.now() - started, true);
+    }
+    if (lower.includes("monster") || lower.includes("hostile")) {
+      return fail("HOSTILE_NEARBY", message, Date.now() - started, true);
+    }
+    if (
+      lower.includes("not sleeping") ||
+      lower.includes("too far") ||
+      lower.includes("can't sleep") ||
+      lower.includes("cannot sleep")
+    ) {
+      return fail("INTERACTION_FAILED", message, Date.now() - started, true);
+    }
+    return fail("SLEEP_FAILED", message, Date.now() - started, true);
   }
-  return ok({ rested: true }, Date.now() - started);
+  if (!bot.isSleeping) {
+    return fail(
+      "INTERACTION_FAILED",
+      "Mineflayer sleep returned but bot is not sleeping",
+      Date.now() - started,
+      true,
+    );
+  }
+  try {
+    await bot.wake();
+  } catch {
+    // already awake is fine
+  }
+  return ok(
+    { rested: true, designated, position: target.position, name: bed.name },
+    Date.now() - started,
+  );
 }
 
 export async function attack(
@@ -55,6 +218,8 @@ export async function attack(
   entityId?: number,
 ): Promise<ActionResult<{ entityId: number }>> {
   const started = Date.now();
+  if (ctx.signal?.aborted)
+    return fail("CANCELLED", "Attack cancelled before targeting", Date.now() - started, false);
   const bot = ctx.bot;
   if (!bot.entity?.position) {
     return fail("NOT_CONNECTED", "Not spawned", Date.now() - started);
@@ -66,13 +231,43 @@ export async function attack(
       return hostile ? bot.entities[hostile.id] : undefined;
     })();
   if (!resolved) {
+    if (entityId !== undefined) {
+      return fail(
+        "ENTITY_REMOVED",
+        entityGoneMessage("ENTITY_REMOVED", `id ${entityId}`),
+        Date.now() - started,
+        true,
+      );
+    }
     return fail("ENTITY_NOT_FOUND", "No hostile target nearby", Date.now() - started, true);
   }
-  try {
-    bot.attack(resolved);
-  } catch (error) {
-    return fail("ATTACK_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+  const presence = classifyEntityPresence(bot.entities, resolved);
+  if (presence !== "PRESENT") {
+    return fail(presence, entityGoneMessage(presence, resolved.name), Date.now() - started, true);
   }
+  ctx.body.trackEntity(resolved, "combat");
+  try {
+    await ctx.bot.lookAt(resolved.position);
+    if (ctx.signal?.aborted) {
+      ctx.body.clearTrackedEntity("CANCELLED");
+      return fail("CANCELLED", "Attack cancelled before interaction", Date.now() - started, false);
+    }
+    ctx.bot.attack(resolved);
+  } catch (error) {
+    const gone = classifyEntityPresence(bot.entities, bot.entities[resolved.id] ?? resolved);
+    if (gone !== "PRESENT") {
+      ctx.body.clearTrackedEntity(gone);
+      return fail(gone, entityGoneMessage(gone, resolved.name), Date.now() - started, true);
+    }
+    ctx.body.clearTrackedEntity();
+    return fail(
+      "ATTACK_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
+  }
+  ctx.body.clearTrackedEntity();
   return ok({ entityId: resolved.id }, Date.now() - started);
 }
 
@@ -80,25 +275,117 @@ export async function placeBlock(
   ctx: SkillContext,
   itemName: string,
   position: Vec3,
+  intent?: PlacementIntent,
 ): Promise<ActionResult<{ name: string; position: Vec3 }>> {
   const started = Date.now();
   const bot = ctx.bot;
-  const item = bot.inventory.items().find((i) => i.name === itemName);
+  const knowledge = minecraftKnowledge();
+  const name = knowledge.normalizeItemName(itemName) || itemName;
+  if (isFunctionalItem(name)) {
+    const decision = evaluateFunctionalPlacement({
+      item: name,
+      purpose: intent?.purpose,
+      position,
+      getBlock: worldGetterFromBot(bot),
+    });
+    if (!decision.ok) {
+      ctx.events?.emit(
+        createEvent(
+          "FunctionalBlockPlacedWithoutPurpose",
+          {
+            item: name,
+            purpose: intent?.purpose,
+            position,
+            reason: decision.reason,
+            blocked: true,
+          },
+          ctx.citizenId,
+        ),
+      );
+      ctx.events?.emit(
+        createEvent(
+          "SystemIncident",
+          {
+            summary: `Blocked purposeless ${name} placement.`,
+            error: decision.reason,
+            code: decision.code ?? "PURPOSELESS_PLACEMENT",
+          },
+          ctx.citizenId,
+        ),
+      );
+      return fail(
+        decision.code ?? "PURPOSELESS_PLACEMENT",
+        decision.reason ?? `Refusing to place ${name} without a valid context`,
+        Date.now() - started,
+        false,
+        { item: name, position },
+      );
+    }
+  }
+  const item = bot.inventory.items().find((i) => i.name === name);
   if (!item) {
-    return fail("ITEM_NOT_FOUND", `Cannot place ${itemName}; none in inventory`, Date.now() - started, true);
+    return fail(
+      "ITEM_NOT_FOUND",
+      `Cannot place ${name}; none in inventory`,
+      Date.now() - started,
+      true,
+    );
   }
-  const move = await moveTo(ctx, position, 3.5);
+  const dest = new Vec3Class(
+    Math.floor(position.x),
+    Math.floor(position.y),
+    Math.floor(position.z),
+  );
+  const placementAllowed = () =>
+    !ctx.authorizePlacement ||
+    (ctx.authorizePlacement(dest) &&
+      (!name.endsWith("_door") || ctx.authorizePlacement(dest.offset(0, 1, 0))));
+  if (!placementAllowed())
+    return fail("ACCESS_DENIED", "Placement target is not authorized", Date.now() - started, false);
+  const occupant = bot.blockAt(dest);
+  const overwrite = refuseAccidentalPropertyReplace(occupant?.name);
+  if (!overwrite.ok) {
+    return fail(overwrite.code, overwrite.error, Date.now() - started, false, {
+      item: name,
+      position,
+      existingName: occupant?.name,
+    });
+  }
+  const move = await navigationBackend().navigateToPlaceBlock(ctx.bot, position, {
+    timeoutMs: ctx.timeoutMs ?? 16_000,
+    signal: ctx.signal,
+  });
   if (!move.success) return move;
-  const dest = new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
   const existing = bot.blockAt(dest);
-  if (existing && existing.name !== "air" && existing.name !== "cave_air" && existing.name !== "void_air") {
-    return ok({ name: existing.name, position }, Date.now() - started);
+  const expectedName = name.replace(/^minecraft:/, "");
+  if (existing && !knowledge.isReplaceable(existing.name) && existing.name !== "air") {
+    const existingName = existing.name.replace(/^minecraft:/, "");
+    // Idempotent only when the exact expected block is already present — no soft *_door wildcard.
+    if (existingName === expectedName) {
+      return ok({ name: existing.name, position }, Date.now() - started);
+    }
+    return fail(
+      "PLACE_FAILED",
+      `Cannot place ${name}; ${existing.name} already occupies that cell`,
+      Date.now() - started,
+      true,
+    );
   }
+  const beforeCount = bot.inventory
+    .items()
+    .filter((i) => i.name === name)
+    .reduce((n, i) => n + i.count, 0);
   try {
     await bot.equip(item, "hand");
   } catch (error) {
-    return fail("EQUIP_FAILED", error instanceof Error ? error.message : String(error), Date.now() - started, true);
+    return fail(
+      "EQUIP_FAILED",
+      error instanceof Error ? error.message : String(error),
+      Date.now() - started,
+      true,
+    );
   }
+  await lookAtPosition(ctx, position);
 
   const neighbors = [
     dest.offset(0, -1, 0),
@@ -111,8 +398,23 @@ export async function placeBlock(
   let placed = false;
   let lastError = "no supporting neighbor";
   for (const n of neighbors) {
+    if (ctx.signal?.aborted)
+      return fail(
+        "CANCELLED",
+        "Placement cancelled before interacting with the world",
+        Date.now() - started,
+        false,
+      );
+    if (!placementAllowed())
+      return fail(
+        "ACCESS_DENIED",
+        "Placement access changed before interacting with the world",
+        Date.now() - started,
+        false,
+      );
     const nb = bot.blockAt(n);
-    if (!nb || nb.name === "air" || nb.name === "cave_air") continue;
+    if (!nb || knowledge.isReplaceable(nb.name) || nb.name === "air" || nb.name === "cave_air")
+      continue;
     try {
       await bot.placeBlock(nb, dest.minus(n));
       placed = true;
@@ -122,10 +424,22 @@ export async function placeBlock(
     }
   }
   if (!placed) {
-    return fail("PLACE_FAILED", `Could not place ${itemName}: ${lastError}`, Date.now() - started, true);
+    const adj = neighbors
+      .map(
+        (n) =>
+          `${Math.floor(n.x)},${Math.floor(n.y)},${Math.floor(n.z)}=${bot.blockAt(n)?.name ?? "null"}`,
+      )
+      .join(" ");
+    return fail(
+      "PLACE_FAILED",
+      `Could not place ${name}: ${lastError} adj=${adj}`,
+      Date.now() - started,
+      true,
+    );
   }
+  // Promise resolve is insufficient — observe world for exact expected identity.
   const after = bot.blockAt(dest);
-  if (!after || after.name === "air") {
+  if (!after || after.name === "air" || after.name === "cave_air") {
     return fail(
       "VERIFY_FAILED",
       `Block not present after place at ${position.x},${position.y},${position.z}`,
@@ -133,5 +447,52 @@ export async function placeBlock(
       true,
     );
   }
+  const afterName = after.name.replace(/^minecraft:/, "");
+  if (afterName !== expectedName) {
+    return fail(
+      "VERIFY_FAILED",
+      `Expected ${expectedName} after place, observed ${afterName}`,
+      Date.now() - started,
+      true,
+      { item: name, position, observed: after.name },
+    );
+  }
+  // Doors: require upper half in world when Mineflayer reports properties (else leave unverified to caller).
+  if (expectedName.endsWith("_door")) {
+    const upper = bot.blockAt(dest.offset(0, 1, 0));
+    const upperName = upper?.name?.replace(/^minecraft:/, "");
+    if (!upper || upperName !== expectedName) {
+      return fail(
+        "VERIFY_FAILED",
+        `Door upper half missing or wrong after place (observed ${upper?.name ?? "null"})`,
+        Date.now() - started,
+        true,
+        { item: name, position, upper: upper?.name },
+      );
+    }
+  }
+  if (expectedName.endsWith("_bed")) {
+    // Head/foot twin must exist adjacent; without block properties we cannot assert facing — fail closed if no second bed cell nearby.
+    const offsets = [
+      dest.offset(1, 0, 0),
+      dest.offset(-1, 0, 0),
+      dest.offset(0, 0, 1),
+      dest.offset(0, 0, -1),
+    ];
+    const twin = offsets.some((p) => {
+      const b = bot.blockAt(p);
+      return b?.name?.replace(/^minecraft:/, "") === expectedName;
+    });
+    if (!twin) {
+      return fail(
+        "VERIFY_FAILED",
+        `Bed multiblock incomplete after place at ${position.x},${position.y},${position.z}`,
+        Date.now() - started,
+        true,
+        { item: name, position },
+      );
+    }
+  }
+  void beforeCount; // inventory decrement is Mineflayer-side; progress counting is session/reconcile responsibility
   return ok({ name: after.name, position }, Date.now() - started);
 }
