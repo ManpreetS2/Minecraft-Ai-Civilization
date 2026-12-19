@@ -305,7 +305,7 @@ export class CitizenPhysicalState {
   /** Register only after adapter observation. Knowledge does not imply permission to open someone's chest. */
   registerAsset(kind: PhysicalAssetKind, dimension: string, position: Vec3): boolean {
     const key = physicalBlockKey(dimension, position);
-    return this.transaction(() => {
+    const changed = this.transaction(() => {
       if (dimension.replace(/^minecraft:/, "") === "overworld" && (kind === "bed" || kind === "chest")) {
         const homeOwner = kind === "bed" ? this.store.bedClaimOwner(position) : this.store.personalChestOwner(position);
         if (homeOwner) {
@@ -319,6 +319,8 @@ export class CitizenPhysicalState {
       if (result.changes) this.audit("register_asset", key);
       return result.changes === 1;
     });
+    if (changed) this.store.notifyPhysicalAssetChange(key);
+    return changed;
   }
 
   grantAsset(key: string, recipientId: string): boolean {
