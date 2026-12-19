@@ -648,7 +648,7 @@ async function executeScopedMining(ctx: SkillContext, plan: PlannedTask, store: 
 }
 
 async function executeConstruction(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, runtime: SettlementRuntime, shelter = false): Promise<ActionResult> {
-  if (plan.source === "llm" && plan.goal === "contribute_to_project" && !store.hasCommunities()) return fail("ACCESS_DENIED", "A community project and authenticated membership are required", 0, false);
+  if (plan.goal === "contribute_to_project" && !store.hasCommunities()) return fail("ACCESS_DENIED", "A community project and authenticated membership are required", 0, false);
   let constructionRuntime = runtime;
   let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
   if (store.hasCommunities()) {
@@ -658,10 +658,10 @@ async function executeConstruction(ctx: SkillContext, plan: PlannedTask, store: 
       const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId);
       constructionRuntime = runtime.forCitizen(JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]));
       const saved = physical.loadConstructionProject();
-      const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string } : undefined;
+      const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string; cancelled?: boolean } : undefined;
       if (shelter && project && project.blueprintId !== BASIC_SHELTER_ID && project.status !== "COMPLETED" && project.status !== "FAILED") return fail("CLAIM_CONFLICT", "An active construction project must be resolved before starting a shelter", 0, false);
-      if (plan.source === "llm" && plan.goal === "contribute_to_project") {
-        if (!project || project.type !== "STRUCTURE_BUILD" || project.ownerCitizenId !== ctx.citizenId || !project.site || project.status === "COMPLETED" || project.status === "FAILED") return fail("ACCESS_DENIED", "No authorized active community project is assigned to this citizen", 0, false);
+      if (plan.goal === "contribute_to_project") {
+        if (!project || project.type !== "STRUCTURE_BUILD" || project.ownerCitizenId !== ctx.citizenId || !project.site || ![project.site.x, project.site.y, project.site.z].every(Number.isFinite) || typeof project.blueprintId !== "string" || !project.blueprintId || project.cancelled || !["PLANNED", "PROCURING", "READY_TO_BUILD", "BUILDING", "BLOCKED"].includes(project.status)) return fail("ACCESS_DENIED", "No authorized active community project is assigned to this citizen", 0, false);
         constructionRuntime.project = project;
         plan = { ...plan, item: project.blueprintId, target: project.site };
       } else if (!constructionRuntime.project && project) {
