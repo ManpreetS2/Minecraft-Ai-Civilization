@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { EventBus, loadConfig } from "@civ/shared";
 import { createJsonFileCitizenSessionStore } from "@civ/cognition/routing";
 import { executePlan } from "./executor.js";
-import { communityPhysicalState } from "./community-physical-state.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { knownCraftingTable } from "./workstations.js";
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
 import { createMineflayerCraftFixture } from "@civ/skills/testing";
@@ -168,6 +168,44 @@ describe("legacy single-settlement compatibility", { timeout: 60_000 }, () => {
 
 
 describe("authenticated executor workstation creation", { timeout: 60_000 }, () => {
+  it("does not place a workstation over another citizen's registered farm", async () => {
+    const w = world();
+    const fx = createMineflayerCraftFixture({ sharedWorld: w.world, start: { x: 0.5, y: 64, z: 0.5 }, inventory: [{ name: "crafting_table", count: 1 }] });
+    fx.ctx.citizenId = "gpt-a";
+    Object.assign(fx.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    const owner = communityPhysicalState(w.store).forCitizen("claude-a");
+    for (const pos of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+      expect(owner.registerAsset("farm", "overworld", { ...pos, y: 63 })).toBe(true);
+      expect(owner.registerAsset("farm", "overworld", { ...pos, y: 64 })).toBe(true);
+      expect(owner.grantAsset(physicalBlockKey("overworld", { ...pos, y: 63 }), "gpt-a")).toBe(true);
+      expect(owner.grantAsset(physicalBlockKey("overworld", { ...pos, y: 64 }), "gpt-a")).toBe(true);
+    }
+    const result = await executePlan(fx.ctx, { action: "craftItem", task: "craft_table", goal: "craft_table", source: "planner", reason: "create table", priority: 1 }, w.store, new EventBus());
+    expect(result.success).toBe(false);
+    expect(fx.stats.placed).toEqual([]);
+    expect(fx.blocksNamed("crafting_table")).toBe(0);
+  });
+  it("cancels workstation placement if the target becomes registered during approach", async () => {
+    const w = world();
+    const fx = createMineflayerCraftFixture({ sharedWorld: w.world, start: { x: 0.5, y: 64, z: 0.5 }, inventory: [{ name: "crafting_table", count: 1 }] });
+    w.bodies.set("gpt-a", fx);
+    fx.ctx.citizenId = "gpt-a";
+    Object.assign(fx.ctx.bot, { game: { dimension: "minecraft:overworld" } });
+    const owner = communityPhysicalState(w.store).forCitizen("claude-a");
+    let registered = false;
+    fx.ctx.bot.lookAt = async () => {
+      if (registered) return;
+      for (const pos of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+        owner.registerAsset("farm", "overworld", { ...pos, y: 63 });
+        owner.registerAsset("farm", "overworld", { ...pos, y: 64 });
+      }
+      registered = true;
+    };
+    const result = await executePlan(fx.ctx, { action: "craftItem", task: "craft_table", goal: "craft_table", source: "planner", reason: "create table", priority: 1 }, w.store, new EventBus());
+    expect(registered).toBe(true);
+    expect(result.success).toBe(false);
+    expect(fx.stats.placed).toEqual([]);
+  });
   it("does not place or register a workstation after membership removal", async () => {
     const w = world();
     const fx = createMineflayerCraftFixture({ sharedWorld: w.world, start: { x: 0.5, y: 64, z: 0.5 }, inventory: [{ name: "crafting_table", count: 1 }] });

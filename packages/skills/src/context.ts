@@ -15,6 +15,7 @@ export type SkillContext = {
   authorizeBed?: (position: { x: number; y: number; z: number }) => boolean;
   authorizeFarmCell?: (soil: { x: number; y: number; z: number }) => boolean;
   authorizeGatherBlock?: (position: { x: number; y: number; z: number }) => boolean;
+  authorizePlacement?: (position: { x: number; y: number; z: number }) => boolean;
   authorizeFishingSite?: (stand: { x: number; y: number; z: number }) => boolean;
   skipBlock?: (position: { x: number; y: number; z: number }) => boolean;
   reservations?: ItemReservationBook;

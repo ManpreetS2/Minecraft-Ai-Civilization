@@ -265,6 +265,9 @@ export async function placeBlock(
     return fail("ITEM_NOT_FOUND", `Cannot place ${name}; none in inventory`, Date.now() - started, true);
   }
   const dest = new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
+  const placementAllowed = () => !ctx.authorizePlacement ||
+    (ctx.authorizePlacement(dest) && (!name.endsWith("_door") || ctx.authorizePlacement(dest.offset(0, 1, 0))));
+  if (!placementAllowed()) return fail("ACCESS_DENIED", "Placement target is not authorized", Date.now() - started, false);
   const occupant = bot.blockAt(dest);
   const overwrite = refuseAccidentalPropertyReplace(occupant?.name);
   if (!overwrite.ok) {
@@ -310,6 +313,7 @@ export async function placeBlock(
   let lastError = "no supporting neighbor";
   for (const n of neighbors) {
     if (ctx.signal?.aborted) return fail("CANCELLED", "Placement cancelled before interacting with the world", Date.now() - started, false);
+    if (!placementAllowed()) return fail("ACCESS_DENIED", "Placement access changed before interacting with the world", Date.now() - started, false);
     const nb = bot.blockAt(n);
     if (!nb || knowledge.isReplaceable(nb.name) || nb.name === "air" || nb.name === "cave_air") continue;
     try {
