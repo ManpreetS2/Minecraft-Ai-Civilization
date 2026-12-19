@@ -41,6 +41,9 @@ export async function mineBlock(
       const found = await findBlock(ctx, names, maxDistance);
       if (!found.success) return found;
       const target = found.data.position;
+      if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(target)) {
+        return fail("ACCESS_DENIED", "Gathering target is not authorized", Date.now() - started, false);
+      }
       const move = await navigationBackend().navigateToInteractWithBlock(ctx.bot, target, {
         timeoutMs: ctx.timeoutMs ?? 18_000,
         signal: ctx.signal,
@@ -90,6 +93,9 @@ export async function mineBlock(
       try {
         if (ctx.signal?.aborted) {
           return fail("CANCELLED", "Cancelled before dig", Date.now() - started, false, { workComplete: false });
+        }
+        if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(target)) {
+          return fail("ACCESS_DENIED", "Gathering authorization changed before digging", Date.now() - started, false);
         }
         if ((await digUnlessAborted(ctx, block)) === "aborted") {
           return fail("CANCELLED", "Cancelled during dig", Date.now() - started, false, { workComplete: false });
