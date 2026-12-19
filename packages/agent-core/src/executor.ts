@@ -19,6 +19,7 @@ import {
 import {
   attack,
   collectItem,
+  collectResource,
   craftItem,
   depositItems,
   eatFood,
@@ -653,16 +654,13 @@ export function countInventoryLogs(ctx: SkillContext): number {
  */
 export async function gatherWood(ctx: SkillContext): Promise<ActionResult> {
   const logsBefore = countInventoryLogs(ctx);
-  let mined = await mineBlock(ctx, LOG_BLOCK_NAMES, 48);
-  if (!mined.success && mined.code === "BLOCK_NOT_FOUND") {
+  let attempt = await collectResource(ctx, LOG_BLOCK_NAMES, 1, 48);
+  if (!attempt.success && attempt.code === "BLOCK_NOT_FOUND") {
     const walked = await wander(ctx, 28);
     if (!walked.success) return walked;
-    mined = await mineBlock(ctx, LOG_BLOCK_NAMES, 48);
+    attempt = await collectResource(ctx, LOG_BLOCK_NAMES, 1, 48);
   }
-  if (mined.success) {
-    await collectItem(ctx, undefined, 8);
-  }
-  return finalizeWoodGather(ctx, logsBefore, mined);
+  return finalizeWoodGather(ctx, logsBefore, attempt);
 }
 
 export function finalizeWoodGather(
@@ -670,6 +668,17 @@ export function finalizeWoodGather(
   logsBefore: number,
   attempt: ActionResult,
 ): ActionResult {
+  // collectResource reports "broke a log but no drop reached inventory" as ITEM_NOT_FOUND;
+  // for wood that is the same honest outcome as an unchanged log count.
+  if (!attempt.success && attempt.code === "ITEM_NOT_FOUND") {
+    return fail(
+      "RESOURCE_NOT_ACQUIRED",
+      "Excavated a log but inventory log count did not increase",
+      attempt.durationMs,
+      true,
+      { workComplete: false },
+    );
+  }
   if (!attempt.success) return attempt;
   const gained = countInventoryLogs(ctx) - logsBefore;
   if (gained > 0) {
