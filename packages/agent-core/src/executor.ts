@@ -1,10 +1,13 @@
-import type { MinecraftBody } from "@civ/minecraft-adapter";
+import { alreadyInsideClaimedHome, cellCenter, executeReturnHome, navigationBackend, type MinecraftBody } from "@civ/minecraft-adapter";
 import {
   createEvent,
+  fail,
   FOOD_ITEM_NAMES,
   LOG_BLOCK_NAMES,
+  ok,
   type ActionResult,
   type EventBus,
+  type ErrorCode,
   type Vec3,
 } from "@civ/shared";
 import {
@@ -15,17 +18,87 @@ import {
   eatFood,
   equipItem,
   findBlock,
+  fishAtShore,
   flee,
   mineBlock,
+  mineKnownOre,
   observeNearby,
+  obtainItem,
   placeBlock,
+  plotCells,
+  returnToSettlement,
   wander,
+  workFarmPlot,
+  withdrawItems,
+  type PlacementIntent,
   type SkillContext,
 } from "@civ/skills";
 import { materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
+import { deferredCapabilityResult, enforceModelOriginatedPlan, isAllowlistedExecutorAction } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
+import { knownChest, knownCraftingTable } from "./workstations.js";
+import { bestCraftTarget } from "./tools.js";
+import { executeBuildStructurePlan } from "./build-structure.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import type { SettlementProject } from "./projects.js";
+import { assertMayUseChest } from "./property-safety.js";
+import { cellClaimKey } from "./claims.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
+import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
+import { catalogHomeById } from "./available-homes.js";
+import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
+import { executeHouseholdStorage, executePersonalStorage, executeSleepAtHome } from "./home-ops.js";
+import { housingTravelTarget, travelTowardHousingResult } from "./home-discovery.js";
+import { scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
+
+export type FoodGatherSuccess = {
+  acquired: true;
+  foodGained: number;
+  foodCount: number;
+  source: string;
+};
+
+/** True when a successful action also confirmed its durable write (or had none to confirm). */
+export function persistConfirmed(result: ActionResult): boolean {
+  if (!result.success) return false;
+  const data = result.data;
+  if (!data || typeof data !== "object") return true;
+  if (!("persisted" in data)) return true;
+  return (data as { persisted?: unknown }).persisted !== false;
+}
+
+/**
+ * Episodic completion text, or undefined when we must not claim the goal was saved.
+ * Physical success with persisted=false is not converted into a failure string.
+ * Intermediate shelter steps (complete !== true) never write "Completed build_shelter".
+ */
+export function completionMemoryForTask(task: string, result: ActionResult): string | undefined {
+  if (!result.success) {
+    return `Task ${task} failed: ${result.error}`;
+  }
+  if (task === "gather_food") {
+    const acquired =
+      result.data && typeof result.data === "object" && (result.data as { acquired?: unknown }).acquired === true;
+    if (!acquired) return undefined;
+    const gained = (result.data as { foodGained?: number }).foodGained;
+    return `Newly gathered food${typeof gained === "number" ? ` (+${gained})` : ""}`;
+  }
+  if (task === "build_shelter") {
+    const complete =
+      result.data && typeof result.data === "object" && (result.data as { complete?: unknown }).complete === true;
+    if (!complete) return undefined;
+    if (!persistConfirmed(result)) {
+      return `Task build_shelter succeeded physically but was not persisted`;
+    }
+    return "Completed build_shelter";
+  }
+  if (task === "gather_wood") {
+    return "Completed gather_wood";
+  }
+  return undefined;
+}
 
 const PLANKS = ["oak_planks", "spruce_planks", "birch_planks", "jungle_planks", "acacia_planks", "dark_oak_planks"];
 const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"];
@@ -36,7 +109,9 @@ export async function executePlan(
   plan: PlannedTask,
   store: CivilizationStore,
   events: EventBus,
+  runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
+  if (isAllowlistedExecutorAction(plan.action)) plan = enforceModelOriginatedPlan(plan);
   events.emit(
     createEvent(
       "ActionStarted",
@@ -59,27 +134,169 @@ export async function executePlan(
     case "attack":
       result = await attack(ctx);
       break;
-    case "depositItems":
-      result = await depositItems(ctx);
+    case "depositItems": {
+      if (plan.task === "deposit_personal" || plan.task === "deposit_household") {
+        result = await executeHomeStorage(ctx, plan, store, events, runtime, "deposit", plan.task === "deposit_personal" ? "personal" : "household");
+        break;
+      }
+      if (!store.hasCommunities()) {
+        result = await depositItems(ctx);
+        break;
+      }
+      const chest = knownChest(ctx, store);
+      if (!chest) {
+        result = fail("CONTAINER_NOT_FOUND", "No authorized community chest is available", 0, true);
+        break;
+      }
+      const access = assertMayUseChest(store, ctx.citizenId, chest, "communal", ctx.bot.game?.dimension);
+      if (!access.success) {
+        result = access;
+        break;
+      }
+      const key = cellClaimKey(chest.x, chest.y, chest.z);
+      if (!ctx.citizenId || !runtime.claims.tryClaim("container", key, ctx.citizenId, 30_000)) {
+        result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
+        break;
+      }
+      try {
+        result = await withMembershipAbort(ctx, store, (scopedCtx) => withScopedContainer(scopedCtx, store, chest, (containerCtx) => depositItems(containerCtx, undefined, chest)));
+      } finally {
+        runtime.claims.release("container", key, ctx.citizenId);
+      }
       break;
+    }
+    case "withdrawItems": {
+      if (!plan.item || !Number.isSafeInteger(plan.count) || (plan.count ?? 0) <= 0) {
+        result = fail("INVALID_ARGUMENT", "Withdrawal requires an item and positive count", 0, false);
+        break;
+      }
+      if (plan.task === "withdraw_personal" || plan.task === "withdraw_household") {
+        result = await executeHomeStorage(ctx, plan, store, events, runtime, "withdraw", plan.task === "withdraw_personal" ? "personal" : "household");
+        break;
+      }
+      const chest = knownChest(ctx, store);
+      if (!chest) {
+        result = fail("CONTAINER_NOT_FOUND", "No authorized chest is available", 0, true);
+        break;
+      }
+      const access = assertMayUseChest(store, ctx.citizenId, chest, "communal", ctx.bot.game?.dimension);
+      if (!access.success) { result = access; break; }
+      const key = cellClaimKey(chest.x, chest.y, chest.z);
+      if (!ctx.citizenId || !runtime.claims.tryClaim("container", key, ctx.citizenId, 30_000)) {
+        result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
+        break;
+      }
+      try { result = await withMembershipAbort(ctx, store, (scopedCtx) => withScopedContainer(scopedCtx, store, chest, (containerCtx) => withdrawItems(containerCtx, plan.item!, plan.count!, chest))); }
+      finally { runtime.claims.release("container", key, ctx.citizenId); }
+      break;
+    }
     case "observeNearby":
       result = await observeNearby(ctx);
       break;
+    case "claimHome": {
+      if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId)) {
+        result = fail("ACCESS_DENIED", "Home claims require authenticated community membership", 0, false);
+        break;
+      }
+      const home = catalogHomeById(plan.item);
+      if (!store.hasCommunities() || !home) {
+        result = fail("INVALID_ARGUMENT", "A community and known home must be selected", 0, false);
+        break;
+      }
+      const bed = ctx.bot.blockAt(new Vec3Class(home.bed.x, home.bed.y, home.bed.z));
+      const chest = ctx.bot.blockAt(new Vec3Class(home.personalChest.x, home.personalChest.y, home.personalChest.z));
+      if (!bed?.name.endsWith("_bed") || chest?.name !== "chest") {
+        result = fail("HOME_MISSING", "The selected home's bed and chest must be observed before claiming it", 0, true);
+        break;
+      }
+      result = claimScopedHome(store, ctx.citizenId, ctx.bot.game?.dimension, plan.item, ctx.body.position());
+      break;
+    }
+    case "returnHome":
+    case "waitInsideHome":
+    case "sleep":
+      result = await executeScopedHomeUse(ctx, plan.action, store);
+      break;
+    case "travelTowardHousing":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedHousingTravel(scopedCtx, plan))
+        : fail("UNSUPPORTED_ACTION", "Housing travel requires an observed destination", 0, false);
+      break;
+    case "returnToSettlement":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, async (scopedCtx) => {
+          const chest = knownChest(scopedCtx, store);
+          return chest ? returnToSettlement(scopedCtx, chest) : fail("TARGET_UNREACHABLE", "No authorized settlement destination is available", 0, true);
+        })
+        : await returnToSettlement(ctx, store.getSettlement().origin ?? store.getSettlement().storage);
+      break;
+    case "seekSafety":
+      result = await executeScopedSafety(ctx, store);
+      break;
+    case "blocked":
+      result = fail(blockedCode(plan.blocked?.code), plan.reason, 0, false, plan.blocked);
+      break;
+    case "wander":
+      result = await wander(ctx, 28);
+      break;
     case "gatherFood":
-      result = await gatherFood(ctx);
+      result = store.hasCommunities() ? await withScopedGather(ctx, store, gatherFood) : await gatherFood(ctx);
       break;
     case "craftItem":
-      result = await bootstrapTools(ctx);
+      result = store.hasCommunities() ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedCraft(scopedCtx, plan, store, events)) : await bootstrapTools(ctx);
       break;
+    case "obtainItem":
+      if (!plan.item || !Number.isSafeInteger(plan.count ?? 1) || (plan.count ?? 1) < 1) {
+        result = fail("INVALID_ARGUMENT", "Obtain requires an item and positive count", 0, false);
+      } else {
+        result = store.hasCommunities()
+          ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedCraft(scopedCtx, plan, store, events, plan.item, plan.count ?? 1))
+          : await obtainItem(ctx, plan.item, plan.count ?? 1);
+      }
+      break;
+    case "workFarmPlot":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedFarm(scopedCtx, plan, store))
+        : plan.target ? await workFarmPlot(ctx, { origin: plan.target, size: 3, maxHarvest: plan.count }) : fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false);
+      break;
+    case "fishShore":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedFishing(scopedCtx, plan, store))
+        : plan.target ? await fishAtShore(ctx, { searchOrigin: plan.target, casts: plan.count }) : fail("INVALID_ARGUMENT", "Fishing requires a selected shore", 0, false);
+      break;
+    case "mineOre":
+      result = store.hasCommunities()
+        ? await withMembershipAbort(ctx, store, (scopedCtx) => executeScopedMining(scopedCtx, plan, store))
+        : plan.target && plan.item ? await mineKnownOre(ctx, { searchOrigin: plan.target, resource: plan.item, amount: plan.count }) : fail("INVALID_ARGUMENT", "Mining requires a resource and selected site", 0, false);
+      break;
+    case "buildStructure": {
+      result = store.hasCommunities()
+        ? await withScopedGather(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, plan, store, runtime))
+        : await executeConstruction(ctx, plan, store, runtime);
+      break;
+    }
     case "buildShelter":
-      result = await buildShelter(ctx, store);
+      result = store.hasCommunities()
+        ? await withScopedGather(ctx, store, (scopedCtx) => executeConstruction(scopedCtx, { ...plan, item: BASIC_SHELTER_ID, target: undefined }, store, runtime, true))
+        : await buildShelter(ctx, store);
       break;
     case "mineBlock":
+      result = store.hasCommunities() ? await withScopedGather(ctx, store, (scopedCtx) => gatherByTask(scopedCtx, plan.task)) : await gatherByTask(ctx, plan.task);
+      break;
+    case "deferCapability":
+      result = deferredCapabilityResult(plan.task);
+      break;
     default:
-      result = await gatherByTask(ctx, plan.task);
+      result = fail(
+        "UNSUPPORTED_ACTION",
+        `Unsupported action '${plan.action}' for task '${plan.task}' — refusing silent wood-mining fallback`,
+        0,
+        false,
+      );
       break;
   }
 
+  const foodMeta = foodResultMeta(result);
   events.emit(
     createEvent(
       result.success ? "ActionCompleted" : "ActionFailed",
@@ -87,17 +304,94 @@ export async function executePlan(
         action: plan.action,
         task: plan.task,
         success: result.success,
+        persisted: result.success ? persistConfirmed(result) : false,
         code: result.success ? undefined : result.code,
         error: result.success ? undefined : result.error,
+        ...(foodMeta ? { food: foodMeta } : {}),
       },
       ctx.citizenId,
     ),
   );
 
-  if (result.success && ctx.citizenId) {
-    updateSettlementFromInventory(ctx, store);
+  // Only sync settlement resources when food was newly acquired or other actions succeeded.
+  if (result.success && ctx.citizenId && foodMeta?.acquired !== false) {
+    const sync = updateSettlementFromInventory(ctx, store);
+    if (sync && !sync.ok && sync.reason === "error") {
+      events.emit(
+        createEvent(
+          "ErrorOccurred",
+          {
+            error: `Settlement sync failed after ${plan.task}: ${sync.error instanceof Error ? sync.error.message : String(sync.error)}`,
+            durable: false,
+          },
+          ctx.citizenId,
+        ),
+      );
+    }
   }
   return result;
+}
+
+function blockedCode(code: string | undefined): ErrorCode {
+  const accepted = new Set<ErrorCode>(["HOME_MISSING", "ACCESS_DENIED", "SEARCH_EXHAUSTED", "MISSING_TOOL", "CLAIM_CONFLICT"]);
+  return code && accepted.has(code as ErrorCode) ? code as ErrorCode : "INVALID_ARGUMENT";
+}
+
+async function executeScopedHomeUse(ctx: SkillContext, action: "returnHome" | "waitInsideHome" | "sleep", store: CivilizationStore): Promise<ActionResult> {
+  const scoped = store.hasCommunities();
+  const initial = scoped ? scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension) : ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
+  if (!initial || initial.status !== "active") return fail("HOME_MISSING", "No authorized active home is available", 0, false);
+  const stillAuthorized = () => !scoped || scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)?.homeId === initial.homeId;
+  const abort = new AbortController();
+  const relayAbort = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relayAbort, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = scoped ? store.onMembershipChange((citizenId) => {
+    if (citizenId === ctx.citizenId) abort.abort();
+  }) : () => {};
+  const scopedContext = { ...ctx, signal: abort.signal };
+  try {
+    if (abort.signal.aborted || !stillAuthorized()) return fail("ACCESS_DENIED", "Home access is no longer authorized", 0, false);
+    const result = action === "returnHome"
+      ? await executeReturnHome(ctx.bot, { home: initial.origin, bed: initial.bed, entrance: initial.entrance, timeoutMs: ctx.timeoutMs, signal: abort.signal })
+      : await executeSleepAtHome(scopedContext, store, { authorized: stillAuthorized });
+    if (abort.signal.aborted && result.success) return fail("CANCELLED", "Home use cancelled after membership or shutdown change", result.durationMs, false);
+    return result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relayAbort);
+  }
+}
+
+async function executeScopedHousingTravel(ctx: SkillContext, plan: PlannedTask): Promise<ActionResult> {
+  const observation = ctx.body.observe();
+  if (!ctx.bot.game?.dimension || observation.dimension?.replace(/^minecraft:/, "") !== ctx.bot.game.dimension.replace(/^minecraft:/, "")) return fail("ACCESS_DENIED", "Housing observation does not match the current dimension", 0, false);
+  const home = observedHomeCandidates(observation).find((candidate) => candidate.id === plan.item);
+  if (!home) return fail("ACCESS_DENIED", "The selected housing destination is not in the citizen's observations", 0, false);
+  const moved = await navigationBackend().navigateNear(ctx.bot, housingTravelTarget(home), 2, { timeoutMs: ctx.timeoutMs ?? 20_000, signal: ctx.signal });
+  return travelTowardHousingResult({ home, position: ctx.body.position(), moved });
+}
+
+async function executeScopedSafety(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
+  const home = store.hasCommunities() ? scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension) : ctx.citizenId ? store.getCitizenHome(ctx.citizenId) : undefined;
+  if (!home || home.status !== "active") return fail("HOME_MISSING", "No authorized shelter is available", 0, true);
+  const arrived = await executeScopedHomeUse(ctx, "returnHome", store);
+  if (!arrived.success) return arrived;
+  if (ctx.signal?.aborted || (store.hasCommunities() && scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension)?.homeId !== home.homeId)) return fail("CANCELLED", "Shelter access changed during travel", arrived.durationMs, false);
+  const here = ctx.body.position();
+  const roof = ctx.bot.blockAt(new Vec3Class(Math.floor(home.origin.x), Math.floor(home.origin.y) + 2, Math.floor(home.origin.z)));
+  if (!here || !alreadyInsideClaimedHome(here, cellCenter(home.origin)) || !roof || roof.boundingBox !== "block") return fail("TARGET_UNREACHABLE", "The authorized home does not provide verified cover", arrived.durationMs, true);
+  if (ctx.body.nearbyEntities(8).some((entity) => entity.hostile)) return fail("HOSTILE_NEARBY", "The authorized shelter is not currently safe", arrived.durationMs, true);
+  return ok({ verified: true, quality: "safe", position: here }, arrived.durationMs);
+}
+
+function foodResultMeta(result: ActionResult): { acquired: boolean; foodGained?: number; alreadyHadFood?: boolean } | undefined {
+  if (!result.success || !result.data || typeof result.data !== "object") return undefined;
+  const data = result.data as Record<string, unknown>;
+  if (data.acquired === true && typeof data.foodGained === "number") {
+    return { acquired: true, foodGained: data.foodGained };
+  }
+  return undefined;
 }
 
 async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResult> {
@@ -128,24 +422,373 @@ async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResu
   return mined;
 }
 
-async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
+/** Count edible items currently in inventory (evidence for gather_food success). */
+export function countInventoryFood(ctx: SkillContext): number {
+  return ctx.bot.inventory.items().filter((i) => FOOD_ITEM_NAMES.has(i.name)).reduce((s, i) => s + i.count, 0);
+}
+
+/**
+ * gather_food succeeds only when inventory food newly increases.
+ * Already-owned food is never credited; gathering is still attempted so a citizen
+ * holding some food can acquire more. Holding food with nothing new found is FOOD_NOT_ACQUIRED.
+ * Never treats log mining as food acquisition.
+ */
+export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
+  const foodBefore = countInventoryFood(ctx);
   const berries = await findBlock(ctx, ["sweet_berry_bush"], 20);
   if (berries.success) {
-    return mineBlock(ctx, ["sweet_berry_bush"], 20);
+    const mined = await mineBlock(ctx, ["sweet_berry_bush"], 20);
+    if (mined.success) {
+      await collectItem(ctx, undefined, 8);
+    }
+    return finalizeFoodGather(ctx, foodBefore, mined, "sweet_berry_bush");
   }
+
   const animal = ctx.body.nearbyEntities(20).find((e) => FOOD_MOBS.has(e.name.toLowerCase()));
   if (animal) {
     const attacked = await attack(ctx, animal.id);
     if (attacked.success) {
       await collectItem(ctx, undefined, 10);
     }
-    return attacked;
+    return finalizeFoodGather(ctx, foodBefore, attacked, animal.name);
   }
-  const heldFood = ctx.bot.inventory.items().find((i) => FOOD_ITEM_NAMES.has(i.name));
-  if (heldFood) {
-    return eatFood(ctx);
+
+  if (foodBefore > 0) {
+    return fail(
+      "FOOD_NOT_ACQUIRED",
+      `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)`,
+      0,
+      true,
+    );
   }
-  return mineBlock(ctx, LOG_BLOCK_NAMES, 48);
+
+  return fail(
+    "FOOD_NOT_FOUND",
+    "No edible berries, food animals, or food items available — not mining wood as food",
+    0,
+    true,
+  );
+}
+
+export function finalizeFoodGather(
+  ctx: SkillContext,
+  foodBefore: number,
+  attempt: ActionResult,
+  source: string,
+): ActionResult {
+  const foodAfter = countInventoryFood(ctx);
+  const gained = foodAfter - foodBefore;
+  if (gained > 0) {
+    const data: FoodGatherSuccess = {
+      acquired: true,
+      foodGained: gained,
+      foodCount: foodAfter,
+      source,
+    };
+    return ok(data, attempt.durationMs);
+  }
+  if (!attempt.success) {
+    return attempt;
+  }
+  return fail(
+    "FOOD_NOT_FOUND",
+    `Action at '${source}' completed but inventory food did not increase`,
+    attempt.durationMs,
+    true,
+  );
+}
+
+async function withMembershipAbort(ctx: SkillContext, store: CivilizationStore, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
+  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId)) return fail("ACCESS_DENIED", "An authenticated community member is required", 0, false);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onMembershipChange((id) => { if (id === ctx.citizenId) abort.abort(); });
+  try {
+    if (abort.signal.aborted) return fail("CANCELLED", "Action cancelled", 0, false);
+    const result = await run({ ...ctx, signal: abort.signal });
+    if (abort.signal.aborted && result.success) return fail("CANCELLED", "Action cancelled after membership or shutdown change", result.durationMs, false);
+    return result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+  }
+}
+
+async function withScopedGather(ctx: SkillContext, store: CivilizationStore, run: (ctx: SkillContext) => Promise<ActionResult>): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  if (!ctx.citizenId) return fail("ACCESS_DENIED", "Gathering requires an authenticated citizen", 0, false);
+  return withMembershipAbort(ctx, store, async (memberCtx) => {
+    const dimension = rawDimension?.replace(/^minecraft:/, "");
+    const physical = communityPhysicalState(store).forCitizen(ctx.citizenId!);
+    const abort = new AbortController();
+    const relay = () => abort.abort();
+    memberCtx.signal?.addEventListener("abort", relay, { once: true });
+    if (memberCtx.signal?.aborted) abort.abort();
+    const selectedKeys = new Set<string>();
+    const unsubscribe = store.onPhysicalAssetChange((key) => { if (selectedKeys.has(key)) abort.abort(); });
+    const permitted = (position: Vec3) => {
+      if (!dimension || abort.signal.aborted || !store.isOpen() || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+      try {
+        const targetKey = physicalBlockKey(dimension, position);
+        const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
+        selectedKeys.add(targetKey);
+        selectedKeys.add(soilKey);
+        const protectedRows = store.db.prepare("SELECT resource_key FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm')").all(targetKey, soilKey) as Array<{ resource_key: string }>;
+        const accessible = new Set(physical.accessibleAssets().map((asset) => asset.key));
+        return protectedRows.every((row) => accessible.has(row.resource_key));
+      } catch { return false; }
+    };
+    const placementPermitted = (position: Vec3) => {
+      if (!dimension || abort.signal.aborted || !store.isOpen() || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+      try {
+        // A grant to use an asset does not authorize replacing or obstructing it.
+        physical.accessibleAssets();
+        const targetKey = physicalBlockKey(dimension, position);
+        const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
+        selectedKeys.add(targetKey);
+        selectedKeys.add(soilKey);
+        return !store.db.prepare("SELECT 1 FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm') LIMIT 1").get(targetKey, soilKey);
+      } catch { return false; }
+    };
+    try {
+      const result = await run({ ...memberCtx, signal: abort.signal, authorizeGatherBlock: permitted, authorizePlacement: placementPermitted });
+      return abort.signal.aborted && result.success ? fail("CANCELLED", "Gathering access changed", result.durationMs, false) : result;
+    } finally {
+      unsubscribe();
+      memberCtx.signal?.removeEventListener("abort", relay);
+    }
+  });
+}
+
+async function withScopedContainer(ctx: SkillContext, store: CivilizationStore, chest: Vec3, run: (ctx: SkillContext) => Promise<ActionResult>, purpose: "communal" | "personal" | "household" = "communal"): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  if (!ctx.citizenId || !rawDimension) return fail("ACCESS_DENIED", "Container access requires a known identity and dimension", 0, false);
+  const dimension = rawDimension.replace(/^minecraft:/, "");
+  const key = physicalBlockKey(dimension, chest);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
+  const permitted = (position: Vec3) => {
+    if (abort.signal.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, position) !== key || !store.isOpen()) return false;
+    try { return assertMayUseChest(store, ctx.citizenId, position, purpose, rawDimension).success; }
+    catch { return false; }
+  };
+  try {
+    if (!permitted(chest)) return fail("ACCESS_DENIED", "Container access is no longer authorized", 0, false);
+    const result = await run({ ...ctx, signal: abort.signal, authorizeContainer: permitted });
+    return abort.signal.aborted && result.success ? fail("CANCELLED", "Container access changed", result.durationMs, false) : result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+  }
+}
+
+async function executeHomeStorage(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus, runtime: SettlementRuntime, action: "deposit" | "withdraw", purpose: "personal" | "household"): Promise<ActionResult> {
+  const work = (storageContext: SkillContext) => purpose === "personal"
+    ? executePersonalStorage(storageContext, store, events, runtime, action, plan.item, plan.count ?? 1)
+    : executeHouseholdStorage(storageContext, store, events, runtime, action, plan.item, plan.count ?? 1);
+  if (!store.hasCommunities()) return work(ctx);
+  const home = scopedHome(store, ctx.citizenId, ctx.bot.game?.dimension);
+  const chest = purpose === "personal" ? home?.personalChest : home?.householdChest;
+  if (!chest) return fail("ACCESS_DENIED", "No authorized home storage is available", 0, false);
+  return withMembershipAbort(ctx, store, (scopedCtx) => withScopedContainer(scopedCtx, store, chest, work, purpose));
+}
+
+async function executeScopedFarm(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  const origin = plan.target;
+  if (!ctx.citizenId || !dimension || !origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || (plan.count !== undefined && (!Number.isSafeInteger(plan.count) || plan.count < 1))) {
+    return fail("INVALID_ARGUMENT", "Farm work requires a valid plot, dimension and harvest count", 0, false);
+  }
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const community = store.getCommunityDirectory().communityOf(ctx.citizenId);
+  const cells = plotCells(origin, 3);
+  const canUse = (cell: Vec3) => {
+    if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension) return false;
+    try {
+      const key = physicalBlockKey(dimension, cell);
+      if (!physical.accessibleAssets().some((asset) => asset.kind === "farm" && asset.key === key)) return false;
+      return Boolean(store.db.prepare(`SELECT 1 FROM physical_assets a WHERE a.resource_key=? AND a.kind='farm' AND
+        ((a.community_id=? AND a.owner_id=?) OR EXISTS (SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?))`)
+        .get(key, community, ctx.citizenId, ctx.citizenId));
+    } catch { return false; }
+  };
+  if (!cells.every(canUse)) return fail("ACCESS_DENIED", "The complete farm plot is not authorized", 0, false);
+  const claimed: Vec3[] = [];
+  try {
+    for (const cell of cells) {
+      if (!physical.claimBlock(dimension, cell, 300_000)) return fail("CLAIM_CONFLICT", "The farm plot is busy", 0, true);
+      claimed.push(cell);
+    }
+    return await workFarmPlot({ ...ctx, authorizeFarmCell: canUse }, { origin, size: 3, maxHarvest: plan.count });
+  } finally {
+    for (const cell of claimed) {
+      try { physical.releaseBlock(dimension, cell); } catch { /* Revoked claims expire and are cleaned on reuse. */ }
+    }
+  }
+}
+
+async function executeScopedFishing(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  const dimension = rawDimension?.replace(/^minecraft:/, "");
+  const origin = plan.target;
+  if (!ctx.citizenId || !dimension || !origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || (plan.count !== undefined && (!Number.isSafeInteger(plan.count) || plan.count < 1))) return fail("INVALID_ARGUMENT", "Fishing requires a valid shore, dimension and cast count", 0, false);
+  const citizenId = ctx.citizenId;
+  const key = physicalBlockKey(dimension, origin);
+  const permitted = (stand: Vec3) => {
+    if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, stand) !== key) return false;
+    try { return scopedFishingSites(store, citizenId, rawDimension).some((site) => physicalBlockKey(dimension, site.origin) === key); }
+    catch { return false; }
+  };
+  if (!permitted(origin)) return fail("ACCESS_DENIED", "The selected shore is not authorized", 0, false);
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  if (!physical.claimBlock(dimension, origin, 300_000)) return fail("CLAIM_CONFLICT", "The selected shore is busy", 0, true);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
+  try {
+    const result = await fishAtShore({ ...ctx, signal: abort.signal, authorizeFishingSite: permitted }, { searchOrigin: origin, searchRadius: 1, casts: plan.count, depositCaught: false });
+    return abort.signal.aborted && result.success ? fail("CANCELLED", "Fishing access changed", result.durationMs, false) : result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+    try { physical.releaseBlock(dimension, origin); } catch { /* Revoked claims are cleaned on reuse. */ }
+  }
+}
+
+async function executeScopedMining(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore): Promise<ActionResult> {
+  const rawDimension = ctx.bot.game?.dimension;
+  const dimension = rawDimension?.replace(/^minecraft:/, "");
+  const origin = plan.target;
+  if (!ctx.citizenId || !dimension || !plan.item || !origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || (plan.count !== undefined && (!Number.isSafeInteger(plan.count) || plan.count < 1))) return fail("INVALID_ARGUMENT", "Mining requires a valid resource, block, dimension and count", 0, false);
+  const citizenId = ctx.citizenId;
+  const key = physicalBlockKey(dimension, origin);
+  const permitted = (position: Vec3) => {
+    if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension || physicalBlockKey(dimension, position) !== key) return false;
+    try { return scopedMiningSites(store, citizenId, rawDimension).some((site) => physicalBlockKey(dimension, site.origin) === key); }
+    catch { return false; }
+  };
+  if (!permitted(origin)) return fail("ACCESS_DENIED", "The selected ore block is not authorized", 0, false);
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  if (!physical.claimBlock(dimension, origin, 300_000)) return fail("CLAIM_CONFLICT", "The selected ore block is busy", 0, true);
+  const abort = new AbortController();
+  const relay = () => abort.abort();
+  ctx.signal?.addEventListener("abort", relay, { once: true });
+  if (ctx.signal?.aborted) abort.abort();
+  const unsubscribe = store.onPhysicalAssetChange((changed) => { if (changed === key) abort.abort(); });
+  try {
+    const scopedCtx = { ...ctx, signal: abort.signal, skipBlock: (position: Vec3) => Boolean(ctx.skipBlock?.(position)) || !permitted(position) };
+    const result = await mineKnownOre(scopedCtx, { searchOrigin: origin, searchRadius: 1, resource: plan.item, amount: plan.count, allowToolCreation: false });
+    return abort.signal.aborted && result.success ? fail("CANCELLED", "Mining access changed", result.durationMs, false) : result;
+  } finally {
+    unsubscribe();
+    ctx.signal?.removeEventListener("abort", relay);
+    try { physical.releaseBlock(dimension, origin); } catch { /* Revoked claims are cleaned on reuse. */ }
+  }
+}
+
+async function executeConstruction(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, runtime: SettlementRuntime, shelter = false): Promise<ActionResult> {
+  if (plan.goal === "contribute_to_project" && !store.hasCommunities()) return fail("ACCESS_DENIED", "A community project and authenticated membership are required", 0, false);
+  let constructionRuntime = runtime;
+  let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
+  if (store.hasCommunities()) {
+    if (!ctx.citizenId) return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
+    try {
+      physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+      const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId);
+      constructionRuntime = runtime.forCitizen(JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]));
+      const saved = physical.loadConstructionProject();
+      const project = saved ? JSON.parse(saved) as SettlementProject & { ownerCitizenId?: string; cancelled?: boolean } : undefined;
+      if (shelter && project && project.blueprintId !== BASIC_SHELTER_ID && project.status !== "COMPLETED" && project.status !== "FAILED") return fail("CLAIM_CONFLICT", "An active construction project must be resolved before starting a shelter", 0, false);
+      if (plan.goal === "contribute_to_project") {
+        if (!project || project.type !== "STRUCTURE_BUILD" || project.ownerCitizenId !== ctx.citizenId || !project.site || ![project.site.x, project.site.y, project.site.z].every(Number.isFinite) || typeof project.blueprintId !== "string" || !project.blueprintId || project.cancelled || !["PLANNED", "PROCURING", "READY_TO_BUILD", "BUILDING", "BLOCKED"].includes(project.status)) return fail("ACCESS_DENIED", "No authorized active community project is assigned to this citizen", 0, false);
+        constructionRuntime.project = project;
+        plan = { ...plan, item: project.blueprintId, target: project.site };
+      } else if (!constructionRuntime.project && project) {
+        constructionRuntime.project = project;
+      }
+    } catch {
+      return fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
+    }
+  }
+  return executeBuildStructurePlan({
+    ctx, plan, runtime: constructionRuntime,
+    persist: (project) => {
+      if (ctx.signal?.aborted) return { ok: false, reason: "cancelled" };
+      if (!store.isOpen()) return { ok: false, reason: "store_closed" };
+      const write = store.safeWrite("saveSettlement:structureProject", () => {
+        if (physical) {
+          physical.saveConstructionProject(JSON.stringify(project));
+          return;
+        }
+        const settlement = store.getSettlement();
+        settlement.projectJson = JSON.stringify(project);
+        if (project.site) settlement.origin = project.site;
+        store.saveSettlement(settlement);
+      });
+      return write.ok ? { ok: true } : { ok: false, reason: write.reason };
+    },
+  });
+}
+
+async function executeScopedCraft(ctx: SkillContext, plan: PlannedTask, store: CivilizationStore, events: EventBus, requestedItem?: string, amount = 1): Promise<ActionResult> {
+  if (!ctx.citizenId) return fail("ACCESS_DENIED", "Crafting requires an authenticated citizen", 0, false);
+  let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]>;
+  try { physical = communityPhysicalState(store).forCitizen(ctx.citizenId); }
+  catch { return fail("ACCESS_DENIED", "Crafting requires active community membership", 0, false); }
+  const rawDimension = ctx.bot.game?.dimension;
+  const scopedContext: SkillContext = { ...ctx, authorizeCraftingTable: (position) => {
+    if (!store.isOpen() || typeof rawDimension !== "string" || !rawDimension.trim() || ctx.bot.game?.dimension !== rawDimension) return false;
+    try {
+      const key = physicalBlockKey(rawDimension.replace(/^minecraft:/, ""), position);
+      return physical.accessibleAssets().some((asset) => asset.kind === "crafting_table" && asset.key === key);
+    } catch { return false; }
+  } };
+  const target = requestedItem ?? (plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx));
+  if (requestedItem && ctx.bot.inventory.items().filter((item) => item.name === target).reduce((sum, item) => sum + item.count, 0) >= amount) {
+    return ok({ item: target, count: amount }, 0);
+  }
+  if (target !== "crafting_table") {
+    let authorized = knownCraftingTable(ctx, store);
+    if (!authorized) {
+      const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+      if (!created.success) return created;
+      authorized = knownCraftingTable(ctx, store);
+    }
+    const nearby = await findBlock(ctx, ["crafting_table"], 24);
+    if (!authorized || !nearby.success || nearby.data.position.x !== authorized.x || nearby.data.position.y !== authorized.y || nearby.data.position.z !== authorized.z) {
+      return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
+    }
+  }
+  const obtained = await withScopedGather(scopedContext, store, (gatherContext) => obtainItem(gatherContext, target, amount));
+  if (!obtained.success || target !== "crafting_table") return obtained;
+  if (knownCraftingTable(ctx, store)) return obtained;
+  const dimension = ctx.bot.game?.dimension;
+  if (typeof dimension !== "string" || !dimension.trim()) return fail("ACCESS_DENIED", "Workstation placement requires a known dimension", 0, false);
+  const pos = ctx.body.position();
+  if (!pos) return fail("NOT_CONNECTED", "No position to place workstation", 0, true);
+  const intent: PlacementIntent = { purpose: "temporary_worksite", item: "crafting_table", temporary: true, cleanupPolicy: "pickup_when_idle" };
+  for (const offset of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+    for (const dy of [0, 1]) {
+      const dest = { x: Math.floor(pos.x) + offset.x, y: Math.floor(pos.y) + dy, z: Math.floor(pos.z) + offset.z };
+      const placed = await withScopedGather(ctx, store, (placementCtx) => placeBlock(placementCtx, "crafting_table", dest, intent));
+      if (ctx.signal?.aborted) return fail("CANCELLED", "Workstation placement cancelled", placed.durationMs, false);
+      if (!placed.success) continue;
+      let recorded = false;
+      try { recorded = physical.registerAsset("crafting_table", dimension.replace(/^minecraft:/, ""), dest); }
+      catch { return fail("ACCESS_DENIED", "Membership changed before workstation registration", placed.durationMs, false); }
+      if (!recorded) return fail("VERIFY_FAILED", "Placed workstation ownership could not be recorded", placed.durationMs, false);
+      events.emit(createEvent("WorkstationCreated", { kind: "crafting_table", position: dest, visibility: { class: "actor_private" } }, ctx.citizenId));
+      return placed;
+    }
+  }
+  return fail("PURPOSELESS_PLACEMENT", "No valid workstation placement context nearby", 0, true);
 }
 
 async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
@@ -190,6 +833,9 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
 }
 
 async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
+  if (!store.isOpen()) {
+    return fail("DATABASE_ERROR", "Store closed before shelter build", 0, true);
+  }
   const settlement = store.getSettlement();
   const hut = starterHut();
   let origin = settlement.origin;
@@ -207,7 +853,17 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
       placedBlocks: 0,
       complete: false,
     };
-    store.saveSettlement(settlement);
+    const originWrite = store.safeWrite("saveSettlement:origin", () => store.saveSettlement(settlement));
+    if (!originWrite.ok) {
+      return fail(
+        "DATABASE_ERROR",
+        originWrite.reason === "closed"
+          ? "Store closed while saving shelter origin"
+          : `Unexpected DB error while saving shelter origin: ${originWrite.error instanceof Error ? originWrite.error.message : String(originWrite.error)}`,
+        0,
+        originWrite.reason === "closed",
+      );
+    }
     ctx.events?.emit(createEvent("ConstructionStarted", { origin, blueprint: hut.id }, ctx.citizenId));
   }
 
@@ -236,9 +892,19 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
       settlement.construction.complete = true;
       settlement.construction.placedBlocks = hut.blocks.length;
     }
-    store.saveSettlement(settlement);
-    ctx.events?.emit(createEvent("ConstructionCompleted", { blueprint: hut.id }, ctx.citizenId));
-    return { success: true, data: { complete: true }, durationMs: 0 };
+    const completeWrite = store.safeWrite("saveSettlement:complete", () => store.saveSettlement(settlement));
+    if (!completeWrite.ok) {
+      return ok(
+        {
+          complete: true,
+          persisted: false,
+          persistReason: completeWrite.reason,
+        },
+        0,
+      );
+    }
+    ctx.events?.emit(createEvent("ConstructionCompleted", { blueprint: hut.id, persisted: true }, ctx.citizenId));
+    return { success: true, data: { complete: true, persisted: true }, durationMs: 0 };
   }
 
   const itemName = next.block === "oak_door" ? "oak_door" : next.block;
@@ -264,8 +930,9 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
 
   const placed = await placeBlock(ctx, itemName === "oak_door" ? "oak_door" : itemName, next.position);
   if (placed.success) {
-    const current = store.getSettlement();
-    if (current.construction) {
+    const durable = persistConstructionProgress(store, ctx.events, ctx.citizenId, () => {
+      const current = store.getSettlement();
+      if (!current.construction) return undefined;
       current.construction.placedBlocks = worldBlocks(hut, origin).filter((entry) => {
         const found = bot.blockAt(
           new Vec3Class(Math.floor(entry.position.x), Math.floor(entry.position.y), Math.floor(entry.position.z)),
@@ -273,16 +940,46 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
         return Boolean(found && found.name === entry.block);
       }).length;
       store.saveSettlement(current);
-      ctx.events?.emit(
-        createEvent(
-          "ConstructionProgress",
-          { placed: current.construction.placedBlocks, total: current.construction.totalBlocks },
-          ctx.citizenId,
-        ),
+      return { placed: current.construction.placedBlocks, total: current.construction.totalBlocks };
+    });
+    if (!durable.persisted) {
+      return ok(
+        { ...(typeof placed.data === "object" && placed.data ? placed.data : {}), persisted: false },
+        placed.durationMs,
       );
     }
   }
   return placed;
+}
+
+/**
+ * Persist construction progress, then announce only if the write succeeded.
+ * Physical placement may still be successful when this returns persisted=false.
+ */
+export function persistConstructionProgress(
+  store: CivilizationStore,
+  events: EventBus | undefined,
+  citizenId: string | undefined,
+  mutate: () => { placed: number; total: number } | undefined,
+): { persisted: boolean; write: ReturnType<CivilizationStore["safeWrite"]> } {
+  if (!store.isOpen()) {
+    return { persisted: false, write: { ok: false, reason: "closed" } };
+  }
+  let snapshot: { placed: number; total: number } | undefined;
+  const write = store.safeWrite("saveSettlement:progress", () => {
+    snapshot = mutate();
+  });
+  if (!write.ok || !snapshot) {
+    return { persisted: false, write };
+  }
+  events?.emit(
+    createEvent(
+      "ConstructionProgress",
+      { placed: snapshot.placed, total: snapshot.total, persisted: true },
+      citizenId,
+    ),
+  );
+  return { persisted: true, write };
 }
 
 function chooseOrigin(from: Vec3): Vec3 {
@@ -294,18 +991,26 @@ function chooseOrigin(from: Vec3): Vec3 {
   };
 }
 
-function updateSettlementFromInventory(ctx: SkillContext, store: CivilizationStore): void {
-  const settlement = store.getSettlement();
-  const items = ctx.bot.inventory.items();
-  const wood = items.filter((i) => i.name.endsWith("_log") || i.name.endsWith("_planks")).reduce((s, i) => s + i.count, 0);
-  const stone = items.filter((i) => i.name === "cobblestone" || i.name === "stone").reduce((s, i) => s + i.count, 0);
-  const food = items.filter((i) => FOOD_ITEM_NAMES.has(i.name)).reduce((s, i) => s + i.count, 0);
-  const tools = items.filter((i) => i.name.includes("pickaxe") || i.name.includes("_axe")).reduce((s, i) => s + i.count, 0);
-  settlement.wood = Math.max(settlement.wood, wood);
-  settlement.stone = Math.max(settlement.stone, stone);
-  settlement.food = Math.max(settlement.food, food);
-  settlement.tools = Math.max(settlement.tools, tools);
-  store.saveSettlement(settlement);
+function updateSettlementFromInventory(
+  ctx: SkillContext,
+  store: CivilizationStore,
+): ReturnType<CivilizationStore["safeWrite"]> | undefined {
+  if (!store.isOpen()) return { ok: false, reason: "closed" };
+  // Personal inventory is not a transfer into a community store.
+  if (store.hasCommunities()) return undefined;
+  return store.safeWrite("saveSettlement", () => {
+    const settlement = store.getSettlement();
+    const items = ctx.bot.inventory.items();
+    const wood = items.filter((i) => i.name.endsWith("_log") || i.name.endsWith("_planks")).reduce((s, i) => s + i.count, 0);
+    const stone = items.filter((i) => i.name === "cobblestone" || i.name === "stone").reduce((s, i) => s + i.count, 0);
+    const food = items.filter((i) => FOOD_ITEM_NAMES.has(i.name)).reduce((s, i) => s + i.count, 0);
+    const tools = items.filter((i) => i.name.includes("pickaxe") || i.name.includes("_axe")).reduce((s, i) => s + i.count, 0);
+    settlement.wood = Math.max(settlement.wood, wood);
+    settlement.stone = Math.max(settlement.stone, stone);
+    settlement.food = Math.max(settlement.food, food);
+    settlement.tools = Math.max(settlement.tools, tools);
+    store.saveSettlement(settlement);
+  });
 }
 
 export function bodyContext(body: MinecraftBody, signal?: AbortSignal, events?: EventBus, citizenId?: string): SkillContext | undefined {

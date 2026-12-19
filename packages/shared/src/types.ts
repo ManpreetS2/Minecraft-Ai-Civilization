@@ -7,7 +7,10 @@ export type CitizenStatus =
   | "online"
   | "dead"
   | "error"
-  | "idle";
+  | "idle"
+  | "respawning";
+
+export type ConnectionHealth = "CONNECTED" | "DEGRADED" | "RECONNECTING" | "OFFLINE";
 
 export type DecisionSource = "reflex" | "planner" | "llm";
 
@@ -59,6 +62,14 @@ export type BodyObservation = {
   players: PlayerInfo[];
   nearby: NearbyEntity[];
   heldItem?: string;
+  nearbyHousingBlocks?: Array<{ name: string; position: { x: number; y: number; z: number } }>;
+  nearbyStructures?: Array<{
+    id: string;
+    structureType: string;
+    origin: { x: number; y: number; z: number };
+    distance: number;
+    quality: "known" | "incomplete" | "usable" | "safe";
+  }>;
 };
 
 export type CitizenRecord = {
@@ -79,6 +90,8 @@ export type CitizenRecord = {
   reason?: string;
   diedAt?: string;
   deathPosition?: { x: number; y: number; z: number };
+  /** Seeded personality JSON; once set, must not be silently rerolled. */
+  personalityJson?: string;
 };
 
 export type Relationship = {
@@ -116,11 +129,30 @@ export type SettlementState = {
   storage?: { x: number; y: number; z: number };
   origin?: { x: number; y: number; z: number };
   construction?: ConstructionState;
+  workstations?: {
+    craftingTables: { x: number; y: number; z: number }[];
+    chests: { x: number; y: number; z: number }[];
+    furnaces: { x: number; y: number; z: number }[];
+  };
+  storageContents?: Record<string, number>;
+  projectJson?: string;
+  knownStructures?: Array<{
+    id: string;
+    blueprintId: string;
+    blueprintVersion: number;
+    structureType: string;
+    origin: { x: number; y: number; z: number };
+    facing: string;
+    quality: "known" | "incomplete" | "usable" | "safe";
+  }>;
   needs: SettlementNeed[];
 };
 
 export type ConstructionState = {
   blueprintId: string;
+  blueprintVersion?: number;
+  stage?: string;
+  facing?: string;
   startedAt: string;
   totalBlocks: number;
   placedBlocks: number;
@@ -146,6 +178,8 @@ export const HOSTILE_MOB_NAMES = new Set([
   "warden",
   "bogged",
 ]);
+
+/** Combat, expeditions, and scripted events still use these. Colony worlds only suppress *natural* monster spawning. */
 
 export const FOOD_ITEM_NAMES = new Set([
   "bread",

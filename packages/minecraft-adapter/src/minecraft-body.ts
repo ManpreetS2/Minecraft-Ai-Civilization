@@ -14,10 +14,21 @@ import {
   type PlayerInfo,
   type Vec3,
   HOSTILE_MOB_NAMES,
+  classifyEntityPresence,
+  entityGoneMessage,
+  isEntityPresent,
   resolveFromRoot,
+  type EntityPresence,
 } from "@civ/shared";
 import { BodyLock, DuplicateBodyError } from "./body-lock.js";
+import { patchMineflayerCrafting } from "./craft-patch.js";
 import { TargetBlacklist } from "./path-recovery.js";
+import { deriveConnectionHealth, emptyTelemetry, keepalivePolicy, armShutdownClient, type ConnectionTelemetry } from "./connection-health.js";
+import { installModernMovement } from "./movement-sync.js";
+import { loadPathfinder } from "./pathing.js";
+import { declaredRootCommands, sanitizeWhisperText, VALID_USERNAME, WHISPER_COMMAND } from "./server-commands.js";
+
+type DeclaredCommandSource = { _client?: { on(event: string, listener: (packet: unknown) => void): void } };
 
 const activeBodies = new Map<string, MinecraftBody>();
 
@@ -40,6 +51,7 @@ export type MinecraftBodyOptions = {
   lockDir?: string;
   reconnect?: boolean;
   allowRespawn?: boolean;
+  eventLoopLag?: () => number;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -57,12 +69,21 @@ export class MinecraftBody extends EventEmitter {
   readonly unreachable = new TargetBlacklist();
   private deceased = false;
   private bot: Bot | null = null;
+  private readonly housingObservation = new HousingObservationCache();
+  private declaredCommands: ReadonlySet<string> | undefined;
   private shuttingDown = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private spawned = false;
   private lastKick?: string;
   private connectingPromise: Promise<ActionResult<{ username: string }>> | null = null;
+  private awaitingRespawn = false;
+  private reconnecting = false;
+  private telemetry: ConnectionTelemetry = emptyTelemetry();
+  private readonly eventLoopLag?: () => number;
+  private activeTarget: { id: number; name?: string; username?: string; kind: string } | null = null;
+  perceptionEpoch = 0;
+  lastEntityResult?: { code: EntityPresence | string; id?: number; name?: string };
 
   constructor(options: MinecraftBodyOptions) {
     super();
@@ -72,7 +93,27 @@ export class MinecraftBody extends EventEmitter {
     this.events = options.events;
     this.shouldReconnect = options.reconnect ?? true;
     this.allowRespawn = options.allowRespawn ?? false;
+    this.eventLoopLag = options.eventLoopLag;
     this.lock = new BodyLock(options.username, options.lockDir ?? resolveFromRoot("./data/locks"));
+  }
+
+  isAwaitingRespawn(): boolean {
+    return this.awaitingRespawn;
+  }
+
+  connectionTelemetry(): ConnectionTelemetry {
+    return {
+      ...this.telemetry,
+      health: deriveConnectionHealth({
+        connected: this.connected,
+        spawned: this.spawned,
+        reconnecting: this.reconnecting,
+        deceased: this.deceased,
+        lastPacketRxAt: this.telemetry.lastPacketRxAt,
+        lastPhysicsAt: this.telemetry.lastPhysicsAt,
+        eventLoopLagMs: this.eventLoopLag?.(),
+      }),
+    };
   }
 
   isDeceased(): boolean {
@@ -149,8 +190,8 @@ export class MinecraftBody extends EventEmitter {
       username: this.username,
       auth: this.config.MINECRAFT_AUTH_MODE === "offline" ? "offline" : "microsoft",
       version: this.config.MINECRAFT_VERSION,
-      hideErrors: false,
-      checkTimeoutInterval: 30_000,
+      hideErrors: true,
+      checkTimeoutInterval: 180_000,
     };
 
     return await new Promise((resolve) => {
@@ -164,6 +205,8 @@ export class MinecraftBody extends EventEmitter {
 
       const bot = mineflayer.createBot(options);
       this.bot = bot;
+      patchMineflayerCrafting(bot);
+      this.bindClientTelemetry(bot);
       this.bindBot(bot);
 
       const finish = (result: ActionResult<{ username: string }>) => {
@@ -174,8 +217,15 @@ export class MinecraftBody extends EventEmitter {
       };
 
       bot.once("spawn", () => {
+        if (this.shuttingDown || this.deceased) {
+          this.teardownBot("shutdown-during-connect");
+          finish(fail("CANCELLED", `Connect cancelled for ${this.username}`, Date.now() - started));
+          return;
+        }
         this.spawned = true;
         this.reconnectAttempt = 0;
+        this.bindClientTelemetry(bot);
+        patchMineflayerCrafting(bot);
         this.emit("spawned");
         this.events?.emit(
           createEvent(
@@ -215,6 +265,51 @@ export class MinecraftBody extends EventEmitter {
     activeBodies.delete(this.username.toLowerCase());
   }
 
+  private bindClientTelemetry(bot: Bot): void {
+    const client = asRecord((bot as unknown as { _client?: unknown })._client);
+    if (!client) return;
+    const onError = (error: unknown) => {
+      const policy = keepalivePolicy({ shuttingDown: this.shuttingDown, error });
+      if (policy === "swallow_shutdown") {
+        this.telemetry.keepaliveTimeouts += 1;
+        this.telemetry.reconnectReason = error instanceof Error ? error.message : String(error);
+        return;
+      }
+      if (policy === "fail_active_task") {
+        this.telemetry.keepaliveTimeouts += 1;
+        this.telemetry.reconnectReason = error instanceof Error ? error.message : String(error);
+        this.spawned = false;
+        const message = error instanceof Error ? error.message : String(error);
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code ?? "")
+            : "";
+        try {
+          bot.emit(
+            "end",
+            /ECONNRESET/i.test(`${code} ${message}`) ? "transport-reset" : "keepalive-timeout",
+          );
+        } catch {
+          // ignore
+        }
+        return;
+      }
+    };
+    const onPacket = () => {
+      this.telemetry.lastPacketRxAt = Date.now();
+    };
+    if (typeof client["on"] === "function") {
+      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)("error", onError);
+      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)("packet", onPacket);
+      (client["on"] as (event: string, fn: (...args: unknown[]) => void) => void)("keep_alive", () => {
+        this.telemetry.lastKeepaliveAt = Date.now();
+      });
+    }
+    bot.on("physicsTick", () => {
+      this.telemetry.lastPhysicsAt = Date.now();
+    });
+  }
+
   stopPathfinding(): void {
     const bot = this.bot;
     if (!bot) return;
@@ -226,6 +321,18 @@ export class MinecraftBody extends EventEmitter {
     const setGoal = pathfinder?.["setGoal"];
     if (typeof setGoal === "function") {
       setGoal.call((bot as unknown as { pathfinder: unknown }).pathfinder, null);
+    }
+    try {
+      bot.clearControlStates();
+    } catch {
+      // ignore
+    }
+    for (const key of ["jump", "forward", "back", "left", "right", "sprint", "sneak"] as const) {
+      try {
+        bot.setControlState(key, false);
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -249,6 +356,7 @@ export class MinecraftBody extends EventEmitter {
       players: this.nearbyPlayers(),
       nearby: this.nearbyEntities(),
       heldItem: bot?.heldItem?.name,
+      nearbyHousingBlocks: this.housingObservation.read(bot),
     };
   }
 
@@ -286,7 +394,9 @@ export class MinecraftBody extends EventEmitter {
           { x: pos.x, y: pos.y, z: pos.z },
         );
       }
-      if (!info.distance || info.distance <= maxDistance) {
+      // SEC-001: bot.players is the server-wide tab list. A player with no loaded entity has no known distance and is
+      // not "nearby": counting them would reveal every online citizen and let distant citizens "hear" nearby speech.
+      if (info.distance !== undefined && info.distance <= maxDistance) {
         result.push(info);
       }
     }
@@ -300,6 +410,7 @@ export class MinecraftBody extends EventEmitter {
     const result: NearbyEntity[] = [];
     for (const entity of Object.values(bot.entities)) {
       if (!entity?.position || entity === bot.entity) continue;
+      if (!isEntityPresent(bot.entities, entity)) continue;
       const pos = { x: entity.position.x, y: entity.position.y, z: entity.position.z };
       const dist = distance({ x: origin.x, y: origin.y, z: origin.z }, pos);
       if (dist > maxDistance) continue;
@@ -317,6 +428,39 @@ export class MinecraftBody extends EventEmitter {
     return result.sort((a, b) => a.distance - b.distance);
   }
 
+  trackEntity(entity: { id: number; name?: string; username?: string }, kind = "entity"): void {
+    if (!entity) return;
+    this.activeTarget = { id: entity.id, name: entity.name, username: entity.username, kind };
+  }
+
+  trackedEntity(): { id: number; name?: string; username?: string; kind: string } | null {
+    return this.activeTarget;
+  }
+
+  clearTrackedEntity(code?: EntityPresence | string, extra: Record<string, unknown> = {}): void {
+    const prev = this.activeTarget;
+    this.activeTarget = null;
+    if (!prev) return;
+    this.perceptionEpoch += 1;
+    const resolved = code || "ENTITY_REMOVED";
+    this.lastEntityResult = { code: resolved, id: prev.id, name: prev.name };
+    this.stopPathfinding();
+    const name = prev.name || prev.username || String(prev.id);
+    const message =
+      resolved === "TARGET_DEAD" || resolved === "ENTITY_REMOVED"
+        ? entityGoneMessage(resolved, name)
+        : `${resolved}: ${name} is gone, not out of range.`;
+    if (resolved === "TARGET_DEAD") {
+      this.events?.emit(
+        createEvent("ActionCompleted", { code: resolved, entityId: prev.id, name, ...extra }, this.citizenId),
+      );
+    } else {
+      this.events?.emit(
+        createEvent("ActionFailed", { code: resolved, error: message, entityId: prev.id, name, ...extra }, this.citizenId),
+      );
+    }
+  }
+
   async chat(message: string): Promise<ActionResult<{ message: string }>> {
     const started = Date.now();
     try {
@@ -328,11 +472,42 @@ export class MinecraftBody extends EventEmitter {
     }
   }
 
+  /** SEC-001: true only when THIS server told THIS player it may run /tell. */
+  canWhisper(): boolean {
+    return this.declaredCommands?.has(WHISPER_COMMAND) === true;
+  }
+
+  /**
+   * SEC-001: directed speech over /tell (bot.whisper), one message per recipient; never server-wide chat. Fails closed
+   * when the server's declared command tree does not include the command. The server sends no delivery receipt to
+   * Mineflayer here, so `sent` means transmitted, not proven received.
+   */
+  whisperTo(usernames: readonly string[], message: string): ActionResult<{ sent: string[] }> {
+    const started = Date.now();
+    try {
+      const bot = this.requireBot();
+      if (!this.canWhisper()) {
+        return fail("COMMAND_UNAVAILABLE", `server has not declared /${WHISPER_COMMAND} for ${this.username}`, Date.now() - started);
+      }
+      const text = sanitizeWhisperText(message);
+      if (!text) return fail("EMPTY_MESSAGE", "nothing to say", Date.now() - started);
+      const sent = usernames.filter((name) => VALID_USERNAME.test(name));
+      for (const name of sent) bot.whisper(name, text);
+      return ok({ sent }, Date.now() - started);
+    } catch (error) {
+      return fail("NOT_CONNECTED", error instanceof Error ? error.message : String(error), Date.now() - started);
+    }
+  }
+
   lastKickReason(): string | undefined {
     return this.lastKick;
   }
 
   private bindBot(bot: Bot): void {
+    this.declaredCommands = undefined;
+    (bot as unknown as DeclaredCommandSource)._client?.on("declare_commands", (packet: unknown) => {
+      this.declaredCommands = declaredRootCommands(packet);
+    });
     bot.on("login", () => {
       this.emit("connected");
       this.events?.emit(createEvent("CitizenConnected", { username: this.username }, this.citizenId));
@@ -344,18 +519,28 @@ export class MinecraftBody extends EventEmitter {
 
     bot.on("death", () => {
       if (this.deceased) return;
+      this.stopPathfinding();
       if (!this.allowRespawn) {
         this.markDeceased();
         this.events?.emit(
-          createEvent("CitizenDied", { username: this.username, position: this.position() }, this.citizenId),
+          createEvent(
+            "CitizenDied",
+            { username: this.username, position: this.position(), terminal: true, inventory: this.inventory(), droppedByMinecraft: true },
+            this.citizenId,
+          ),
         );
         this.emit("death");
         void this.disconnect("citizen-deceased");
         return;
       }
+      this.awaitingRespawn = true;
       this.emit("death");
       this.events?.emit(
-        createEvent("CitizenDied", { username: this.username, position: this.position() }, this.citizenId),
+        createEvent(
+          "CitizenBodyDied",
+          { username: this.username, position: this.position(), terminal: false, inventory: this.inventory(), droppedByMinecraft: true },
+          this.citizenId,
+        ),
       );
       try {
         bot.respawn();
@@ -364,14 +549,34 @@ export class MinecraftBody extends EventEmitter {
       }
     });
 
+    installModernMovement(bot);
+
     bot.on("spawn", () => {
       if (this.deceased) return;
       this.spawned = true;
+      try {
+        loadPathfinder(bot);
+      } catch {
+        // pathfinder plugin may already be loaded
+      }
+      if (this.awaitingRespawn) {
+        this.awaitingRespawn = false;
+        this.events?.emit(
+          createEvent("CitizenRespawned", { username: this.username, position: this.position(), terminal: false }, this.citizenId),
+        );
+      }
     });
 
     bot.on("chat", (username, message) => {
       if (username === bot.username) return;
       this.emit("chat", username, message);
+    });
+
+    bot.on("entityGone", (entity) => {
+      const tracked = this.activeTarget;
+      if (!tracked || !entity || entity.id !== tracked.id) return;
+      const code = classifyEntityPresence(bot.entities, entity);
+      this.clearTrackedEntity(code === "PRESENT" ? "ENTITY_REMOVED" : code, { via: "entityGone" });
     });
 
     bot.on("kicked", (reason) => {
@@ -383,14 +588,54 @@ export class MinecraftBody extends EventEmitter {
     });
 
     bot.on("error", (error) => {
-      this.emit("error", error);
+      const policy = keepalivePolicy({ shuttingDown: this.shuttingDown, error });
+      if (policy === "swallow_shutdown") {
+        this.telemetry.keepaliveTimeouts += 1;
+        this.telemetry.reconnectReason = error.message;
+        return;
+      }
+      if (policy === "fail_active_task") {
+        this.telemetry.keepaliveTimeouts += 1;
+        this.telemetry.reconnectReason = error.message;
+        this.spawned = false;
+        this.events?.emit(
+          createEvent(
+            "ErrorOccurred",
+            {
+              username: this.username,
+              error: error.message,
+              code: (error as NodeJS.ErrnoException).code,
+              handled: "fail_active_task",
+            },
+            this.citizenId,
+          ),
+        );
+        try {
+          // Observable disconnect — must not become an unhandled EventEmitter error.
+          bot.emit("end", error.message.includes("ECONNRESET") || (error as NodeJS.ErrnoException).code === "ECONNRESET"
+            ? "transport-reset"
+            : "keepalive-timeout");
+        } catch {
+          // ignore
+        }
+        return;
+      }
       this.events?.emit(
         createEvent("ErrorOccurred", { username: this.username, error: error.message }, this.citizenId),
       );
+      // Node crashes on EventEmitter 'error' with zero listeners; keep it observable instead.
+      if (this.listenerCount("error") > 0) {
+        this.emit("error", error);
+      } else {
+        this.spawned = false;
+        this.telemetry.reconnectReason = error.message;
+        this.emit("disconnected", error.message);
+      }
     });
 
     bot.on("end", (reason) => {
       this.spawned = false;
+      this.telemetry.disconnects += 1;
       this.emit("disconnected", String(reason));
       this.events?.emit(
         createEvent("CitizenDisconnected", { username: this.username, reason: String(reason) }, this.citizenId),
@@ -409,8 +654,11 @@ export class MinecraftBody extends EventEmitter {
     if (this.shuttingDown || this.deceased || !this.shouldReconnect || this.reconnectTimer) return;
     this.reconnectAttempt += 1;
     const delay = Math.min(60_000, 3000 * 2 ** Math.min(this.reconnectAttempt - 1, 4));
+    this.reconnecting = true;
+    this.telemetry.reconnects += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
+      this.reconnecting = false;
       void this.connect();
     }, delay);
   }
@@ -425,10 +673,10 @@ export class MinecraftBody extends EventEmitter {
     } catch {
       // plugin may already be gone
     }
-    bot.removeAllListeners();
     const client = (
-      bot as unknown as { _client?: { removeAllListeners?: () => void; end?: (r?: string) => void } }
+      bot as unknown as { _client?: { removeAllListeners?: () => void; on?: (event: string, listener: (error: unknown) => void) => void; end?: (r?: string) => void } }
     )._client;
+    armShutdownClient(client, reason);
     try {
       bot.quit(reason);
     } catch {
@@ -438,12 +686,37 @@ export class MinecraftBody extends EventEmitter {
         // already closed
       }
     }
-    try {
-      client?.removeAllListeners?.();
-      client?.end?.(reason);
-    } catch {
-      // ignore
+    bot.removeAllListeners();
+  }
+}
+
+/** Nearby furnishings are observations only; they do not grant ownership or use. */
+export function observedHousingBlocks(bot: Bot | null): Array<{ name: string; position: Vec3 }> {
+  if (!bot?.entity || typeof bot.findBlocks !== "function") return [];
+  const names = Object.keys(bot.registry?.blocksByName ?? {}).filter((name) => name.endsWith("_bed") || name === "chest");
+  const ids = names.map((name) => bot.registry.blocksByName[name]?.id).filter((id): id is number => typeof id === "number");
+  if (!ids.length) return [];
+  try {
+    return bot.findBlocks({ matching: ids, maxDistance: 64, count: 128 }).flatMap((pos) => {
+      const block = bot.blockAt(pos);
+      if (!block || !(block.name.endsWith("_bed") || block.name === "chest")) return [];
+      return [{ name: block.name, position: { x: pos.x, y: pos.y, z: pos.z } }];
+    });
+  } catch { return []; }
+}
+
+/** Bound repeated world scans per body; claim execution rechecks live blocks. */
+export class HousingObservationCache {
+  private cached?: { bot: Bot; dimension: string | undefined; position: Vec3; at: number; blocks: Array<{ name: string; position: Vec3 }> };
+
+  read(bot: Bot | null, now = Date.now()): Array<{ name: string; position: Vec3 }> {
+    const pos = bot?.entity?.position;
+    if (!bot || !pos) { this.cached = undefined; return []; }
+    const previous = this.cached;
+    if (!previous || previous.bot !== bot || previous.dimension !== bot.game?.dimension || now < previous.at || now - previous.at >= 5_000 || distance(previous.position, pos) > 4) {
+      this.cached = { bot, dimension: bot.game?.dimension, position: { x: pos.x, y: pos.y, z: pos.z }, at: now, blocks: observedHousingBlocks(bot) };
     }
+    return this.cached!.blocks.map((block) => ({ name: block.name, position: { ...block.position } }));
   }
 }
 

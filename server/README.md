@@ -83,7 +83,7 @@ start.bat
 java -Xms4G -Xmx4G -jar paper.jar --nogui
 ```
 
-`pnpm sim:start` from the repo root will also start Paper if port 25565 is closed and `AUTO_START_PAPER=true`.
+`pnpm sim:start` from the repo root will also start Paper if port 25565 is closed and `AUTO_START_PAPER=true`. A Paper started this way is stopped again (graceful `stop`, then a bounded kill of that process tree) when `pnpm sim:start` shuts down, unless `PAPER_KEEP_RUNNING=true`. A Paper you started yourself (for example with `start.bat`) is never touched. See [docs/DEVELOPER.md](../docs/DEVELOPER.md#paper-ownership-and-shutdown).
 
 ## Stop safely
 

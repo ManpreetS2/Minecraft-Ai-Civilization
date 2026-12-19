@@ -13,7 +13,16 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-export function startDashboardServer(manager: AgentManager, host: string, port: number): Promise<string> {
+export interface DashboardHandle {
+  url: string;
+  close(): Promise<void>;
+}
+
+export function startDashboardServer(
+  manager: AgentManager,
+  host: string,
+  port: number,
+): Promise<DashboardHandle> {
   const publicDir = resolve(workspaceRoot(), "apps/dashboard/public");
 
   const server = createServer((req, res) => {
@@ -29,9 +38,20 @@ export function startDashboardServer(manager: AgentManager, host: string, port: 
 
   server.on("close", () => unsubscribe());
 
-  return new Promise((resolveReady) => {
+  return new Promise((resolveReady, reject) => {
+    server.once("error", reject);
     server.listen(port, host, () => {
-      resolveReady(`http://127.0.0.1:${port}`);
+      server.off("error", reject);
+      resolveReady({
+        url: `http://127.0.0.1:${port}`,
+        close: () =>
+          new Promise<void>((resolveClose) => {
+            for (const client of wss.clients) client.terminate();
+            wss.close();
+            server.close(() => resolveClose());
+            server.closeAllConnections?.();
+          }),
+      });
     });
   });
 }

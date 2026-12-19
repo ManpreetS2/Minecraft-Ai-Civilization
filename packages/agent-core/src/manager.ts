@@ -1,4 +1,9 @@
-import { MinecraftBody, activePathCount, lastPathDurationMs } from "@civ/minecraft-adapter";
+import {
+  MinecraftBody,
+  activePathCount,
+  lastPathDurationMs,
+  type MinecraftBodyOptions,
+} from "@civ/minecraft-adapter";
 import { createCognition, type CognitionProvider, type HighLevelDecision } from "@civ/cognition";
 import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
@@ -15,18 +20,38 @@ import {
   type SimEvent,
   type Vec3,
 } from "@civ/shared";
-import { assignSettlementNeeds, planCitizen, type PlannedTask } from "./planner.js";
-import { bodyContext, executePlan } from "./executor.js";
-import { CivilizationStore } from "./store.js";
+import { assignSettlementNeeds, planCitizen, type LastOutcome, type PlannedTask } from "./planner.js";
+import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
+import { isDeferredGoal } from "./goal-dispatch.js";
+import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
+import { seedCommunitiesOnce } from "./community-config.js";
+import { COMMUNICATION_GUIDE, performCommunicationIntent, scopeSettlementForCitizen } from "./community-comms.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
+import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
+import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
+import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
+import { scopedStorageCandidate } from "./workstations.js";
+
+export type CitizenCognitionRouter = {
+  providerFor(citizenId: string): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
+  closeAll(): void;
+};
+import { OperationTracker, type DrainResult } from "./lifecycle.js";
+import { CivilizationStore, type StoreWriteResult } from "./store.js";
 
 type RuntimeCitizen = {
   record: CitizenRecord;
   body: MinecraftBody;
   busy: boolean;
+  llmBusy?: boolean;
+  llmEpoch?: number;
+  pendingBulletinEventIds?: readonly string[];
+  pendingScope?: string;
   abort?: AbortController;
   lastLlmAt: number;
   lastChatAt: number;
   lastPlan?: PlannedTask;
+  lastOutcome?: LastOutcome;
   pendingLlm?: HighLevelDecision;
 };
 
@@ -46,6 +71,18 @@ let llmInFlight = 0;
 let lastLlmMs = 0;
 let lastTaskMs = 0;
 
+export type AgentManagerHooks = {
+  /** Awaited after a tick is tracked, before any store reads (tests: suspend vs stop). */
+  beforeTick?: () => Promise<void>;
+  /** Awaited after the settlement read, before the citizen loop / snapshot. */
+  afterTickReads?: () => Promise<void>;
+  /** Injectable Mineflayer body factory — tests must not connect to a real server. */
+  bodyFactory?: (options: MinecraftBodyOptions) => MinecraftBody;
+  /** Override drain timeout (tests). */
+  drainTimeoutMs?: number;
+  cognitionRouter?: CitizenCognitionRouter;
+};
+
 export class AgentManager {
   readonly events = new EventBus(400);
   readonly store: CivilizationStore;
@@ -59,19 +96,128 @@ export class AgentManager {
   private tickTimer?: ReturnType<typeof setInterval>;
   private perfTimer?: ReturnType<typeof setInterval>;
   private running = false;
+  private starting = false;
+  private stopPromise?: Promise<void>;
+  private lastDrain?: DrainResult;
+  private disconnectFailures: string[] = [];
+  /** Non-disconnect shutdown steps (persist, event emission, store close) that threw. */
+  private cleanupFailures: string[] = [];
+  private readonly ops = new OperationTracker();
+  private readonly runtime = new SettlementRuntime();
+  private readonly hooks: AgentManagerHooks;
+  private unsubscribeEvents?: () => void;
   private snapshot: DashboardSnapshot;
   private lastTickMs = 0;
+  private activeTick?: Promise<void>;
+  private emittingPersistenceError = false;
 
-  constructor(config: AppConfig, store?: CivilizationStore) {
+  constructor(
+    config: AppConfig,
+    store?: CivilizationStore,
+    cognitionOrHooks?: CognitionProvider | AgentManagerHooks,
+    hooks: AgentManagerHooks = {},
+  ) {
     this.config = config;
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
-    this.cognition = createCognition(config);
+    this.hooks = cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
+    this.cognition = cognitionOrHooks && "decide" in cognitionOrHooks
+      ? cognitionOrHooks
+      : this.hooks.cognitionRouter
+        ? { name: "router-only", decide: async () => { throw new Error("A routed citizen requires its own provider"); } }
+        : createCognition(config);
     this.snapshot = emptySnapshot();
-    this.events.on((event) => {
+    this.unsubscribeEvents = this.events.on((event) => {
+      if (!this.store.isOpen()) return;
       this.eventTimes.push(Date.now());
-      this.store.appendEvent(event);
+      const wrote = this.store.safeWrite("appendEvent", () => this.store.appendEvent(event));
+      if (!wrote.ok && wrote.reason === "error") {
+        // Never emit another event here — persistence failures must not recurse.
+        console.error(
+          `[manager] unexpected event persistence failure: ${wrote.error instanceof Error ? wrote.error.message : String(wrote.error)}`,
+        );
+      }
       if (event.type === "CitizenDied") this.handleDeathEvent(event);
+      if (event.type === "CitizenBodyDied" || event.type === "CitizenDisconnected") this.handleBodyDied(event);
+      if (event.type === "CitizenSpawned" && event.citizenId) {
+        try { this.hooks.cognitionRouter?.providerFor(event.citizenId).resume?.(); } catch { /* Unassigned citizens stay isolated. */ }
+      }
     });
+  }
+
+  /** Test/diagnostics: outstanding cognition + action promises. */
+  pendingOperationCount(): number {
+    return this.ops.size;
+  }
+
+  pendingOps(): number { return this.ops.size; }
+
+  private cognitionScope(citizenId: string): string {
+    return JSON.stringify([this.store.hasCommunities(), this.store.getCommunityDirectory().communityOf(citizenId) ?? null, this.store.membershipRevision(citizenId)]);
+  }
+
+  private cognitionFor(citizenId: string): CognitionProvider {
+    return this.hooks.cognitionRouter?.providerFor(citizenId) ?? this.cognition;
+  }
+
+  private handleBodyDied(event: SimEvent): void {
+    const id = event.citizenId;
+    if (!id) return;
+    const citizen = this.citizens.get(id);
+    if (!citizen) return;
+    citizen.llmEpoch = (citizen.llmEpoch ?? 0) + 1;
+    citizen.pendingLlm = undefined;
+    citizen.pendingBulletinEventIds = undefined;
+    citizen.pendingScope = undefined;
+    try {
+      const provider = this.hooks.cognitionRouter?.providerFor(id);
+      if (event.type === "CitizenDisconnected") provider?.suspend?.("disconnected");
+      else provider?.cancel();
+    } catch { /* An unassigned citizen has no session to cancel. */ }
+  }
+
+  stopCitizen(nameOrId: string): void {
+    const citizen = this.citizens.get(nameOrId) ?? this.get(nameOrId);
+    if (!citizen) return;
+    citizen.abort?.abort();
+    this.handleBodyDied(createEvent("CitizenBodyDied", {}, citizen.record.id));
+  }
+
+  /** Last shutdown drain outcome (undefined until stop() runs). */
+  lastShutdownDrain(): DrainResult | undefined {
+    return this.lastDrain;
+  }
+
+  /**
+   * Honest shutdown outcome for entry points: `clean` is false when in-flight work was
+   * abandoned (drain timeout) or a citizen failed to disconnect. Undefined until stop() runs.
+   */
+  shutdownReport():
+    | {
+        clean: boolean;
+        drain: DrainResult;
+        disconnectFailures: string[];
+        cleanupFailures: string[];
+      }
+    | undefined {
+    if (!this.lastDrain) return undefined;
+    return {
+      clean:
+        this.lastDrain.fullyDrained &&
+        this.disconnectFailures.length === 0 &&
+        this.cleanupFailures.length === 0,
+      drain: this.lastDrain,
+      disconnectFailures: [...this.disconnectFailures],
+      cleanupFailures: [...this.cleanupFailures],
+    };
+  }
+
+  /** True while start() is connecting citizens and has not finished. */
+  isStarting(): boolean {
+    return this.starting;
+  }
+
+  private shouldContinueStartup(): boolean {
+    return this.running && this.ops.canAcceptWork() && this.store.isOpen();
   }
 
   getSnapshot(): DashboardSnapshot {
@@ -83,88 +229,271 @@ export class AgentManager {
   }
 
   get(name: string): RuntimeCitizen | undefined {
-    return [...this.citizens.values()].find((c) => c.record.name.toLowerCase() === name.toLowerCase());
+    return [...this.citizens.values()].find(
+      (c) => c.record.name.toLowerCase() === name.toLowerCase(),
+    );
   }
 
   async start(count = this.config.SIM_CITIZEN_COUNT): Promise<void> {
+    if (this.ops.isShuttingDown || this.ops.isClosed) {
+      throw new Error("Cannot start AgentManager while shutting down or after stop");
+    }
     if (this.running) return;
     this.running = true;
+    this.starting = true;
     const wanted = DEFAULT_CITIZENS.slice(0, count);
-    this.events.emit(createEvent("SimulationStarted", { citizens: wanted.map((c) => c.name) }));
-
-    for (const identity of wanted) {
-      const record = this.store.getCitizen(identity.id) ?? {
-        id: identity.id,
-        name: identity.name,
-        minecraftUsername: identity.name,
-        createdAt: new Date().toISOString(),
-        status: "offline" as const,
-      };
-      const body = new MinecraftBody({
-        username: identity.name,
-        config: this.config,
-        events: this.events,
-        citizenId: identity.id,
-        reconnect: record.status !== "dead",
-        allowRespawn: false,
-      });
-      if (record.status === "dead") {
-        body.markDeceased();
-      }
-      this.citizens.set(identity.id, {
-        record,
-        body,
-        busy: false,
-        lastLlmAt: Date.now(),
-        lastChatAt: 0,
-      });
-      if (record.status === "dead") {
-        continue;
-      }
-      const result = await body.connect();
-      record.status = result.success ? "online" : "error";
-      record.reason = result.success ? "connected" : result.error;
-      this.store.upsertCitizen(record);
-      await delay(1500);
+    if (this.store.isOpen()) {
+      this.events.emit(createEvent("SimulationStarted", { citizens: wanted.map((c) => c.name) }));
     }
 
-    this.tickTimer = setInterval(() => {
-      void this.tick();
-    }, this.config.SIM_TICK_MS);
-    this.perfTimer = setInterval(() => this.logPerformance(), 30_000);
-    await this.tick();
+    try {
+      for (const identity of wanted) {
+        if (!this.shouldContinueStartup()) break;
+        if (!this.store.isOpen()) break;
+        const record = this.store.getCitizen(identity.id) ?? {
+          id: identity.id,
+          name: identity.name,
+          minecraftUsername: identity.name,
+          createdAt: new Date().toISOString(),
+          status: "offline" as const,
+        };
+        const bodyFactory = this.hooks.bodyFactory ?? ((options) => new MinecraftBody(options));
+        const body = bodyFactory({
+          username: identity.name,
+          config: this.config,
+          events: this.events,
+          citizenId: identity.id,
+          reconnect: record.status !== "dead",
+          allowRespawn: false,
+        });
+        if (record.status === "dead") {
+          body.markDeceased();
+        }
+        this.citizens.set(identity.id, {
+          record,
+          body,
+          busy: false,
+          lastLlmAt: Date.now(),
+          lastChatAt: 0,
+        });
+        if (record.status === "dead") {
+          continue;
+        }
+        if (!this.shouldContinueStartup()) break;
+        const connecting = body.connect();
+        void this.ops.track(connecting);
+        const result = await connecting;
+        if (!this.shouldContinueStartup() || !this.store.isOpen()) {
+          if (result.success || body.connected) await body.disconnect("startup-interrupted");
+          break;
+        }
+        record.status = result.success ? "online" : "error";
+        record.reason = result.success ? "connected" : result.error;
+        this.persistCitizen(record);
+        await this.interruptibleDelay(1500);
+      }
+
+      if (!this.shouldContinueStartup()) {
+        this.running = false;
+        return;
+      }
+
+      this.tickTimer = setInterval(() => {
+        void this.tick();
+      }, this.config.SIM_TICK_MS);
+      this.perfTimer = setInterval(() => this.logPerformance(), 30_000);
+      await this.tick();
+    } finally {
+      this.starting = false;
+    }
   }
 
-  async stop(): Promise<void> {
+  /** Concurrent callers share one shutdown promise (not wrapped by async). */
+  stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise;
+    const attempt = this.performStop().catch((error: unknown) => {
+      // A failed shutdown must stay retryable instead of caching an unrecoverable rejection.
+      if (this.stopPromise === attempt) this.stopPromise = undefined;
+      throw error;
+    });
+    this.stopPromise = attempt;
+    return attempt;
+  }
+
+  private async performStop(): Promise<void> {
     this.running = false;
-    if (this.tickTimer) clearInterval(this.tickTimer);
-    if (this.perfTimer) clearInterval(this.perfTimer);
+    if (this.tickTimer) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = undefined;
+    }
+    if (this.perfTimer) {
+      clearInterval(this.perfTimer);
+      this.perfTimer = undefined;
+    }
+
+    this.disconnectFailures = [];
+    this.cleanupFailures = [];
     for (const citizen of this.citizens.values()) {
       citizen.abort?.abort();
-      if (!citizen.body.isDeceased()) {
-        await citizen.body.disconnect("simulation-stop");
-        if (citizen.record.status !== "dead") citizen.record.status = "offline";
-        this.store.upsertCitizen(citizen.record);
-      }
     }
-    this.events.emit(createEvent("SimulationStopped", {}));
-    this.store.close();
+
+    try { this.hooks.cognitionRouter?.closeAll(); }
+    catch (error) {
+      this.cleanupFailures.push("close cognition sessions");
+      console.error(`[shutdown] close cognition sessions failed: ${String(error)}`);
+    }
+
+    // A retry after an unexpected failure must not replace the original (possibly unclean) drain
+    // outcome with the closed tracker's synthetic "nothing attempted" result.
+    this.lastDrain ??= await this.ops.drainAndClose(this.hooks.drainTimeoutMs ?? 8_000);
+    const drain = this.lastDrain;
+    if (!drain.fullyDrained) {
+      console.warn(
+        `[shutdown] drain incomplete: attempted=${drain.attempted} remaining=${drain.remaining} timedOut=${drain.timedOut}`,
+      );
+    }
+
+    // Every step is isolated: one throwing disconnect/persist/emit/close must not skip the rest.
+    const guarded = (label: string, step: () => void): void => {
+      try {
+        step();
+      } catch (error) {
+        this.cleanupFailures.push(label);
+        console.error(
+          `[shutdown] ${label} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    for (const citizen of this.citizens.values()) {
+      if (citizen.body.isDeceased()) continue;
+      try {
+        await citizen.body.disconnect("simulation-stop");
+      } catch (error) {
+        this.disconnectFailures.push(citizen.record.id);
+        console.error(
+          `[shutdown] disconnect failed for ${citizen.record.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (citizen.record.status !== "dead") citizen.record.status = "offline";
+      guarded(`persist ${citizen.record.id}`, () => void this.persistCitizen(citizen.record));
+    }
+    if (this.store.isOpen()) {
+      guarded("emit SimulationStopped", () =>
+        this.events.emit(
+          createEvent("SimulationStopped", { drain, fullyDrained: drain.fullyDrained }),
+        ),
+      );
+    }
+    guarded("close store", () => this.store.close());
+    guarded("unsubscribe events", () => {
+      this.unsubscribeEvents?.();
+      this.unsubscribeEvents = undefined;
+    });
   }
 
-  private async tick(): Promise<void> {
+  private reportWrite(label: string, result: StoreWriteResult): StoreWriteResult {
+    if (result.ok || result.reason === "closed") return result;
+    console.error(`[manager] unexpected persistence failure (${label})`);
+    if (this.emittingPersistenceError || !this.store.isOpen()) return result;
+    this.emittingPersistenceError = true;
+    try {
+      this.events.emit(
+        createEvent("ErrorOccurred", {
+          error: `Persistence failed (${label}): ${result.error instanceof Error ? result.error.message : String(result.error)}`,
+          durable: false,
+        }),
+      );
+    } finally {
+      this.emittingPersistenceError = false;
+    }
+    return result;
+  }
+
+  private persistCitizen(record: CitizenRecord): StoreWriteResult {
+    return this.reportWrite(
+      "upsertCitizen",
+      this.store.safeWrite("upsertCitizen", () => this.store.upsertCitizen(record)),
+    );
+  }
+
+  private persistMemory(...args: Parameters<CivilizationStore["addMemory"]>): StoreWriteResult {
+    return this.reportWrite(
+      "addMemory",
+      this.store.safeWrite("addMemory", () => this.store.addMemory(...args)),
+    );
+  }
+
+  private persistLlmCall(...args: Parameters<CivilizationStore["logLlmCall"]>): StoreWriteResult {
+    return this.reportWrite(
+      "logLlmCall",
+      this.store.safeWrite("logLlmCall", () => this.store.logLlmCall(...args)),
+    );
+  }
+
+  private persistRelationship(
+    ...args: Parameters<CivilizationStore["saveRelationship"]>
+  ): StoreWriteResult {
+    return this.reportWrite(
+      "saveRelationship",
+      this.store.safeWrite("saveRelationship", () => this.store.saveRelationship(...args)),
+    );
+  }
+
+  private emitIfLive(event: SimEvent): void {
+    if (!this.ops.canWrite() || !this.store.isOpen()) return;
+    this.events.emit(event);
+  }
+
+  private async interruptibleDelay(ms: number): Promise<void> {
+    const until = Date.now() + ms;
+    while (Date.now() < until && this.shouldContinueStartup()) {
+      await delay(Math.min(50, until - Date.now()));
+    }
+  }
+
+  private tick(): Promise<void> {
+    if (this.activeTick) return this.activeTick;
+    if (!this.running || !this.ops.canAcceptWork() || !this.store.isOpen()) {
+      return Promise.resolve();
+    }
+    const work = this.runTick();
+    this.activeTick = this.ops
+      .track(work)
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        this.activeTick = undefined;
+      });
+    return this.activeTick;
+  }
+
+  private async runTick(): Promise<void> {
+    await this.hooks.beforeTick?.();
+    if (!this.running || !this.ops.canAcceptWork() || !this.store.isOpen()) return;
+
     const started = Date.now();
-    const online = [...this.citizens.values()].filter((c) => c.body.connected && !c.body.isDeceased());
-    const settlement = this.store.getSettlement();
+    const online = [...this.citizens.values()].filter(
+      (c) => c.body.connected && !c.body.isDeceased(),
+    );
+    const settlementRead = this.store.safeRead("getSettlement", () => this.store.getSettlement());
+    if (!settlementRead.ok) return;
+    const settlement = settlementRead.value;
     const assignments = assignSettlementNeeds(
       online.map((c) => c.record.id),
       settlement.needs,
     );
 
+    await this.hooks.afterTickReads?.();
+    if (!this.running || !this.store.isOpen()) return;
+
     for (const citizen of this.citizens.values()) {
+      if (!this.store.isOpen()) return;
       try {
         await this.tickCitizen(citizen, settlement, assignments.get(citizen.record.id) ?? []);
       } catch (error) {
-        this.events.emit(
+        this.emitIfLive(
           createEvent(
             "ErrorOccurred",
             { error: error instanceof Error ? error.message : String(error) },
@@ -174,21 +503,29 @@ export class AgentManager {
         citizen.busy = false;
         if (citizen.record.status !== "dead") {
           citizen.record.status = citizen.body.connected ? "error" : "offline";
-          this.store.upsertCitizen(citizen.record);
+          this.persistCitizen(citizen.record);
         }
       }
     }
     this.lastTickMs = Date.now() - started;
     this.tickSamples.push(this.lastTickMs);
     if (this.tickSamples.length > 40) this.tickSamples.shift();
+    if (!this.store.isOpen()) return;
     this.refreshSnapshot();
   }
 
   private async tickCitizen(
     citizen: RuntimeCitizen,
-    settlement: SettlementState,
-    assignedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V> ? V : never,
+    sharedSettlement: SettlementState,
+    sharedNeeds: ReturnType<typeof assignSettlementNeeds> extends Map<string, infer V>
+      ? V
+      : never,
+    _sharedWorkRole?: string,
   ): Promise<void> {
+    if (!this.ops.canAcceptWork()) return;
+    seedCommunitiesOnce(this.store, this.config);
+    const { scoped, settlement } = scopeSettlementForCitizen(this.store, citizen.record.id, sharedSettlement);
+    const assignedNeeds = scoped ? [] : sharedNeeds;
     if (citizen.record.status === "dead" || citizen.body.isDeceased()) {
       citizen.record.status = "dead";
       return;
@@ -198,75 +535,100 @@ export class AgentManager {
     citizen.record.lastKnownPosition = observation.position;
     citizen.record.health = observation.health;
     citizen.record.hunger = observation.food;
-    citizen.record.status = observation.spawned ? "online" : citizen.body.connected ? "connecting" : "offline";
+    citizen.record.status = observation.spawned
+      ? "online"
+      : citizen.body.connected
+        ? "connecting"
+        : "offline";
 
     if (citizen.busy || !observation.spawned) {
-      this.store.upsertCitizen(citizen.record);
+      this.persistCitizen(citizen.record);
       return;
     }
 
-    const llmDecision: HighLevelDecision | undefined = citizen.pendingLlm;
+    const currentScope = this.cognitionScope(citizen.record.id);
+    const llmDecision: HighLevelDecision | undefined = citizen.pendingScope !== undefined && citizen.pendingScope !== currentScope ? undefined : citizen.pendingLlm;
+    const bulletinIds = llmDecision ? citizen.pendingBulletinEventIds ?? [] : [];
     citizen.pendingLlm = undefined;
+    citizen.pendingScope = undefined;
+    citizen.pendingBulletinEventIds = undefined;
+    if (llmDecision?.communication && scoped && this.ops.canAcceptWork()) {
+      performCommunicationIntent({
+        store: this.store, speakerId: citizen.record.id, body: citizen.body,
+        resolve: (username) => {
+          const other = [...this.citizens.values()].find((entry) => entry.record.minecraftUsername.toLowerCase() === username.toLowerCase() || entry.record.name.toLowerCase() === username.toLowerCase());
+          return other ? { id: other.record.id, alive: other.record.status !== "dead" && !other.body.isDeceased() } : undefined;
+        },
+        intent: llmDecision.communication, bulletinEventIds: bulletinIds, emit: (event) => this.emitIfLive(event),
+      });
+    }
     const now = Date.now();
     const llmDue =
       this.config.LLM_ENABLED &&
-      llmInFlight === 0 &&
+      (this.hooks.cognitionRouter ? !citizen.llmBusy : llmInFlight === 0) &&
       now - citizen.lastLlmAt > this.config.LLM_COOLDOWN_MS &&
-      (assignedNeeds.length > 1 || (observation.food ?? 20) < 12 || Boolean(observation.nearby.find((e) => e.hostile)));
+      (scoped || assignedNeeds.length > 1 ||
+        (observation.food ?? 20) < 12 ||
+        Boolean(observation.nearby.find((e) => e.hostile)));
 
-    if (llmDue) {
+    if (llmDue && this.ops.canAcceptWork()) {
       citizen.lastLlmAt = now;
-      llmInFlight += 1;
       const started = Date.now();
-      const memories = retrieveRelevant(this.store.getMemories(citizen.record.id), assignedNeeds.join(" "), 5);
-      void this.cognition
-        .decide({
-          citizenName: citizen.record.name,
-          health: observation.health,
-          hunger: observation.food,
-          occupation: citizen.record.occupation,
-          inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
-          settlementNeeds: settlement.needs,
-          memories: memories.map((m) => m.content),
-          nearbyCitizens: observation.players.map((p) => p.username),
+      // Prepare all context before claiming an inference slot, so an error cannot strand it.
+      const memoryRead = this.hooks.cognitionRouter
+        ? { ok: true as const, value: this.store.getMemories(citizen.record.id) }
+        : this.store.safeRead("getMemories", () => this.store.getMemories(citizen.record.id));
+      const memories = memoryRead.ok ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5) : [];
+      const contextPack = scoped ? buildCitizenContextPack({ store: this.store, config: this.config, citizenId: citizen.record.id, deferDelivery: true }) : undefined;
+      const persistentFacts = scoped ? persistentFactsForCognition(this.store, citizen.record.id) : [];
+      const prompt = {
+        citizenName: citizen.record.name,
+        health: observation.health,
+        hunger: observation.food,
+        occupation: citizen.record.occupation,
+        inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
+        settlementNeeds: settlement.needs,
+        memories: [...memories.map((m) => m.content), ...persistentFacts],
+        nearbyCitizens: observation.players.map((p) => p.username),
+        ...contextPack?.promptExtras,
+        ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
+      };
+      llmInFlight += 1;
+      citizen.llmBusy = true;
+      const epoch = citizen.llmEpoch ?? 0;
+      let providerName = "unassigned";
+      const decisionWork = Promise.resolve()
+        .then(() => {
+          const cognition = this.cognitionFor(citizen.record.id);
+          providerName = cognition.name;
+          return cognition.decide(prompt);
         })
         .then((decision) => {
           lastLlmMs = Date.now() - started;
+          if (!this.ops.canWrite()) return;
+          if ((citizen.llmEpoch ?? 0) !== epoch || this.cognitionScope(citizen.record.id) !== currentScope) {
+            this.emitIfLive(createEvent("LLMSkipped", { error: "decision arrived after it was cancelled", provider: providerName }, citizen.record.id));
+            return;
+          }
+          const acknowledged = new Set(contextPack?.acknowledge() ?? []);
           citizen.pendingLlm = decision;
-          this.store.logLlmCall({
-            citizenId: citizen.record.id,
-            latencyMs: lastLlmMs,
-            ok: true,
-            goal: decision.goal,
-            reason: decision.reason,
-          });
-          this.events.emit(
-            createEvent(
-              "LLMDecisionMade",
-              { goal: decision.goal, reason: decision.reason, provider: this.cognition.name },
-              citizen.record.id,
-            ),
-          );
+          citizen.pendingScope = currentScope;
+          citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds.map((id) => acknowledged.has(id) ? id : "");
+          this.persistLlmCall({ citizenId: citizen.record.id, latencyMs: lastLlmMs, ok: true, goal: decision.goal, reason: decision.reason });
+          this.emitIfLive(createEvent("LLMDecisionMade", { goal: decision.goal, reason: decision.reason, provider: providerName }, citizen.record.id));
         })
         .catch((error: unknown) => {
           lastLlmMs = Date.now() - started;
-          this.store.logLlmCall({
-            citizenId: citizen.record.id,
-            latencyMs: lastLlmMs,
-            ok: false,
-            error: error instanceof Error ? error.message : String(error),
-          });
-          this.events.emit(
-            createEvent(
-              "LLMSkipped",
-              { error: error instanceof Error ? error.message : String(error), provider: this.cognition.name },
-              citizen.record.id,
-            ),
-          );
+          if (!this.ops.canWrite()) return;
+          const message = error instanceof Error ? error.message : String(error);
+          this.persistLlmCall({ citizenId: citizen.record.id, latencyMs: lastLlmMs, ok: false, error: message });
+          this.emitIfLive(createEvent("LLMSkipped", { error: message, provider: providerName }, citizen.record.id));
         })
         .finally(() => {
           llmInFlight = Math.max(0, llmInFlight - 1);
+          citizen.llmBusy = false;
         });
+      void this.ops.track(decisionWork);
     }
 
     const plan = planCitizen({
@@ -276,6 +638,14 @@ export class AgentManager {
       assignedNeeds,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
+      lastOutcome: citizen.lastOutcome,
+      home: (() => {
+        const home = this.store.getCitizenHome(citizen.record.id);
+        return home ? { homeId: home.homeId, bed: home.bed, status: home.status, origin: home.origin, entrance: home.entrance, personalChest: home.personalChest } : undefined;
+      })(),
+      availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
+      knownSites: scoped ? [...scopedFarmSites(this.store, citizen.record.id, observation.dimension), ...scopedFishingSites(this.store, citizen.record.id, observation.dimension), ...scopedMiningSites(this.store, citizen.record.id, observation.dimension)] : undefined,
+      authorizedStorage: scoped ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension) : undefined,
     });
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
@@ -284,10 +654,23 @@ export class AgentManager {
     citizen.record.decisionSource = plan.source;
     citizen.record.reason = plan.reason;
     if (plan.occupation) citizen.record.occupation = plan.occupation;
-    this.store.upsertCitizen(citizen.record);
+    this.persistCitizen(citizen.record);
+
+    // Only actions with a scoped executor may use community state.
+    const scopedHomeUse = ["returnHome", "waitInsideHome", "sleep", "seekSafety"].includes(plan.action) && Boolean(scoped && scopedHome(this.store, citizen.record.id, observation.dimension));
+    if (scoped && !scopedHomeUse && !new Set(["depositItems", "withdrawItems", "buildStructure", "buildShelter", "gatherFood", "eatFood", "mineBlock", "mineOre", "craftItem", "obtainItem", "workFarmPlot", "fishShore", "travelTowardHousing", "returnToSettlement", "blocked", "flee", "attack", "observeNearby", "wander", "deferCapability", "claimHome"]).has(plan.action)) {
+      citizen.record.currentAction = undefined;
+      citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
+      this.persistCitizen(citizen.record);
+      this.emitIfLive(createEvent("TaskFailed", {
+        task: plan.task, success: false, code: "UNSUPPORTED_ACTION", error: citizen.record.reason,
+        visibility: { class: "actor_private" },
+      }, citizen.record.id));
+      return;
+    }
 
     if (plan.task !== "observe") {
-      this.events.emit(
+      this.emitIfLive(
         createEvent(
           "TaskStarted",
           { task: plan.task, goal: plan.goal, source: plan.source, reason: plan.reason },
@@ -298,22 +681,28 @@ export class AgentManager {
 
     const ctx = bodyContext(citizen.body, undefined, this.events, citizen.record.id);
     if (!ctx) return;
+    if (!this.ops.canAcceptWork()) return;
 
     citizen.busy = true;
     citizen.abort = new AbortController();
     ctx.signal = citizen.abort.signal;
 
     const taskStarted = Date.now();
-    void executePlan(ctx, plan, this.store, this.events)
+    const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((result) => {
         lastTaskMs = Date.now() - taskStarted;
+        if (!this.ops.canWrite()) return;
+        citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
+        this.reportWrite("lastOutcome", this.store.safeWrite("lastOutcome", () => persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!)));
         if (plan.task !== "observe") {
-          this.events.emit(
+          this.emitIfLive(
             createEvent(
               result.success ? "TaskCompleted" : "TaskFailed",
               {
                 task: plan.task,
+                visibility: { class: "actor_private" },
                 success: result.success,
+                persisted: result.success ? persistConfirmed(result) : false,
                 code: result.success ? undefined : result.code,
                 error: result.success ? undefined : result.error,
               },
@@ -321,28 +710,44 @@ export class AgentManager {
             ),
           );
         }
-        if (!result.success) {
-          this.store.addMemory(
-            createMemory(citizen.record.id, "episodic", `Task ${plan.task} failed: ${result.error}`, 0.45),
+        const memory = completionMemoryForTask(plan.task, result);
+        if (memory) {
+          const completedClaim =
+            memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
+          this.persistMemory(
+            createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
           );
-        } else if (plan.task === "gather_wood" || plan.task === "gather_food" || plan.task === "build_shelter") {
-          this.store.addMemory(createMemory(citizen.record.id, "episodic", `Completed ${plan.task}`, 0.4));
         }
         this.maybeSocial(citizen, result.success);
       })
       .catch((error: unknown) => {
         lastTaskMs = Date.now() - taskStarted;
-        this.events.emit(createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id));
+        if (!this.ops.canWrite()) return;
+        this.emitIfLive(
+          createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id),
+        );
       })
       .finally(() => {
         citizen.busy = false;
       });
+    void this.ops.track(taskWork);
   }
 
   private maybeSocial(citizen: RuntimeCitizen, taskSucceeded: boolean): void {
+    if (!this.ops.canWrite() || !this.store.isOpen()) return;
     if (citizen.body.isDeceased() || citizen.record.status === "dead") return;
     const task = citizen.lastPlan?.task ?? "";
-    if (task === "observe" || task === "eat" || task === "deposit") {
+    const goal = citizen.lastPlan?.goal ?? "";
+    // Deferred / unsupported voluntary goals must not fabricate help, rest, or cooperation evidence.
+    if (
+      task === "observe" ||
+      task === "eat" ||
+      task === "deposit" ||
+      task === "unsupported_goal" ||
+      task === "help_citizen" ||
+      task === "rest" ||
+      isDeferredGoal(goal)
+    ) {
       this.maybeProximity(citizen);
       return;
     }
@@ -353,9 +758,9 @@ export class AgentManager {
       return;
     }
 
-    const llmHelp = citizen.lastPlan?.source === "llm" && citizen.lastPlan.goal === "help_citizen";
-    const trigger = llmHelp ? "helped" : "cooperated";
-    const cause = llmHelp ? "llm_decision" : "joint_work";
+    // Only verified joint work — never invent "helped" from an LLM help_citizen intention.
+    const trigger = "cooperated";
+    const cause = "joint_work";
     const decision = this.social.considerConversation({
       cause,
       trigger,
@@ -366,11 +771,18 @@ export class AgentManager {
     });
 
     if (decision.applyRelationship && taskSucceeded) {
-      let rel = this.store.getRelationship(citizen.record.id, other.record.id);
-      rel = applySocialEvent(rel, trigger);
-      this.store.saveRelationship(rel);
+      const relRead = this.store.safeRead("getRelationship", () =>
+        this.store.getRelationship(citizen.record.id, other.record.id),
+      );
+      if (!relRead.ok) return;
+      const rel = applySocialEvent(relRead.value, trigger);
+      const wrote = this.persistRelationship(rel);
+      if (!wrote.ok) {
+        // Physical/social moment may have happened; do not claim a durable relationship change.
+        return;
+      }
       this.social.noteRelationshipApplied(citizen.record.name, other.record.name, trigger, task);
-      this.events.emit(
+      this.emitIfLive(
         createEvent(
           "RelationshipChanged",
           {
@@ -391,10 +803,16 @@ export class AgentManager {
     if (!decision.shouldSpeak || !decision.message) return;
     citizen.lastChatAt = Date.now();
     void citizen.body.chat(decision.message);
-    this.events.emit(
-      createEvent("ConversationOccurred", { message: decision.message, other: other.record.name, cause }, citizen.record.id),
+    this.emitIfLive(
+      createEvent(
+        "ConversationOccurred",
+        { message: decision.message, other: other.record.name, cause },
+        citizen.record.id,
+      ),
     );
-    this.store.addMemory(createMemory(citizen.record.id, "social", decision.message, 0.5, other.record.id));
+    this.persistMemory(
+      createMemory(citizen.record.id, "social", decision.message, 0.5, other.record.id),
+    );
   }
 
   private chooseJointWorker(citizen: RuntimeCitizen): RuntimeCitizen | undefined {
@@ -416,6 +834,7 @@ export class AgentManager {
   }
 
   private maybeProximity(citizen: RuntimeCitizen): void {
+    if (!this.ops.canWrite() || !this.store.isOpen()) return;
     const other = citizen.body
       .nearbyPlayers(6)
       .map((p) => this.get(p.username))
@@ -428,16 +847,26 @@ export class AgentManager {
     const now = Date.now();
     if (now - (this.lastProximityAt.get(pair) ?? 0) < 5 * 60_000) return;
     this.lastProximityAt.set(pair, now);
-    let rel = this.store.getRelationship(citizen.record.id, other.record.id);
-    rel = applySocialEvent(rel, "proximity");
-    this.store.saveRelationship(rel);
+    const relRead = this.store.safeRead("getRelationship", () =>
+      this.store.getRelationship(citizen.record.id, other.record.id),
+    );
+    if (!relRead.ok) return;
+    this.persistRelationship(applySocialEvent(relRead.value, "proximity"));
   }
 
   private handleDeathEvent(event: SimEvent): void {
+    if (!this.store.isOpen()) return;
     const id = event.citizenId;
     if (!id) return;
+    this.handleBodyDied(event);
     const position = asVec3(event.payload.position);
-    const first = this.store.markDeceased(id, event.timestamp, position);
+    let first = false;
+    this.reportWrite(
+      "markDeceased",
+      this.store.safeWrite("markDeceased", () => {
+        first = this.store.markDeceased(id, event.timestamp, position);
+      }),
+    );
     const citizen = this.citizens.get(id);
     if (citizen) {
       citizen.abort?.abort();
@@ -450,9 +879,7 @@ export class AgentManager {
       citizen.record.currentAction = undefined;
       citizen.record.reason = "deceased";
     }
-    if (!first) {
-      return;
-    }
+    if (!first) return;
   }
 
   private performance(): PerformanceSnapshot {
@@ -475,7 +902,10 @@ export class AgentManager {
       llmInFlight,
       llmLastMs: lastLlmMs,
       eventsLastMinute: this.eventTimes.length,
-      reconnectAttempts: [...this.citizens.values()].reduce((sum, c) => sum + c.body.reconnectAttempts(), 0),
+      reconnectAttempts: [...this.citizens.values()].reduce(
+        (sum, c) => sum + c.body.reconnectAttempts(),
+        0,
+      ),
     };
   }
 
@@ -487,6 +917,7 @@ export class AgentManager {
   }
 
   private refreshSnapshot(): void {
+    if (!this.store.isOpen()) return;
     const names: Record<string, string> = {};
     const citizens = [...this.citizens.values()].map((c) => {
       names[c.record.id] = c.record.name;
@@ -499,17 +930,26 @@ export class AgentManager {
       };
     });
     const rawEvents = this.events.getRecent(80);
+    const settlement = this.store.safeRead("snapshot.settlement", () => this.store.getSettlement());
+    const memories = this.store.safeRead("snapshot.memories", () =>
+      citizens.flatMap((c) => this.store.getMemories(c.id, 5)),
+    );
+    const relationships = this.store.safeRead("snapshot.relationships", () =>
+      citizens.flatMap((c) => this.store.listRelationships(c.id)),
+    );
+    const llmCalls = this.store.safeRead("snapshot.llmCalls", () => this.store.recentLlmCalls(30));
+    if (!settlement.ok || !memories.ok || !relationships.ok || !llmCalls.ok) return;
     this.snapshot = {
       updatedAt: new Date().toISOString(),
       population: this.citizens.size,
       activeBots: citizens.filter((c) => c.connected).length,
       citizens,
-      settlement: this.store.getSettlement(),
+      settlement: settlement.value,
       events: rawEvents,
       presentedEvents: rawEvents.map((event) => formatSimEvent(event, names)),
-      memories: citizens.flatMap((c) => this.store.getMemories(c.id, 5)),
-      relationships: citizens.flatMap((c) => this.store.listRelationships(c.id)),
-      llmCalls: this.store.recentLlmCalls(30),
+      memories: memories.value,
+      relationships: relationships.value,
+      llmCalls: llmCalls.value,
       performance: this.performance(),
     };
   }
@@ -519,7 +959,13 @@ export type DashboardSnapshot = {
   updatedAt: string;
   population: number;
   activeBots: number;
-  citizens: Array<CitizenRecord & { inventory: Array<{ name: string; count: number }>; connected: boolean; busy: boolean }>;
+  citizens: Array<
+    CitizenRecord & {
+      inventory: Array<{ name: string; count: number }>;
+      connected: boolean;
+      busy: boolean;
+    }
+  >;
   settlement: SettlementState;
   events: SimEvent[];
   presentedEvents: PresentedEvent[];
@@ -569,7 +1015,8 @@ function emptySnapshot(): DashboardSnapshot {
 function asVec3(value: unknown): Vec3 | undefined {
   if (!value || typeof value !== "object") return undefined;
   const pos = value as { x?: unknown; y?: unknown; z?: unknown };
-  if (typeof pos.x !== "number" || typeof pos.y !== "number" || typeof pos.z !== "number") return undefined;
+  if (typeof pos.x !== "number" || typeof pos.y !== "number" || typeof pos.z !== "number")
+    return undefined;
   return { x: pos.x, y: pos.y, z: pos.z };
 }
 
