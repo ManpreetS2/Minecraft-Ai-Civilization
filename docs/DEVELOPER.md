@@ -29,7 +29,7 @@ cd server
 start.bat
 ```
 
-`pnpm sim:start` will start Paper itself when port 25565 is closed and `AUTO_START_PAPER=true`.
+`pnpm sim:start` will start Paper itself when port 25565 is closed, but only if `AUTO_START_PAPER=true` is set deliberately (default `false`).
 
 Do not upgrade this server to Minecraft 26.x until we choose to.
 

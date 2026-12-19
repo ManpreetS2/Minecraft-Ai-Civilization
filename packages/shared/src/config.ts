@@ -28,7 +28,7 @@ const envSchema = z.object({
     .transform((v) => v === "true"),
   AUTO_START_PAPER: z
     .enum(["true", "false"])
-    .default("true")
+    .default("false")
     .transform((v) => v === "true"),
   /** Owner decision: true = a Paper we spawn stays detached and survives shutdown. */
   PAPER_KEEP_RUNNING: z

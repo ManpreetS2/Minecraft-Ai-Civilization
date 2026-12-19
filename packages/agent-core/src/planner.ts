@@ -315,62 +315,6 @@ export function planCitizen(input: PlannerInput): PlannedTask {
       "immediate hostile threat at night",
     );
   }
-  if (obs.isNight && (!input.home || input.home.status !== "active")) {
-    // Prefer catalog housing travel/claim over local seek_shelter. Day-1 evidence: seekSafety
-    // failed instantly (no nearby cover) then corrective forced buildShelter while exposed.
-    const nightHousing = planHomelessHousing(input);
-    if (nightHousing) {
-      return annotateModelOverride(nightHousing, modelResolution, "nighttime exposure without a claimed home");
-    }
-    if (shelterReady) {
-      return annotateModelOverride(
-        task("survive", "seek_shelter", "seekSafety", "planner", "Night with no claimed home; use nearby cover, do not invent H1", 0.78),
-        modelResolution,
-        "nighttime exposure; settlement shelter available",
-      );
-    }
-    if (workRole === "build" || assignedNeeds.includes("NEED_HOUSING")) {
-      if (!hasAny(obs, LOG_ITEMS) && !hasAny(obs, ["oak_planks", "spruce_planks", "birch_planks"])) {
-        return annotateModelOverride(
-          task("survive", "gather_wood", "mineBlock", "planner", "Night is coming and we still need wood for shelter", 0.88, "lumberjack"),
-          modelResolution,
-          "nighttime exposure; shelter needs wood",
-        );
-      }
-      return annotateModelOverride(
-        task("survive", "build_shelter", "buildShelter", "planner", "Night; keep the starter shelter moving", 0.8, "builder"),
-        modelResolution,
-        "nighttime exposure; builder role continuing shelter",
-      );
-    }
-    return annotateModelOverride(
-      task("survive", "seek_shelter", "seekSafety", "planner", "Night without a claimed home or finished shelter; use nearby cover", 0.79),
-      modelResolution,
-      "nighttime exposure without shelter",
-    );
-  }
-  if (obs.isNight && shelterReady) {
-    return annotateModelOverride(
-      task("survive", "seek_shelter", "seekSafety", "planner", "Night; a usable shelter exists", 0.78),
-      modelResolution,
-      "nighttime; seek available shelter",
-    );
-  }
-  if (obs.isNight && !shelterReady) {
-    if (workRole === "build" || assignedNeeds.includes("NEED_HOUSING")) {
-      return annotateModelOverride(
-        task("survive", "build_shelter", "buildShelter", "planner", "Night; keep the starter shelter moving", 0.8, "builder"),
-        modelResolution,
-        "nighttime without shelter; builder continuing",
-      );
-    }
-    return annotateModelOverride(
-      task("survive", "seek_shelter", "seekSafety", "planner", "Night without a finished shelter; use nearby cover", 0.79),
-      modelResolution,
-      "nighttime without finished shelter",
-    );
-  }
-
   // Daytime: routine homeless housing is a fallback, not an automatic override of valid model plans.
   if (!modelResolution.candidate) {
     const housing = planHomelessHousing(input);
