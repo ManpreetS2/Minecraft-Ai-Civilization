@@ -100,7 +100,7 @@ function collectCtx(opts: {
     timeoutMs: 2_000,
     body: {
       nearbyEntities: () => [],
-      unreachable: { has: () => false, mark: () => undefined },
+      unreachable: { has: () => false, mark: () => undefined, markEscalating: () => 25_000 },
     },
   } as unknown as SkillContext;
 }

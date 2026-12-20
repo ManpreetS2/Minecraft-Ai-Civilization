@@ -152,7 +152,10 @@ export async function collectResource(
       // A VERIFY_FAILED approach ("eye-reach is not enough") means navigation gave up out of reach
       // (e.g. a log high on a tall trunk): skip it and try a lower or other log instead.
       if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED")) {
-        if (shouldBlacklistTarget(approach.code)) ctx.body.unreachable.mark(best.position, 25_000);
+        if (shouldBlacklistTarget(approach.code)) {
+          // Repeat failures on the same target keep it out for minutes, not one attempt's length.
+          ctx.body.unreachable.markEscalating(best.position, 25_000);
+        }
         skipped.add(key);
         lastApproachFailure = { code: approach.code, error: approach.error };
         continue;

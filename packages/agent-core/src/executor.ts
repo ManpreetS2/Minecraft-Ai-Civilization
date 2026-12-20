@@ -653,10 +653,21 @@ export function countInventoryLogs(ctx: SkillContext): number {
  * Wood gathering succeeds only when inventory logs newly increase.
  * Excavating a log without gaining it in inventory is RESOURCE_NOT_ACQUIRED (retryable).
  */
+/** Codes that mean "every log in range is used up, too high or unreachable": look for another tree. */
+export function shouldSearchForAnotherTree(code: string | undefined): boolean {
+  return (
+    code === "BLOCK_NOT_FOUND" ||
+    code === "VERIFY_FAILED" ||
+    code === "TARGET_UNREACHABLE" ||
+    code === "PATH_BLOCKED" ||
+    code === "PATH_FAILED"
+  );
+}
+
 export async function gatherWood(ctx: SkillContext): Promise<ActionResult> {
   const logsBefore = countInventoryLogs(ctx);
   let attempt = await collectResource(ctx, LOG_BLOCK_NAMES, 1, 48);
-  if (!attempt.success && attempt.code === "BLOCK_NOT_FOUND") {
+  if (!attempt.success && shouldSearchForAnotherTree(attempt.code)) {
     const walked = await wander(ctx, 28);
     if (!walked.success) return walked;
     attempt = await collectResource(ctx, LOG_BLOCK_NAMES, 1, 48);

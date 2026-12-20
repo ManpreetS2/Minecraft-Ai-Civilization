@@ -100,6 +100,22 @@ export class TargetBlacklist {
     this.until.set(cellKey(pos), now + durationMs);
   }
 
+  private readonly strikes = new Map<string, number>();
+
+  /**
+   * Mark a target that keeps failing: the exclusion doubles with every repeat failure
+   * (baseMs, 2x, 4x, ...) up to maxMs, so one attempt that outlasts a short mark cannot pick
+   * the same target again right away.
+   */
+  markEscalating(pos: Vec3, baseMs = 60_000, now = Date.now(), maxMs = 30 * 60_000): number {
+    const key = cellKey(pos);
+    const count = (this.strikes.get(key) ?? 0) + 1;
+    this.strikes.set(key, count);
+    const durationMs = Math.min(maxMs, baseMs * 2 ** Math.min(count - 1, 20));
+    this.until.set(key, now + durationMs);
+    return durationMs;
+  }
+
   has(pos: Vec3, now = Date.now()): boolean {
     const expiry = this.until.get(cellKey(pos));
     if (!expiry) return false;

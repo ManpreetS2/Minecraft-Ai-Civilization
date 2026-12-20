@@ -9,7 +9,7 @@ import {
   type NavigationBackend,
 } from "@civ/minecraft-adapter";
 import type { SkillContext } from "@civ/skills";
-import { executePlan, finalizeWoodGather } from "./executor.js";
+import { executePlan, finalizeWoodGather, shouldSearchForAnotherTree } from "./executor.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
@@ -86,7 +86,7 @@ function woodCtx(inventory: InvItem[], gainOnDig: boolean): SkillContext {
       position: () => ({ x: 5.5, y: 64, z: 5.5 }),
       nearbyEntities: () => [],
       nearbyPlayers: () => [],
-      unreachable: { has: () => false, mark: () => undefined },
+      unreachable: { has: () => false, mark: () => undefined, markEscalating: () => 25_000 },
     },
   } as unknown as SkillContext;
 }
@@ -176,7 +176,7 @@ function woodWorldCtx(opts: {
       position: () => origin,
       nearbyEntities: () => [],
       nearbyPlayers: () => [],
-      unreachable: { has: () => false, mark: () => undefined },
+      unreachable: { has: () => false, mark: () => undefined, markEscalating: () => 25_000 },
     },
   } as unknown as SkillContext;
   return { ctx, dug, bot };
@@ -332,5 +332,16 @@ describe("finalizeWoodGather", () => {
   it("passes through a failed excavation unchanged", () => {
     const attempt = fail("BLOCK_NOT_FOUND", "no logs", 4, true);
     expect(finalizeWoodGather(woodCtx([], false), 0, attempt)).toBe(attempt);
+  });
+});
+
+describe("gatherWood: look for another tree", () => {
+  it("searches for a new tree when logs in range are unreachable or too high, not on other failures", () => {
+    for (const code of ["BLOCK_NOT_FOUND", "VERIFY_FAILED", "TARGET_UNREACHABLE", "PATH_BLOCKED"]) {
+      expect(shouldSearchForAnotherTree(code)).toBe(true);
+    }
+    for (const code of ["DEAD", "HOSTILE_NEARBY", "INTERRUPTED", "ACCESS_DENIED", undefined]) {
+      expect(shouldSearchForAnotherTree(code)).toBe(false);
+    }
   });
 });
