@@ -26,6 +26,7 @@ import {
   type LastOutcome,
   type PlannedTask,
 } from "./planner.js";
+import { INTERRUPTED_BY_THREAT, watchThreats } from "./threat-watch.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
@@ -838,8 +839,16 @@ export class AgentManager {
     ctx.signal = citizen.abort.signal;
 
     const taskStarted = Date.now();
+    const watch =
+      plan.action === "flee" || plan.action === "attack"
+        ? undefined
+        : watchThreats(citizen.body, citizen.abort);
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
-      .then((result) => {
+      .then((rawResult) => {
+        const result =
+          watch?.tripped && !rawResult.success
+            ? { ...rawResult, code: INTERRUPTED_BY_THREAT }
+            : rawResult;
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
@@ -883,6 +892,7 @@ export class AgentManager {
         );
       })
       .finally(() => {
+        watch?.stop();
         citizen.busy = false;
       });
     void this.ops.track(taskWork);
