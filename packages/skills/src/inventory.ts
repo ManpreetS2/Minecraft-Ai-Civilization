@@ -338,6 +338,25 @@ async function withDelayedActivate<T>(bot: SkillContext["bot"], fn: () => Promis
   }
 }
 
+/** Longest we wait for the server to deliver a crafted item before reporting failure. */
+export const CRAFT_RESULT_WAIT_MS = 2_000;
+
+/** Poll until `name` rises above `before`, up to `timeoutMs`; returns the gain (0 if none). */
+async function waitForItemGain(
+  ctx: SkillContext,
+  name: string,
+  before: number,
+  timeoutMs: number,
+): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const gain = countItem(ctx, name) - before;
+    if (gain > 0) return gain;
+    if (Date.now() >= deadline || ctx.signal?.aborted) return 0;
+    await wait(100);
+  }
+}
+
 async function syncInventory(bot: SkillContext["bot"]): Promise<void> {
   const window = bot.currentWindow ?? bot.inventory;
   const sync = (bot as unknown as { _syncWindow?: (window: unknown) => Promise<void> })._syncWindow;
@@ -609,15 +628,14 @@ export async function craftItem(
       continue;
     }
     await closeCraftWindow(bot);
-    await wait(600);
-    const afterNow = countItem(ctx, name);
-    if (afterNow > beforeNow)
-      return ok({ item: name, count: afterNow - beforeNow }, Date.now() - started);
-    await syncInventory(bot);
-    await wait(250);
-    const synced = countItem(ctx, name);
-    if (synced > beforeNow)
-      return ok({ item: name, count: synced - beforeNow }, Date.now() - started);
+    // The server's inventory update can arrive late: wait for it (bounded) before calling the
+    // craft a failure, instead of reading the count once and giving up.
+    let gainedNow = await waitForItemGain(ctx, name, beforeNow, 600);
+    if (gainedNow <= 0) {
+      await syncInventory(bot);
+      gainedNow = await waitForItemGain(ctx, name, beforeNow, CRAFT_RESULT_WAIT_MS);
+    }
+    if (gainedNow > 0) return ok({ item: name, count: gainedNow }, Date.now() - started);
     lastError = "inventory did not increase";
     const used = [...recipeIngredientIds(recipe).keys()].map(
       (id) => bot.registry.items[id]?.name ?? String(id),

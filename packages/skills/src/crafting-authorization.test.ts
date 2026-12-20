@@ -24,4 +24,30 @@ describe("crafting table authorization", () => {
     expect(fx.stats.craftCalls).toHaveLength(0);
     expect(fx.count("wooden_pickaxe")).toBe(0);
   });
+
+  it("waits for a late inventory update instead of reporting a false failure (#114)", async () => {
+    const fx = createMineflayerCraftFixture({
+      inventory: [{ name: "oak_log", count: 1 }],
+      lateResultMs: 1_200,
+    });
+    setNavigationBackend(fx.nav);
+    const result = await craftItem(fx.ctx, "oak_planks", 1);
+    expect(result.success).toBe(true);
+    expect(fx.count("oak_planks")).toBeGreaterThan(0);
+    expect(fx.count("oak_log")).toBe(0);
+  });
+
+  it("still fails clearly, with the cause, when the item never arrives (#114)", async () => {
+    const fx = createMineflayerCraftFixture({
+      inventory: [{ name: "oak_log", count: 1 }],
+      lateResultMs: 60_000,
+    });
+    setNavigationBackend(fx.nav);
+    const result = await craftItem(fx.ctx, "oak_planks", 1);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.code).toBe("VERIFY_FAILED");
+      expect(result.error).toContain("inventory did not increase");
+    }
+  }, 30_000);
 });
