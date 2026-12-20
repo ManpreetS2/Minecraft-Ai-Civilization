@@ -59,6 +59,7 @@ import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
+import { chooseShelterSite } from "./shelter-site.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { executeHouseholdStorage, executePersonalStorage, executeSleepAtHome } from "./home-ops.js";
 import { housingTravelTarget, travelTowardHousingResult } from "./home-discovery.js";
@@ -1513,7 +1514,19 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
         retryable: true,
       };
     }
-    origin = chooseOrigin(pos);
+    const site = chooseShelterSite({
+      from: pos,
+      getBlock: (block) =>
+        ctx.bot.blockAt(
+          new Vec3Class(Math.floor(block.x), Math.floor(block.y), Math.floor(block.z)),
+        )?.name,
+      isReachable: (candidate) =>
+        navigationBackend().probeReachability(ctx.bot, candidate).reachable,
+    });
+    if (!site.ok) {
+      return fail("SITE_UNSUITABLE", site.reason, 0, true);
+    }
+    origin = site.origin;
     settlement.origin = origin;
     settlement.construction = {
       blueprintId: hut.id,
@@ -1680,15 +1693,6 @@ export function persistConstructionProgress(
     ),
   );
   return { persisted: true, write };
-}
-
-function chooseOrigin(from: Vec3): Vec3 {
-  const angle = (Math.floor(from.x + from.z) % 8) * (Math.PI / 4);
-  return {
-    x: Math.floor(from.x + Math.cos(angle) * 40),
-    y: Math.floor(from.y),
-    z: Math.floor(from.z + Math.sin(angle) * 40),
-  };
 }
 
 function updateSettlementFromInventory(

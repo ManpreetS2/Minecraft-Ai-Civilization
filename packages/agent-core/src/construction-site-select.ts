@@ -42,7 +42,7 @@ function rings(from: Vec3, radius: number): Vec3[] {
   return spots;
 }
 
-function volumeHasUnknown(
+export function volumeHasUnknown(
   origin: Vec3,
   size: { width: number; depth: number },
   height: number,
