@@ -14,6 +14,6 @@
   },
   "dependencies": {
     "@civ/shared": "workspace:*",
-    "minecraft-data": "^3.99.1"
+    "minecraft-data": "^3.120.0"
   }
 }
