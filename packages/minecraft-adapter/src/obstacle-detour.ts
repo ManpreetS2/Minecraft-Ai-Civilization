@@ -133,7 +133,8 @@ export type TakeoffHeadroomRecovery = "moved" | "cleared" | "none";
 
 /**
  * No two-block headroom at takeoff (e.g. under a tree canopy): step to a neighbouring standable cell
- * that has headroom, else dig a single leaf block overhead. Never digs anything but leaves.
+ * that has headroom, else dig a single natural leaf block overhead. Never digs anything but
+ * natural (non-persistent) leaves.
  */
 export async function recoverTakeoffHeadroom(
   bot: Bot,
@@ -173,6 +174,8 @@ export async function recoverTakeoffHeadroom(
   for (const dy of [2, 1]) {
     const block = bot.blockAt(new Vec3Class(fx, fy + dy, fz));
     if (!block || !block.name.endsWith("_leaves")) continue;
+    // Player-placed leaves carry persistent=true: those belong to someone's build, never dig them.
+    if (isPlacedLeaf(block)) continue;
     if (signal?.aborted) return "none";
     try {
       await bot.dig(block, true);
@@ -183,6 +186,16 @@ export async function recoverTakeoffHeadroom(
     if (hasJumpHeadroom(bot, { x: fx, y: fy, z: fz })) return "cleared";
   }
   return "none";
+}
+
+function isPlacedLeaf(block: { getProperties?: () => Record<string, unknown> }): boolean {
+  let persistent: unknown;
+  try {
+    persistent = block.getProperties?.()?.persistent;
+  } catch {
+    return true;
+  }
+  return persistent === true || persistent === "true";
 }
 
 export async function stepToStandingCell(

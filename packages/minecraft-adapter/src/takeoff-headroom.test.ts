@@ -3,7 +3,7 @@ import type { Bot } from "mineflayer";
 import { recoverTakeoffHeadroom } from "./obstacle-detour.js";
 import { evaluateStepJump } from "./step-jump.js";
 
-type Cell = { name: string; boundingBox: string };
+type Cell = { name: string; boundingBox: string; props?: Record<string, unknown> };
 
 /** Walking "forward" lands on the cell last looked at; dig replaces the block with air. */
 function fakeBot(cells: Record<string, Cell>, origin = { x: 5.5, y: 64, z: 5.5 }) {
@@ -17,7 +17,7 @@ function fakeBot(cells: Record<string, Cell>, origin = { x: 5.5, y: 64, z: 5.5 }
     blockAt(pos: { x: number; y: number; z: number }) {
       const key = `${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`;
       const cell = cells[key] ?? { name: "air", boundingBox: "empty" };
-      return { ...cell, position: pos, getProperties: () => ({}) };
+      return { ...cell, position: pos, getProperties: () => cell.props ?? {} };
     },
     async lookAt(p: { x: number; z: number }) {
       lookAtTarget = { x: p.x, z: p.z };
@@ -101,6 +101,26 @@ describe("takeoff headroom recovery", () => {
       [5, 6],
     ]) {
       cells[`${x},66,${z}`] = { name: "oak_planks", boundingBox: "block" };
+    }
+    const { bot, dug } = fakeBot(cells);
+    expect(await recoverTakeoffHeadroom(bot, goal)).toBe("none");
+    expect(dug).toEqual([]);
+  });
+
+  it("never digs player-placed (persistent) leaves", async () => {
+    const cells = grass();
+    for (const [x, z] of [
+      [5, 5],
+      [4, 5],
+      [6, 5],
+      [5, 4],
+      [5, 6],
+    ]) {
+      cells[`${x},66,${z}`] = {
+        name: "oak_leaves",
+        boundingBox: "block",
+        props: { persistent: true },
+      };
     }
     const { bot, dug } = fakeBot(cells);
     expect(await recoverTakeoffHeadroom(bot, goal)).toBe("none");
