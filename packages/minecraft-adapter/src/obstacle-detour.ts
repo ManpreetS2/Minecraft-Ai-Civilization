@@ -1,7 +1,7 @@
 import type { Bot } from "mineflayer";
 import { Vec3 as Vec3Class } from "vec3";
 import type { Vec3 } from "@civ/shared";
-import { isVerifiedStanding } from "./interaction.js";
+import { hasJumpHeadroom, isVerifiedStanding } from "./interaction.js";
 import { headingToward, isSafeDetour } from "./hazard-nav.js";
 import { evaluateStepJump, isTwoBlockObstruction, walkForward } from "./step-jump.js";
 import { isTreePart, LocalTerrainMemory, terrainMemory } from "./terrain-memory.js";
@@ -129,14 +129,71 @@ export function twoBlockRecovery(
   };
 }
 
+export type TakeoffHeadroomRecovery = "moved" | "cleared" | "none";
+
+/**
+ * No two-block headroom at takeoff (e.g. under a tree canopy): step to a neighbouring standable cell
+ * that has headroom, else dig a single leaf block overhead. Never digs anything but leaves.
+ */
+export async function recoverTakeoffHeadroom(
+  bot: Bot,
+  target: Vec3,
+  memory?: LocalTerrainMemory,
+  signal?: AbortSignal,
+): Promise<TakeoffHeadroomRecovery> {
+  const here = bot.entity?.position;
+  if (!here) return "none";
+  const store = memory ?? terrainMemory(bot);
+  const fx = Math.floor(here.x);
+  const fy = Math.floor(here.y);
+  const fz = Math.floor(here.z);
+  const sides = [
+    { dx: 1, dz: 0 },
+    { dx: -1, dz: 0 },
+    { dx: 0, dz: 1 },
+    { dx: 0, dz: -1 },
+  ]
+    .map((dir) => ({ x: fx + dir.dx, y: fy, z: fz + dir.dz }))
+    .filter(
+      (cell) =>
+        isVerifiedStanding(bot, cell, { fromY: here.y, maxDrop: 0 }) &&
+        hasJumpHeadroom(bot, cell) &&
+        !store.isEdgeBlocked(here, cell),
+    )
+    .sort(
+      (a, b) =>
+        Math.hypot(a.x - target.x, a.z - target.z) - Math.hypot(b.x - target.x, b.z - target.z),
+    );
+  for (const side of sides) {
+    const stepped = await stepToStandingCell(bot, side, signal);
+    if (signal?.aborted) return "none";
+    if (stepped.moved) return "moved";
+    store.markEdgeBlocked(here, side, "headroom side-step did not move", "headroom");
+  }
+  for (const dy of [2, 1]) {
+    const block = bot.blockAt(new Vec3Class(fx, fy + dy, fz));
+    if (!block || !block.name.endsWith("_leaves")) continue;
+    if (signal?.aborted) return "none";
+    try {
+      await bot.dig(block, true);
+    } catch {
+      continue;
+    }
+    store.invalidateAt({ x: fx, y: fy + dy, z: fz });
+    if (hasJumpHeadroom(bot, { x: fx, y: fy, z: fz })) return "cleared";
+  }
+  return "none";
+}
+
 export async function stepToStandingCell(
   bot: Bot,
   dest: Vec3,
   signal?: AbortSignal,
   options: { maxDrop?: number } = {},
 ): Promise<{ moved: boolean; position: Vec3 | undefined }> {
-  const start = bot.entity?.position;
-  if (!start) return { moved: false, position: undefined };
+  const live = bot.entity?.position;
+  if (!live) return { moved: false, position: undefined };
+  const start = { x: live.x, y: live.y, z: live.z };
   if (signal?.aborted) {
     return { moved: false, position: { x: start.x, y: start.y, z: start.z } };
   }

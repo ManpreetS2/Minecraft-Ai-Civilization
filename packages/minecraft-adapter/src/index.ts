@@ -123,6 +123,7 @@ export {
   observedStepExclusion,
   planTwoBlockDetour,
   twoBlockRecovery,
+  recoverTakeoffHeadroom,
   segmentHitsColumn,
   obstacleCellFrom,
   type TwoBlockRecovery,

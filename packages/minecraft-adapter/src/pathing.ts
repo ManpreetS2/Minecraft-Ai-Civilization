@@ -51,7 +51,7 @@ import {
   retreatFromHazard,
 } from "./hazard-nav.js";
 import { installModernMovement } from "./movement-sync.js";
-import { stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
+import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
 
 const require = createRequire(import.meta.url);
 const pathfinderModule = require("mineflayer-pathfinder") as {
@@ -609,6 +609,25 @@ async function runGoto(
           return abortedResult(Date.now() - started);
         }
         if (door.handled) continue;
+      } else if (jump.reason.includes("headroom at takeoff")) {
+        const freed = await recoverTakeoffHeadroom(bot, target, memory, options.signal);
+        if (options.signal?.aborted) {
+          haltPathfinder(bot, configureMovements(bot));
+          return abortedResult(Date.now() - started);
+        }
+        if (freed !== "none") continue;
+        // Mark the way ahead unreachable so the next attempt plans a different route.
+        const ahead = headingToward(here, target);
+        memory.markEdgeBlocked(
+          here,
+          {
+            x: Math.floor(here.x) + ahead.dx,
+            y: Math.floor(here.y),
+            z: Math.floor(here.z) + ahead.dz,
+          },
+          jump.reason,
+          "headroom",
+        );
       } else {
         const detour = twoBlockRecovery(bot, target, memory);
         if (detour.action === "detour") {
