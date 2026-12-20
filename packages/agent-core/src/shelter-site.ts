@@ -6,14 +6,33 @@ import {
   BASIC_SHELTER_ID,
   evaluateBlueprintSite,
   getBlueprint,
+  isReplaceableName,
   rotatedFootprint,
 } from "@civ/minecraft-knowledge";
 import type { Vec3 } from "@civ/shared";
+import { starterHut, worldBlocks } from "./blueprint.js";
 import { volumeHasUnknown } from "./construction-site-select.js";
 
 export const SHELTER_SITE_RADIUS = 12;
 const MIN_DISTANCE = 3;
 const MAX_REACHABILITY_PROBES = 6;
+
+/**
+ * Cells the shelter will fill (floor, walls, roof) that already hold a block that cannot be
+ * replaced, such as tree leaves or logs. The ground-layer site check does not see these, and
+ * leaves are not replaceable, so a wall block planned there could never be placed (#113).
+ */
+export function obstructedBuildCells(
+  origin: Vec3,
+  getBlock: (pos: Vec3) => string | undefined,
+): number {
+  let obstructed = 0;
+  for (const cell of worldBlocks(starterHut(), origin)) {
+    const name = getBlock(cell.position);
+    if (name !== undefined && !isReplaceableName(name)) obstructed += 1;
+  }
+  return obstructed;
+}
 
 export type ShelterSiteResult = { ok: true; origin: Vec3 } | { ok: false; reason: string };
 
@@ -65,6 +84,10 @@ export function chooseShelterSite(args: {
     });
     if (!check.ok) {
       lastReason = check.reason ?? "unsuitable ground";
+      continue;
+    }
+    if (obstructedBuildCells(origin, args.getBlock) > 0) {
+      lastReason = "tree leaves or other blocks where the walls go";
       continue;
     }
     if (probes >= MAX_REACHABILITY_PROBES) break;

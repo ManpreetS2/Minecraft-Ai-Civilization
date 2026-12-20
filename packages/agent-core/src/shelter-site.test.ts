@@ -10,7 +10,8 @@ import { CivilizationStore } from "./store.js";
 import { executePlan } from "./executor.js";
 import type { PlannedTask } from "./planner.js";
 import { createProductionHarness, stubNavOk } from "./construction-production-harness.js";
-import { chooseShelterSite, SHELTER_SITE_RADIUS } from "./shelter-site.js";
+import { chooseShelterSite, obstructedBuildCells, SHELTER_SITE_RADIUS } from "./shelter-site.js";
+import { starterHut, worldBlocks } from "./blueprint.js";
 
 afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
 
@@ -89,6 +90,61 @@ describe("chooseShelterSite", () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/No suitable shelter site/);
+  });
+
+  it("skips a site with tree leaves where the walls go and takes the next clear one (#113)", () => {
+    const clear = chooseShelterSite({ from, getBlock: flatWorld(), isReachable: reachable });
+    expect(clear.ok).toBe(true);
+    if (!clear.ok) return;
+    // Leaves on the second wall layer of the site the clear world would have chosen.
+    const wallCells = worldBlocks(starterHut(), clear.origin).filter(
+      (c) => c.position.y > clear.origin.y && c.block.endsWith("_planks"),
+    );
+    expect(wallCells.length).toBeGreaterThan(2);
+    const leaves: Record<string, string> = {};
+    for (const cell of wallCells.slice(0, 3)) leaves[key(cell.position)] = "oak_leaves";
+    const result = chooseShelterSite({
+      from,
+      getBlock: flatWorld(leaves),
+      isReachable: reachable,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.origin).not.toEqual(clear.origin);
+    expect(Math.hypot(result.origin.x - from.x, result.origin.z - from.z)).toBeLessThanOrEqual(
+      SHELTER_SITE_RADIUS,
+    );
+    expect(obstructedBuildCells(result.origin, flatWorld(leaves))).toBe(0);
+  });
+
+  it("counts leaves, logs and stone as obstructions, but not grass or air", () => {
+    const origin = { x: from.x + 5, y: from.y, z: from.z + 5 };
+    const cells = worldBlocks(starterHut(), origin);
+    const overrides: Record<string, string> = {
+      [key(cells[0]!.position)]: "oak_leaves",
+      [key(cells[1]!.position)]: "oak_log",
+      [key(cells[2]!.position)]: "stone",
+      [key(cells[3]!.position)]: "short_grass",
+      [key(cells[4]!.position)]: "tall_grass",
+    };
+    expect(obstructedBuildCells(origin, flatWorld(overrides))).toBe(3);
+    expect(obstructedBuildCells(origin, flatWorld())).toBe(0);
+  });
+
+  it("fails clearly, naming the cause, when every nearby site has leaves in the wall volume", () => {
+    const leaves: Record<string, string> = {};
+    for (let dx = -SHELTER_SITE_RADIUS - 8; dx <= SHELTER_SITE_RADIUS + 8; dx += 1) {
+      for (let dz = -SHELTER_SITE_RADIUS - 8; dz <= SHELTER_SITE_RADIUS + 8; dz += 1) {
+        leaves[key({ x: from.x + dx, y: from.y + 2, z: from.z + dz })] = "oak_leaves";
+      }
+    }
+    const result = chooseShelterSite({
+      from,
+      getBlock: flatWorld(leaves),
+      isReachable: reachable,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/leaves or other blocks where the walls go/);
   });
 
   it("fails clearly when every probed site is unreachable", () => {
