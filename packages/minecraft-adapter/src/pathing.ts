@@ -37,6 +37,7 @@ import {
   tryOpenAdjacentDoor,
   waitUntilOnGround,
 } from "./step-jump.js";
+import { logChosenPath, logStuckTerrain } from "./nav-diagnostics.js";
 import { terrainMemory } from "./terrain-memory.js";
 import {
   attemptHazardBridge,
@@ -452,6 +453,17 @@ async function runGoto(
   target: { x: number; y: number; z: number; range?: number },
   options: { timeoutMs: number; signal?: AbortSignal; allowHazardBridge?: boolean },
 ): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+  const result = await runGotoWithRecovery(bot, goal, target, options);
+  if (!result.success) logStuckTerrain(bot, result.code, target);
+  return result;
+}
+
+async function runGotoWithRecovery(
+  bot: Bot,
+  goal: unknown,
+  target: { x: number; y: number; z: number; range?: number },
+  options: { timeoutMs: number; signal?: AbortSignal; allowHazardBridge?: boolean },
+): Promise<ActionResult<{ position: Vec3; distance: number }>> {
   const started = Date.now();
   let recoveries = 0;
   let hazardReroutes = 0;
@@ -819,8 +831,12 @@ async function runGotoOnce(
     }
     return undefined;
   });
+  let pathLogged = false;
   const onUpdate = (result: { status?: string; path?: unknown[] }) => {
     if (result.status) pathStatus = result.status;
+    if (!pathLogged && result.path && result.path.length > 0) {
+      pathLogged = logChosenPath(result.path as { x: number; y: number; z: number }[], target);
+    }
     if (result.path && result.path.length > 0) stall.markPathStarted();
     if (result.path && pathContainsUnsafeCell(bot, result.path, originPos.y)) {
       unsafePath = true;
