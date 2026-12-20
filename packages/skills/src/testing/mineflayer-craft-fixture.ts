@@ -122,6 +122,8 @@ export type CraftFixtureOptions = {
   craftingTables?: Array<{ x: number; y: number; z: number }>;
   /** Make `bot.craft` reject (to prove failures are surfaced, not invented). */
   failCrafts?: boolean;
+  /** Deliver the crafted item this many ms after `bot.craft` resolves (a late server update). */
+  lateResultMs?: number;
 };
 
 const GROUND_Y = 63;
@@ -452,7 +454,12 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
           for (const [id, amount] of needed) removeItem(id, amount);
           const resultName = data.items[recipe.result.id]?.name;
           if (!resultName) throw new Error("fixture: unknown result item");
-          addItem(resultName, recipe.result.count);
+          if (options.lateResultMs) {
+            const count = recipe.result.count;
+            setTimeout(() => addItem(resultName, count), options.lateResultMs);
+          } else {
+            addItem(resultName, recipe.result.count);
+          }
         }
       } catch (error) {
         bot.currentWindow = null;
