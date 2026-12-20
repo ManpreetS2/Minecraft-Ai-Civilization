@@ -167,7 +167,7 @@ export function shouldBackoffToObserve(last: LastOutcome | undefined): boolean {
 }
 
 /** Codes that say "this attempt was stopped, not that the task failed": they must not move the failure streak either way. */
-const STREAK_NEUTRAL_CODES = new Set(["CANCELLED", "INTERRUPTED", "CURFEW_STOP", "NOT_SLEEP_TIME"]);
+const STREAK_NEUTRAL_CODES = new Set(["CANCELLED", "INTERRUPTED", "INTERRUPTED_BY_THREAT", "CURFEW_STOP", "NOT_SLEEP_TIME"]);
 
 function safeStreak(previous: LastOutcome | undefined, task: string): number {
   if (previous?.task !== task) return 0;
