@@ -40,7 +40,7 @@ import {
   type PlacementIntent,
   type SkillContext,
 } from "@civ/skills";
-import { heldPlank, materialList, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
+import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
 import {
   deferredCapabilityResult,
   enforceModelOriginatedPlan,
@@ -1564,20 +1564,10 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
     );
   }
 
-  const materials = materialList(hut);
-  const planksNeeded = materials.oak_planks ?? 0;
   const plankCount = ctx.bot.inventory
     .items()
     .filter((i) => i.name.endsWith("_planks"))
     .reduce((s, i) => s + i.count, 0);
-  if (plankCount < 8) {
-    const logs = ctx.bot.inventory.items().find((i) => i.name.endsWith("_log"));
-    if (logs) {
-      return craftItem(ctx, logs.name.replace("_log", "_planks"), 1);
-    }
-    return gatherWood(ctx);
-  }
-  void planksNeeded;
 
   const bot = ctx.bot;
   const next = nextUnplaced(hut, origin, (position, block) => {
@@ -1611,6 +1601,19 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
       createEvent("ConstructionCompleted", { blueprint: hut.id, persisted: true }, ctx.citizenId),
     );
     return { success: true, data: { complete: true, persisted: true }, durationMs: 0 };
+  }
+
+  // Top up wood only when the next block cannot be placed from what is held (#111), not at a
+  // fixed 8 planks: a citizen holding 6 planks keeps placing instead of leaving to gather.
+  const needed = planksNeededForNext(next.block, (name) =>
+    ctx.bot.inventory.items().some((i) => i.name === name),
+  );
+  if (plankCount < needed) {
+    const logs = ctx.bot.inventory.items().find((i) => i.name.endsWith("_log"));
+    if (logs) {
+      return craftItem(ctx, logs.name.replace("_log", "_planks"), 1);
+    }
+    return gatherWood(ctx);
   }
 
   const itemName = next.block === "oak_door" ? "oak_door" : next.block;
@@ -1704,6 +1707,18 @@ export function persistConstructionProgress(
     ),
   );
   return { persisted: true, write };
+}
+
+/**
+ * Planks that must be in hand before the next shelter block can be placed: one for a plank
+ * cell, the crafting cost for a chest or crafting table not yet held, nothing otherwise.
+ */
+export function planksNeededForNext(blockName: string, holds: (name: string) => boolean): number {
+  if (blockName.endsWith("_planks")) return 1;
+  if (holds(blockName)) return 0;
+  if (blockName === "chest") return 8;
+  if (blockName === "crafting_table") return 4;
+  return 0;
 }
 
 function updateSettlementFromInventory(
