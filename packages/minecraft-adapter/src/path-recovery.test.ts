@@ -51,3 +51,25 @@ describe("path recovery helpers", () => {
     expect(shouldBlacklistTarget("BLOCK_NOT_FOUND")).toBe(false);
   });
 });
+
+describe("TargetBlacklist.markEscalating", () => {
+  it("doubles the exclusion on each repeat failure and caps it", () => {
+    const list = new TargetBlacklist();
+    const pos = { x: -7, y: 82, z: 17 };
+    const t0 = 1_000_000;
+    expect(list.markEscalating(pos, 25_000, t0)).toBe(25_000);
+    expect(list.markEscalating(pos, 25_000, t0 + 30_000)).toBe(50_000);
+    expect(list.markEscalating(pos, 25_000, t0 + 90_000)).toBe(100_000);
+    // Not retried within the longer window: a 30 s gap after the second failure is still excluded.
+    expect(list.has(pos, t0 + 30_000 + 40_000)).toBe(true);
+    for (let i = 0; i < 30; i += 1) list.markEscalating(pos, 25_000, t0);
+    expect(list.markEscalating(pos, 25_000, t0)).toBe(30 * 60_000);
+  });
+
+  it("tracks each target separately", () => {
+    const list = new TargetBlacklist();
+    list.markEscalating({ x: 1, y: 64, z: 1 }, 25_000, 0);
+    list.markEscalating({ x: 1, y: 64, z: 1 }, 25_000, 0);
+    expect(list.markEscalating({ x: 9, y: 64, z: 9 }, 25_000, 0)).toBe(25_000);
+  });
+});
