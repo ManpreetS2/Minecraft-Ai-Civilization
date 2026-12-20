@@ -20,7 +20,7 @@
     "@civ/shared": "workspace:*",
     "@civ/skills": "workspace:*",
     "@civ/society": "workspace:*",
-    "better-sqlite3": "^12.4.1",
+    "better-sqlite3": "^13.2.0",
     "vec3": "^0.2.0",
     "zod": "^4.6.7"
   },
