@@ -22,11 +22,11 @@ importers:
         specifier: ^9.36.0
         version: 9.39.5
       prettier:
-        specifier: ^3.6.2
-        version: 3.9.7
+        specifier: ^3.10.3
+        version: 3.10.3
       tsx:
-        specifier: ^4.20.5
-        version: 4.23.13
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.9.2
         version: 5.9.3
@@ -35,10 +35,10 @@ importers:
         version: 8.76.0(eslint@9.39.5)(typescript@5.9.3)
       vite:
         specifier: ^7.3.8
-        version: 7.3.8(@types/node@22.20.3)(tsx@4.23.13)
+        version: 7.3.8(@types/node@22.20.3)(tsx@4.23.16)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.3)(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.13))
+        version: 4.1.12(@types/node@22.20.3)(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.16))
 
   apps/dashboard: {}
 
@@ -61,8 +61,8 @@ importers:
         version: 8.23.4
     devDependencies:
       '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.1
+        specifier: ^8.18.2
+        version: 8.18.2
 
   packages/agent-core:
     dependencies:
@@ -91,8 +91,8 @@ importers:
         specifier: ^12.4.1
         version: 12.11.1
       vec3:
-        specifier: ^0.1.10
-        version: 0.1.10
+        specifier: ^0.2.0
+        version: 0.2.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -135,8 +135,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       mineflayer:
-        specifier: ^4.37.1
-        version: 4.39.0
+        specifier: ^4.39.1
+        version: 4.39.1
       mineflayer-pathfinder:
         specifier: ^2.4.5
         version: 2.4.5
@@ -144,8 +144,8 @@ importers:
         specifier: 1.2.0
         version: 1.2.0
       vec3:
-        specifier: ^0.1.10
-        version: 0.1.10
+        specifier: ^0.2.0
+        version: 0.2.0
 
   packages/minecraft-knowledge:
     dependencies:
@@ -153,8 +153,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       minecraft-data:
-        specifier: ^3.99.1
-        version: 3.116.0
+        specifier: ^3.120.0
+        version: 3.120.0
 
   packages/psychology:
     dependencies:
@@ -188,11 +188,11 @@ importers:
         specifier: workspace:*
         version: link:../shared
       mineflayer:
-        specifier: ^4.37.1
-        version: 4.39.0
+        specifier: ^4.39.1
+        version: 4.39.1
       vec3:
-        specifier: ^0.1.10
-        version: 0.1.10
+        specifier: ^0.2.0
+        version: 0.2.0
 
   packages/society:
     dependencies:
@@ -587,11 +587,11 @@ packages:
   '@types/node@22.20.3':
     resolution: {integrity: sha512-DZmzkmwHzXrLPAXPyKNDzlIwMMUZCVacoD25ywdy5YTKGbOx/2ld+Q38Im2zJ0vBuZP5Prd3VZutKZyXwkOS8A==}
 
-  '@types/readable-stream@4.0.24':
-    resolution: {integrity: sha512-NRvUNC/JFGPJvqdAfEve8oginbM6V08u5NzLWpG8MwA2kTPOLnqk+wpwuPT+mp3aUsxyuT6m2gnrPuHYCruzEg==}
+  '@types/readable-stream@4.0.25':
+    resolution: {integrity: sha512-7GsxL8Wd5X3jh73/qgW7WCnbBvGSdD8U3E4Jiuus3/8I+PN20DtlkJtwFhr/sImXfDDQ2Z03i/9wNiIF3TVSsw==}
 
-  '@types/ws@8.18.1':
-    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript-eslint/eslint-plugin@8.76.0':
     resolution: {integrity: sha512-zZlTnZBaPtAuFcbFsFjUU5DcAj47rn4YH6I1gmIt9KqWYwsSjVDM6Sw/HlahpynfX/a2tTu3ybRCqUeuLMWS2g==}
@@ -1085,8 +1085,8 @@ packages:
     resolution: {integrity: sha512-z0yWI+4FDrrweS8Zmt4Ej5HdJmky15+L2e6Wgn3+iK5fWzb6T3fhNFq2+MeTRb064c6Wr4N/wv0DzQTjNzHNGQ==}
     engines: {node: '>=10'}
 
-  minecraft-data@3.116.0:
-    resolution: {integrity: sha512-2XwQjnAqCdCdhEts6cm1nnmzeeCCbsiAhhuOa6rQOTKceGkwZTE8ZJwO3UeJLwvjEAh8S0/irXN1Xqv/lhceNg==}
+  minecraft-data@3.120.0:
+    resolution: {integrity: sha512-YIh9ph3LAbeo6LZrQPgVTI63ouN+Rh/qN7LD9GaOLMVILFX2TLUHCAZLIiPdpTV0WCRimOTTl1NvRRf2MlpyBQ==}
 
   minecraft-folder-path@1.2.0:
     resolution: {integrity: sha512-qaUSbKWoOsH9brn0JQuBhxNAzTDMwrOXorwuRxdJKKKDYvZhtml+6GVCUrY5HRiEsieBEjCUnhVpDuQiKsiFaw==}
@@ -1101,8 +1101,8 @@ packages:
   mineflayer-tool@1.2.0:
     resolution: {integrity: sha512-TRd7JOX4obJnzqzVi+4MLKmbeeCDjp9taerLKM8+AGpWfgtdbAguGmsr3BHu+TdXxOIT05veYecCv77S3KX6PA==}
 
-  mineflayer@4.39.0:
-    resolution: {integrity: sha512-HptE++dIG55aRmT7GIj3QComS6MhEXstE3RJSuYMFhLtobsQhJJsqWmY9ObfiLp84MrS6Q4Em+wUH0rVQMXLJw==}
+  mineflayer@4.39.1:
+    resolution: {integrity: sha512-4Q8vk0UTIocItrgHOuMpBQNJ4U5hgLJENJn3OMLfI1Nw7EngVXIJuYMaKJBggdGkjvtGoTJ6Q335c4Urackanw==}
     engines: {node: '>=22'}
 
   minimatch@11.0.19:
@@ -1213,8 +1213,8 @@ packages:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
 
-  prettier@3.9.7:
-    resolution: {integrity: sha512-T3mF5P7HFzZVLDQuCUNtJj6WK1pcpLMweMNUVwGb01bLNkH9AkKxtZvmInw8K6bnn2O3d6/5RHl6zSHiBAD0Og==}
+  prettier@3.10.3:
+    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -1300,8 +1300,8 @@ packages:
     resolution: {integrity: sha512-9u/sniCrY3D5WdsERHzHE4G2YCXqoG5FTHUiCC4SIbr6XcLZBY05ya9EKjYek9O5xOAwjGq+1JdGBAS7Q9ScoA==}
     engines: {node: '>= 6'}
 
-  readable-stream@4.7.0:
-    resolution: {integrity: sha512-oIGGmcpTLwPga8Bn6/Z75SVaH1z5dUut2ibSyAMVhmUggWpmDn2dapB0n7f8nwaSiRtepAsfJyfXIO5DCVAODg==}
+  readable-stream@4.8.0:
+    resolution: {integrity: sha512-2jhTTU3Eilp/2DMT71gbcoqC35eQHasMJH0RHkYxwlxIv3+FR6Y5xAFZIwEGLxKkjZYEFlsiMNIdwUqjK2lLHQ==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
   resolve-from@4.0.0:
@@ -1325,6 +1325,11 @@ packages:
 
   semver@7.8.5:
     resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+    engines: {node: '>=10'}
+    hasBin: true
+
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -1359,8 +1364,8 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  string_decoder@1.3.0:
-    resolution: {integrity: sha512-hkRX8U1WjJFd8LsDJ2yQ/wWWxaopEsABU1XfkM8A+j0+85JAGppt16cr1Whg6KIbb4okU6Mql6BOj+uup/wKeA==}
+  string_decoder@1.4.0:
+    resolution: {integrity: sha512-r8azg21Y67ckRmeG0hHol5CeDXMs4ZFkFT6eXMO39hX7khvJcopBcYTCeWZ0rQXkMoPh8lVdbjmsOMGL8krxRQ==}
 
   strip-json-comments@2.0.1:
     resolution: {integrity: sha512-4gB8na07fecVVkOI6Rs4e7T6NOTki5EmL7TUduTs6bu3EdnSycntVJ4re8kgZA+wx9IueI2Y11bfbgwtzuE0KQ==}
@@ -1405,11 +1410,11 @@ packages:
     peerDependencies:
       typescript: '>=4.8.4'
 
-  tslib@2.8.1:
-    resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
+  tslib@2.9.1:
+    resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
-  tsx@4.23.13:
-    resolution: {integrity: sha512-BL5MGkRln6aDYhb0xbQlEAGw743BaZYWdbWtdJOBriYJboKgUUYCadFp2/FpBBZquBC/ezNBn7wMMPx7FDZUDw==}
+  tsx@4.23.16:
+    resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -1851,11 +1856,11 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/readable-stream@4.0.24':
+  '@types/readable-stream@4.0.25':
     dependencies:
       '@types/node': 22.20.3
 
-  '@types/ws@8.18.1':
+  '@types/ws@8.18.2':
     dependencies:
       '@types/node': 22.20.3
 
@@ -1967,13 +1972,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.1
 
-  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.13))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.16))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.8(@types/node@22.20.3)(tsx@4.23.13)
+      vite: 7.3.8(@types/node@22.20.3)(tsx@4.23.16)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -2333,7 +2338,7 @@ snapshots:
       lodash.isstring: 4.0.1
       lodash.once: 4.1.1
       ms: 2.1.3
-      semver: 7.8.5
+      semver: 7.8.6
 
   jwa@2.0.1:
     dependencies:
@@ -2385,20 +2390,20 @@ snapshots:
 
   mimic-response@3.1.0: {}
 
-  minecraft-data@3.116.0: {}
+  minecraft-data@3.120.0: {}
 
   minecraft-folder-path@1.2.0: {}
 
   minecraft-protocol@1.68.0:
     dependencies:
       '@types/node-rsa': 1.1.4
-      '@types/readable-stream': 4.0.24
+      '@types/readable-stream': 4.0.25
       aes-js: 3.1.2
       buffer-equal: 1.0.1
       debug: 4.4.3
       endian-toggle: 0.0.0
       lodash.merge: 4.6.2
-      minecraft-data: 3.116.0
+      minecraft-data: 3.120.0
       minecraft-folder-path: 1.2.0
       node-fetch: 2.7.0
       node-rsa: 0.4.2
@@ -2407,7 +2412,7 @@ snapshots:
       prismarine-nbt: 2.8.0
       prismarine-realms: 1.6.0
       protodef: 1.19.0
-      readable-stream: 4.7.0
+      readable-stream: 4.8.0
       uuid-1345: 1.0.2
       yggdrasil: 1.8.0
     transitivePeerDependencies:
@@ -2416,7 +2421,7 @@ snapshots:
 
   mineflayer-pathfinder@2.4.5:
     dependencies:
-      minecraft-data: 3.116.0
+      minecraft-data: 3.120.0
       prismarine-block: 1.23.0
       prismarine-entity: 2.6.0
       prismarine-item: 1.18.0
@@ -2428,16 +2433,16 @@ snapshots:
 
   mineflayer-tool@1.2.0:
     dependencies:
-      mineflayer: 4.39.0
+      mineflayer: 4.39.1
       mineflayer-pathfinder: 2.4.5
       prismarine-nbt: 2.8.0
     transitivePeerDependencies:
       - encoding
       - supports-color
 
-  mineflayer@4.39.0:
+  mineflayer@4.39.1:
     dependencies:
-      minecraft-data: 3.116.0
+      minecraft-data: 3.120.0
       minecraft-protocol: 1.68.0
       mojangson: 2.1.0
       prismarine-biome: 1.4.0(prismarine-registry@1.12.0)
@@ -2566,7 +2571,7 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
-  prettier@3.9.7: {}
+  prettier@3.10.3: {}
 
   prismarine-auth@3.1.1:
     dependencies:
@@ -2584,7 +2589,7 @@ snapshots:
 
   prismarine-block@1.23.0:
     dependencies:
-      minecraft-data: 3.116.0
+      minecraft-data: 3.120.0
       prismarine-biome: 1.4.0(prismarine-registry@1.12.0)
       prismarine-chat: 1.13.0
       prismarine-item: 1.18.0
@@ -2635,7 +2640,7 @@ snapshots:
 
   prismarine-physics@1.11.1:
     dependencies:
-      minecraft-data: 3.116.0
+      minecraft-data: 3.120.0
       prismarine-nbt: 2.8.0
       vec3: 0.2.0
 
@@ -2653,7 +2658,7 @@ snapshots:
 
   prismarine-registry@1.12.0:
     dependencies:
-      minecraft-data: 3.116.0
+      minecraft-data: 3.120.0
       prismarine-block: 1.23.0
       prismarine-nbt: 2.8.0
     transitivePeerDependencies:
@@ -2679,7 +2684,7 @@ snapshots:
     dependencies:
       lodash.reduce: 4.6.0
       protodef-validator: 1.5.0
-      readable-stream: 4.7.0
+      readable-stream: 4.8.0
 
   pump@3.0.4:
     dependencies:
@@ -2705,16 +2710,16 @@ snapshots:
   readable-stream@3.6.2:
     dependencies:
       inherits: 2.0.4
-      string_decoder: 1.3.0
+      string_decoder: 1.4.0
       util-deprecate: 1.0.2
 
-  readable-stream@4.7.0:
+  readable-stream@4.8.0:
     dependencies:
       abort-controller: 3.0.0
       buffer: 6.0.3
       events: 3.3.0
       process: 0.11.10
-      string_decoder: 1.3.0
+      string_decoder: 1.4.0
 
   resolve-from@4.0.0: {}
 
@@ -2754,12 +2759,14 @@ snapshots:
 
   rxjs@7.8.2:
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   safe-buffer@5.2.1: {}
 
   semver@7.8.5: {}
+
+  semver@7.8.6: {}
 
   shebang-command@2.0.0:
     dependencies:
@@ -2785,7 +2792,7 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  string_decoder@1.3.0:
+  string_decoder@1.4.0:
     dependencies:
       safe-buffer: 5.2.1
 
@@ -2829,10 +2836,10 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
-  tslib@2.8.1:
+  tslib@2.9.1:
     optional: true
 
-  tsx@4.23.13:
+  tsx@4.23.16:
     dependencies:
       esbuild: 0.28.2
     optionalDependencies:
@@ -2887,7 +2894,7 @@ snapshots:
 
   vec3@0.2.0: {}
 
-  vite@7.3.8(@types/node@22.20.3)(tsx@4.23.13):
+  vite@7.3.8(@types/node@22.20.3)(tsx@4.23.16):
     dependencies:
       esbuild: 0.28.2
       fdir: 6.5.0(picomatch@4.0.7)
@@ -2898,12 +2905,12 @@ snapshots:
     optionalDependencies:
       '@types/node': 22.20.3
       fsevents: 2.3.3
-      tsx: 4.23.13
+      tsx: 4.23.16
 
-  vitest@4.1.12(@types/node@22.20.3)(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.13)):
+  vitest@4.1.12(@types/node@22.20.3)(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.16)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.13))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@22.20.3)(tsx@4.23.16))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -2920,7 +2927,7 @@ snapshots:
       tinyexec: 1.6.0
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.1
-      vite: 7.3.8(@types/node@22.20.3)(tsx@4.23.13)
+      vite: 7.3.8(@types/node@22.20.3)(tsx@4.23.16)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 22.20.3
