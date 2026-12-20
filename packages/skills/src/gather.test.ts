@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "mineflayer";
 import { ok } from "@civ/shared";
 import {
@@ -7,6 +7,12 @@ import {
   type NavigationBackend,
 } from "@civ/minecraft-adapter";
 import { collectItem, mineBlock } from "./gather.js";
+
+const retreat = vi.hoisted(() => ({ fn: vi.fn() }));
+vi.mock("@civ/minecraft-adapter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@civ/minecraft-adapter")>()),
+  retreatFromHazard: retreat.fn,
+}));
 import type { SkillContext } from "./context.js";
 
 function ctxWith(items: Array<{ name: string; count: number }>, entityCount = 0): SkillContext {
@@ -131,5 +137,77 @@ describe("mineBlock verifies the world change", () => {
     expect(result.success).toBe(false);
     if (result.success) throw new Error("cancelled mine should fail");
     expect(result.code).toBe("CANCELLED");
+  });
+});
+
+describe("collectItem water safety", () => {
+  afterEach(() => {
+    setNavigationBackend(createNavigationBackend("pathfinder"));
+    retreat.fn.mockReset();
+  });
+
+  function waterCtx(opts: { dropInWater: boolean; oxygen: number; standInWater: boolean }) {
+    let standInWater = opts.standInWater;
+    const items: Array<{ name: string; count: number }> = [];
+    const moves: unknown[] = [];
+    const nav = inReachNav();
+    for (const key of ["navigateToPosition", "navigateNear"] as const) {
+      const original = nav[key];
+      nav[key] = ((...args: Parameters<typeof original>) => {
+        moves.push(args[1]);
+        items.push({ name: "oak_log", count: 1 });
+        return (original as (...a: unknown[]) => unknown)(...args);
+      }) as typeof original;
+    }
+    setNavigationBackend(nav);
+    retreat.fn.mockImplementation(async () => {
+      standInWater = false;
+      return ok({ position: { x: 0, y: 64, z: 0 } }, 1);
+    });
+    const ctx = {
+      citizenId: "citizen_atlas",
+      bot: {
+        username: "Atlas",
+        oxygenLevel: opts.oxygen,
+        inventory: { items: () => items },
+        entity: { position: { x: 0, y: 64, z: 0, distanceTo: () => 1 } },
+        entities: { drop: { name: "item", position: { x: 1, y: 64, z: 1, distanceTo: () => 1 } } },
+        blockAt(pos: { x: number; y: number; z: number }) {
+          const atDrop = Math.floor(pos.x) === 1 && Math.floor(pos.z) === 1;
+          const atBot = Math.floor(pos.x) === 0 && Math.floor(pos.z) === 0;
+          const wet = (atDrop && opts.dropInWater) || (atBot && standInWater);
+          return { name: wet ? "water" : "air" };
+        },
+      },
+      body: { position: () => ({ x: 0, y: 64, z: 0 }) },
+    } as unknown as SkillContext;
+    return { ctx, moves };
+  }
+
+  it("skips a drop that sits in water", async () => {
+    const { ctx, moves } = waterCtx({ dropInWater: true, oxygen: 20, standInWater: false });
+    const result = await collectItem(ctx);
+    expect(result.success).toBe(false);
+    expect(moves).toHaveLength(0);
+  });
+
+  it("leaves the water when oxygen is low at the end of the action", async () => {
+    const { ctx } = waterCtx({ dropInWater: false, oxygen: 5, standInWater: true });
+    await collectItem(ctx);
+    expect(retreat.fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves dry-land pickup unchanged", async () => {
+    const { ctx, moves } = waterCtx({ dropInWater: false, oxygen: 5, standInWater: false });
+    const result = await collectItem(ctx);
+    expect(result.success).toBe(true);
+    expect(moves.length).toBeGreaterThan(0);
+    expect(retreat.fn).not.toHaveBeenCalled();
+  });
+
+  it("does not retreat in water while oxygen is healthy", async () => {
+    const { ctx } = waterCtx({ dropInWater: false, oxygen: 20, standInWater: true });
+    await collectItem(ctx);
+    expect(retreat.fn).not.toHaveBeenCalled();
   });
 });
