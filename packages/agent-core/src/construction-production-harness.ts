@@ -82,6 +82,18 @@ export function createProductionHarness(opts: ProductionHarnessOptions = {}): Pr
     },
     inventory: {
       items: () => inventory.map((i) => ({ ...i })),
+      get slots() {
+        const slots: Array<{ name: string; count: number } | null> = Array.from(
+          { length: 46 },
+          () => null,
+        );
+        inventory.forEach((item, index) => {
+          slots[9 + index] = { ...item };
+        });
+        return slots;
+      },
+      inventoryStart: 9,
+      inventoryEnd: 44,
     },
     blockAt(pos: { x: number; y: number; z: number }) {
       const found = world.get(key(pos));
