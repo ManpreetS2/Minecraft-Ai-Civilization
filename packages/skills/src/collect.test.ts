@@ -141,6 +141,23 @@ describe("collectResource inventory truthfulness", () => {
     expect(dig).not.toHaveBeenCalled();
   });
 
+  it("refuses to dig while the citizen's feet are in water", async () => {
+    const ctx = collectCtx({ grantDrop: true });
+    const real = ctx.bot.blockAt.bind(ctx.bot);
+    (ctx.bot as unknown as { blockAt: unknown }).blockAt = (pos: {
+      x: number;
+      y: number;
+      z: number;
+    }) =>
+      Math.floor(pos.x) === 5 && Math.floor(pos.y) === 64 ? { name: "water" } : real(pos as never);
+    const dig = vi.spyOn(ctx.bot, "dig");
+    setNavigationBackend(inReachNav());
+    const result = await collectResource(ctx, ["oak_log"], 1, 48, undefined, { dropWaitMs: 0 });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.code).toBe("HAZARD_BLOCKED");
+    expect(dig).not.toHaveBeenCalled();
+  });
+
   it("fails ITEM_NOT_FOUND when the block is removed but no drop is collected", async () => {
     setNavigationBackend(inReachNav());
     const result = await collectResource(

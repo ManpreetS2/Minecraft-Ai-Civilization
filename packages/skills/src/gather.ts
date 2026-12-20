@@ -11,16 +11,72 @@ import { findBlock } from "./observe.js";
 import { digUnlessAborted } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
 import { moveTo } from "./movement.js";
-import { isStandingInLiquid } from "./fish.js";
+import { floorCell, isStandingInLiquid, isWaterName } from "./fish.js";
 
 function botWorldGetter(bot: SkillContext["bot"]) {
   return (pos: Vec3) => {
-    const block = bot.blockAt(
+    const block = (bot as Partial<SkillContext["bot"]>).blockAt?.call(
+      bot,
       new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
     );
     if (!block) return undefined;
     return { name: block.name, boundingBox: block.boundingBox };
   };
+}
+
+/** Leave the water at or below this oxygen level (a few breaths above the reflex's critical 4). */
+export const OXYGEN_LEAVE_WATER_AT = 6;
+
+function inWater(pos: Vec3, getBlock: (pos: Vec3) => { name: string } | undefined): boolean {
+  return isWaterName(getBlock(pos)?.name) || isWaterName(getBlock({ ...pos, y: pos.y + 1 })?.name);
+}
+
+/** True when the citizen's feet or head are in liquid. */
+export function isSubmerged(ctx: SkillContext): boolean {
+  const here = ctx.bot.entity?.position;
+  if (!here) return false;
+  const get = botWorldGetter(ctx.bot);
+  return isStandingInLiquid(here, get) || inWater(floorCell(here), get);
+}
+
+/**
+ * Walk out of liquid when the citizen is in it. Returns true when still in liquid afterwards.
+ * `awayFrom` biases the retreat heading away from a dig target.
+ */
+export async function leaveLiquid(ctx: SkillContext, awayFrom?: Vec3): Promise<boolean> {
+  if (!isSubmerged(ctx)) return false;
+  const bot = ctx.bot;
+  const here = bot.entity?.position;
+  if (!here) return false;
+  const get = botWorldGetter(bot);
+  const cell = floorCell(here);
+  let heading = awayFrom
+    ? { dx: Math.sign(here.x - awayFrom.x) || 1, dz: Math.sign(here.z - awayFrom.z) || 0 }
+    : undefined;
+  if (!heading) {
+    // Head for the nearest dry neighbour: the retreat moves backwards from its heading.
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const neighbour = { x: cell.x + dx, y: cell.y, z: cell.z + dz };
+      if (!inWater(neighbour, get)) {
+        heading = { dx: -dx, dz: -dz };
+        break;
+      }
+    }
+  }
+  await retreatFromHazard(bot, heading ?? { dx: 1, dz: 0 }, ctx.signal);
+  return isSubmerged(ctx);
+}
+
+/** Before reporting a result: a citizen in water with low oxygen gets out first. */
+export async function leaveWaterIfLowOxygen(ctx: SkillContext): Promise<void> {
+  const oxygen = ctx.bot.oxygenLevel ?? 20;
+  if (oxygen > OXYGEN_LEAVE_WATER_AT) return;
+  await leaveLiquid(ctx);
 }
 
 export function classifyStaleTarget(expected?: string, actual?: string): ErrorCode | undefined {
@@ -181,7 +237,18 @@ export async function collectItem(
   itemName?: string,
   maxDistance = 16,
 ): Promise<ActionResult<{ collected: number }>> {
+  const result = await pickUpNearbyItems(ctx, itemName, maxDistance);
+  await leaveWaterIfLowOxygen(ctx);
+  return result;
+}
+
+async function pickUpNearbyItems(
+  ctx: SkillContext,
+  itemName: string | undefined,
+  maxDistance: number,
+): Promise<ActionResult<{ collected: number }>> {
   const started = Date.now();
+  const getBlock = botWorldGetter(ctx.bot);
   const bot = ctx.bot;
   const origin = bot.entity?.position;
   if (!origin) {
@@ -196,7 +263,9 @@ export async function collectItem(
       Boolean((entity as { getDroppedItem?: () => unknown }).getDroppedItem?.()) ||
       Boolean((entity as { item?: unknown }).item);
     if (!isItem) return false;
-    return origin.distanceTo(entity.position) <= maxDistance;
+    if (origin.distanceTo(entity.position) > maxDistance) return false;
+    // Never walk into water for a drop (Atlas drowned doing this).
+    return !inWater(floorCell(entity.position), getBlock);
   });
   if (nearby.length === 0) {
     return fail(

@@ -14,7 +14,7 @@ import { minecraftKnowledge, refuseAccidentalPropertyBreak } from "@civ/minecraf
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { findBlockCandidates } from "./observe.js";
-import { collectItem } from "./gather.js";
+import { collectItem, leaveLiquid, leaveWaterIfLowOxygen } from "./gather.js";
 import { inventorySpace, canFitDrop } from "./inventory.js";
 import { expectedDropItems } from "./drop-mapping.js";
 import { digUnlessAborted } from "./dig-abort.js";
@@ -176,6 +176,17 @@ export async function collectResource(
           skipped.add(key);
           return fail(protectedBlock.code, protectedBlock.error, Date.now() - started, false);
         }
+        // Same rule as mineBlock: never dig while feet or head are in liquid.
+        if (await leaveLiquid(ctx, best.position)) {
+          ctx.body.unreachable.mark(best.position, 20_000);
+          return fail(
+            "HAZARD_BLOCKED",
+            "Standing in water after approach; refusing dig to avoid drowning",
+            Date.now() - started,
+            true,
+            { collected: countMatching(ctx, names) - before, workComplete: false },
+          );
+        }
         await lookAtPosition(ctx, best.position);
         // Navigation/look yield to other clients. Never dig a newly substituted block.
         current = ctx.bot.blockAt(
@@ -263,6 +274,7 @@ export async function collectResource(
       countAtIterationStart,
       Math.max(0, deadline - Date.now()),
     );
+    await leaveWaterIfLowOxygen(ctx);
     if (mined >= Math.max(1, amount)) break;
   }
 
