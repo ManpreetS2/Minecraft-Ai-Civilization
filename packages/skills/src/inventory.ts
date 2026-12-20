@@ -357,6 +357,58 @@ async function waitForItemGain(
   }
 }
 
+function inventorySnapshot(ctx: SkillContext): Record<string, number> {
+  const bag: Record<string, number> = {};
+  for (const held of ctx.bot.inventory.items()) bag[held.name] = (bag[held.name] ?? 0) + held.count;
+  return bag;
+}
+
+function sumMatching(bag: Record<string, number>, suffix: string): number {
+  return Object.entries(bag).reduce((s, [n, c]) => (n.endsWith(suffix) ? s + c : s), 0);
+}
+
+function compactBag(bag: Record<string, number>): string {
+  return (
+    Object.entries(bag)
+      .map(([n, c]) => `${n}:${c}`)
+      .join(",") || "empty"
+  );
+}
+
+/** Log-only (#120): one line per recipe attempt; never changes crafting behaviour. */
+function logCraftDiagnostics(
+  ctx: SkillContext,
+  info: {
+    item: string;
+    requested: number;
+    before: number;
+    after600: number;
+    afterSync: number | undefined;
+    afterWait: number;
+    ingredients: string[];
+    invBefore: Record<string, number>;
+  },
+): void {
+  try {
+    const invAfter = inventorySnapshot(ctx);
+    const held = info.ingredients.map((n) => `${n}:${invAfter[n] ?? 0}`).join(",");
+    console.log(
+      `[diag craft] item=${info.item} requested=${info.requested} before=${info.before} t600=${info.after600} sync=${info.afterSync ?? "-"} t2s=${info.afterWait} ingredients=[${held}] logs=${sumMatching(invAfter, "_log")} planks=${sumMatching(invAfter, "_planks")}`,
+    );
+    const logsUsedUp =
+      info.item.endsWith("_planks") &&
+      sumMatching(info.invBefore, "_log") > sumMatching(invAfter, "_log") &&
+      sumMatching(invAfter, "_planks") <= sumMatching(info.invBefore, "_planks");
+    if (logsUsedUp) {
+      console.log(
+        `[diag craft logs-used-up] inv_before={${compactBag(info.invBefore)}} inv_after={${compactBag(invAfter)}}`,
+      );
+    }
+  } catch {
+    // diagnostics must never affect crafting
+  }
+}
+
 async function syncInventory(bot: SkillContext["bot"]): Promise<void> {
   const window = bot.currentWindow ?? bot.inventory;
   const sync = (bot as unknown as { _syncWindow?: (window: unknown) => Promise<void> })._syncWindow;
@@ -609,6 +661,7 @@ export async function craftItem(
       );
     }
     const beforeNow = countItem(ctx, name);
+    const invBefore = inventorySnapshot(ctx);
     try {
       await withDelayedActivate(bot, () =>
         Promise.race([
@@ -631,10 +684,25 @@ export async function craftItem(
     // The server's inventory update can arrive late: wait for it (bounded) before calling the
     // craft a failure, instead of reading the count once and giving up.
     let gainedNow = await waitForItemGain(ctx, name, beforeNow, 600);
+    const after600 = countItem(ctx, name);
+    let afterSync: number | undefined;
     if (gainedNow <= 0) {
       await syncInventory(bot);
+      afterSync = countItem(ctx, name);
       gainedNow = await waitForItemGain(ctx, name, beforeNow, CRAFT_RESULT_WAIT_MS);
     }
+    logCraftDiagnostics(ctx, {
+      item: name,
+      requested: count,
+      before: beforeNow,
+      after600,
+      afterSync,
+      afterWait: countItem(ctx, name),
+      ingredients: [...recipeIngredientIds(recipe).keys()].map(
+        (id) => bot.registry.items[id]?.name ?? String(id),
+      ),
+      invBefore,
+    });
     if (gainedNow > 0) return ok({ item: name, count: gainedNow }, Date.now() - started);
     lastError = "inventory did not increase";
     const used = [...recipeIngredientIds(recipe).keys()].map(
