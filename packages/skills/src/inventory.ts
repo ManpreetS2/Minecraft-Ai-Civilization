@@ -286,7 +286,18 @@ type WindowLike = {
   type?: string;
   slots?: Array<{ name: string; count: number } | null>;
   selectedItem?: { name: string; count: number } | null;
+  inventoryStart?: number;
 };
+
+/**
+ * First empty player-inventory slot, numbered as in `win`: a crafting table's window numbers those
+ * slots one higher than the player inventory does, and its slot 9 is part of the grid.
+ */
+export function freeStorageSlot(win: WindowLike): number | undefined {
+  const start = win.inventoryStart ?? (win.type === "minecraft:crafting" ? 10 : 9);
+  for (let slot = start; slot < start + 36; slot += 1) if (!win.slots?.[slot]) return slot;
+  return undefined;
+}
 
 const MAX_STUCK_DIAG_LINES = 3;
 let stuckDiagLines = 0;
@@ -329,10 +340,8 @@ async function returnCraftLeftovers(bot: SkillContext["bot"]): Promise<number> {
     }
   }
   if (cursor) {
-    const free = bot.inventory.slots.findIndex(
-      (entry, index) => index >= bot.inventory.inventoryStart && !entry,
-    );
-    if (free >= 0) {
+    const free = freeStorageSlot(win);
+    if (free !== undefined) {
       try {
         await click.call(bot, free, 0, 0);
         moved += 1;
