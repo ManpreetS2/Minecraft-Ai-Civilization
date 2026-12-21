@@ -34,17 +34,27 @@ export type BuildStage = (typeof BUILD_STAGES)[number];
 export const CARDINALS = ["south", "north", "east", "west"] as const;
 export type Cardinal = (typeof CARDINALS)[number];
 
+/** Every plank type a wall may be built from; order is the tie-break (oak, spruce, birch first). */
+export const PLANK_BLOCKS = [
+  "oak_planks",
+  "spruce_planks",
+  "birch_planks",
+  "jungle_planks",
+  "acacia_planks",
+  "dark_oak_planks",
+  "mangrove_planks",
+  "cherry_planks",
+  "pale_oak_planks",
+  "bamboo_planks",
+  "crimson_planks",
+  "warped_planks",
+] as const;
+
 export const MATERIAL_CATEGORIES = {
-  WALL_MATERIAL: ["oak_planks", "spruce_planks", "birch_planks", "cobblestone", "stone_bricks"],
-  FLOOR_MATERIAL: ["oak_planks", "spruce_planks", "birch_planks", "cobblestone", "stone_bricks"],
-  ROOF_MATERIAL: ["oak_planks", "spruce_planks", "birch_planks", "cobblestone", "stone_bricks"],
-  FOUNDATION_MATERIAL: [
-    "cobblestone",
-    "stone_bricks",
-    "oak_planks",
-    "spruce_planks",
-    "birch_planks",
-  ],
+  WALL_MATERIAL: [...PLANK_BLOCKS, "cobblestone", "stone_bricks"],
+  FLOOR_MATERIAL: [...PLANK_BLOCKS, "cobblestone", "stone_bricks"],
+  ROOF_MATERIAL: [...PLANK_BLOCKS, "cobblestone", "stone_bricks"],
+  FOUNDATION_MATERIAL: ["cobblestone", "stone_bricks", ...PLANK_BLOCKS],
   DOOR_MATERIAL: ["oak_door", "spruce_door", "birch_door"],
   LIGHT_MATERIAL: ["torch"],
   STORAGE_MATERIAL: ["chest"],
@@ -639,10 +649,16 @@ export function chooseMaterial(
   available: Record<string, number>,
   allowed: readonly string[] = MATERIAL_CATEGORIES[category],
 ): string | undefined {
+  const first = allowed.find((name) => (available[name] ?? 0) > 0);
+  if (!first) return allowed[0];
+  if (!(PLANK_BLOCKS as readonly string[]).includes(first)) return first;
+  // Planks: use the type held in the largest quantity, ties go to the earlier name.
+  let best = first;
   for (const name of allowed) {
-    if ((available[name] ?? 0) > 0) return name;
+    if (!(PLANK_BLOCKS as readonly string[]).includes(name)) continue;
+    if ((available[name] ?? 0) > (available[best] ?? 0)) best = name;
   }
-  return allowed[0];
+  return best;
 }
 
 export function resolveMaterials(
@@ -1121,8 +1137,7 @@ export function recipeAwareMaterialNeeds(
   for (const [item, need] of Object.entries(bill)) {
     let have = bag[item] ?? 0;
     if (item.endsWith("_planks")) {
-      const plankFamily =
-        (bag.oak_planks ?? 0) + (bag.spruce_planks ?? 0) + (bag.birch_planks ?? 0);
+      const plankFamily = PLANK_BLOCKS.reduce((sum, name) => sum + (bag[name] ?? 0), 0);
       const logs =
         (bag.oak_log ?? 0) + (bag.spruce_log ?? 0) + (bag.birch_log ?? 0) + (bag.jungle_log ?? 0);
       const fromLogs = logs * 4;

@@ -8,6 +8,7 @@ import {
   createLearnedBlueprint,
   defaultBlueprintFor,
   evaluateBlueprintSite,
+  concreteBlock,
   expandBlueprint,
   getBlueprint,
   nextBlueprintVersion,
@@ -48,6 +49,37 @@ describe("structure blueprint library", () => {
     expect(expanded.blocks.some((block) => block.role === "roof")).toBe(true);
     expect(expanded.blocks.some((block) => block.role === "chest")).toBe(true);
     expect(expanded.interiorLocal.length).toBeGreaterThan(0);
+  });
+
+  it("builds walls from any plank type the citizen holds", () => {
+    const blueprint = getBlueprint(BASIC_SHELTER_ID)!;
+    expect(chooseMaterial("WALL_MATERIAL", { acacia_planks: 12 })).toBe("acacia_planks");
+    expect(resolveMaterials(blueprint, { acacia_planks: 12 }).WALL_MATERIAL).toBe("acacia_planks");
+    const expanded = expandBlueprint(
+      blueprint,
+      resolveMaterials(blueprint, { acacia_planks: 12 }),
+      "south",
+    );
+    expect(
+      expanded.blocks.some((b) => concreteBlock(b, expanded.materials) === "acacia_planks"),
+    ).toBe(true);
+    expect(expanded.blocks.some((b) => concreteBlock(b, expanded.materials) === "oak_planks")).toBe(
+      false,
+    );
+  });
+
+  it("uses the larger plank stack and breaks ties oak, spruce, birch", () => {
+    expect(chooseMaterial("WALL_MATERIAL", { oak_planks: 4, acacia_planks: 12 })).toBe(
+      "acacia_planks",
+    );
+    expect(chooseMaterial("WALL_MATERIAL", { birch_planks: 8, spruce_planks: 8 })).toBe(
+      "spruce_planks",
+    );
+    expect(chooseMaterial("WALL_MATERIAL", { oak_planks: 8, acacia_planks: 8 })).toBe("oak_planks");
+  });
+
+  it("falls back to the default when no planks are held", () => {
+    expect(chooseMaterial("WALL_MATERIAL", {})).toBe("oak_planks");
   });
 
   it("substitutes spruce planks when oak is missing", () => {
