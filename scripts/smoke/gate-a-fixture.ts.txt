@@ -1,0 +1,153 @@
+/**
+ * CONTROLLED FIXTURE (MVP Day 3 / Gate A smoke, owner-authorized once in #81). Not evidence of autonomous decisions:
+ * goals are issued by this script, not chosen by a planner or model. Throwaway local Paper only. Never committed.
+ */
+import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { loadConfig, EventBus } from "@civ/shared";
+import { MinecraftBody } from "@civ/minecraft-adapter";
+import { CivilizationStore, executePlan, starterHut, materialList } from "@civ/agent-core";
+import { bodyContext } from "../../../packages/agent-core/src/executor.js";
+import { SettlementRuntime } from "../../../packages/agent-core/src/settlement-runtime.js";
+import { INTERRUPTED_BY_THREAT, watchThreats } from "../../../packages/agent-core/src/threat-watch.js";
+
+const S = process.env.SMOKE_DIR!;
+const LOG = `${S}/fixture-events.jsonl`;
+const t0 = Date.now();
+const out = (kind: string, data: unknown) => {
+  const line = JSON.stringify({ t: Math.round((Date.now() - t0) / 1000), kind, data });
+  console.log(line);
+  appendFileSync(LOG, line + "\n");
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const inv = (b: MinecraftBody) => Object.fromEntries(b.observe().inventory.map((i) => [i.name, i.count]));
+
+async function main(): Promise<void> {
+  // Paper started by this fixture (AUTO_START_PAPER is untouched and stays false).
+  const java = spawn("java", ["-Xms1G", "-Xmx3G", "-jar", "paper.jar", "--nogui"], { cwd: `${S}/server`, stdio: ["pipe", "pipe", "pipe"] });
+  let ready = false;
+  let conOut = "";
+  java.stdout.on("data", (d: Buffer) => {
+    const s = d.toString();
+    conOut += s;
+    appendFileSync(`${S}/paper-stdout.log`, s);
+    if (/Done \(/.test(s)) ready = true;
+  });
+  java.stderr.on("data", (d: Buffer) => appendFileSync(`${S}/paper-stdout.log`, d.toString()));
+  const stopPaper = async () => {
+    if (java.exitCode !== null) return;
+    java.stdin.write("stop\n");
+    for (let i = 0; i < 60 && java.exitCode === null; i++) await sleep(1000);
+    if (java.exitCode === null) java.kill();
+    out("paper_stopped", { exitCode: java.exitCode });
+  };
+  try {
+    for (let i = 0; i < 180 && !ready; i++) await sleep(1000);
+    out("paper_ready", { ready });
+    if (!ready) throw new Error("Paper did not become ready in 180 s");
+    const config = loadConfig();
+    const events = new EventBus(2000);
+    events.on((e) => {
+      if (!/Perception|Heartbeat|Observed/.test(e.type)) out("event", { type: e.type, citizen: (e as { citizenId?: string }).citizenId, payload: (e as { payload?: unknown }).payload });
+    });
+    const store = new CivilizationStore(config.DATABASE_PATH);
+    const runtime = new SettlementRuntime();
+    const bodies: MinecraftBody[] = [];
+    for (const name of ["Atlas", "Bravo"]) {
+      const body = new MinecraftBody({ username: name, config, reconnect: false });
+      const c = await body.connect();
+      out("connect", { name, success: c.success, code: (c as { code?: string }).code, error: (c as { error?: string }).error });
+      if (!c.success) throw new Error(`connect failed for ${name}`);
+      const o = body.observe();
+      out("spawned", { name, position: o.position, health: o.health, food: o.food });
+      bodies.push(body);
+    }
+    // FIXTURE SETUP (third run, #81): move both citizens to dry ground in a forest, using only server console
+    // commands. spreadplayers never places a player on water or lava. No game code is changed.
+    conOut = "";
+    java.stdin.write("locate biome minecraft:forest\n");
+    let m: RegExpMatchArray | null = null;
+    for (let i = 0; i < 60 && !m; i++) {
+      await sleep(1000);
+      m = conOut.replace(/\u001b\[[0-9;]*m/g, "").match(/minecraft:forest is at \[(-?\d+), [^,]+, (-?\d+)\]/);
+    }
+    out("setup_locate_forest", { found: !!m, x: m?.[1], z: m?.[2] });
+    if (m) {
+      conOut = "";
+      java.stdin.write(`spreadplayers ${m[1]} ${m[2]} 3 8 false Atlas Bravo\n`);
+      await sleep(8000);
+      out("setup_spread", { console: conOut.trim().slice(0, 300) });
+    }
+    for (const [i, b] of bodies.entries()) {
+      const bot = (b as unknown as { bot?: { findBlocks: (o: unknown) => unknown[]; registry: { blocksByName: Record<string, { id: number }> } } }).bot;
+      const water = bot?.registry.blocksByName.water?.id;
+      const near = bot && water !== undefined ? bot.findBlocks({ matching: water, maxDistance: 12, count: 200 }).length : null;
+      out("setup_position", { name: ["Atlas", "Bravo"][i], position: b.observe().position, waterBlocksWithin12: near });
+    }
+    const atlas = bodies[0]!;
+    const ctx = bodyContext(atlas, undefined, events, "citizen_atlas");
+    if (!ctx) throw new Error("no skill context");
+    const before = inv(atlas);
+    const hut = starterHut();
+    out("blueprint", { id: hut.id, blocks: hut.blocks.length, materials: materialList(hut) });
+    const plan = (goal: string, task: string, action: string, extra: Record<string, unknown> = {}) => ({
+      goal, task, action, source: "planner" as const, reason: "CONTROLLED FIXTURE: Gate A smoke", priority: 0.9, ...extra,
+    });
+    // Same per-action wiring as AgentManager (manager.ts ~837-852, #101): a fresh AbortController per action
+    // and watchThreats on every action except flee/attack; a tripped watch turns a failure into INTERRUPTED_BY_THREAT.
+    const run = async (label: string, p: ReturnType<typeof plan>) => {
+      const s = Date.now();
+      const abort = new AbortController();
+      ctx.signal = abort.signal;
+      const watch = p.action === "flee" || p.action === "attack" ? undefined : watchThreats(atlas, abort);
+      const raw = await executePlan(ctx, p as never, store, events, runtime);
+      const r = watch?.tripped && !raw.success ? { ...raw, code: INTERRUPTED_BY_THREAT } : raw;
+      watch?.stop();
+      if (watch?.tripped) out("threat_interrupt", { label, tripped: true, near: atlas.nearbyEntities(16).filter((e) => e.hostile) });
+      out("step", { label, success: r.success, code: (r as { code?: string }).code, error: (r as { error?: string }).error,
+        data: (r as { data?: unknown }).data, ms: Date.now() - s, pos: atlas.observe().position, inv: inv(atlas) });
+      return r;
+    };
+    const deadline = Date.now() + 35 * 60_000;
+    // 1. move a little (navigation), 2. gather wood, 3. craft, 4. build the starter shelter, re-issued until done or the deadline.
+    await run("observe", plan("explore", "observe", "observeNearby"));
+    for (let i = 0; i < 6 && Date.now() < deadline; i++) await run(`gather_wood#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
+    await run("craft crafting_table", plan("crafting_table", "obtain_item", "obtainItem", { item: "crafting_table", target: "crafting_table" }));
+    let built = false;
+    for (let i = 0; i < 40 && Date.now() < deadline && !built; i++) {
+      const r = await run(`buildShelter#${i + 1}`, plan("build_shelter", "build_shelter", "buildShelter"));
+      const d = (r as { data?: { complete?: boolean } }).data;
+      built = r.success && !!d?.complete;
+      if (!r.success && /MATERIAL|MISSING|INSUFFICIENT|NEED/i.test(String((r as { code?: string }).code ?? ""))) {
+        await run(`gather_wood(refill)#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
+      }
+      // In production the lethal_mob reflex plans flee next; the fixture issues that same action once.
+      if ((r as { code?: string }).code === INTERRUPTED_BY_THREAT) await run(`flee#${i + 1}`, plan("seek_safety", "flee", "flee"));
+    }
+    const settlement = store.getSettlement();
+    out("result", { built, settlement, inventoryBefore: before, inventoryAfter: inv(atlas), minutes: (Date.now() - t0) / 60000 });
+    // Verify placed blocks against the blueprint at the recorded site.
+    const origin = settlement.origin ?? (runtime.project as { site?: { x: number; y: number; z: number } } | undefined)?.site;
+    if (origin) {
+      let match = 0;
+      const miss: string[] = [];
+      for (const b of hut.blocks) {
+        const p = { x: origin.x + b.dx, y: origin.y + b.dy, z: origin.z + b.dz };
+        const v = ctx.bot.entity.position.clone();
+        v.x = p.x;
+        v.y = p.y;
+        v.z = p.z;
+        const w = ctx.bot.blockAt(v);
+        if (w?.name === b.block || (b.block.endsWith("_door") && w?.name?.endsWith("_door")) || (b.block.endsWith("_planks") && w?.name?.endsWith("_planks"))) match++;
+        else if (miss.length < 15) miss.push(`${b.block}@${p.x},${p.y},${p.z}=${w?.name}`);
+      }
+      out("verify_blocks", { origin, expected: hut.blocks.length, match, sampleMissing: miss });
+    } else out("verify_blocks", { origin: null, note: "no shelter origin recorded in the settlement" });
+    for (const b of bodies) await b.disconnect("fixture-end");
+    store.close();
+  } finally {
+    await stopPaper();
+  }
+}
+
+main().then(() => process.exit(0), (e) => { out("fatal", { error: String(e?.stack ?? e) }); process.exit(1); });
