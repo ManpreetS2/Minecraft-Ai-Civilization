@@ -24,6 +24,10 @@ It takes about 6 minutes when it stalls and up to 35 minutes when it builds. The
 
 ## Known quirks
 
-- The setup step runs `locate biome minecraft:forest` then `spreadplayers ... Atlas Bravo`. On Paper 1.21.11 the
-  `spreadplayers` call was rejected ("Incorrect argument") in smoke test 5, so the citizens stayed at spawn.
+- The setup step runs `locate biome minecraft:forest` then `spreadplayers <x> <z> 3 8 false @a`. The last argument is
+  a single selector: smoke test 5 passed two names and the server rejected it ("Incorrect argument"). Every setup
+  command is logged as `setup_command`; a rejected or unconfirmed one also prints `!!! SETUP COMMAND ...` and a
+  `SETUP_FAILED` row, and the run continues at spawn. The corrected command has not been run on a server yet.
+- Without coal there is no torch, so a plank goes in its cell: a full build verifies as `match` 45 and
+  `torchStandIn` 1 out of 46.
 - Run only one copy at a time; a second copy collides on `data/locks/atlas.lock` (`DUPLICATE_BODY`).

@@ -418,6 +418,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       if (here.distanceTo(new Vec3(dest.x + 0.5, dest.y + 0.5, dest.z + 0.5)) > 6)
         throw new Error("placement out of reach");
       world.set(key(dest.x, dest.y, dest.z), held.name);
+      // Vanilla creates both door halves from one item.
+      if (held.name.endsWith("_door")) world.set(key(dest.x, dest.y + 1, dest.z), held.name);
       stats.placed.push({ name: held.name, position: { x: dest.x, y: dest.y, z: dest.z } });
       removeItem(held.type, 1);
     },

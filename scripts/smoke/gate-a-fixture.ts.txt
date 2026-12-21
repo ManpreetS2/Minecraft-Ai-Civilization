@@ -64,20 +64,44 @@ async function main(): Promise<void> {
     }
     // FIXTURE SETUP (third run, #81): move both citizens to dry ground in a forest, using only server console
     // commands. spreadplayers never places a player on water or lava. No game code is changed.
-    conOut = "";
-    java.stdin.write("locate biome minecraft:forest\n");
-    let m: RegExpMatchArray | null = null;
-    for (let i = 0; i < 60 && !m; i++) {
-      await sleep(1000);
-      m = conOut.replace(/\u001b\[[0-9;]*m/g, "").match(/minecraft:forest is at \[(-?\d+), [^,]+, (-?\d+)\]/);
-    }
-    out("setup_locate_forest", { found: !!m, x: m?.[1], z: m?.[2] });
-    if (m) {
+    const setupFailures: string[] = [];
+    const plain = () => conOut.replace(/\u001b\[[0-9;]*m/g, "");
+    // Send one console command and wait for its confirmation; a rejection is printed loudly and recorded.
+    const command = async (line: string, confirmed: RegExp, seconds: number) => {
+      const rejected = /Unknown or incomplete command|Incorrect argument|Expected (whitespace|float|double|integer|boolean)|<--\[HERE\]|Could not spread|No (player|entity) was found|Could not find a biome/i;
       conOut = "";
-      java.stdin.write(`spreadplayers ${m[1]} ${m[2]} 3 8 false Atlas Bravo\n`);
-      await sleep(8000);
-      out("setup_spread", { console: conOut.trim().slice(0, 300) });
+      java.stdin.write(`${line}\n`);
+      let match: RegExpMatchArray | null = null;
+      for (let i = 0; i < seconds && !match && !rejected.test(plain()); i++) {
+        await sleep(1000);
+        match = plain().match(confirmed);
+      }
+      const reply = plain().trim().slice(0, 500);
+      out("setup_command", { command: line, accepted: !!match, rejected: rejected.test(plain()), console: reply });
+      if (!match) {
+        setupFailures.push(line);
+        console.error(`!!! SETUP COMMAND ${rejected.test(plain()) ? "REJECTED" : "NOT CONFIRMED"}: ${line}\n${reply}`);
+      }
+      return match;
+    };
+    const standingOn = (b: MinecraftBody) => {
+      const bot = b.getBot();
+      return bot?.entity ? bot.blockAt(bot.entity.position.offset(0, -1, 0))?.name : undefined;
+    };
+    const m = await command("locate biome minecraft:forest", /minecraft:forest is at \[(-?\d+), [^,]+, (-?\d+)\]/, 60);
+    if (m) {
+      // <targets> is ONE selector (names separated by spaces are rejected); only the two citizens are online.
+      // Forest columns can end in a tree canopy, so spread again (at most 3 times) if anyone is up a tree.
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const spread = await command(`spreadplayers ${m[1]} ${m[2]} 3 8 false @a`, /Spread \d+ (player|entit)/i, 20);
+        if (!spread) break;
+        await sleep(8000);
+        const ground = bodies.map(standingOn);
+        out("setup_spread", { attempt, standingOn: ground });
+        if (!ground.some((name) => !name || /_(leaves|log)$/.test(name))) break;
+      }
     }
+    if (setupFailures.length) out("SETUP_FAILED", { commands: setupFailures, note: "citizens may still be at spawn" });
     for (const [i, b] of bodies.entries()) {
       const bot = (b as unknown as { bot?: { findBlocks: (o: unknown) => unknown[]; registry: { blocksByName: Record<string, { id: number }> } } }).bot;
       const water = bot?.registry.blocksByName.water?.id;
@@ -114,7 +138,8 @@ async function main(): Promise<void> {
     for (let i = 0; i < 6 && Date.now() < deadline; i++) await run(`gather_wood#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
     await run("craft crafting_table", plan("crafting_table", "obtain_item", "obtainItem", { item: "crafting_table", target: "crafting_table" }));
     let built = false;
-    for (let i = 0; i < 40 && Date.now() < deadline && !built; i++) {
+    // Each call does one step (place, craft or gather): 46 cells plus wood and recipes needs well over 40.
+    for (let i = 0; i < 250 && Date.now() < deadline && !built; i++) {
       const r = await run(`buildShelter#${i + 1}`, plan("build_shelter", "build_shelter", "buildShelter"));
       const d = (r as { data?: { complete?: boolean } }).data;
       built = r.success && !!d?.complete;
@@ -125,11 +150,12 @@ async function main(): Promise<void> {
       if ((r as { code?: string }).code === INTERRUPTED_BY_THREAT) await run(`flee#${i + 1}`, plan("seek_safety", "flee", "flee"));
     }
     const settlement = store.getSettlement();
-    out("result", { built, settlement, inventoryBefore: before, inventoryAfter: inv(atlas), minutes: (Date.now() - t0) / 60000 });
+    out("result", { built, setupFailures, settlement, inventoryBefore: before, inventoryAfter: inv(atlas), minutes: (Date.now() - t0) / 60000 });
     // Verify placed blocks against the blueprint at the recorded site.
     const origin = settlement.origin ?? (runtime.project as { site?: { x: number; y: number; z: number } } | undefined)?.site;
     if (origin) {
       let match = 0;
+      let torchStandIn = 0;
       const miss: string[] = [];
       for (const b of hut.blocks) {
         const p = { x: origin.x + b.dx, y: origin.y + b.dy, z: origin.z + b.dz };
@@ -139,9 +165,10 @@ async function main(): Promise<void> {
         v.z = p.z;
         const w = ctx.bot.blockAt(v);
         if (w?.name === b.block || (b.block.endsWith("_door") && w?.name?.endsWith("_door")) || (b.block.endsWith("_planks") && w?.name?.endsWith("_planks"))) match++;
+        else if (b.block === "torch" && w?.name?.endsWith("_planks")) torchStandIn++; // no coal: plank stand-in
         else if (miss.length < 15) miss.push(`${b.block}@${p.x},${p.y},${p.z}=${w?.name}`);
       }
-      out("verify_blocks", { origin, expected: hut.blocks.length, match, sampleMissing: miss });
+      out("verify_blocks", { origin, expected: hut.blocks.length, match, torchStandIn, sampleMissing: miss });
     } else out("verify_blocks", { origin: null, note: "no shelter origin recorded in the settlement" });
     for (const b of bodies) await b.disconnect("fixture-end");
     store.close();
