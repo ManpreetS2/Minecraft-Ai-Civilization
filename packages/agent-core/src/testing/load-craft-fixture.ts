@@ -25,6 +25,7 @@ export type CraftFixtureFacade = {
 
 export async function loadCraftFixture(options: {
   trees: Array<{ x: number; z: number; height: number }>;
+  inventory?: Array<{ name: string; count: number }>;
 }): Promise<CraftFixtureFacade> {
   const path = fileURLToPath(
     new URL("../../../skills/src/testing/mineflayer-craft-fixture.ts", import.meta.url),

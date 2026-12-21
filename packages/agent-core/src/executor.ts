@@ -57,7 +57,7 @@ import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
-import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
+import { BASIC_SHELTER_ID, PLANKS as WOOD_PLANKS } from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { chooseShelterSite } from "./shelter-site.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
@@ -1500,10 +1500,86 @@ function heldCounts(ctx: SkillContext): Record<string, number> {
   return held;
 }
 
-/** Any plank satisfies a planned plank cell, so a wall re-resolved to another plank type still counts. */
-function plankCellMatches(actual: string, planned: string): boolean {
+/** Doors the citizen can craft from planks and open by hand. */
+function isWoodenDoor(name: string): boolean {
+  return WOOD_PLANKS.some((plank) => name === plank.replace("_planks", "_door"));
+}
+
+/**
+ * Any plank satisfies a planned plank cell and any wooden door the door cell, so the shelter can be
+ * built from whatever wood grows nearby. The torch cell also counts when it holds the plank stand-in
+ * that is placed without a torch.
+ */
+function shelterCellMatches(actual: string, planned: string): boolean {
   if (actual === planned) return true;
-  return planned.endsWith("_planks") && actual.endsWith("_planks");
+  if (planned.endsWith("_planks")) return actual.endsWith("_planks");
+  if (planned.endsWith("_door")) return isWoodenDoor(actual);
+  if (planned === "torch") return actual === "wall_torch" || actual.endsWith("_planks");
+  return false;
+}
+
+/** The plank type held in the largest number; door, chest and table recipes need one type. */
+function mostHeldPlank(held: Record<string, number>): { name: string; count: number } {
+  return WOOD_PLANKS.reduce(
+    (best, name) => ((held[name] ?? 0) > best.count ? { name, count: held[name] ?? 0 } : best),
+    { name: "oak_planks", count: 0 },
+  );
+}
+
+/** Craft planks from a held log (preferring the most held plank type), else gather wood. */
+async function topUpShelterWood(ctx: SkillContext): Promise<ActionResult> {
+  const preferred = mostHeldPlank(heldCounts(ctx)).name;
+  const logs = ctx.bot.inventory.items().filter((i) => i.name.endsWith("_log"));
+  const log = logs.find((i) => i.name.replace("_log", "_planks") === preferred) ?? logs[0];
+  if (log) return craftItem(ctx, log.name.replace("_log", "_planks"), 1);
+  return gatherWood(ctx);
+}
+
+/**
+ * Door and chest recipes need a placed crafting table. When none is nearby, take one step towards
+ * it: top up wood, craft the table, or place it just outside the walls. The blueprint's own table
+ * cell is not used early because a table there leaves the door without an open side.
+ * Returns undefined once a table is reachable.
+ */
+async function ensureShelterWorktable(
+  ctx: SkillContext,
+  hut: ReturnType<typeof starterHut>,
+  origin: Vec3,
+): Promise<ActionResult | undefined> {
+  if ((await findBlock(ctx, ["crafting_table"], 24)).success) return undefined;
+  const held = heldCounts(ctx);
+  if (!held.crafting_table) {
+    if (mostHeldPlank(held).count < 4) return topUpShelterWood(ctx);
+    return craftItem(ctx, "crafting_table", 1);
+  }
+  const here = ctx.body.position() ?? origin;
+  const cells = worldBlocks(hut, origin).map((entry) => entry.position);
+  const xs = cells.map((c) => c.x);
+  const zs = cells.map((c) => c.z);
+  const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
+  const [minZ, maxZ] = [Math.min(...zs), Math.max(...zs)];
+  const door = hut.blocks.find((b) => b.block.endsWith("_door"));
+  const spots: Vec3[] = [];
+  const blockAt = (p: Vec3) => ctx.bot.blockAt(new Vec3Class(p.x, p.y, p.z));
+  for (let x = minX - 2; x <= maxX + 2; x += 1) {
+    for (let z = minZ - 2; z <= maxZ + 2; z += 1) {
+      if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) continue;
+      // Keep the approach in front of the door clear.
+      if (door && x === origin.x + door.dx && z < minZ) continue;
+      for (const y of [origin.y, origin.y - 1, origin.y + 1]) {
+        const name = blockAt({ x, y, z })?.name;
+        if (name !== "air" && name !== "cave_air" && name !== "short_grass") continue;
+        if (blockAt({ x, y: y - 1, z })?.boundingBox !== "block") continue;
+        spots.push({ x, y, z });
+      }
+    }
+  }
+  const distance = (p: Vec3) => Math.hypot(p.x - here.x, p.y - here.y, p.z - here.z);
+  // Not the citizen's own cell.
+  const spot = spots.filter((p) => distance(p) >= 1.5).sort((a, b) => distance(a) - distance(b))[0];
+  if (!spot)
+    return fail("PLACE_FAILED", "No cell beside the shelter for a crafting table", 0, true);
+  return placeBlock(ctx, "crafting_table", spot, { purpose: "temporary_worksite" });
 }
 
 async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
@@ -1574,7 +1650,7 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
     const found = bot.blockAt(
       new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
     );
-    return Boolean(found && plankCellMatches(found.name, block));
+    return Boolean(found && shelterCellMatches(found.name, block));
   });
 
   if (!next) {
@@ -1605,21 +1681,30 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
 
   // Top up wood only when the next block cannot be placed from what is held (#111), not at a
   // fixed 8 planks: a citizen holding 6 planks keeps placing instead of leaving to gather.
-  const needed = planksNeededForNext(next.block, (name) =>
-    ctx.bot.inventory.items().some((i) => i.name === name),
-  );
-  if (plankCount < needed) {
-    const logs = ctx.bot.inventory.items().find((i) => i.name.endsWith("_log"));
-    if (logs) {
-      return craftItem(ctx, logs.name.replace("_log", "_planks"), 1);
-    }
-    return gatherWood(ctx);
-  }
+  const holds = (name: string) => ctx.bot.inventory.items().some((i) => i.name === name);
+  const canCraftTorch = (holds("coal") || holds("charcoal")) && holds("stick");
+  const needed =
+    next.block === "torch" && !holds("torch") && !canCraftTorch
+      ? 1
+      : planksNeededForNext(next.block, holds);
+  // Chest and table recipes need that many planks of a single type; a placed cell takes any.
+  const usable = needed > 1 ? mostHeldPlank(heldCounts(ctx)).count : plankCount;
+  if (usable < needed) return topUpShelterWood(ctx);
 
-  const itemName = next.block === "oak_door" ? "oak_door" : next.block;
-  if (itemName === "torch" && !ctx.bot.inventory.items().some((i) => i.name === "torch")) {
-    const coal = ctx.bot.inventory.items().find((i) => i.name === "coal" || i.name === "charcoal");
-    if (coal && ctx.bot.inventory.items().some((i) => i.name === "stick")) {
+  let itemName = next.block;
+  if (itemName.endsWith("_door")) {
+    const door = ctx.bot.inventory.items().find((i) => isWoodenDoor(i.name));
+    if (!door) {
+      const plank = mostHeldPlank(heldCounts(ctx));
+      if (plank.count < 6) return topUpShelterWood(ctx);
+      const table = await ensureShelterWorktable(ctx, hut, origin);
+      if (table) return table;
+      return craftItem(ctx, plank.name.replace("_planks", "_door"), 1);
+    }
+    itemName = door.name;
+  }
+  if (itemName === "torch" && !holds("torch")) {
+    if (canCraftTorch) {
       const crafted = await craftItem(ctx, "torch", 1);
       if (!crafted.success) {
         return placeBlock(ctx, heldPlank(held), next.position);
@@ -1632,23 +1717,18 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
       });
     }
   }
-  if (itemName === "chest" && !ctx.bot.inventory.items().some((i) => i.name === "chest")) {
+  if (itemName === "chest" && !holds("chest")) {
+    const table = await ensureShelterWorktable(ctx, hut, origin);
+    if (table) return table;
     const crafted = await craftItem(ctx, "chest", 1);
     if (!crafted.success) return crafted;
   }
-  if (
-    itemName === "crafting_table" &&
-    !ctx.bot.inventory.items().some((i) => i.name === "crafting_table")
-  ) {
+  if (itemName === "crafting_table" && !holds("crafting_table")) {
     const crafted = await craftItem(ctx, "crafting_table", 1);
     if (!crafted.success) return crafted;
   }
 
-  const placed = await placeBlock(
-    ctx,
-    itemName === "oak_door" ? "oak_door" : itemName,
-    next.position,
-  );
+  const placed = await placeBlock(ctx, itemName, next.position, { purpose: "shelter_blueprint" });
   if (placed.success) {
     const durable = persistConstructionProgress(store, ctx.events, ctx.citizenId, () => {
       const current = store.getSettlement();
@@ -1661,7 +1741,7 @@ async function buildShelter(ctx: SkillContext, store: CivilizationStore): Promis
             Math.floor(entry.position.z),
           ),
         );
-        return Boolean(found && plankCellMatches(found.name, entry.block));
+        return Boolean(found && shelterCellMatches(found.name, entry.block));
       }).length;
       store.saveSettlement(current);
       return { placed: current.construction.placedBlocks, total: current.construction.totalBlocks };
