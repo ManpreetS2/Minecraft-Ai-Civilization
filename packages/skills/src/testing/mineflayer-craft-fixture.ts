@@ -129,6 +129,12 @@ export type CraftFixtureOptions = {
    * open window's grid (slots 1..) and stay there on close, as in the #123 smoke test.
    */
   strandInGrid?: number;
+  /**
+   * The first 2x2 craft consumes its ingredients, delivers nothing and leaves this many units of the
+   * ingredient in inventory grid slot 1 and/or on the cursor. With `onSync` the client only sees them
+   * after `_syncWindow`, as when its own model already cleared the grid.
+   */
+  strandIn2x2?: { grid?: number; cursor?: number; onSync?: boolean };
 };
 
 const GROUND_Y = 63;
@@ -161,6 +167,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     digs: [] as string[],
     placed: [] as Array<{ name: string; position: { x: number; y: number; z: number } }>,
     windowOpens: 0,
+    clicks: [] as number[],
     activateBlockCalls: 0,
     craftCalls: [] as Array<{ result: string; crafts: number; withTable: boolean }>,
     pickups: [] as string[],
@@ -252,6 +259,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     slots: Array.from({ length: 46 }, () => null) as Array<{ name: string; count: number } | null>,
     selectedItem: null as { name: string; count: number } | null,
   };
+  let stranded2x2 = false;
+  let unseen: (() => void) | undefined;
   const bot = {
     entity: {
       position: new Vec3(
@@ -278,6 +287,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     inventory: {
       items: () => items,
       slots,
+      selectedItem: null as { name: string; count: number } | null,
       inventoryStart: 9,
       inventoryEnd: 45,
       count: (id: number) => count(id),
@@ -352,8 +362,14 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     async closeWindow() {
       bot.currentWindow = null;
     },
+    async _syncWindow() {
+      unseen?.();
+      unseen = undefined;
+    },
     /** Shift-click (mode 1) moves a grid stack to the inventory; mode 0 on a free slot drops the cursor. */
     async clickWindow(slot: number, _button: number, mode: number) {
+      stats.clicks.push(slot);
+      if (!bot.currentWindow) return clickInventory(slot, mode);
       const win = windowStub;
       if (mode === 1) {
         const stack = win.slots[slot];
@@ -477,6 +493,18 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
           for (const [id, amount] of needed)
             if (count(id) < amount) throw new Error("missing ingredient");
           for (const [id, amount] of needed) removeItem(id, amount);
+          if (options.strandIn2x2 && !craftingTable && !stranded2x2) {
+            stranded2x2 = true;
+            const name = data.items[[...needed.keys()][0] as number]?.name as string;
+            const { grid, cursor, onSync } = options.strandIn2x2;
+            const strand = () => {
+              if (grid) (slots as unknown[])[1] = { name, count: grid };
+              if (cursor) bot.inventory.selectedItem = { name, count: cursor };
+            };
+            if (onSync) unseen = strand;
+            else strand();
+            return;
+          }
           if (options.strandInGrid && craftingTable) {
             const [firstId] = [...needed.keys()];
             const name = data.items[firstId as number]?.name;
@@ -499,6 +527,37 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       bot.currentWindow = null;
     },
   };
+
+  /** Player-inventory window (no container open): shift-click the grid, left-click to put the cursor down. */
+  function clickInventory(slot: number, mode: number): void {
+    const grid = slots as unknown as Array<{ name: string; count: number } | null>;
+    if (mode === 1) {
+      const stack = grid[slot];
+      if (!stack) return;
+      stack.count -= addItem(stack.name, stack.count);
+      if (stack.count <= 0) grid[slot] = null;
+      return;
+    }
+    const held = bot.inventory.selectedItem;
+    if (!held) return;
+    const there = slots[slot];
+    if (there && there.name !== held.name) throw new Error("fixture: click would swap stacks");
+    const take = Math.min(held.count, stackSize(held.name) - (there?.count ?? 0));
+    if (there) there.count += take;
+    else {
+      const stack = {
+        name: held.name,
+        type: data.itemsByName[held.name]!.id,
+        count: take,
+        slot,
+        metadata: null,
+      };
+      items.push(stack);
+      slots[slot] = stack;
+    }
+    held.count -= take;
+    if (held.count <= 0) bot.inventory.selectedItem = null;
+  }
 
   function pickupNearby(): void {
     for (const entry of [...dropped]) {

@@ -344,6 +344,67 @@ async function returnCraftLeftovers(bot: SkillContext["bot"]): Promise<number> {
   return moved;
 }
 
+/** Longest we wait on one click in the player inventory (mineflayer itself would wait 20 s). */
+const INVENTORY_CLICK_WAIT_MS = 1_200;
+
+function inventoryGrid(bot: SkillContext["bot"]) {
+  const win = bot.inventory as unknown as WindowLike;
+  return {
+    stuck: [1, 2, 3, 4].filter((slot) => win.slots?.[slot]),
+    cursor: win.selectedItem ?? null,
+  };
+}
+
+/**
+ * The same clean-up for 2x2 crafts, which use the player inventory and open no window (so
+ * `currentWindow` is null and clicks go to window 0). Only grid slots 1..4 are shift-clicked, and the
+ * cursor is only put down on main-inventory or hotbar slots; nothing is thrown, so with no room the
+ * items stay where they are.
+ */
+async function returnInventoryLeftovers(bot: SkillContext["bot"]): Promise<void> {
+  if (bot.currentWindow) return;
+  const click = (
+    bot as unknown as {
+      clickWindow?: (slot: number, button: number, mode: number) => Promise<void>;
+    }
+  ).clickWindow;
+  const { stuck, cursor } = inventoryGrid(bot);
+  if (typeof click !== "function" || (stuck.length === 0 && !cursor)) return;
+  const win = bot.inventory as unknown as WindowLike & {
+    slots: Array<{ name: string; count: number; stackSize?: number } | null>;
+  };
+  if (stuckDiagLines < MAX_STUCK_DIAG_LINES) {
+    stuckDiagLines += 1;
+    const grid = stuck.map((slot) => `${slot}:${win.slots[slot]?.name}x${win.slots[slot]?.count}`);
+    console.log(
+      `[diag craft stuck] window=inventory grid=[${grid.join(",")}] cursor=${cursor ? `${cursor.name}x${cursor.count}` : "none"}`,
+    );
+  }
+  const press = async (slot: number, mode: number) => {
+    try {
+      await Promise.race([click.call(bot, slot, 0, mode), wait(INVENTORY_CLICK_WAIT_MS)]);
+    } catch {
+      // best effort: the sync below restores the server's view
+    }
+  };
+  for (const slot of stuck) await press(slot, 1);
+  // Join a matching partial stack first, then use a free slot.
+  const storage = Array.from({ length: 36 }, (_, index) => index + 9);
+  while (win.selectedItem) {
+    const held = win.selectedItem;
+    const count = held.count;
+    const target =
+      storage.find((slot) => {
+        const there = win.slots[slot];
+        return there?.name === held.name && there.count < (there.stackSize ?? 64);
+      }) ?? storage.find((slot) => !win.slots[slot]);
+    if (target === undefined) break;
+    await press(target, 0);
+    if (win.selectedItem && win.selectedItem.count >= count) break;
+  }
+  await syncInventory(bot);
+}
+
 async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
   const safe = bot.inventory
     .items()
@@ -507,6 +568,13 @@ export async function craftItem(
     });
   }
 
+  // Take back anything an earlier 2x2 craft left behind, before counting what we hold. Syncing first
+  // shows what the server still has there, so old leftovers can't later pass for a new result.
+  if (!bot.currentWindow) {
+    await syncInventory(bot);
+    await returnInventoryLeftovers(bot);
+  }
+
   const bag: Record<string, number> = {};
   for (const held of bot.inventory.items()) bag[held.name] = (bag[held.name] ?? 0) + held.count;
 
@@ -656,6 +724,20 @@ export async function craftItem(
   }
 
   await closeCraftWindow(bot);
+  if (!tableContext) {
+    await returnInventoryLeftovers(bot);
+    const left = inventoryGrid(bot);
+    // Clicking a recipe onto an occupied grid or cursor would mix or throw items.
+    if (left.stuck.length > 0 || left.cursor) {
+      return fail(
+        "CRAFT_FAILED",
+        `Couldn't craft ${name.replaceAll("_", " ")}: the crafting grid still holds items and the inventory has no room for them.`,
+        Date.now() - started,
+        true,
+        { item: name },
+      );
+    }
+  }
   await emptyHand(bot);
   if (tableContext) {
     await lookAtPosition(ctx, {
@@ -738,6 +820,7 @@ export async function craftItem(
       await returnCraftLeftovers(bot);
       await closeCraftWindow(bot);
       await syncInventory(bot);
+      if (!tableContext) await returnInventoryLeftovers(bot);
       await wait(250);
       const gained = countItem(ctx, name) - beforeNow;
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
@@ -745,6 +828,7 @@ export async function craftItem(
     }
     await returnCraftLeftovers(bot);
     await closeCraftWindow(bot);
+    if (!tableContext) await returnInventoryLeftovers(bot);
     // The server's inventory update can arrive late: wait for it (bounded) before calling the
     // craft a failure, instead of reading the count once and giving up.
     let gainedNow = await waitForItemGain(ctx, name, beforeNow, 600);
@@ -752,6 +836,8 @@ export async function craftItem(
     let afterSync: number | undefined;
     if (gainedNow <= 0) {
       await syncInventory(bot);
+      // The server's view arrives with the sync: only now may the grid show what stayed in it.
+      if (!tableContext) await returnInventoryLeftovers(bot);
       afterSync = countItem(ctx, name);
       gainedNow = await waitForItemGain(ctx, name, beforeNow, CRAFT_RESULT_WAIT_MS);
     }
