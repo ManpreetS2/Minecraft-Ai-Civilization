@@ -8,6 +8,7 @@ import type { Vec3 } from "@civ/shared";
 import { isProtectedFurnitureName } from "./property.js";
 import {
   BASIC_SHELTER_ID,
+  PLANK_BLOCKS,
   SMALL_HOUSE_ID,
   WORKSHOP_CABIN_ID,
   blockMatchesPlan,
@@ -415,10 +416,7 @@ export function inventoryShortfall(
     const have = inventory[name] ?? 0;
     // Plank family soft substitute for BOM accounting only
     if (name.endsWith("_planks")) {
-      const planks =
-        (inventory.oak_planks ?? 0) +
-        (inventory.spruce_planks ?? 0) +
-        (inventory.birch_planks ?? 0);
+      const planks = PLANK_BLOCKS.reduce((sum, plank) => sum + (inventory[plank] ?? 0), 0);
       if (planks < need) short[name] = need - planks;
       continue;
     }

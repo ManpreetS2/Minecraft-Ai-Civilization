@@ -26,6 +26,7 @@ import {
   type ResolvedMaterials,
   type StructureType,
   type StructureValidationCode,
+  PLANK_BLOCKS,
 } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
@@ -717,8 +718,10 @@ export async function validateBuiltStructure(
       expanded.blueprint.footprint,
       session.facing,
     );
-    const have = ["oak_planks", "spruce_planks", "birch_planks"].find(
-      (name) => inventoryCount(ctx, name) > 0,
+    const have = PLANK_BLOCKS.reduce<string | undefined>(
+      (best, name) =>
+        inventoryCount(ctx, name) > (best ? inventoryCount(ctx, best) : 0) ? name : best,
+      undefined,
     );
     if (!have) failures.push("WORKSTATION_UNREACHABLE");
     else {

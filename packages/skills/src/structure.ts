@@ -19,13 +19,13 @@ export type StructurePlan = {
 
 export type BlockCheck = "PLACED" | "MISSING" | "WRONG_BLOCK" | "UNREACHABLE";
 
-export function probeShelter(): StructurePlan {
+export function probeShelter(wallPlank = "oak_planks"): StructurePlan {
   const blocks: StructureBlock[] = [];
   const plank = (dx: number, dy: number, dz: number): StructureBlock => ({
     dx,
     dy,
     dz,
-    block: "oak_planks",
+    block: wallPlank,
     purpose: "shelter_blueprint",
   });
   for (let x = 0; x < 3; x += 1) {

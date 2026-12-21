@@ -8,6 +8,7 @@ import {
   BLUEPRINT_MAX_WIDTH,
   concreteBlock,
   expandBlueprint,
+  PLANK_BLOCKS,
   materialRequirementsMatchExpanded,
   resolveMaterials,
   sanitizeBlueprintExtras,
@@ -18,9 +19,7 @@ import { validateExpandedCells, type BlueprintCellIssue } from "./build-prefligh
 
 /** Items the offline engine is willing to schedule for survival placement. */
 export const SUPPORTED_CONSTRUCTION_ITEMS = new Set([
-  "oak_planks",
-  "spruce_planks",
-  "birch_planks",
+  ...PLANK_BLOCKS,
   "oak_log",
   "spruce_log",
   "birch_log",
