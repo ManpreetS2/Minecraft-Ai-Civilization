@@ -124,6 +124,11 @@ export type CraftFixtureOptions = {
   failCrafts?: boolean;
   /** Deliver the crafted item this many ms after `bot.craft` resolves (a late server update). */
   lateResultMs?: number;
+  /**
+   * Table crafts consume the ingredients but deliver no result; this many ingredient units are left in the
+   * open window's grid (slots 1..) and stay there on close, as in the #123 smoke test.
+   */
+  strandInGrid?: number;
 };
 
 const GROUND_Y = 63;
@@ -241,7 +246,12 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     return undefined;
   };
 
-  const windowStub = { type: "minecraft:crafting", id: 1 } as { type: string; id: number };
+  const windowStub = {
+    type: "minecraft:crafting",
+    id: 1,
+    slots: Array.from({ length: 46 }, () => null) as Array<{ name: string; count: number } | null>,
+    selectedItem: null as { name: string; count: number } | null,
+  };
   const bot = {
     entity: {
       position: new Vec3(
@@ -341,6 +351,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     },
     async closeWindow() {
       bot.currentWindow = null;
+    },
+    /** Shift-click (mode 1) moves a grid stack to the inventory; mode 0 on a free slot drops the cursor. */
+    async clickWindow(slot: number, _button: number, mode: number) {
+      const win = windowStub;
+      if (mode === 1) {
+        const stack = win.slots[slot];
+        if (!stack) return;
+        addItem(stack.name, stack.count);
+        win.slots[slot] = null;
+      } else if (win.selectedItem) {
+        addItem(win.selectedItem.name, win.selectedItem.count);
+        win.selectedItem = null;
+      }
     },
     async dig(block: ReturnType<typeof blockObject>) {
       const here = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
@@ -452,6 +475,12 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
           for (const [id, amount] of needed)
             if (count(id) < amount) throw new Error("missing ingredient");
           for (const [id, amount] of needed) removeItem(id, amount);
+          if (options.strandInGrid && craftingTable) {
+            const [firstId] = [...needed.keys()];
+            const name = data.items[firstId as number]?.name;
+            if (name) windowStub.slots[1] = { name, count: options.strandInGrid };
+            return; // window stays open, no result delivered
+          }
           const resultName = data.items[recipe.result.id]?.name;
           if (!resultName) throw new Error("fixture: unknown result item");
           if (options.lateResultMs) {

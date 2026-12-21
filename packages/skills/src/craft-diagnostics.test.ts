@@ -30,6 +30,27 @@ describe("craft diagnostics (#120)", () => {
     expect(lines.some((l) => l.startsWith("[diag craft logs-used-up] "))).toBe(true);
   }, 30_000);
 
+  it("returns ingredients stranded in the crafting grid after a failed table craft (#123)", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const fx = createMineflayerCraftFixture({
+      inventory: [
+        { name: "acacia_planks", count: 3 },
+        { name: "stick", count: 2 },
+      ],
+      craftingTables: [{ x: 2, y: 64, z: 0 }],
+      strandInGrid: 2,
+    });
+    setNavigationBackend(fx.nav);
+    const result = await craftItem(fx.ctx, "wooden_pickaxe", 1);
+    expect(result.success).toBe(false);
+    expect(fx.count("acacia_planks")).toBe(2);
+    expect(fx.currentWindowClosed()).toBe(true);
+    expect(lines.some((l) => l.startsWith("[diag craft stuck] "))).toBe(true);
+  }, 30_000);
+
   it("logs on success without changing the result", async () => {
     const lines: string[] = [];
     vi.spyOn(console, "log").mockImplementation((line: unknown) => {
