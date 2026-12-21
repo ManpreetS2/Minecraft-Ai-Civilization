@@ -282,6 +282,68 @@ async function closeCraftWindow(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
+type WindowLike = {
+  type?: string;
+  slots?: Array<{ name: string; count: number } | null>;
+  selectedItem?: { name: string; count: number } | null;
+};
+
+const MAX_STUCK_DIAG_LINES = 3;
+let stuckDiagLines = 0;
+
+/**
+ * #123: after a craft the grid (slots 1..9 of a crafting window, 1..4 of the inventory crafting grid)
+ * or the cursor can still hold ingredients. Shift-click them back to the inventory and drop the cursor
+ * into a free slot, so the next attempt does not start short. Returns how many stacks were moved.
+ */
+async function returnCraftLeftovers(bot: SkillContext["bot"]): Promise<number> {
+  const win = bot.currentWindow as unknown as WindowLike | null;
+  if (!win?.slots) return 0;
+  const gridEnd = win.type === "minecraft:crafting" ? 9 : 4;
+  const stuck: number[] = [];
+  for (let slot = 1; slot <= gridEnd; slot += 1) if (win.slots[slot]) stuck.push(slot);
+  const cursor = win.selectedItem ?? null;
+  if (stuck.length === 0 && !cursor) return 0;
+  if (stuckDiagLines < MAX_STUCK_DIAG_LINES) {
+    stuckDiagLines += 1;
+    const grid = stuck.map(
+      (slot) => `${slot}:${win.slots?.[slot]?.name}x${win.slots?.[slot]?.count}`,
+    );
+    console.log(
+      `[diag craft stuck] window=${win.type ?? "?"} grid=[${grid.join(",")}] cursor=${cursor ? `${cursor.name}x${cursor.count}` : "none"}`,
+    );
+  }
+  let moved = 0;
+  const click = (
+    bot as unknown as {
+      clickWindow?: (slot: number, button: number, mode: number) => Promise<void>;
+    }
+  ).clickWindow;
+  if (typeof click !== "function") return 0;
+  for (const slot of stuck) {
+    try {
+      await click.call(bot, slot, 0, 1);
+      moved += 1;
+    } catch {
+      // best effort; closing the window lets the client return the rest
+    }
+  }
+  if (cursor) {
+    const free = bot.inventory.slots.findIndex(
+      (entry, index) => index >= bot.inventory.inventoryStart && !entry,
+    );
+    if (free >= 0) {
+      try {
+        await click.call(bot, free, 0, 0);
+        moved += 1;
+      } catch {
+        // best effort
+      }
+    }
+  }
+  return moved;
+}
+
 async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
   const safe = bot.inventory
     .items()
@@ -673,6 +735,7 @@ export async function craftItem(
       );
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
+      await returnCraftLeftovers(bot);
       await closeCraftWindow(bot);
       await syncInventory(bot);
       await wait(250);
@@ -680,6 +743,7 @@ export async function craftItem(
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
       continue;
     }
+    await returnCraftLeftovers(bot);
     await closeCraftWindow(bot);
     // The server's inventory update can arrive late: wait for it (bounded) before calling the
     // craft a failure, instead of reading the count once and giving up.
