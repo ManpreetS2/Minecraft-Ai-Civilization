@@ -1,0 +1,93 @@
+/**
+ * The one-block hazard retreat and side-step held the key for a fixed eight ticks, about 1.6 blocks,
+ * so they could leave the cell that had been checked. Run here on Mineflayer's own movement physics.
+ */
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+import { Vec3 } from "vec3";
+import type { Bot } from "mineflayer";
+import { retreatFromHazard } from "./hazard-nav.js";
+import { stepToStandingCell } from "./obstacle-detour.js";
+
+const require = createRequire(createRequire(import.meta.url).resolve("mineflayer"));
+const { Physics, PlayerState } = require("prismarine-physics");
+const data = require("minecraft-data")("1.21.4");
+const Block = require("prismarine-block")("1.21.4");
+
+/** Flat ground with its surface at y=64, plus `cells` as "x,y,z" overrides. */
+function body(cells: Record<string, string>, x: number) {
+  const blockAt = (p: Vec3) => {
+    const at = p.floored();
+    const name = cells[`${at.x},${at.y},${at.z}`] ?? (at.y < 64 ? "stone" : "air");
+    const block = Block.fromStateId(data.blocksByName[name].defaultState, 1);
+    block.position = at;
+    return block;
+  };
+  const world = { getBlock: blockAt };
+  const physics = Physics(data, world);
+  const control: Record<string, boolean> = Object.fromEntries(
+    ["forward", "back", "left", "right", "jump", "sprint", "sneak"].map((key) => [key, false]),
+  );
+  const bot = {
+    entity: {
+      position: new Vec3(x, 64, 0.5),
+      velocity: new Vec3(0, 0, 0),
+      onGround: true,
+      yaw: 0,
+      pitch: 0,
+      effects: {},
+      attributes: {},
+    },
+    jumpTicks: 0,
+    jumpQueued: false,
+    fireworkRocketDuration: 0,
+    version: "1.21.4",
+    inventory: { slots: [] },
+    blockAt,
+    setControlState: (key: string, on: boolean) => {
+      control[key] = on;
+    },
+    clearControlStates: () => {
+      for (const key of Object.keys(control)) control[key] = false;
+    },
+    async lookAt(target: Vec3) {
+      const d = target.minus(bot.entity.position);
+      bot.entity.yaw = Math.atan2(-d.x, -d.z);
+    },
+    async waitForTicks(ticks: number) {
+      for (let i = 0; i < ticks; i += 1) {
+        physics.simulatePlayer(new PlayerState(bot, control), world).apply(bot);
+      }
+    },
+  };
+  return { bot: bot as unknown as Bot, settle: () => bot.waitForTicks(20) };
+}
+
+const STARTS = [0.05, 0.3, 0.5, 0.7, 0.95];
+
+describe("a one-block step ends on the block that was checked", () => {
+  it.each(STARTS)("hazard retreat starting at x=%s", async (x) => {
+    const { bot, settle } = body({}, x);
+    const result = await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    await settle();
+    expect(result.success).toBe(true);
+    expect(Math.floor(bot.entity.position.x)).toBe(-1);
+  });
+
+  it.each(STARTS)("side-step starting at x=%s", async (x) => {
+    const { bot, settle } = body({}, x);
+    const result = await stepToStandingCell(bot, { x: -1, y: 64, z: 0 });
+    await settle();
+    expect(result.moved).toBe(true);
+    expect(Math.floor(bot.entity.position.x)).toBe(-1);
+  });
+
+  it("does not carry on over a drop behind the checked cell", async () => {
+    const hole: Record<string, string> = {};
+    for (let y = 60; y < 64; y += 1) hole[`-2,${y},0`] = "air";
+    const { bot, settle } = body(hole, 0.05);
+    await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    await settle();
+    expect(bot.entity.position.y).toBe(64);
+  });
+});

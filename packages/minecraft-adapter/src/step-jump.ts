@@ -285,6 +285,34 @@ export function landingVerified(end: Vec3, landing: Vec3): boolean {
   );
 }
 
+/** Released this far short of the cell's centre, momentum carries the body onto it. */
+const ARRIVE_SHORT = 0.35;
+
+/**
+ * Hold `key` until the body reaches the centre of `cell`, for at most `ticks`. A fixed hold walks
+ * about 1.6 blocks, past the one cell that was checked and possibly over a drop behind it.
+ */
+export async function walkOntoCell(
+  bot: Bot,
+  key: "forward" | "back",
+  cell: Vec3,
+  ticks = 8,
+): Promise<void> {
+  const start = bot.entity?.position;
+  if (!start) return;
+  const x = Math.floor(cell.x) + 0.5;
+  const z = Math.floor(cell.z) + 0.5;
+  const length = Math.hypot(x - start.x, z - start.z) || 1;
+  const dir = { x: (x - start.x) / length, z: (z - start.z) / length };
+  bot.setControlState(key, true);
+  for (let tick = 0; tick < ticks; tick += 1) {
+    const here = bot.entity?.position;
+    if (!here || (x - here.x) * dir.x + (z - here.z) * dir.z <= ARRIVE_SHORT) break;
+    await waitTicks(bot, 1);
+  }
+  releaseMovementControls(bot);
+}
+
 export async function walkForward(
   bot: Bot,
   ticks = 8,
