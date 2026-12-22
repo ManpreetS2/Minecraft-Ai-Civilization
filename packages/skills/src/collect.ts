@@ -20,6 +20,7 @@ import { inventorySpace, canFitDrop } from "./inventory.js";
 import { expectedDropItems } from "./drop-mapping.js";
 import { digUnlessAborted } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
+import { groundUnderLog, walkableGround } from "./ledge.js";
 import { equipForBlock } from "./tools.js";
 
 export async function collectResource(
@@ -155,14 +156,19 @@ export async function collectResource(
       // #115: a tree standing below a drop the citizen may not take is not worth digging from
       // above (the drop falls out of reach) or retrying log by log.
       const drop = approach.success ? 0 : ledgeDrop(ctx, best.position, block.name);
-      const belowLedge =
-        !approach.success && drop > SAFE_FALL_MAX_DROP && shouldBlacklistTarget(approach.code);
+      const walkable =
+        !approach.success &&
+        drop > SAFE_FALL_MAX_DROP &&
+        shouldBlacklistTarget(approach.code) &&
+        walkableGround(ctx);
+      const belowLedge = walkable !== false && !walkable(best.position);
       if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED" || belowLedge)) {
         if (belowLedge) {
           for (const other of candidates) {
             const { x, z } = other.position;
             if (Math.hypot(x - best.position.x, z - best.position.z) > SAME_GROVE_RADIUS) continue;
             if (ledgeDrop(ctx, other.position, other.name) <= SAFE_FALL_MAX_DROP) continue;
+            if (walkable && walkable(other.position)) continue;
             skipped.add(`${x},${other.position.y},${z}`);
             ctx.body.unreachable.markEscalating(other.position, 25_000);
           }
@@ -329,23 +335,12 @@ export async function collectResource(
 /** Trees this close to one below a ledge are behind the same drop. */
 const SAME_GROVE_RADIUS = 8;
 
-/**
- * How far below the citizen's feet the ground under a log is. 0 for other blocks, and when no
- * ground is found, so an unknown column is never treated as a ledge.
- */
+/** How far below the citizen's feet the ground under a log is; 0 for other blocks. */
 function ledgeDrop(ctx: SkillContext, position: Vec3, name: string): number {
   const feet = ctx.bot.entity?.position.y;
   if (feet === undefined || !name.endsWith("_log")) return 0;
-  const x = Math.floor(position.x);
-  const z = Math.floor(position.z);
-  for (let stand = Math.floor(position.y), step = 0; step < 24; stand -= 1, step += 1) {
-    const below = ctx.bot.blockAt(new Vec3Class(x, stand - 1, z))?.name;
-    if (!below) return 0;
-    if (below === "air" || below === "cave_air") continue;
-    if (below.endsWith("_log") || below.endsWith("_leaves")) continue;
-    return Math.floor(feet + 0.01) - stand;
-  }
-  return 0;
+  const ground = groundUnderLog(ctx, position);
+  return ground === undefined ? 0 : Math.floor(feet + 0.01) - ground;
 }
 
 function blockMissing(ctx: SkillContext, position: Vec3, expected: string): boolean {

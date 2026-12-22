@@ -22,6 +22,8 @@ function ledge(options: {
   height: number;
   low: Array<{ x: number; z: number }>;
   high?: Array<{ x: number; z: number }>;
+  /** One-block steps from the plateau down to the low ground. */
+  stairs?: boolean;
 }) {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   const top = 64 + options.height;
@@ -29,6 +31,8 @@ function ledge(options: {
   for (let x = -30; x <= 2; x += 1)
     for (let z = -20; z <= 20; z += 1)
       for (let y = 64; y < top; y += 1) fx.world.set(`${x},${y},${z}`, "dirt");
+  for (let step = 1; options.stairs && step < options.height; step += 1)
+    for (let y = 64; y < top - step; y += 1) fx.world.set(`${2 + step},${y},0`, "dirt");
   const trunk = (x: number, z: number, base: number, logs: number) => {
     for (let h = 0; h < logs; h += 1) fx.world.set(`${x},${base + h},${z}`, "oak_log");
   };
@@ -43,12 +47,22 @@ function ledge(options: {
       fail("HAZARD_BLOCKED", "path included an unverified fall or hazard cell", 1, false),
     );
   };
+  // Arrive exactly: the fixture's own mock stops short of an already centred drop.
+  const walk = (target: Vec3) => {
+    if (target.x > 2.9) return refuse(target);
+    Object.assign(fx.bot.entity.position, { x: target.x, z: target.z });
+    return fx.nav.navigateNear(
+      fx.ctx.bot,
+      { x: target.x - 0.5, y: target.y, z: target.z - 0.5 },
+      1,
+    );
+  };
   const nav: NavigationBackend = {
     ...fx.nav,
     navigateToInteractWithBlock: (bot, block, opts) =>
       block.x > 2 ? refuse(block) : fx.nav.navigateToInteractWithBlock(bot, block, opts),
-    navigateToPosition: (bot, target, opts) =>
-      target.x > 2.9 ? refuse(target) : fx.nav.navigateToPosition(bot, target, opts),
+    navigateToPosition: (_bot, target) => walk(target),
+    navigateNear: (_bot, target) => walk(target),
   };
   setNavigationBackend(nav);
   const marked = new Set<string>();
@@ -96,6 +110,12 @@ describe("wood below a ledge", () => {
     const result = await gather();
     expect(result.success).toBe(false);
     expect(fx.stats.digs).toEqual([]);
+  });
+
+  it("does not write off trees that are only downhill", async () => {
+    const { refused, gather } = ledge({ height: 5, low: grove, stairs: true });
+    await gather();
+    expect(refused.length).toBeGreaterThan(1);
   });
 
   it("still tries the other trees when the citizen is on the same ground", async () => {
