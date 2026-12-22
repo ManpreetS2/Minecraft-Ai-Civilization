@@ -43,6 +43,10 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL REFERENCES physical_assets(resource_key), citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
+      CREATE TABLE IF NOT EXISTS physical_group_chests (
+        resource_key TEXT NOT NULL, owner_id TEXT NOT NULL,
+        PRIMARY KEY(resource_key,owner_id)
+      );
       CREATE TABLE IF NOT EXISTS community_home_bindings (
         citizen_id TEXT PRIMARY KEY, home_id TEXT NOT NULL, community_id TEXT NOT NULL,
         membership_revision INTEGER NOT NULL
@@ -384,6 +388,58 @@ export class CitizenPhysicalState {
     });
   }
 
+  /** The placer marks its own chest as one its group may use. A claimed home chest stays personal. */
+  shareWithGroup(key: string): boolean {
+    return this.transaction(() => {
+      const asset = this.store.db
+        .prepare(
+          `SELECT position_json FROM physical_assets
+           WHERE resource_key=? AND kind='chest' AND owner_id=? AND community_id=?`,
+        )
+        .get(key, this.citizenId, this.communityId) as { position_json: string } | undefined;
+      if (!asset || this.store.personalChestOwner(JSON.parse(asset.position_json) as Vec3))
+        return false;
+      this.store.db
+        .prepare("INSERT OR IGNORE INTO physical_group_chests VALUES (?,?)")
+        .run(key, this.citizenId);
+      this.audit("share_chest", key);
+      return true;
+    });
+  }
+
+  /**
+   * Chests this citizen may open: its own, those granted to it, and group chests whose placer is still in this group.
+   * Use only. Digging, replacing, granting and abandoning stay with accessibleAssets and the owner.
+   */
+  usableChests(): PhysicalAsset[] {
+    const own = this.accessibleAssets().filter((asset) => asset.kind === "chest");
+    const rows = this.transaction(
+      () =>
+        this.store.db
+          .prepare(
+            `SELECT a.resource_key, a.owner_id, a.position_json FROM physical_assets a
+             JOIN physical_group_chests g ON g.resource_key=a.resource_key AND g.owner_id=a.owner_id
+             JOIN community_members m ON m.citizen_id=a.owner_id AND m.community_id=a.community_id
+             WHERE a.kind='chest' AND a.community_id=? AND a.owner_id<>?`,
+          )
+          .all(this.communityId, this.citizenId) as Array<{
+          resource_key: string;
+          owner_id: string;
+          position_json: string;
+        }>,
+    );
+    const have = new Set(own.map((asset) => asset.key));
+    const shared = rows
+      .map((row) => ({
+        key: row.resource_key,
+        kind: "chest" as const,
+        ownerId: row.owner_id,
+        position: JSON.parse(row.position_json) as Vec3,
+      }))
+      .filter((asset) => !have.has(asset.key) && !this.store.personalChestOwner(asset.position));
+    return [...own, ...shared];
+  }
+
   /** Owner may abandon a bed/home/workstation; prior ownership remains in the audit. */
   abandonAsset(key: string): boolean {
     const changed = this.transaction(() => {
@@ -394,6 +450,7 @@ export class CitizenPhysicalState {
         .get(key, this.citizenId, this.communityId) as { kind: PhysicalAssetKind } | undefined;
       if (!asset) return false;
       this.store.db.prepare("DELETE FROM physical_asset_grants WHERE resource_key=?").run(key);
+      this.store.db.prepare("DELETE FROM physical_group_chests WHERE resource_key=?").run(key);
       this.store.db
         .prepare(
           "DELETE FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?",

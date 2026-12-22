@@ -309,8 +309,8 @@ export function assertChestAccess(
       const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), cell);
       const permitted = communityPhysicalState(store)
         .forCitizen(citizenId)
-        .accessibleAssets()
-        .some((a) => a.kind === "chest" && a.key === key);
+        .usableChests()
+        .some((a) => a.key === key);
       return permitted ? ok({ position: cell, access: purpose }, 0) : denied();
     }
     // Legacy identity-only queries omit dimension; physical use must call assertMayUseChest with a dimension.
