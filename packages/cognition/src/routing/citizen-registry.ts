@@ -21,6 +21,7 @@ import {
   type ClaudeEffort,
   type ClaudeMessagesTransport,
 } from "./claude-messages.js";
+import { PaidRequestRefusedError, type PaidRequestGate } from "./paid-request-gate.js";
 
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
@@ -97,6 +98,8 @@ export type CitizenSessionRecord = {
   account: CitizenAccount;
   /** Why cost policy closed this run, if it did. A normal shutdown is not recorded, so a restart can continue. */
   experimentClosedReason?: string;
+  /** Attempts claimed from the paid-request gate by the whole run, so a relaunch cannot start from zero. */
+  paidRequestsTaken?: number;
 };
 
 export type CitizenSessionStore = {
@@ -147,6 +150,11 @@ export type CitizenRegistryOptions = {
   claudeTransportFor?: (assignment: CitizenAssignment, apiKey: string) => ClaudeMessagesTransport;
   /** Must be set deliberately before anything can use the real network. Default false. */
   allowPaidRequests?: boolean;
+  /**
+   * Required for GPT citizens when paid requests are on. Paid Claude transports must use this same gate; if it is left
+   * out, they must all share one. The approval must name this runId.
+   */
+  paidRequestGate?: PaidRequestGate;
   /** First wait between attempts when the provider gives no retry-after. Tests use 0. */
   retryBaseDelayMs?: number;
   store?: CitizenSessionStore;
@@ -365,6 +373,42 @@ export class CitizenProviderRegistry {
 
     const records: Array<() => CitizenSessionRecord> = [];
     let closurePersisted = false;
+    const paidCarried = Math.max(
+      0,
+      ...restored.map(({ prior }) => {
+        const taken: unknown = prior?.paidRequestsTaken ?? 0;
+        if (typeof taken !== "number" || !Number.isSafeInteger(taken) || taken < 0)
+          throw new Error("stored paid request count is malformed");
+        return taken;
+      }),
+    );
+    let paidGate: PaidRequestGate | undefined;
+    /** Written to every record, so that no single record is the only copy of the count. */
+    const savePaidCount = (): boolean => {
+      try {
+        for (const write of records) options.store?.save(write());
+        return true;
+      } catch {
+        this.gate.close(
+          "cloud admissions closed for this run: session accounting could not be persisted",
+        );
+        return false;
+      }
+    };
+    const usePaidGate = (citizenId: string, gate: PaidRequestGate | undefined): PaidRequestGate => {
+      if (!gate) throw new Error(`citizen ${citizenId}: paid requests need a PaidRequestGate`);
+      if (gate !== (paidGate ?? options.paidRequestGate ?? gate))
+        throw new Error(`citizen ${citizenId}: paid citizens must use the same PaidRequestGate`);
+      if (paidGate) return paidGate;
+      if (gate.runId && gate.runId !== options.runId) {
+        throw new Error(
+          `citizen ${citizenId}: the paid approval is for run ${gate.runId}, not ${options.runId}`,
+        );
+      }
+      gate.persistTo(paidCarried, savePaidCount);
+      paidGate = gate;
+      return gate;
+    };
     for (const { assignment, prior } of restored) {
       const account = prior?.account ?? emptyCitizenAccount();
       const sessionId = prior?.sessionId ?? `${options.runId}:${assignment.citizenId}:${ids()}`;
@@ -380,6 +424,7 @@ export class CitizenProviderRegistry {
         decisions,
         account,
         experimentClosedReason: this.gate.snapshot.closedReason,
+        paidRequestsTaken: Math.max(paidCarried, paidGate?.requestsTaken ?? 0) || undefined,
       });
       records.push(record);
       const persist = (): boolean => {
@@ -405,7 +450,7 @@ export class CitizenProviderRegistry {
       const session = new CitizenCognitionSession(
         assignment,
         sessionId,
-        buildProvider(assignment, apiKey, budget, options),
+        buildProvider(assignment, apiKey, budget, options, usePaidGate),
         buildFallback(assignment),
         {
           correlationId: ids,
@@ -500,6 +545,7 @@ function buildProvider(
   apiKey: string,
   budget: CitizenBudgetView,
   options: CitizenRegistryOptions,
+  usePaidGate: (citizenId: string, gate: PaidRequestGate | undefined) => PaidRequestGate,
 ): ProviderWithControls {
   const shared = {
     model: assignment.model,
@@ -514,7 +560,9 @@ function buildProvider(
     return new OpenAiResponsesProvider({
       ...shared,
       baseUrl: "https://api.openai.com/v1",
-      fetchImpl: options.fetchImpl,
+      fetchImpl: options.allowPaidRequests
+        ? gatedFetch(usePaidGate(assignment.citizenId, options.paidRequestGate), options.fetchImpl)
+        : options.fetchImpl,
       retryBaseDelayMs: options.retryBaseDelayMs,
     });
   }
@@ -524,12 +572,22 @@ function buildProvider(
       `citizen ${assignment.citizenId}: a paid Claude transport needs allowPaidRequests`,
     );
   }
+  if (transport.paid) usePaidGate(assignment.citizenId, transport.gate);
   return new ClaudeMessagesProvider({
     ...shared,
     effort: assignment.effort,
     transport,
     retryBaseDelayMs: options.retryBaseDelayMs,
   });
+}
+
+/** Asks the gate before every attempt, retries included, whether or not the fetch was injected. */
+function gatedFetch(gate: PaidRequestGate, fetchImpl: FetchLike | undefined): FetchLike {
+  return async (input, init) => {
+    const refusal = gate.take();
+    if (refusal) throw new PaidRequestRefusedError(`OpenAI request not sent: ${refusal}`);
+    return (fetchImpl ?? globalThis.fetch)(input, init);
+  };
 }
 
 function buildFallback(assignment: CitizenAssignment): CognitionProvider | undefined {

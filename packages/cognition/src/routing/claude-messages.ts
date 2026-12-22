@@ -9,6 +9,7 @@ import { GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
+import type { PaidRequestGate } from "./paid-request-gate.js";
 import { extractJson, validateDecisionForLogging } from "../schema.js";
 
 /**
@@ -43,6 +44,8 @@ export type ClaudeMessagesResponse = {
 export type ClaudeMessagesTransport = {
   /** Set by a transport that can spend money. A registry refuses it unless paid requests were enabled. */
   paid?: boolean;
+  /** The gate a paid transport asks before every send. A registry requires it, to bind it to the run. */
+  gate?: PaidRequestGate;
   create(
     request: ClaudeMessagesRequest,
     options: { signal: AbortSignal },
