@@ -57,6 +57,7 @@ import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
+import { spaceIdenticalFailures } from "./repeat-failure-wait.js";
 import { BASIC_SHELTER_ID, PLANKS as WOOD_PLANKS } from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { chooseShelterSite } from "./shelter-site.js";
@@ -423,6 +424,13 @@ export async function executePlan(
       );
       break;
   }
+
+  await spaceIdenticalFailures(
+    ctx.bot,
+    JSON.stringify([plan.action, plan.task, plan.item, plan.target]),
+    result,
+    ctx.signal,
+  );
 
   const foodMeta = foodResultMeta(result);
   events.emit(
