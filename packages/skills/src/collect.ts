@@ -59,7 +59,14 @@ export async function collectResource(
     const id = `${position.x},${position.y},${position.z}`;
     const since = heldBack.get(id);
     if (since === undefined) return false;
-    if (Date.now() - since < HELD_RETRY_MS && !walkableFromHere()(position)) return true;
+    if (Date.now() - since < HELD_RETRY_MS && !walkableFromHere()(position)) {
+      // Keep reporting the ledge: "no block found" would send the caller off wandering.
+      lastApproachFailure ??= {
+        code: "HAZARD_BLOCKED",
+        error: "The wood stands below a drop with no safe way down",
+      };
+      return true;
+    }
     heldBack.delete(id);
     return false;
   };

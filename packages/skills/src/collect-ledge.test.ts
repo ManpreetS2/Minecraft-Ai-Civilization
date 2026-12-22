@@ -92,7 +92,9 @@ describe("wood below a ledge", () => {
     expect(first).toMatchObject({ success: false, code: "HAZARD_BLOCKED" });
     expect(refused).toHaveLength(1);
     const second = await gather();
-    expect(second.success).toBe(false);
+    // Still the ledge refusal: "no block found" would send gatherWood off wandering.
+    expect(second).toMatchObject({ success: false, code: "HAZARD_BLOCKED" });
+    if (!second.success) expect(second.error).toContain("no safe way down");
     expect(refused).toHaveLength(1);
     expect(fx.stats.digs).toEqual([]);
   });
