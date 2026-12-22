@@ -14,7 +14,9 @@ export class SettlementRuntime {
   forCitizen(citizenId: string): SettlementRuntime {
     let runtime = this.citizenRuntimes.get(citizenId);
     if (!runtime) {
-      runtime = new SettlementRuntime(this.claims, this.reservations);
+      // Claims are shared so two citizens never take one site. Holds are not: a citizen's build
+      // is paid from its own inventory, which another citizen's plan must not shrink.
+      runtime = new SettlementRuntime(this.claims);
       this.citizenRuntimes.set(citizenId, runtime);
     }
     return runtime;

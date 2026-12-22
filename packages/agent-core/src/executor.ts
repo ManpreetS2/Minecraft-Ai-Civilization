@@ -407,13 +407,7 @@ export async function executePlan(
         (await getClearOfDanger(ctx)) ??
         (store.hasCommunities()
           ? await withScopedGather(ctx, store, (scopedCtx) =>
-              executeConstruction(
-                scopedCtx,
-                { ...plan, item: BASIC_SHELTER_ID, target: undefined },
-                store,
-                runtime,
-                true,
-              ),
+              buildScopedShelter(scopedCtx, plan, store, runtime, events),
             )
           : await buildShelter(ctx, store));
       break;
@@ -1230,6 +1224,42 @@ async function executeScopedMining(
   }
 }
 
+/**
+ * One step of the shelter a community citizen chose to build. Missing material is fetched or
+ * crafted by the citizen's own body, as the solo build does; nothing else can supply a door or chest.
+ */
+async function buildScopedShelter(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  runtime: SettlementRuntime,
+  events: EventBus,
+): Promise<ActionResult> {
+  const result = await executeConstruction(
+    ctx,
+    { ...plan, item: BASIC_SHELTER_ID, target: undefined },
+    store,
+    runtime,
+    true,
+  );
+  if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
+    return result;
+  const { item, count } = result.details as { item: string; count?: number };
+  const held = ctx.bot.inventory
+    .items()
+    .filter((i) => i.name === item)
+    .reduce((sum, i) => sum + i.count, 0);
+  const obtained = await executeScopedCraft(
+    ctx,
+    { ...plan, task: "obtain_item" },
+    store,
+    events,
+    item,
+    held + (count ?? 1),
+  );
+  return obtained.success ? ok({ complete: false, obtained: item }, obtained.durationMs) : obtained;
+}
+
 async function executeConstruction(
   ctx: SkillContext,
   plan: PlannedTask,
@@ -1304,9 +1334,12 @@ async function executeConstruction(
       return fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
     }
   }
+  // A torch needs coal, so a shelter started without one is planned without the optional light.
+  const unlit = shelter && !ctx.bot.inventory.items().some((i) => i.name === "torch");
   return executeBuildStructurePlan({
     ctx,
     plan,
+    extras: unlit ? ["chest", "crafting_table"] : undefined,
     runtime: constructionRuntime,
     persist: (project) => {
       if (ctx.signal?.aborted) return { ok: false, reason: "cancelled" };

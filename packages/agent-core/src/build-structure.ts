@@ -767,6 +767,8 @@ export async function executeBuildStructurePlan(args: {
   persist?: PersistProjectFn;
   advance?: AdvanceBuildFn;
   cancelled?: boolean;
+  /** Optional features for a newly planned structure. A stored project keeps its own. */
+  extras?: BuildStructureIntention["extras"];
 }): Promise<ActionResult> {
   const citizenId = args.ctx.citizenId;
   if (!citizenId) {
@@ -869,6 +871,7 @@ export async function executeBuildStructurePlan(args: {
       origin: { x: origin.x, y: origin.y, z: origin.z },
       facing,
       inventory: authorizedInventoryForCitizen(args.runtime, citizenId, physical),
+      ...(args.extras ? { extras: args.extras } : {}),
     },
     runtime: args.runtime,
     getBlock,

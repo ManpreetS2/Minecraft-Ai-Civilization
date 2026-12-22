@@ -183,6 +183,43 @@ describe("executor construction community scoping", () => {
       store.close();
     }
   });
+  it("does not hide a citizen's own materials behind another community's shelter plan", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.upsertCommunity("south", "South", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      store.addCommunityMember("south", "citizen_theo", audit);
+      const runtime = new SettlementRuntime();
+      const events = new EventBus();
+      const shelter = { ...plan, item: BASIC_SHELTER_ID };
+      // Theo starts a shelter with nothing in hand, so only Theo's plan is waiting on materials.
+      const theo = createProductionHarness();
+      theo.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      theo.ctx.citizenId = "citizen_theo";
+      Object.assign(theo.ctx.bot, { entities: {} });
+      await executePlan(theo.ctx, shelter, store, events, runtime);
+      // Atlas carries exactly what their own shelter needs.
+      const atlas = createProductionHarness({
+        inventory: [
+          { name: "oak_planks", count: 42 },
+          { name: "oak_door", count: 1 },
+          { name: "chest", count: 1 },
+          { name: "torch", count: 1 },
+          { name: "crafting_table", count: 1 },
+        ],
+      });
+      atlas.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      atlas.ctx.citizenId = "citizen_atlas";
+      Object.assign(atlas.ctx.bot, { entities: {} });
+      const result = await executePlan(atlas.ctx, shelter, store, events, runtime);
+      expect(result.success).toBe(true);
+      expect(atlas.placeRequests).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
   it("requires an assigned active project and refuses rival or stale membership", async () => {
     setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
     const store = new CivilizationStore(":memory:");
