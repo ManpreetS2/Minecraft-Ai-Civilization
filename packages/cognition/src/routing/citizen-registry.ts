@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CloudBudgetGate } from "../cloud-budget.js";
+import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
 import { hasCloudModelPrice, isAllowedClaudeModel, isAllowedOpenAiModel } from "../cloud-prices.js";
 import { HeuristicProvider } from "../heuristic.js";
 import { OllamaProvider } from "../ollama.js";
@@ -325,6 +326,7 @@ export class CitizenProviderRegistry {
   private readonly accounts = new Map<string, CitizenAccount>();
   private readonly gate: CloudBudgetGate;
   private readonly evidence: DecisionEvidence[] = [];
+  private readonly modelCallListeners = new Set<(record: CloudDecisionRecord) => void>();
   private seq = 0;
 
   constructor(private readonly options: CitizenRegistryOptions) {
@@ -452,7 +454,17 @@ export class CitizenProviderRegistry {
       const session = new CitizenCognitionSession(
         assignment,
         sessionId,
-        buildProvider(assignment, apiKey, budget, options, usePaidGate),
+        buildProvider(
+          assignment,
+          apiKey,
+          budget,
+          options,
+          usePaidGate,
+          new CloudDecisionLedger(200, (entry) => {
+            for (const listener of this.modelCallListeners)
+              listener({ ...entry, citizenId: assignment.citizenId });
+          }),
+        ),
         buildFallback(assignment),
         {
           correlationId: ids,
@@ -483,6 +495,18 @@ export class CitizenProviderRegistry {
         `citizen ${citizenId} has no provider assignment`,
       );
     return session;
+  }
+
+  /** Observer only: one record per model call, with the usage and cost the provider reported. */
+  onModelCall(listener: (record: CloudDecisionRecord) => void): () => void {
+    this.modelCallListeners.add(listener);
+    return () => this.modelCallListeners.delete(listener);
+  }
+
+  /** For the run manifest. Names the credential's environment variable, never its value. */
+  describe(citizenId: string): { provider: string; model: string; authentication: string } {
+    const { family, model, credential } = this.providerFor(citizenId).assignment;
+    return { provider: family, model, authentication: `api-key from env ${credential.env}` };
   }
 
   citizenIds(): string[] {
@@ -548,8 +572,10 @@ function buildProvider(
   budget: CitizenBudgetView,
   options: CitizenRegistryOptions,
   usePaidGate: (citizenId: string, gate: PaidRequestGate | undefined) => PaidRequestGate,
+  ledger: CloudDecisionLedger,
 ): ProviderWithControls {
   const shared = {
+    ledger,
     model: assignment.model,
     timeoutMs: assignment.timeoutMs,
     maxInputTokens: assignment.maxInputTokens,

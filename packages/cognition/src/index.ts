@@ -61,7 +61,7 @@ export function createCognition(
     return provider;
   }
   if (cog.provider === "ollama") {
-    return new OllamaProvider(cog.host, cog.routineModel);
+    return new OllamaProvider(cog.host, cog.routineModel, options.ledger);
   }
   return new HeuristicProvider();
 }
