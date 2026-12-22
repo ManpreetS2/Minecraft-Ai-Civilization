@@ -8,7 +8,8 @@ import type { CivilizationStore, CommunityAudit } from "./store.js";
  * Starting membership comes from the orchestrator's own configuration (COMMUNITIES_JSON). Afterwards a citizen may
  * leave by its own choice, or join on a member's standing invitation (leaveByChoice / inviteByChoice / joinByChoice),
  * never from tool calls or HTTP input. Taking a citizen out of a listed community's memberIds still revokes it,
- * however it got back in, until the owner lists it again. Seeding is idempotent; members a listed community no longer names are revoked through the
+ * however it got back in, until the owner lists it again. An edit that newly lists a citizen, or takes it out of every
+ * list, also overrides that citizen's own earlier choice; an unchanged configuration never does. Seeding is idempotent; members a listed community no longer names are revoked through the
  * audited `removeCommunityMember` path. A config entry that would move an existing member to a
  * different community is a conflict and throws before anything is written (a move needs an explicit, audited
  * `store.removeCommunityMember` by orchestrator code first).
@@ -22,6 +23,10 @@ export type CommunitySeedResult = {
 };
 
 const AUDIT: CommunityAudit = { actor: "orchestrator-config", reason: "COMMUNITIES_JSON seed" };
+const OVERRIDE_AUDIT: CommunityAudit = {
+  actor: "orchestrator-config",
+  reason: "a COMMUNITIES_JSON edit overrides the citizen's earlier choice",
+};
 const REVOKE_AUDIT: CommunityAudit = {
   actor: "orchestrator-config",
   reason: "member removed from COMMUNITIES_JSON",
@@ -35,6 +40,7 @@ export function applyCommunityConfig(
   const entries: CommunityConfigEntry[] = parseCommunityConfig(config.COMMUNITIES_JSON);
   const directory = store.getCommunityDirectory();
   const lists = new Map(entries.map((entry) => [entry.id, new Set(entry.memberIds)]));
+  const overridden = editedSinceLastSeed(store, entries);
   for (const entry of entries) {
     for (const memberId of entry.memberIds) {
       if (store.membershipChosenByCitizen(memberId)) continue;
@@ -55,6 +61,16 @@ export function applyCommunityConfig(
   let membersRemoved = 0;
   // Every removal before any addition, so the owner can move a citizen in one edit.
   const removed = new Set<string>();
+  // The owner's newer word first: the choice no longer holds, and the citizen goes where the file now says.
+  for (const citizenId of overridden) {
+    const current = store.getCommunityDirectory().communityOf(citizenId);
+    if (current === undefined || lists.get(current)?.has(citizenId)) continue;
+    if (store.removeCommunityMember(current, citizenId, OVERRIDE_AUDIT, at)) membersRemoved += 1;
+  }
+  // A community dropped from the file is remembered as listing nobody, so naming someone there again counts.
+  for (const id of recordedCommunities(store)) {
+    if (entries.length && !lists.has(id)) recordListed(store, id, []);
+  }
   for (const entry of entries) {
     store.upsertCommunity(entry.id, entry.name, AUDIT, at);
     const revoked = recordListed(store, entry.id, entry.memberIds);
@@ -76,12 +92,45 @@ export function applyCommunityConfig(
       // An explicit audited removal is a tombstone: the config seed must not silently undo it on the next start.
       // (Re-admitting is a deliberate orchestrator act: store.addCommunityMember with its own audit.)
       // Unless this edit is moving them back.
-      if (store.wasMemberRemoved(entry.id, memberId) && !removed.has(memberId)) continue;
-      if (store.membershipChosenByCitizen(memberId)) continue;
+      const override = overridden.has(memberId);
+      if (store.wasMemberRemoved(entry.id, memberId) && !removed.has(memberId) && !override)
+        continue;
+      if (store.membershipChosenByCitizen(memberId) && !override) continue;
       if (store.addCommunityMember(entry.id, memberId, AUDIT, at)) membersAdded += 1;
     }
   }
   return { communitiesTouched: entries.length, membersAdded, membersRemoved };
+}
+
+/**
+ * Citizens whose latest membership change was their own choice and whom this configuration, compared with the one
+ * last seeded, newly lists or has taken out of every list.
+ */
+function editedSinceLastSeed(
+  store: CivilizationStore,
+  entries: readonly CommunityConfigEntry[],
+): Set<string> {
+  const edited = new Set<string>();
+  // No configuration at all is not an edit that removes everyone.
+  if (!entries.length) return edited;
+  const before = new Map(
+    recordedCommunities(store).map((id) => [id, new Set(configuredMembers(store, id).listed)]),
+  );
+  const listedNow = new Set(entries.flatMap((entry) => entry.memberIds));
+  for (const entry of entries) {
+    for (const id of entry.memberIds) if (!before.get(entry.id)?.has(id)) edited.add(id);
+  }
+  for (const listed of before.values()) {
+    for (const id of listed) if (!listedNow.has(id)) edited.add(id);
+  }
+  return new Set([...edited].filter((id) => store.membershipChosenByCitizen(id)));
+}
+
+function recordedCommunities(store: CivilizationStore): string[] {
+  const rows = store.db
+    .prepare("SELECT key FROM sim_meta WHERE key LIKE 'configured_members:%'")
+    .all() as Array<{ key: string }>;
+  return rows.map((row) => row.key.slice("configured_members:".length));
 }
 
 type ConfiguredMembers = { listed: string[]; revoked: string[] };
