@@ -70,6 +70,8 @@ export type PlannedTask = {
   trace?: DecisionTrace;
   /** Present when an LLM proposal influenced this tick (accepted, overridden, or rejected). */
   modelProvenance?: ModelDecisionProvenance;
+  /** A model-driven citizen with nothing chosen: there is nothing to execute. */
+  idle?: boolean;
 };
 
 export type WorkRole = "wood" | "food" | "stone" | "tools" | "build";
@@ -99,6 +101,8 @@ export type PlannerInput = {
   workRole?: WorkRole;
   llmGoal?: string;
   llmReason?: string;
+  /** A real model chooses for this citizen: no planner script, only its goal or an emergency reflex. */
+  modelDriven?: boolean;
   projectStatus?: string;
   /** Active structure project owned by this citizen — resumes without human injection. */
   constructionProject?: BuildStructureProject;
@@ -167,6 +171,7 @@ export function personalFoodCount(obs: BodyObservation): number {
 }
 
 export function planCitizen(input: PlannerInput): PlannedTask {
+  if (input.modelDriven) return planModelCitizen(input);
   const {
     observation: obs,
     settlement,
@@ -196,92 +201,8 @@ export function planCitizen(input: PlannerInput): PlannedTask {
       0.95,
     );
   }
-  if ((obs.food ?? 20) <= 8 && heldFood === 0) {
-    const stored = Object.entries(settlement.storageContents ?? {}).some(
-      ([name, qty]) => FOOD_ITEM_NAMES.has(name) && Number(qty) > 0,
-    );
-    if (stored) {
-      return task(
-        "survive",
-        "withdraw_food",
-        "withdrawItems",
-        "reflex",
-        "Hunger is low; food is in shared storage",
-        0.94,
-      );
-    }
-    // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
-    if (shouldBackoffFoodSearch(input.lastOutcome)) {
-      const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
-      const knownShore = nearestReachableSite(obs.position, input.knownSites ?? [], "shore");
-      const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
-      const farm = nearestReachableSite(obs.position, input.knownSites ?? [], "farm");
-      const animals = animalsNearby(obs);
-      const canFish = Boolean(hasRod && shore);
-      // Observing must not pretend hunger is solved — but new evidence unlocks alternates.
-      if (
-        foodSearchHasAlternateOpportunity({
-          animalsNearby: animals,
-          canFish,
-          farmReachable: Boolean(farm),
-        })
-      ) {
-        if (animals) {
-          return task(
-            "survive",
-            "acquire_food",
-            "gatherFood",
-            "reflex",
-            "Hunger low; prior land search exhausted, but food animals are now in sight",
-            0.93,
-            "gatherer",
-          );
-        }
-        if (canFish) {
-          const planned = task(
-            "survive",
-            "fish_shore",
-            "fishShore",
-            "reflex",
-            "Hunger low; land food search exhausted — try fishing at a visible shore",
-            0.92,
-            "gatherer",
-          );
-          planned.target = shore;
-          return planned;
-        }
-        if (farm) {
-          const planned = task(
-            "survive",
-            "work_farm",
-            "workFarmPlot",
-            "reflex",
-            "Hunger low; prior food search exhausted — work a discovered farm plot",
-            0.91,
-            "gatherer",
-          );
-          planned.target = farm.origin;
-          return planned;
-        }
-      }
-      return task(
-        "idle",
-        "observe",
-        "observeNearby",
-        "reflex",
-        foodSearchBackoffReason(input.lastOutcome!),
-        0.4,
-      );
-    }
-    return task(
-      "survive",
-      "acquire_food",
-      "gatherFood",
-      "reflex",
-      "Hunger is low and inventory has no food",
-      0.93,
-    );
-  }
+  const hungry = hungerWithoutFood(input);
+  if (hungry) return hungry;
   if (hostile && hostile.distance < 8) {
     return task(
       "survive",
@@ -319,29 +240,8 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     if (constructionPlan) return constructionPlan;
   }
 
-  const curfew = evaluateCitizenCurfew({
-    home: input.home,
-    position: obs.position,
-    timeOfDay: obs.gameTime,
-    isNight: obs.isNight,
-  });
-  const bedtime = planCurfewBedtimeAction({ curfew, timeOfDay: obs.gameTime });
-  if (bedtime) {
-    // Day 2: sleep_at_home retried 19× on the same blocked route (crafting_table). Bound it.
-    if (shouldBackoffHomeSleepRoute(input.lastOutcome)) {
-      return task(
-        "idle",
-        "observe",
-        "observeNearby",
-        "planner",
-        homeSleepBackoffReason(input.lastOutcome!),
-        0.42,
-      );
-    }
-    const planned = task("rest", bedtime.task, bedtime.action, "planner", bedtime.reason, 0.88);
-    planned.target = bedtime.target;
-    return planned;
-  }
+  const bedtime = bedtimeRule(input);
+  if (bedtime) return bedtime;
 
   if (humanDirective && humanDirective.mode !== "SUGGESTION" && !emergency) {
     const mapped = intentToPlan(humanDirective.intent, humanDirective.args);
@@ -591,6 +491,172 @@ export function planCitizen(input: PlannerInput): PlannedTask {
     "No urgent need; survey surroundings",
     0.2,
   );
+}
+
+/**
+ * What a model-driven citizen does: its own choice, or nothing (but see `unchosen`). Only reflexes displace a choice.
+ * Past failures are not consulted: a fresh choice wins, and a failed one has already ended.
+ */
+function planModelCitizen(input: PlannerInput): PlannedTask {
+  const choice = resolveModelProposal({ ...input, lastOutcome: undefined });
+  const reflex = emergencyReflex(input, choice.candidate?.goal);
+  if (reflex) return annotateModelOverride(reflex, choice, reflex.reason);
+  const directive = input.humanDirective;
+  if (directive && directive.mode !== "SUGGESTION") {
+    const mapped = intentToPlan(directive.intent, directive.args);
+    const planned = task(
+      mapped.goal,
+      mapped.task,
+      mapped.action,
+      "planner",
+      `Human ${directive.mode.toLowerCase()}: ${directive.intent}`,
+      0.97,
+    );
+    planned.directiveId = directive.id;
+    planned.item =
+      directive.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
+    return annotateModelOverride(planned, choice, "human directive");
+  }
+  if (choice.candidate) return choice.candidate;
+  // Left from the planner script, only while nothing is chosen: existing tests require both.
+  const unchosen = hungerWithoutFood(input) ?? bedtimeRule(input);
+  if (unchosen) return unchosen;
+  return {
+    ...task("idle", "observe", "observeNearby", "planner", "Waiting for the citizen's choice", 0),
+    idle: true,
+  };
+}
+
+/** Immediate physical danger only. Eating is here because no goal lets a model choose to eat. */
+function emergencyReflex(input: PlannerInput, chosenGoal?: string): PlannedTask | undefined {
+  const obs = input.observation;
+  const hostile = obs.nearby.find((e) => e.hostile && e.distance < 10);
+  const flee = (reason: string) => task("survive", "flee_danger", "flee", "reflex", reason, 1);
+  if ((obs.health ?? 20) <= 6 && hostile) return flee("Critical health near a hostile");
+  if ((obs.food ?? 20) <= 7 && personalFoodCount(obs) > 0) {
+    return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is held", 0.95);
+  }
+  // A citizen that chose to fight keeps fighting until its health is critical.
+  if (hostile && hostile.distance < 8 && chosenGoal !== "defend") {
+    return flee(`Hostile ${hostile.name} is too close`);
+  }
+  return undefined;
+}
+
+/** Hungry with nothing to eat: go to shared storage or search, backing off once a search is exhausted. */
+function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
+  const { observation: obs, settlement } = input;
+  if ((obs.food ?? 20) > 8 || personalFoodCount(obs) > 0) return undefined;
+  const stored = Object.entries(settlement.storageContents ?? {}).some(
+    ([name, qty]) => FOOD_ITEM_NAMES.has(name) && Number(qty) > 0,
+  );
+  if (stored) {
+    return task(
+      "survive",
+      "withdraw_food",
+      "withdrawItems",
+      "reflex",
+      "Hunger is low; food is in shared storage",
+      0.94,
+    );
+  }
+  // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
+  if (shouldBackoffFoodSearch(input.lastOutcome)) {
+    const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
+    const knownShore = nearestReachableSite(obs.position, input.knownSites ?? [], "shore");
+    const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
+    const farm = nearestReachableSite(obs.position, input.knownSites ?? [], "farm");
+    const animals = animalsNearby(obs);
+    const canFish = Boolean(hasRod && shore);
+    // Observing must not pretend hunger is solved — but new evidence unlocks alternates.
+    if (
+      foodSearchHasAlternateOpportunity({
+        animalsNearby: animals,
+        canFish,
+        farmReachable: Boolean(farm),
+      })
+    ) {
+      if (animals) {
+        return task(
+          "survive",
+          "acquire_food",
+          "gatherFood",
+          "reflex",
+          "Hunger low; prior land search exhausted, but food animals are now in sight",
+          0.93,
+          "gatherer",
+        );
+      }
+      if (canFish) {
+        const planned = task(
+          "survive",
+          "fish_shore",
+          "fishShore",
+          "reflex",
+          "Hunger low; land food search exhausted — try fishing at a visible shore",
+          0.92,
+          "gatherer",
+        );
+        planned.target = shore;
+        return planned;
+      }
+      if (farm) {
+        const planned = task(
+          "survive",
+          "work_farm",
+          "workFarmPlot",
+          "reflex",
+          "Hunger low; prior food search exhausted — work a discovered farm plot",
+          0.91,
+          "gatherer",
+        );
+        planned.target = farm.origin;
+        return planned;
+      }
+    }
+    return task(
+      "idle",
+      "observe",
+      "observeNearby",
+      "reflex",
+      foodSearchBackoffReason(input.lastOutcome!),
+      0.4,
+    );
+  }
+  return task(
+    "survive",
+    "acquire_food",
+    "gatherFood",
+    "reflex",
+    "Hunger is low and inventory has no food",
+    0.93,
+  );
+}
+
+function bedtimeRule(input: PlannerInput): PlannedTask | undefined {
+  const obs = input.observation;
+  const curfew = evaluateCitizenCurfew({
+    home: input.home,
+    position: obs.position,
+    timeOfDay: obs.gameTime,
+    isNight: obs.isNight,
+  });
+  const bedtime = planCurfewBedtimeAction({ curfew, timeOfDay: obs.gameTime });
+  if (!bedtime) return undefined;
+  // Day 2: sleep_at_home retried 19× on the same blocked route (crafting_table). Bound it.
+  if (shouldBackoffHomeSleepRoute(input.lastOutcome)) {
+    return task(
+      "idle",
+      "observe",
+      "observeNearby",
+      "planner",
+      homeSleepBackoffReason(input.lastOutcome!),
+      0.42,
+    );
+  }
+  const planned = task("rest", bedtime.task, bedtime.action, "planner", bedtime.reason, 0.88);
+  planned.target = bedtime.target;
+  return planned;
 }
 
 function task(

@@ -7,13 +7,15 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./routing": "./src/routing/index.ts"
+    "./routing": "./src/routing/index.ts",
+    "./routing/claude-live": "./src/routing/claude-sdk-transport.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.24.0",
     "@civ/memory": "workspace:*",
     "@civ/psychology": "workspace:*",
     "@civ/shared": "workspace:*",

@@ -10,8 +10,11 @@
   },
   "scripts": {
     "dev": "pnpm --filter @civ/orchestrator dev",
+    "demo:start": "pnpm --filter @civ/orchestrator demo",
+    "demo:place": "pnpm --filter @civ/orchestrator demo --place",
     "atlas": "pnpm --filter @civ/orchestrator atlas",
     "sim:start": "pnpm --filter @civ/orchestrator start",
+    "report": "tsx apps/orchestrator/src/run-report.ts",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",

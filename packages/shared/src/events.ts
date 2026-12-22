@@ -35,6 +35,7 @@ export const EVENT_TYPES = [
   "ConstructionCompleted",
   "LLMDecisionMade",
   "LLMSkipped",
+  "ModelChoiceDisplaced",
   "HumanDirectiveIssued",
   "HumanDirectiveAccepted",
   "HumanDirectiveCompleted",

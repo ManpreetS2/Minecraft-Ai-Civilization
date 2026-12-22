@@ -61,7 +61,7 @@ export function createCognition(
     return provider;
   }
   if (cog.provider === "ollama") {
-    return new OllamaProvider(cog.host, cog.routineModel);
+    return new OllamaProvider(cog.host, cog.routineModel, options.ledger);
   }
   return new HeuristicProvider();
 }
@@ -80,7 +80,7 @@ function createLoopbackOllama(host: string, model: string): OllamaProvider {
   return new OllamaProvider(host, model);
 }
 
-export { HeuristicProvider } from "./heuristic.js";
+export { HeuristicProvider, isHeuristicDecision } from "./heuristic.js";
 export { LocalFallbackCognitionProvider } from "./cloud-fallback.js";
 export { OllamaProvider, formatPrompt } from "./ollama.js";
 export {
