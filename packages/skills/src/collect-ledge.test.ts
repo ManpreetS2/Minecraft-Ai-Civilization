@@ -132,8 +132,9 @@ describe("wood below a ledge", () => {
 
   it("does not write off trees across water", async () => {
     const { fx, refused, gather } = ledge({ height: 5, low: grove, stairs: true });
-    for (let z = -20; z <= 20; z += 1) fx.world.set(`7,63,${z}`, "water");
-    fx.world.set("7,63,0", "water");
+    // Two deep, so there is no floor to wade on.
+    for (let z = -30; z <= 30; z += 1)
+      for (const y of [62, 63]) fx.world.set(`7,${y},${z}`, "water");
     await gather();
     expect(refused.length).toBeGreaterThan(1);
   });
