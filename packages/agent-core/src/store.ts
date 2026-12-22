@@ -428,6 +428,8 @@ export class CivilizationStore {
         flagged_at TEXT NOT NULL,
         released_at TEXT
       );
+      CREATE INDEX IF NOT EXISTS idx_fact_flags_key
+        ON citizen_persistent_fact_flags(citizen_id, fact_key);
       CREATE TABLE IF NOT EXISTS citizen_memory_flags (
         memory_id TEXT PRIMARY KEY,
         citizen_id TEXT NOT NULL,

@@ -77,4 +77,21 @@ describe("opening an existing world", () => {
     expect(rows(path)).toEqual(before);
     expect(before[2]).toHaveLength(50);
   });
+
+  it("looks up a fact's flags through indexes, by id or by key", () => {
+    const db = new Database(world(1), { readonly: true });
+    const details = (
+      db
+        .prepare(
+          `EXPLAIN QUERY PLAN SELECT 1 FROM citizen_persistent_fact_flags
+           WHERE released_at IS NULL AND (fact_id=? OR (citizen_id=? AND fact_key=?))`,
+        )
+        .all("f", "c", "k") as Array<{ detail: string }>
+    )
+      .map((row) => row.detail)
+      .join("; ");
+    db.close();
+    expect(details).toContain("idx_fact_flags_key");
+    expect(details).not.toContain("SCAN citizen_persistent_fact_flags");
+  });
 });
