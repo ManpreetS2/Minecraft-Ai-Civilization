@@ -169,6 +169,7 @@ export {
 } from "./structure.js";
 export {
   createBuildSession,
+  adoptPlacedDoor,
   advanceBlueprintBuild,
   resumeBlueprintBuild,
   validateBuiltStructure,

@@ -1,0 +1,112 @@
+/** A community citizen who chooses to build a shelter must be able to get the materials for it. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "@civ/shared";
+import { communityPhysicalState } from "./community-physical-state.js";
+import { OfflinePhysicalWorld } from "./testing/physical-world.js";
+
+const worlds: OfflinePhysicalWorld[] = [];
+afterEach(async () => {
+  for (const world of worlds.splice(0)) await world.close();
+  vi.restoreAllMocks();
+});
+
+/** One community citizen with an empty inventory, where only the given wood grows. */
+function setup(wood: string) {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const config = loadConfig({
+    DEMO_PROFILE: "none",
+    HUMAN_DIRECTIVES_ENABLED: "false",
+    LLM_ENABLED: "true",
+    LLM_COOLDOWN_MS: "0",
+    COMMUNITIES_JSON: JSON.stringify([
+      { id: "north", memberIds: ["gpt-a"] },
+      { id: "south", memberIds: ["claude-a"] },
+    ]),
+  });
+  const w = new OfflinePhysicalWorld({ config });
+  worlds.push(w);
+  // The choice under test: a brain that decides to build, in the shape a model returns.
+  w.manager["cognitionFor"] = () => ({
+    name: "always-build",
+    decide: async () => ({ goal: "build_shelter", priority: 1, reason: "I want a shelter" }),
+  });
+  const fx = w.bodies.get("gpt-a")!;
+  fx.bot.food = 20;
+  // Only this wood grows here.
+  for (const [key, name] of w.world.blocks) if (name === "oak_log") w.world.blocks.delete(key);
+  for (let i = 0; i < 24; i++)
+    for (let h = 0; h < 2; h++)
+      w.world.blocks.set(`${(i % 8) - 4},${64 + h},${-12 - Math.floor(i / 8) * 3}`, `${wood}_log`);
+  expect(fx.items).toEqual([]);
+
+  const north = communityPhysicalState(w.store).forCitizen("gpt-a");
+  const project = () => {
+    const saved = north.loadConstructionProject();
+    return saved
+      ? (JSON.parse(saved) as { status: string; session: { failures: string[] } })
+      : undefined;
+  };
+  return { w, fx, project, tick: () => w.tick(["gpt-a"]) };
+}
+
+describe("community shelter from an empty inventory", () => {
+  it.each(["oak", "birch", "jungle"])(
+    "records a complete, closed shelter near %s trees while the model keeps choosing to build",
+    async (wood) => {
+      const { w, fx, project, tick } = setup(wood);
+      for (let t = 0; t < 240 && project()?.status !== "COMPLETED"; t++) await tick();
+
+      const placed = (name: string) => fx.stats.placed.filter((p) => p.name === name).length;
+      expect(project()?.status).toBe("COMPLETED");
+      expect(placed(`${wood}_planks`)).toBe(42);
+      expect(placed(`${wood}_door`)).toBe(1);
+      expect(placed("chest")).toBe(1);
+      // One table inside the shelter and one to craft at, never a third.
+      expect(placed("crafting_table")).toBeLessThanOrEqual(2);
+      const door = fx.stats.placed.find((p) => p.name === `${wood}_door`)!.position;
+      expect(w.world.doors.get(`${door.x},${door.y},${door.z}`)).toEqual({
+        facing: "south",
+        open: false,
+      });
+      // Nothing was handed over: the citizen dug the wood itself.
+      expect(fx.stats.digs.filter((name) => name === `${wood}_log`).length).toBeGreaterThanOrEqual(
+        10,
+      );
+    },
+    120_000,
+  );
+
+  it("does not record a shelter whose door it cannot close", async () => {
+    const { w, fx, project, tick } = setup("oak");
+    // The door opens for the citizen and then will not swing back.
+    const activate = fx.bot.activateBlock.bind(fx.bot);
+    let opened = false;
+    fx.bot.activateBlock = async (block: Parameters<typeof activate>[0]) => {
+      if (block.name === "oak_door") {
+        if (opened) return;
+        opened = true;
+      }
+      return activate(block);
+    };
+    const failures = () => project()?.session.failures ?? [];
+    for (let t = 0; t < 240 && !failures().includes("DOOR_LEFT_OPEN"); t++) await tick();
+
+    expect(failures()).toContain("DOOR_LEFT_OPEN");
+    expect(project()?.status).not.toBe("COMPLETED");
+    expect([...w.world.doors.values()].every((door) => door.open)).toBe(true);
+  }, 120_000);
+
+  it("keeps checking a finished shelter whose chest will not open", async () => {
+    const { fx, project, tick } = setup("oak");
+    fx.bot.openContainer = async () => {
+      throw new Error("chest will not open");
+    };
+    const failures = () => project()?.session.failures ?? [];
+    for (let t = 0; t < 240 && !failures().includes("WORKSTATION_UNREACHABLE"); t++) await tick();
+    expect(failures()).toContain("WORKSTATION_UNREACHABLE");
+    // Every block now matches, which must not record it complete on the next build.
+    for (let t = 0; t < 8; t++) await tick();
+    expect(failures()).toContain("WORKSTATION_UNREACHABLE");
+    expect(project()?.status).not.toBe("COMPLETED");
+  }, 120_000);
+});

@@ -619,9 +619,11 @@ export function remainingAfterPartialBuild(
     "lighting",
     "crafting_table",
   ],
+  /** Materials the structure is actually being built from, such as its wood. */
+  chosen: ResolvedMaterials = {},
 ): RemainingMaterials {
   const blueprint = getBlueprint(blueprintId) ?? getBlueprint(BASIC_SHELTER_ID)!;
-  const materials = resolveMaterials(blueprint, inventory);
+  const materials = { ...resolveMaterials(blueprint, inventory), ...chosen };
   const safeExtras = sanitizeBlueprintExtras(blueprint, extras);
   const expanded = expandBlueprint(blueprint, materials, facing, safeExtras);
   return comparePlanToWorld(expanded, origin, getBlock, 0, getBlockProperties).remaining;

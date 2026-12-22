@@ -1,6 +1,6 @@
 /** A neighbour's crafting table must not stop a citizen from using, or making, its own. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EventBus, loadConfig } from "@civ/shared";
+import { EventBus, fail, loadConfig } from "@civ/shared";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { executePlan } from "./executor.js";
 import type { PlannedTask } from "./planner.js";
@@ -97,9 +97,41 @@ describe("crafting beside a neighbour's table", () => {
     expect(t.w.world.blocks.get(theirs)).toBe("crafting_table");
   }, 30_000);
 
-  it("makes another when its own is too far to use", async () => {
+  it("walks to its own distant table instead of making another", async () => {
+    const t = setup();
+    const mine = t.table("gpt-a", 60, 0);
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(t.fx.count("wooden_pickaxe")).toBe(1);
+    expect(t.opened).toContain(mine);
+    expect(t.tables()).toBe(1);
+  }, 30_000);
+
+  it("does not put a table where its own shelter is going", async () => {
+    const t = setup();
+    communityPhysicalState(t.w.store)
+      .forCitizen("gpt-a")
+      .saveConstructionProject(
+        JSON.stringify({
+          blueprintId: "basic_shelter_v1",
+          status: "PROCURING",
+          facing: "south",
+          site: { x: 1, y: 64, z: -1 },
+        }),
+      );
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(t.w.world.blocks.get("-1,64,0")).toBe("crafting_table");
+  }, 30_000);
+
+  it("makes another when its own cannot be walked to", async () => {
     const t = setup();
     t.table("gpt-a", 60, 0);
+    const walk = t.fx.nav.navigateToInteractWithBlock;
+    t.fx.nav.navigateToInteractWithBlock = (bot, block, opts) =>
+      block.x === 60
+        ? Promise.resolve(fail("PATH_BLOCKED", "no path", 1, true))
+        : walk(bot, block, opts);
     const result = await t.craft();
     expect(result.success, JSON.stringify(result)).toBe(true);
     expect(t.fx.count("wooden_pickaxe")).toBe(1);
