@@ -590,6 +590,60 @@ describe("the owner's configuration still revokes", () => {
   });
 });
 
+describe("an edit to the configuration wins over an earlier choice", () => {
+  const file = (north: string[] | null, south: string[]) => ({
+    COMMUNITIES_JSON: JSON.stringify([
+      ...(north ? [{ id: "north", name: "North", memberIds: north }] : []),
+      { id: "south", name: "South", memberIds: south },
+    ]),
+  });
+  const usual = file(["citizen_atlas", "citizen_nia"], ["citizen_maya"]);
+
+  async function afterLeaving() {
+    const w = world();
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    applyCommunityConfig(w.store, usual);
+    await w.run("leave_community");
+    expect(w.communityOf()).toBeUndefined();
+    return w;
+  }
+
+  it("keeps the choice across restarts while the file is unchanged", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, usual);
+    applyCommunityConfig(w.store, usual);
+    expect(w.communityOf()).toBeUndefined();
+  });
+
+  it("brings back a citizen who is unlisted and then listed again", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, file(["citizen_nia"], ["citizen_maya"]));
+    expect(w.communityOf()).toBeUndefined();
+    applyCommunityConfig(w.store, usual);
+    expect(w.communityOf()).toBe("north");
+    expect(w.store.membershipChosenByCitizen("citizen_atlas")).toBe(false);
+  });
+
+  it("moves a citizen who left to the community that now lists it", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, file(["citizen_nia"], ["citizen_maya", "citizen_atlas"]));
+    expect(w.communityOf()).toBe("south");
+  });
+
+  it.each([
+    ["from its list", file(["citizen_nia"], ["citizen_maya"])],
+    ["with its whole community", file(null, ["citizen_maya"])],
+  ])("removes a citizen taken %s although it joined another by choice", async (_name, edit) => {
+    const w = await afterLeaving();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    expect(w.communityOf()).toBe("south");
+    applyCommunityConfig(w.store, edit);
+    expect(w.communityOf()).toBeUndefined();
+    expect(w.store.membershipChosenByCitizen("citizen_atlas")).toBe(false);
+  });
+});
+
 describe("an attack stays on the body that was chosen", () => {
   const respawn = (w: ReturnType<typeof world>, event: "entityDead" | "entityGone") => {
     w.bot.attack.mockImplementation(() => {

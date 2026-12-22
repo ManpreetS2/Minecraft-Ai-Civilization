@@ -1,3 +1,4 @@
+import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "@civ/cognition";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -225,7 +226,17 @@ describe("model calls", () => {
       OPENAI_API_KEY: "synthetic",
       SIM_CITIZEN_COUNT: "0",
     });
-    const manager = new AgentManager(config);
+    // Cloud requests need the run's approval.
+    const paidGate = PaidRequestGate.fromApproval(
+      {
+        ownerApprovalReference: "test",
+        runId: "record-test",
+        maxRequests: 1,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+      { env: { [PAID_RUN_APPROVAL_ENV]: "record-test" } },
+    );
+    const manager = new AgentManager(config, undefined, { paidGate });
     cleanups.push(() => manager.stop());
     manager["recorder"].begin([{ id: ATLAS, name: "Atlas" }], () => []);
     await manager["cognition"].decide({
