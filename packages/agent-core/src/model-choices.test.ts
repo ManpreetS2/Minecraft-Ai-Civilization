@@ -540,6 +540,26 @@ describe("the owner's configuration still revokes", () => {
     ]),
   };
 
+  const lists = (north: string[], south: string[]) => ({
+    COMMUNITIES_JSON: JSON.stringify([
+      { id: "north", name: "North", memberIds: north },
+      { id: "south", name: "South", memberIds: south },
+    ]),
+  });
+
+  it("applies a move and the other removals in one edit, and a move back", () => {
+    const w = world();
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    applyCommunityConfig(w.store, lists(["citizen_atlas", "citizen_nia"], ["citizen_maya"]));
+
+    applyCommunityConfig(w.store, lists([], ["citizen_maya", "citizen_atlas"]));
+    expect(w.communityOf()).toBe("south");
+    expect(w.communityOf("citizen_nia")).toBeUndefined();
+
+    applyCommunityConfig(w.store, lists(["citizen_atlas"], ["citizen_maya"]));
+    expect(w.communityOf()).toBe("north");
+  });
+
   it("removes a citizen taken out of memberIds although it had rejoined by choice", async () => {
     const w = world();
     w.store.upsertCitizen({

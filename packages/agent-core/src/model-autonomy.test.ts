@@ -13,7 +13,7 @@ import {
   type ActionResult,
   type BodyObservation,
 } from "@civ/shared";
-import { inviteByChoice } from "./community-config.js";
+import { inviteByChoice, standingInvitations } from "./community-config.js";
 import { AgentManager } from "./manager.js";
 import { planCitizen, type PlannedTask, type PlannerInput } from "./planner.js";
 import { CivilizationStore } from "./store.js";
@@ -277,6 +277,70 @@ describe("a model citizen's choice is kept until it completes, fails or is repla
         .some((prompt) => prompt.memories.some((line) => /Atlas invited you/.test(line)));
     expect(told("Maya")).toBe(true);
     expect(told("Nia")).toBe(false);
+  });
+
+  const dies = (
+    w: ReturnType<typeof world>,
+    id: string,
+    type: "CitizenDied" | "CitizenBodyDied",
+  ) => {
+    const dead = w.manager.list().find((citizen) => citizen.record.id === id)!;
+    Object.assign(dead.body, { markDeceased: () => {} });
+    w.manager.events.emit(createEvent(type, {}, id));
+  };
+  const attackMaya = () => ({ ...choose("attack_citizen"), targetCitizenId: "maya" });
+
+  it.each(["CitizenDied", "CitizenBodyDied"] as const)("lapses an invitation on %s", (type) => {
+    const w = world();
+    communities(w);
+    w.add("citizen_maya", "Maya");
+    inviteByChoice(w.store, "citizen_atlas", "citizen_maya");
+    expect(standingInvitations(w.store, "citizen_maya")).toHaveLength(1);
+    dies(w, "citizen_atlas", type);
+    expect(standingInvitations(w.store, "citizen_maya")).toEqual([]);
+  });
+
+  it("drops an attack held while the attacker was busy if the target died since", async () => {
+    const w = world();
+    communities(w);
+    w.add("citizen_maya", "Maya");
+    w.atlas.busy = true;
+    w.atlas.pendingLlm = attackMaya();
+    dies(w, "citizen_maya", "CitizenBodyDied");
+    w.atlas.busy = false;
+    await w.tick();
+    expect(actions()).toEqual([]);
+    expect(w.displaced()).toHaveLength(1);
+  });
+
+  it("drops an attack whose target died while the model was still answering", async () => {
+    let answer: (decision: HighLevelDecision) => void = () => {};
+    const w = world(
+      { LLM_COOLDOWN_MS: "0" },
+      "fake-model",
+      () => new Promise<HighLevelDecision>((resolve) => (answer = resolve)),
+    );
+    communities(w);
+    w.add("citizen_maya", "Maya");
+    w.atlas.lastLlmAt = 0;
+    await w.manager["tickCitizen"](w.atlas, w.store.getSettlement(), []);
+    await vi.waitFor(() => expect(w.prompts).toHaveLength(1));
+    dies(w, "citizen_maya", "CitizenBodyDied");
+    answer(attackMaya());
+    await vi.waitFor(() => expect(w.manager.pendingOps()).toBe(0));
+    w.atlas.lastLlmAt = Date.now() + 60_000;
+    await w.tick();
+    expect(actions()).toEqual([]);
+  });
+
+  it("keeps an attack decided after the target's respawn", async () => {
+    const w = world();
+    communities(w);
+    w.add("citizen_maya", "Maya");
+    dies(w, "citizen_maya", "CitizenBodyDied");
+    w.atlas.pendingLlm = attackMaya();
+    await w.tick();
+    expect(actions()).toEqual(["attackCitizen"]);
   });
 
   it("leaves a heuristic-only citizen to the planner as before", async () => {

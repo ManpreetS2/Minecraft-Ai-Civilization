@@ -38,7 +38,7 @@ import { FAILURE_BACKOFF_STREAK } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
-import { seedCommunitiesOnce, standingInvitations } from "./community-config.js";
+import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
 import {
   COMMUNICATION_GUIDE,
   performCommunicationIntent,
@@ -155,6 +155,8 @@ export class AgentManager {
   /** Observer records only (manifest, model calls, samples). Nothing here is read back for a citizen. */
   private readonly recorder: RunRecorder;
 
+  /** Deaths seen per citizen, to tell whether a body named in a decision is still the same one. */
+  private readonly deaths = new Map<string, number>();
   constructor(
     config: AppConfig,
     store?: CivilizationStore,
@@ -189,6 +191,9 @@ export class AgentManager {
         console.error(
           `[manager] unexpected event persistence failure: ${wrote.error instanceof Error ? wrote.error.message : String(wrote.error)}`,
         );
+      }
+      if ((event.type === "CitizenDied" || event.type === "CitizenBodyDied") && event.citizenId) {
+        this.afterDeath(event.citizenId);
       }
       if (event.type === "CitizenDied") this.handleDeathEvent(event);
       if (event.type === "CitizenBodyDied" || event.type === "CitizenDisconnected")
@@ -238,6 +243,43 @@ export class AgentManager {
   ): void {
     // No visibility class: an observer's record, never part of any citizen's bulletin.
     this.emitIfLive(createEvent("ModelChoiceDisplaced", { goal, action, reason }, citizenId));
+  }
+
+  /** What was decided about or offered by the body that just died does not carry over to the next one. */
+  private afterDeath(deadId: string): void {
+    this.deaths.set(deadId, (this.deaths.get(deadId) ?? 0) + 1);
+    this.reportWrite(
+      "lapseInvitations",
+      this.store.safeWrite("lapseInvitations", () => lapseInvitations(this.store, deadId)),
+    );
+    for (const citizen of this.citizens.values()) {
+      if (this.attacks(citizen.pendingLlm, deadId)) {
+        citizen.pendingLlm = undefined;
+        this.recordStaleAttack(citizen.record.id);
+      }
+      if (this.attacks(citizen.chosen?.decision, deadId)) {
+        citizen.chosen = undefined;
+        this.recordStaleAttack(citizen.record.id);
+      }
+    }
+  }
+
+  private attacks(decision: HighLevelDecision | undefined, targetId: string): boolean {
+    if (decision?.goal !== "attack_citizen") return false;
+    const wanted = decision.targetCitizenId?.trim().toLowerCase();
+    const target = this.citizens.get(targetId)?.record;
+    return [target?.id, target?.name, target?.minecraftUsername].some(
+      (name) => name !== undefined && name.toLowerCase() === wanted,
+    );
+  }
+
+  private recordStaleAttack(citizenId: string): void {
+    this.recordDisplacement(
+      citizenId,
+      "attack_citizen",
+      "drop",
+      "the target died since the decision",
+    );
   }
 
   private handleBodyDied(event: SimEvent): void {
@@ -738,6 +780,7 @@ export class AgentManager {
       };
       llmInFlight += 1;
       citizen.llmBusy = true;
+      const deathsWhenAsked = new Map(this.deaths);
       const epoch = citizen.llmEpoch ?? 0;
       let providerName = "unassigned";
       this.recorder.decisionStarted(citizen.record.id);
@@ -779,7 +822,12 @@ export class AgentManager {
             return;
           }
           const acknowledged = new Set(contextPack?.acknowledge() ?? []);
-          citizen.pendingLlm = decision;
+          // An attack on someone who died while the model was answering was meant for that body.
+          const stale = [...this.deaths].some(
+            ([id, count]) => count !== deathsWhenAsked.get(id) && this.attacks(decision, id),
+          );
+          if (stale) this.recordStaleAttack(citizen.record.id);
+          citizen.pendingLlm = stale ? undefined : decision;
           citizen.pendingScope = currentScope;
           citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds.map((id) =>
             acknowledged.has(id) ? id : "",

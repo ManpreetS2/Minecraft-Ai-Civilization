@@ -34,11 +34,17 @@ export function applyCommunityConfig(
 ): CommunitySeedResult {
   const entries: CommunityConfigEntry[] = parseCommunityConfig(config.COMMUNITIES_JSON);
   const directory = store.getCommunityDirectory();
+  const lists = new Map(entries.map((entry) => [entry.id, new Set(entry.memberIds)]));
   for (const entry of entries) {
     for (const memberId of entry.memberIds) {
       if (store.membershipChosenByCitizen(memberId)) continue;
       const current = directory.communityOf(memberId);
-      if (current !== undefined && current !== entry.id) {
+      // Not a conflict when this same edit takes them out of where they are now: that is a move.
+      if (
+        current !== undefined &&
+        current !== entry.id &&
+        (lists.get(current)?.has(memberId) ?? true)
+      ) {
         throw new Error(
           `COMMUNITIES_JSON conflict: ${memberId} is already in community ${current}, not ${entry.id}`,
         );
@@ -48,6 +54,7 @@ export function applyCommunityConfig(
   let membersAdded = 0;
   let membersRemoved = 0;
   // Every removal before any addition, so the owner can move a citizen in one edit.
+  const removed = new Set<string>();
   for (const entry of entries) {
     store.upsertCommunity(entry.id, entry.name, AUDIT, at);
     const revoked = recordListed(store, entry.id, entry.memberIds);
@@ -58,14 +65,18 @@ export function applyCommunityConfig(
     for (const current of store.getCommunityDirectory().membersOf(entry.id)) {
       if (listed.has(current)) continue;
       if (store.membershipChosenByCitizen(current) && !revoked.has(current)) continue;
-      if (store.removeCommunityMember(entry.id, current, REVOKE_AUDIT, at)) membersRemoved += 1;
+      if (store.removeCommunityMember(entry.id, current, REVOKE_AUDIT, at)) {
+        membersRemoved += 1;
+        removed.add(current);
+      }
     }
   }
   for (const entry of entries) {
     for (const memberId of entry.memberIds) {
       // An explicit audited removal is a tombstone: the config seed must not silently undo it on the next start.
       // (Re-admitting is a deliberate orchestrator act: store.addCommunityMember with its own audit.)
-      if (store.wasMemberRemoved(entry.id, memberId)) continue;
+      // Unless this edit is moving them back.
+      if (store.wasMemberRemoved(entry.id, memberId) && !removed.has(memberId)) continue;
       if (store.membershipChosenByCitizen(memberId)) continue;
       if (store.addCommunityMember(entry.id, memberId, AUDIT, at)) membersAdded += 1;
     }
@@ -150,6 +161,13 @@ export function inviteByChoice(
       Date.now() + INVITATION_MS,
     );
   return communityId;
+}
+
+/** A dead member's invitations do not outlive it. */
+export function lapseInvitations(store: CivilizationStore, inviterId: string): void {
+  invitations(store)
+    .prepare("DELETE FROM community_invitations WHERE inviter_id = ?")
+    .run(inviterId);
 }
 
 export type Invitation = { inviterId: string; communityId: string; expiresAt: number };
