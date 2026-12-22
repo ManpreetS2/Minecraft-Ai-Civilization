@@ -714,7 +714,9 @@ async function returnCursor(
   side: "inventory" | "container",
 ): Promise<void> {
   const start = window.inventoryStart;
+  // A chest the server already closed would send the click to another window.
   if (!window.selectedItem || start === undefined) return;
+  if ((ctx.bot.currentWindow as unknown) !== window) return;
   const [from, to] = side === "inventory" ? [start, start + 36] : [0, start];
   for (let slot = from; slot < to; slot += 1) {
     if (window.slots?.[slot]) continue;

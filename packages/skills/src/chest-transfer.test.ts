@@ -86,6 +86,7 @@ function setup(options: {
     async openContainer() {
       chest.open = true;
       chest.opened += 1;
+      Object.assign(fx.bot, { currentWindow: window });
       return Object.assign(window, {
         containerItems: () =>
           chest.stored > 0 ? [{ name: "oak_log", type: id, count: chest.stored }] : [],
@@ -93,6 +94,7 @@ function setup(options: {
         withdraw: (_type: number, _meta: null, count: number) => move(count, false),
         close: () => {
           chest.open = false;
+          Object.assign(fx.bot, { currentWindow: null });
           const cursor = window.selectedItem;
           window.selectedItem = null;
           if (cursor) setTimeout(() => giveBack(cursor), 200);
