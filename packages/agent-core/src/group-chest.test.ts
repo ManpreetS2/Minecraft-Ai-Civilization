@@ -1,7 +1,7 @@
 /** A chest a citizen placed for its group: members may use it, and nothing more. */
 import { afterEach, describe, expect, it } from "vitest";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { assertChestAccess } from "./homes.js";
+import { assertChestAccess, claimHome } from "./homes.js";
 import { assertMayUseChest } from "./property-safety.js";
 import { CivilizationStore } from "./store.js";
 
@@ -81,4 +81,30 @@ describe("a group chest", () => {
     expect(t.of("citizen_maya").registerAsset("chest", "overworld", chest)).toBe(true);
     expect(t.may("citizen_atlas")).toBe(false);
   });
+});
+
+describe("a group chest that becomes someone's home chest", () => {
+  it.each(["personalChest", "householdChest"] as const)(
+    "stops being shared as a %s, and stays unshared after the owner moves out",
+    (role) => {
+      const t = setup();
+      t.placer.shareWithGroup(key);
+      const home = {
+        citizenId: "citizen_atlas",
+        dimension: "overworld",
+        bed: { x: 40, y: 64, z: 40 },
+      };
+      const claimed = claimHome(t.store, { ...home, [role]: chest, origin: home.bed });
+      expect(claimed.success, JSON.stringify(claimed)).toBe(true);
+      expect(t.may("citizen_maya")).toBe(false);
+      const moved = claimHome(t.store, {
+        ...home,
+        bed: { x: 80, y: 64, z: 80 },
+        origin: { x: 80, y: 64, z: 80 },
+        move: true,
+      });
+      expect(moved.success, JSON.stringify(moved)).toBe(true);
+      expect(t.of("citizen_maya").usableChests()).toEqual([]);
+    },
+  );
 });

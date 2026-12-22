@@ -97,6 +97,14 @@ export function physicalBlockKey(dimension: string, pos: Vec3): string {
   return JSON.stringify([dimension, Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)]);
 }
 
+/** Drop the group mark from a cell, whoever placed the chest there. Safe on a database without the table. */
+export function unshareChest(store: CivilizationStore, dimension: string, position: Vec3): void {
+  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='physical_group_chests'").get())
+    return;
+  const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), position);
+  store.db.prepare("DELETE FROM physical_group_chests WHERE resource_key=?").run(key);
+}
+
 function emptyState(communityId: string): SettlementState {
   return {
     id: communityId,
