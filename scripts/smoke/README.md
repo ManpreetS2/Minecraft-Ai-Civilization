@@ -4,6 +4,9 @@ Controlled fixture for the house-building smoke test (shelter, 46 blocks) on a *
 It issues the goals itself (observe, gather wood, craft a crafting table, build the shelter), so it is **not**
 evidence of autonomous decisions. It starts and stops its own Paper process; `AUTO_START_PAPER` is untouched.
 
+After the build it runs steps 3 to 6 of `docs/SMOKE-7-PLAN.md` (crafting side by side, food, sleep, one death and
+respawn). Read the `smoke_step` rows. Console commands set those steps up (day, peaceful, cow, hunger, floor and beds, teleport, night, kill).
+
 ## Rules
 
 - Only run it when a run is authorized (issue #81). One run per authorization, local `127.0.0.1` only, nothing paid.
@@ -18,7 +21,7 @@ pnpm install --frozen-lockfile
 scripts/smoke/run-smoke.sh /path/to/paper.jar 25621 /tmp/smoke5   # Paper 1.21.11; Java 21 on PATH
 ```
 
-It takes about 6 minutes when it stalls and up to 35 minutes when it builds. Then read
+It takes about 6 minutes when it stalls and up to 45 minutes when it builds. Then read
 `$WORK/fixture-events.jsonl`: `step` rows (one per action), `result` (built or not) and `verify_blocks`
 (blocks matching the blueprint). The `[diag terrain|path|craft ...]` lines are in `fixture-stdout.log`.
 

@@ -22,7 +22,7 @@ cd "$REPO/apps/orchestrator"
 set +e
 SMOKE_DIR="$WORK" MINECRAFT_HOST=127.0.0.1 MINECRAFT_PORT="$PORT" MINECRAFT_AUTH_MODE=offline \
   DATABASE_PATH="$WORK/smoke.sqlite" PAPER_DIR="$WORK/server" LLM_ENABLED=false OLLAMA_ENABLED=false \
-  timeout 2400 npx tsx src/zz-gate-a-fixture.tmp.ts > "$WORK/fixture-stdout.log" 2>&1
+  timeout 3000 npx tsx src/zz-gate-a-fixture.tmp.ts > "$WORK/fixture-stdout.log" 2>&1
 echo "exit=$?" >> "$WORK/fixture-stdout.log"
 echo "Logs: $WORK/fixture-stdout.log and $WORK/fixture-events.jsonl"
 echo "Report: blocks placed (verify_blocks), deaths, [diag ...] lines. Then delete $WORK (world + server copy)."

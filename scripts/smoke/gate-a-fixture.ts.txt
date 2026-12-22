@@ -10,6 +10,8 @@ import { CivilizationStore, executePlan, starterHut, materialList } from "@civ/a
 import { bodyContext } from "../../../packages/agent-core/src/executor.js";
 import { SettlementRuntime } from "../../../packages/agent-core/src/settlement-runtime.js";
 import { INTERRUPTED_BY_THREAT, watchThreats } from "../../../packages/agent-core/src/threat-watch.js";
+import { sleep as useBed } from "../../../packages/skills/src/world.js";
+import { runLaterSteps, type SmokeCitizen } from "./smoke-steps.js";
 
 const S = process.env.SMOKE_DIR!;
 const LOG = `${S}/fixture-events.jsonl`;
@@ -29,6 +31,9 @@ async function main(): Promise<void> {
   let conOut = "";
   java.stdout.on("data", (d: Buffer) => {
     const s = d.toString();
+    for (const line of s.split("\n")) {
+      if (/moved wrongly|moved too quickly|lost connection|Kicked|\/(WARN|ERROR)\]/.test(line)) out("server_warning", { line: line.trim().slice(0, 300) });
+    }
     conOut += s;
     appendFileSync(`${S}/paper-stdout.log`, s);
     if (/Done \(/.test(s)) ready = true;
@@ -47,16 +52,39 @@ async function main(): Promise<void> {
     if (!ready) throw new Error("Paper did not become ready in 180 s");
     const config = loadConfig();
     const events = new EventBus(2000);
+    // Deaths, respawns and lost connections, for the stop conditions.
+    const planned = new Map<string, number>();
+    const unplanned = new Map<string, number>();
+    let hazardDeath = "";
+    let lostBody = "";
+    const respawns = new Map<string, number>();
+    events.on((e) => {
+      const tally = e.type === "CitizenRespawned" ? respawns : undefined;
+      if (tally && e.citizenId) tally.set(e.citizenId, (tally.get(e.citizenId) ?? 0) + 1);
+      if (e.type === "CitizenKicked" || e.type === "CitizenDisconnected") lostBody ||= `${e.type} ${e.citizenId}`;
+      if (e.type === "CitizenBodyDied" && e.citizenId) {
+        const expected = planned.get(e.citizenId) ?? 0;
+        if (expected > 0) planned.set(e.citizenId, expected - 1);
+        else {
+          unplanned.set(e.citizenId, (unplanned.get(e.citizenId) ?? 0) + 1);
+          const cause = String((e as { payload?: { cause?: unknown } }).payload?.cause ?? "");
+          if (/lava|drown|fall|fell|wall|fire|magma/i.test(cause)) hazardDeath = `${e.citizenId} died: ${cause}`;
+        }
+      }
+    });
     events.on((e) => {
       if (!/Perception|Heartbeat|Observed/.test(e.type)) out("event", { type: e.type, citizen: (e as { citizenId?: string }).citizenId, payload: (e as { payload?: unknown }).payload });
     });
+    const opening = Date.now();
     const store = new CivilizationStore(config.DATABASE_PATH);
+    out("db_open", { ms: Date.now() - opening });
     const runtime = new SettlementRuntime();
     const bodies: MinecraftBody[] = [];
     for (const name of ["Atlas", "Bravo"]) {
       const body = new MinecraftBody({ username: name, config, reconnect: false, allowRespawn: !config.SIM_PERMADEATH_ENABLED, events, citizenId: `citizen_${name.toLowerCase()}` });
+      const joining = Date.now();
       const c = await body.connect();
-      out("connect", { name, success: c.success, code: (c as { code?: string }).code, error: (c as { error?: string }).error });
+      out("connect", { name, ms: Date.now() - joining, success: c.success, code: (c as { code?: string }).code, error: (c as { error?: string }).error });
       if (!c.success) throw new Error(`connect failed for ${name}`);
       const o = body.observe();
       out("spawned", { name, position: o.position, health: o.health, food: o.food });
@@ -132,17 +160,24 @@ async function main(): Promise<void> {
         data: (r as { data?: unknown }).data, ms: Date.now() - s, pos: atlas.observe().position, inv: inv(atlas) });
       return r;
     };
-    const deadline = Date.now() + 35 * 60_000;
+    // The building gets 30 minutes, the whole run 45.
+    const deadline = Date.now() + 30 * 60_000;
+    const runDeadline = t0 + 45 * 60_000;
+    let sameFailure = "";
+    let sameFailureCount = 0;
     // 1. move a little (navigation), 2. gather wood, 3. craft, 4. build the starter shelter, re-issued until done or the deadline.
     await run("observe", plan("explore", "observe", "observeNearby"));
     for (let i = 0; i < 6 && Date.now() < deadline; i++) await run(`gather_wood#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
     await run("craft crafting_table", plan("crafting_table", "obtain_item", "obtainItem", { item: "crafting_table", target: "crafting_table" }));
     let built = false;
     // Each call does one step (place, craft or gather): 46 cells plus wood and recipes needs well over 40.
-    for (let i = 0; i < 250 && Date.now() < deadline && !built; i++) {
+    for (let i = 0; i < 250 && Date.now() < deadline && !built && sameFailureCount < 20; i++) {
       const r = await run(`buildShelter#${i + 1}`, plan("build_shelter", "build_shelter", "buildShelter"));
       const d = (r as { data?: { complete?: boolean } }).data;
       built = r.success && !!d?.complete;
+      const failure = r.success ? "" : `${(r as { code?: string }).code} ${(r as { error?: string }).error}`;
+      sameFailureCount = failure && failure === sameFailure ? sameFailureCount + 1 : failure ? 1 : 0;
+      sameFailure = failure;
       if (!r.success && /MATERIAL|MISSING|INSUFFICIENT|NEED/i.test(String((r as { code?: string }).code ?? ""))) {
         await run(`gather_wood(refill)#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
       }
@@ -170,6 +205,70 @@ async function main(): Promise<void> {
       }
       out("verify_blocks", { origin, expected: hut.blocks.length, match, torchStandIn, sampleMissing: miss });
     } else out("verify_blocks", { origin: null, note: "no shelter origin recorded in the settlement" });
+    // Steps 3 to 6 (docs/SMOKE-7-PLAN.md). The logic is in smoke-steps.ts and is tested offline.
+    const actor = (b: MinecraftBody, name: string): SmokeCitizen => {
+      const id = `citizen_${name.toLowerCase()}`;
+      const own = () => {
+        const c = bodyContext(b, undefined, events, id);
+        if (!c) throw new Error(`no skill context for ${name}`);
+        return c;
+      };
+      return {
+        name,
+        run: async (label, goal, task, action, item) => {
+          const c = own();
+          const abort = new AbortController();
+          c.signal = abort.signal;
+          const watch = watchThreats(b, abort);
+          const s = Date.now();
+          try {
+            const r = await executePlan(c, plan(goal, task, action, item ? { item, target: item } : {}) as never, store, events, runtime);
+            out("step", { label, citizen: name, success: r.success, code: (r as { code?: string }).code, error: (r as { error?: string }).error,
+              data: (r as { data?: unknown }).data, ms: Date.now() - s, pos: b.observe().position, inv: inv(b) });
+            return r;
+          } finally {
+            watch.stop();
+          }
+        },
+        inventory: () => inv(b),
+        food: () => own().bot.food,
+        timeOfDay: () => own().bot.time.timeOfDay,
+        sleeping: () => own().bot.isSleeping,
+        sleep: async (bed) => {
+          const r = await useBed(own(), bed);
+          out("step", { label: `sleep ${name}`, citizen: name, success: r.success, code: (r as { code?: string }).code,
+            error: (r as { error?: string }).error, pos: b.observe().position });
+          return r;
+        },
+        respawns: () => respawns.get(id) ?? 0,
+      };
+    };
+    await runLaterSteps(
+      {
+        command: (line, confirmed) => command(line, confirmed, 20),
+        out,
+        unplannedDeaths: () => [...unplanned.values()].reduce((sum, n) => sum + n, 0),
+        expectDeath: (name) => {
+          const id = `citizen_${name.toLowerCase()}`;
+          planned.set(id, (planned.get(id) ?? 0) + 1);
+        },
+        wait: async (ms) => {
+          await sleep(ms);
+        },
+        now: Date.now,
+        deadline: runDeadline,
+        stopReason: () => {
+          if (hazardDeath) return hazardDeath;
+          const twice = [...unplanned].find(([, n]) => n >= 2);
+          if (twice) return `${twice[0]} died twice`;
+          if (lostBody) return lostBody;
+          if (sameFailureCount >= 20) return `the same action failed 20 times in a row: ${sameFailure}`;
+          return undefined;
+        },
+      },
+      [actor(bodies[0]!, "Atlas"), actor(bodies[1]!, "Bravo")],
+    );
+    for (const [i, b] of bodies.entries()) out("final", { name: ["Atlas", "Bravo"][i], position: b.observe().position, inventory: inv(b) });
     for (const b of bodies) await b.disconnect("fixture-end");
     store.close();
   } finally {
