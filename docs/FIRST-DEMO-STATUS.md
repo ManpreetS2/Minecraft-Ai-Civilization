@@ -1,0 +1,85 @@
+# First demo: what works, what is missing
+
+The first demo in `project.md`: two GPT and two Claude citizens, two groups, 60 real minutes, behaviour left to them.
+
+**Everything below is offline only.** No Minecraft server and no real model has run any of it. "Works offline" means a
+test or the rehearsal shows it with pretend bodies, a pretend world and pretend models.
+
+It describes the code with pull requests #153 to #159 merged. Paths are under `packages/` unless they start with `apps/`.
+
+## Running it
+
+| The demo needs                                      | Status        | Proof                                                                                         |
+| --------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------- |
+| One command for four citizens, two groups           | works offline | `apps/orchestrator/src/demo/demo.test.ts`; `start-demo.bat` never run on Windows              |
+| GPT and Claude, one model per citizen               | works offline | `agent-core/src/manager-citizen-routing.test.ts`                                              |
+| A live Claude connection                            | partly        | `cognition/src/routing/claude-sdk-transport.contract.test.ts`; never sent to the real service |
+| No paid request without your approval; spend limits | works offline | `cognition/src/routing/paid-run-guards.test.ts`                                               |
+| Two start sites, empty inventories, respawn there   | partly        | operator console steps in `docs/DEMO-RUNBOOK.md`, never tried                                 |
+| Stops after 60 minutes; stop and resume             | works offline | `demo.test.ts`, `agent-core/src/lifecycle.test.ts`                                            |
+
+## Citizens
+
+| The demo needs                                   | Status        | Proof                                                                           |
+| ------------------------------------------------ | ------------- | ------------------------------------------------------------------------------- |
+| The model decides what; software carries it out  | works offline | `agent-core/src/model-autonomy.test.ts`                                         |
+| Eat, sleep, give, farm, fight, leave, join, rest | partly        | `agent-core/src/model-choices.test.ts`; on a real server none is proven         |
+| Talk and share, heard only by who should         | works offline | `manager-citizen-routing.test.ts`; rehearsal found no leak                      |
+| Own memory, kept over a restart                  | works offline | `agent-core/src/self-knowledge.test.ts`, `manager-physical-integration.test.ts` |
+| Numbered, repeatable personalities               | works offline | `shared/src/personality.ts`, shown in prompts with communities                  |
+| Build a shelter when they choose to              | works offline | `shelter-community-materials.test.ts`, `community-build-outcomes.test.ts`       |
+| Trade, help                                      | partly        | only as giving an item and talking                                              |
+
+## Watching and measuring
+
+| The demo needs                                                       | Status        | Proof                                                                      |
+| -------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------- |
+| See what each citizen is doing                                       | works offline | console status line, dashboard (`apps/orchestrator/src/dashboard.test.ts`) |
+| Summary after a run: decisions, outcomes, deaths, contact, cost, TPS | works offline | `agent-core/src/run-record.test.ts`, `pnpm report`                         |
+| Server commands and in-game human help recorded                      | missing       | the report says "not measured"; write them down by hand                    |
+
+## Rehearsal: 60 minutes, offline
+
+`apps/orchestrator/src/demo/rehearsal.test.ts`, skipped unless `REHEARSAL=1`. The real demo path, one restart, four
+injected deaths, one citizen's model failing for a while. The stand-in picks at random among all goals: it shows the
+body copes, not how a model behaves.
+
+| Checked                                               | Result                                             |
+| ----------------------------------------------------- | -------------------------------------------------- |
+| Length, tick rate (pretend server)                    | 60 minutes, mean 20.0 TPS                          |
+| Private memory or messages reaching the wrong citizen | none                                               |
+| Crashes, unhandled errors, stuck citizens             | none                                               |
+| Goals offered and chosen at least once                | 18 of 18                                           |
+| Decisions, actions                                    | 218 decisions; 1,151 actions succeeded, 244 failed |
+| Deaths and respawns                                   | 4 and 4                                            |
+| Run report against what happened                      | matched, including across the restart              |
+| Longest run of the same failure                       | 2                                                  |
+| Shelters completed                                    | **none**: see below                                |
+
+Never succeeded in this run: gathering wood, crafting, giving, depositing, farming, sleeping, joining, inviting,
+attacking, defending, contributing. Most often the random choice made no sense (no name given, no food held, daytime,
+no invitation). Three of the four left their group early, and a citizen with no group cannot gather or build. A shelter
+in a run with sensible choices is covered by the tests above, not by this rehearsal.
+
+## Not proven without a live run
+
+- Movement, digging, placing, doors, beds, farming, item pickup and combat on Paper 1.21.11.
+- The console commands in the runbook, and `start-demo.bat` on your Windows machine.
+- How a real model behaves, what it costs, and whether one decision a minute is enough to build in an hour.
+
+## Choices made where `project.md` is silent
+
+Change any of these if you want it otherwise.
+
+- Joining a group needs a member's invitation; your config file can still remove anyone.
+- A citizen with no group cannot gather, craft or build. This can strand everyone who leaves.
+- A group chest, bed or crafting table is usable only by the citizen who placed it.
+- Fighting happens only by choice, against one visible citizen, for at most 15 seconds.
+- While a citizen has no choice at all, it still eats when starving and goes to bed at curfew.
+- Example models: `gpt-4.1-mini` and `claude-haiku-5-5`.
+
+## Before the first real run
+
+1. A Claude Console API key and an OpenAI key, a spend limit, and your approval of that run.
+2. Node 22.14 or later on the Windows machine.
+3. A fresh world, with the runbook's console steps.
