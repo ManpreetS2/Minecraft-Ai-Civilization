@@ -63,8 +63,9 @@ function setup() {
     ).toBe(true);
     return `${x},64,${z}`;
   };
+  const tables = () => [...w.world.blocks.values()].filter((n) => n === "crafting_table").length;
   const craft = () => executePlan(fx.ctx, pickaxe, w.store, new EventBus());
-  return { w, fx, opened, table, craft };
+  return { w, fx, opened, table, tables, craft };
 }
 
 describe("crafting beside a neighbour's table", () => {
@@ -89,9 +90,12 @@ describe("crafting beside a neighbour's table", () => {
     await t.craft();
     const assets = communityPhysicalState(t.w.store).forCitizen("gpt-a").accessibleAssets();
     expect(assets.map((asset) => asset.kind)).toEqual(["crafting_table"]);
+    expect(t.tables()).toBe(2);
     const result = await t.craft();
     expect(result.success, JSON.stringify(result)).toBe(true);
     expect(t.fx.count("wooden_pickaxe")).toBe(1);
+    // The second try used the table it had made, and made no third one.
+    expect(t.tables()).toBe(2);
     expect(t.opened).not.toContain(theirs);
     expect(t.w.world.blocks.get(theirs)).toBe("crafting_table");
   }, 30_000);
@@ -102,5 +106,6 @@ describe("crafting beside a neighbour's table", () => {
     const result = await t.craft();
     expect(result.success, JSON.stringify(result)).toBe(true);
     expect(t.fx.count("wooden_pickaxe")).toBe(1);
+    expect(t.tables()).toBe(2);
   }, 30_000);
 });
