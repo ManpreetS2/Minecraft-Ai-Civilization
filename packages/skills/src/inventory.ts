@@ -552,6 +552,17 @@ async function syncInventory(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
+function ingredientsTaken(
+  ctx: SkillContext,
+  recipe: MineflayerRecipe,
+  before: Record<string, number>,
+): boolean {
+  return [...recipeIngredientIds(recipe).keys()].some((id) => {
+    const name = ctx.bot.registry.items[id]?.name;
+    return Boolean(name && countItem(ctx, name) < (before[name] ?? 0));
+  });
+}
+
 export async function craftItem(
   ctx: SkillContext,
   itemName: string,
@@ -833,6 +844,9 @@ export async function craftItem(
       await wait(250);
       const gained = countItem(ctx, name) - beforeNow;
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
+      // Another variant is only safe when this one is known to have done nothing: a craft that
+      // timed out may still run, and missing ingredients mean the result may still arrive (#114).
+      if (lastError.includes("timed out") || ingredientsTaken(ctx, recipe, invBefore)) break;
       continue;
     }
     await returnCraftLeftovers(bot);
@@ -868,6 +882,8 @@ export async function craftItem(
       (id) => bot.registry.items[id]?.name ?? String(id),
     );
     console.warn(`craft ${name} recipe ${used.join("+")} did not increase inventory`);
+    // craft() reported success, so the result may only be late: crafting again could make two.
+    break;
   }
   return fail(
     "VERIFY_FAILED",
