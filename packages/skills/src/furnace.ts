@@ -76,6 +76,8 @@ export async function smeltItem(
   output: string,
   count = 1,
   preferred?: Vec3,
+  /** How long to wait for the batch. A furnace takes 10 s per item. */
+  waitMs = Math.min(count * 11_000, 90_000),
 ): Promise<ActionResult<{ input: string; output: string; produced: number; workstation: string }>> {
   const started = Date.now();
   const knowledge = minecraftKnowledge();
@@ -139,8 +141,9 @@ export async function smeltItem(
   // Take back only what this citizen put in (and what was cooked from it).
   const recover = async () => {
     if (!furnace || !loaded) return;
-    if (furnace.outputItem()) await furnace.takeOutput();
+    // Input first, so nothing more can cook into the output after it has been emptied.
     if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
+    if (furnace.outputItem()) await furnace.takeOutput();
     if (ownFuel && furnace.fuelItem() && furnace.takeFuel) await furnace.takeFuel();
   };
   try {
@@ -161,7 +164,7 @@ export async function smeltItem(
       ownFuel = true;
       await furnace.putFuel(fuelType, null, units);
     }
-    const deadline = Date.now() + Math.min(ctx.timeoutMs ?? 90_000, count * 11_000, 90_000);
+    const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {
       const out = furnace.outputItem();
       if (out && out.count >= count) break;

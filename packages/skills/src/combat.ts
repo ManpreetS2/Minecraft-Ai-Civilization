@@ -294,6 +294,18 @@ export async function fleeCreeper(
   return ok({ distanceBefore: before, distanceAfter: after }, Date.now() - started);
 }
 
+/** Where `baby` sits in the entity metadata of food animals (minecraft-data, 1.20.4 to 1.21.11). */
+const BABY_METADATA_INDEX = 16;
+
+/** Whether an animal is worth walking to: grown (a young one drops nothing) and not in water. */
+export function isHuntable(ctx: SkillContext, entityId: number): boolean {
+  const entity = ctx.bot.entities?.[entityId];
+  if (!entity?.position) return true;
+  const metadata = (entity as { metadata?: unknown[] }).metadata;
+  if (metadata?.[BABY_METADATA_INDEX] === true) return false;
+  return !inWater(floorCell(entity.position), botWorldGetter(ctx.bot));
+}
+
 const HUNT_REACH = 3;
 const HUNT_SWING_MS = 600;
 
@@ -316,11 +328,15 @@ export async function huntAnimal(
   if (!isAttackAllowed(target.name, "animal")) {
     return fail("INVALID_ARGUMENT", "Not a permitted animal", Date.now() - started, false);
   }
+  if (!isHuntable(ctx, entityId)) {
+    return fail("TARGET_UNREACHABLE", "Young or swimming animal", Date.now() - started, true);
+  }
   await equipWeapon(ctx);
   const getBlock = botWorldGetter(ctx.bot);
   const deadline = started + Math.min(ctx.timeoutMs ?? 20_000, 20_000);
   let hits = 0;
   let failedMoves = 0;
+  let outcome: "ENTITY_ESCAPED" | "TARGET_DEAD" = "ENTITY_ESCAPED";
   ctx.body.trackEntity(target, "combat");
   try {
     while (Date.now() < deadline) {
@@ -335,6 +351,7 @@ export async function huntAnimal(
             true,
           );
         }
+        outcome = "TARGET_DEAD";
         // Drops appear a moment after the animal goes.
         await new Promise((resolve) => setTimeout(resolve, HUNT_SWING_MS));
         return ok({ entityId, hits }, Date.now() - started);
@@ -344,7 +361,8 @@ export async function huntAnimal(
         return fail("TARGET_UNREACHABLE", "The animal is in water", Date.now() - started, true);
       }
       if (ctx.bot.entity.position.distanceTo(live.position) > HUNT_REACH) {
-        const moved = await moveTo(ctx, { ...live.position }, 2);
+        const timeoutMs = Math.max(1, deadline - Date.now());
+        const moved = await moveTo({ ...ctx, timeoutMs }, { ...live.position }, 2);
         if (ctx.signal?.aborted) return cancelled();
         if (ctx.bot.entity.position.distanceTo(live.position) > HUNT_REACH) {
           failedMoves += 1;
@@ -372,6 +390,6 @@ export async function huntAnimal(
     }
     return fail("ENTITY_ESCAPED", "The animal got away", Date.now() - started, true, { hits });
   } finally {
-    ctx.body.clearTrackedEntity(ctx.signal?.aborted ? "CANCELLED" : undefined);
+    ctx.body.clearTrackedEntity(ctx.signal?.aborted ? "CANCELLED" : outcome);
   }
 }

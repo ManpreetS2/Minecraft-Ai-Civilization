@@ -42,16 +42,25 @@ function teleportingNav(move: (to: { x: number; y: number; z: number }) => void)
 function foodWorld(options: {
   bushes?: Array<{ x: number; age: number }>;
   cow?: { x: number; hits: number };
+  calf?: { x: number };
+  swimmingCow?: { x: number };
 }) {
   const items: Item[] = [];
   const bushes = new Map((options.bushes ?? []).map((b) => [b.x, b.age]));
   const dug: number[] = [];
   const stats = { swings: 0, swingsOutOfReach: 0 };
-  const entities: Record<number, { id: number; name: string; position: Vec3; health?: number }> =
-    {};
+  type Mob = { id: number; name: string; position: Vec3; health?: number; metadata?: unknown[] };
+  const entities: Record<number, Mob> = {};
   const self = new Vec3(0, 64, 0);
   if (options.cow)
     entities[7] = { id: 7, name: "cow", position: new Vec3(options.cow.x, 64, 0), health: 10 };
+  if (options.calf) {
+    const metadata = [...Array<unknown>(16).fill(undefined), true];
+    entities[8] = { id: 8, name: "cow", position: new Vec3(options.calf.x, 64, 0), metadata };
+  }
+  const wet = options.swimmingCow?.x;
+  if (wet !== undefined)
+    entities[9] = { id: 9, name: "cow", position: new Vec3(wet, 64, 0), health: 10 };
   const drop = (name: string, count: number) => items.push({ name, count, type: 1 });
   const bot = {
     entity: { position: self },
@@ -61,7 +70,8 @@ function foodWorld(options: {
     findBlocks: () => [...bushes.keys()].map((x) => new Vec3(x, 64, 0)),
     blockAt: (p: { x: number; y: number; z: number }) => {
       const age = p.y === 64 && p.z === 0 ? bushes.get(p.x) : undefined;
-      const name = age !== undefined ? "sweet_berry_bush" : p.y < 64 ? "dirt" : "air";
+      let name = age !== undefined ? "sweet_berry_bush" : p.y < 64 ? "dirt" : "air";
+      if (p.x === wet && p.y === 64) name = "water";
       return {
         name,
         position: new Vec3(p.x, p.y, p.z),
@@ -142,6 +152,13 @@ describe("finding food", () => {
     expect(world.items.find((i) => i.name === "beef")?.count).toBe(2);
   });
 
+  it("3b: leaves a calf and a swimming cow alone and takes the grown one on land", async () => {
+    const world = foodWorld({ calf: { x: 3 }, swimmingCow: { x: 5 }, cow: { x: 12, hits: 2 } });
+    const result = await gatherFood(world.ctx);
+    expect(result.success).toBe(true);
+    expect(Object.keys(world.entities).sort()).toEqual(["8", "9"]);
+  });
+
   it("4: stops hitting as soon as the hunt is cancelled", async () => {
     const world = foodWorld({ cow: { x: 2, hits: 100 } });
     setTimeout(() => world.controller.abort(), 100);
@@ -220,7 +237,6 @@ function furnaceWorld(start: { fuel?: number; output?: number; broken?: boolean 
   };
   teleportingNav(() => undefined);
   const ctx = {
-    timeoutMs: 1_500,
     bot: {
       inventory: inventoryOf(() =>
         [...inventory].filter(([, c]) => c > 0).map(([name, count]) => ({ name, count, type: 1 })),
@@ -233,7 +249,7 @@ function furnaceWorld(start: { fuel?: number; output?: number; broken?: boolean 
     },
     body: {},
   } as unknown as SkillContext;
-  const cook = () => smeltItem(ctx, "beef", "cooked_beef", 3, { x: 1, y: 64, z: 0 });
+  const cook = () => smeltItem(ctx, "beef", "cooked_beef", 3, { x: 1, y: 64, z: 0 }, 1_500);
   return { inventory, slot, cook };
 }
 

@@ -25,6 +25,7 @@ import {
   depositItems,
   eatFood,
   huntAnimal,
+  isHuntable,
   equipItem,
   findBlock,
   fishAtShore,
@@ -120,6 +121,7 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
 
 const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"];
 const RIPE_BERRY_AGE = 2;
+const MAX_HUNT_CANDIDATES = 3;
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
 export async function executePlan(
@@ -735,9 +737,17 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
     return finalizeFoodGather(ctx, foodBefore, mined, "sweet_berry_bush");
   }
 
-  const animal = ctx.body.nearbyEntities(20).find((e) => FOOD_MOBS.has(e.name.toLowerCase()));
-  if (animal) {
+  const animals = ctx.body
+    .nearbyEntities(20)
+    .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()) && isHuntable(ctx, e.id))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, MAX_HUNT_CANDIDATES);
+  for (const [index, animal] of animals.entries()) {
     const hunted = await huntAnimal(ctx, animal.id);
+    // One that cannot be reached must not hide the others.
+    const tryNext =
+      !hunted.success && ["TARGET_UNREACHABLE", "ENTITY_REMOVED"].includes(hunted.code);
+    if (tryNext && index < animals.length - 1) continue;
     if (hunted.success) {
       await collectItem(ctx, undefined, 10);
     }
