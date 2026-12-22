@@ -481,9 +481,9 @@ export async function executePlan(
         (await getClearOfDanger(ctx)) ??
         (store.hasCommunities()
           ? await withScopedGather(ctx, store, (scopedCtx) =>
-              executeConstruction(scopedCtx, plan, store, runtime),
+              executeConstruction(scopedCtx, plan, store, runtime, events),
             )
-          : await executeConstruction(ctx, plan, store, runtime));
+          : await executeConstruction(ctx, plan, store, runtime, events));
       break;
     }
     case "buildShelter":
@@ -988,12 +988,16 @@ async function withScopedGather(
         return false;
       }
     };
+    const placedChests: Vec3[] = [];
     try {
       const result = await run({
         ...memberCtx,
         signal: abort.signal,
         authorizeGatherBlock: permitted,
         authorizePlacement: placementPermitted,
+        onBlockPlaced: (name, position) => {
+          if (name === "chest") placedChests.push(position);
+        },
       });
       return abort.signal.aborted && result.success
         ? fail("CANCELLED", "Gathering access changed", result.durationMs, false)
@@ -1001,6 +1005,14 @@ async function withScopedGather(
     } finally {
       unsubscribe();
       memberCtx.signal?.removeEventListener("abort", relay);
+      // Registered only now: the change notice would otherwise cancel the work that placed it.
+      for (const position of placedChests) {
+        try {
+          if (dimension) physical.registerAsset("chest", dimension, position);
+        } catch {
+          /* Membership changed or the store closed: the chest stays unregistered. */
+        }
+      }
     }
   });
 }
@@ -1324,6 +1336,7 @@ async function buildScopedShelter(
     { ...plan, item: BASIC_SHELTER_ID, target: undefined },
     store,
     runtime,
+    events,
     true,
   );
   if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
@@ -1476,6 +1489,7 @@ async function executeConstruction(
   plan: PlannedTask,
   store: CivilizationStore,
   runtime: SettlementRuntime,
+  events: EventBus,
   shelter = false,
 ): Promise<ActionResult> {
   if (plan.goal === "contribute_to_project" && !store.hasCommunities())
@@ -1555,9 +1569,14 @@ async function executeConstruction(
     persist: (project) => {
       if (ctx.signal?.aborted) return { ok: false, reason: "cancelled" };
       if (!store.isOpen()) return { ok: false, reason: "store_closed" };
+      // Said once, when a community's structure is first recorded as verified complete.
+      const announce =
+        physical !== undefined && project.status === "COMPLETED" && !project.completionAnnounced;
       const write = store.safeWrite("saveSettlement:structureProject", () => {
         if (physical) {
-          physical.saveConstructionProject(JSON.stringify(project));
+          physical.saveConstructionProject(
+            JSON.stringify(announce ? { ...project, completionAnnounced: true } : project),
+          );
           return;
         }
         const settlement = store.getSettlement();
@@ -1565,6 +1584,21 @@ async function executeConstruction(
         if (project.site) settlement.origin = project.site;
         store.saveSettlement(settlement);
       });
+      if (write.ok && announce) {
+        project.completionAnnounced = true;
+        events.emit(
+          createEvent(
+            "ConstructionCompleted",
+            {
+              blueprint: project.blueprintId,
+              persisted: true,
+              // The project is its owner's; nobody else is told by the world.
+              visibility: { class: "actor_private" },
+            },
+            ctx.citizenId,
+          ),
+        );
+      }
       return write.ok ? { ok: true } : { ok: false, reason: write.reason };
     },
   });

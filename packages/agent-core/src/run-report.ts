@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
 import { HEARING_RADIUS_BLOCKS } from "./community-comms.js";
 import { SAMPLE_INTERVAL_MS, type RunManifest } from "./run-record.js";
 
@@ -128,6 +129,30 @@ function contact(events: Event[], distances: Row[], community: Map<string, strin
   return lines;
 }
 
+/** Each community's starter shelter as last recorded; "complete" was verified in the world then. */
+function shelters(db: Database.Database, communities: Iterable<string>): string[] {
+  const hasTable = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE name = 'citizen_construction_projects'`)
+    .get();
+  const rows = hasTable
+    ? (db
+        .prepare(`SELECT community_id, project_json FROM citizen_construction_projects`)
+        .all() as Row[])
+    : [];
+  return [...new Set(communities)].sort().map((community) => {
+    const projects = rows
+      .filter((r) => r.community_id === community)
+      .map((r) => JSON.parse(str(r.project_json)) as Row)
+      .filter((p) => p.blueprintId === BASIC_SHELTER_ID);
+    const done = projects.filter((p) => p.status === "COMPLETED").length;
+    if (done) return `${community}: complete (${done})`;
+    const most = projects.sort((a, b) => Number(b.placed) - Number(a.placed))[0];
+    return Number(most?.placed) > 0
+      ? `${community}: partial (${Number(most!.placed)} of ${Number(most!.total)} planned blocks in place when last checked)`
+      : `${community}: none`;
+  });
+}
+
 export function runReport(databasePath: string): string {
   const db = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -219,6 +244,7 @@ function report(db: Database.Database): string {
     "",
     "## Contact between communities",
     ...contact(events, distances, community),
+    ...(community.size ? ["", "## Shelters", ...shelters(db, community.values())] : []),
   ];
 
   for (const citizen of manifest.citizens) {

@@ -448,6 +448,14 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         block.position.z,
       ).canHarvest(held);
       world.set(key(block.position.x, block.position.y, block.position.z), "air");
+      // Vanilla removes the other door half with the one that is dug.
+      if (name.endsWith("_door")) {
+        for (const dy of [-1, 1]) {
+          const y = block.position.y + dy;
+          if (blockNameAt(block.position.x, y, block.position.z) === name)
+            world.set(key(block.position.x, y, block.position.z), "air");
+        }
+      }
       stats.digs.push(name);
       const drop = harvested ? dropFor(name) : undefined;
       if (drop) {

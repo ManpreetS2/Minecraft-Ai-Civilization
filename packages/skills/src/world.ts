@@ -540,5 +540,6 @@ export async function placeBlock(
     }
   }
   void beforeCount; // inventory decrement is Mineflayer-side; progress counting is session/reconcile responsibility
+  ctx.onBlockPlaced?.(afterName, { x: dest.x, y: dest.y, z: dest.z });
   return ok({ name: after.name, position }, Date.now() - started);
 }
