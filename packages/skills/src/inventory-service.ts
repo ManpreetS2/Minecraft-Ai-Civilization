@@ -281,11 +281,12 @@ async function waitForCount(
   name: string,
   predicate: (count: number) => boolean,
   timeoutMs = 2_500,
+  signal?: AbortSignal,
 ): Promise<number> {
   const deadline = Date.now() + timeoutMs;
   let current = countItem(ctx, name);
   while (Date.now() < deadline) {
-    if (predicate(current)) return current;
+    if (predicate(current) || signal?.aborted) return current;
     await wait(80);
     current = countItem(ctx, name);
   }
@@ -802,7 +803,14 @@ export async function depositItem(
     }
     const containerAfter = containerCounts(chest)[name] ?? 0;
     close();
-    const citizenAfter = await waitForCount(ctx, name, (value) => value < citizenBefore);
+    // After a failed transfer there may be nothing to wait for: an abort ends it.
+    const citizenAfter = await waitForCount(
+      ctx,
+      name,
+      (value) => value < citizenBefore,
+      undefined,
+      moveError ? ctx.signal : undefined,
+    );
     // Never claim more than the chest actually gained.
     const depositedCitizen = Math.min(
       citizenBefore - citizenAfter,
@@ -916,7 +924,14 @@ export async function withdrawItem(
     }
     const containerAfter = containerCounts(chest)[name] ?? 0;
     close();
-    const citizenAfter = await waitForCount(ctx, name, (value) => value > citizenBefore);
+    // After a failed transfer there may be nothing to wait for: an abort ends it.
+    const citizenAfter = await waitForCount(
+      ctx,
+      name,
+      (value) => value > citizenBefore,
+      undefined,
+      moveError ? ctx.signal : undefined,
+    );
     const removed = containerBefore - containerAfter;
     const gained = Math.min(citizenAfter - citizenBefore, removed);
     if (gained <= 0 || removed <= 0) {

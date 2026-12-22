@@ -160,6 +160,25 @@ describe("chest deposit", () => {
   });
 });
 
+describe("a transfer that threw and moved nothing", () => {
+  it.each(["deposit", "withdraw"] as const)(
+    "stops waiting on %s when aborted",
+    async (kind) => {
+      const t = setup(kind === "deposit" ? { held: logs(10), room: 0 } : { stored: 10, room: 0 });
+      const abort = new AbortController();
+      t.fx.ctx.signal = abort.signal;
+      setTimeout(() => abort.abort(), 150);
+      const started = Date.now();
+      const transfer = kind === "deposit" ? depositItem : withdrawItem;
+      const result = await transfer(t.fx.ctx, "oak_log", 6, at);
+      expect(result.success).toBe(false);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(t.chest.open).toBe(false);
+    },
+    15_000,
+  );
+});
+
 describe("chest withdraw", () => {
   it("moves the items and closes the chest", async () => {
     const t = setup({ stored: 10 });
