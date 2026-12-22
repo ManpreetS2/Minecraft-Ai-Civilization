@@ -7,6 +7,7 @@ import {
 import {
   CloudDecisionLedger,
   createCognition,
+  type PaidRequestGate,
   isHeuristicDecision,
   type CognitionProvider,
   type HighLevelDecision,
@@ -125,6 +126,8 @@ export type AgentManagerHooks = {
   /** Override drain timeout (tests). */
   drainTimeoutMs?: number;
   cognitionRouter?: CitizenCognitionRouter;
+  /** The owner's approval for paid requests from the single configured provider. Absent: none are sent. */
+  paidGate?: PaidRequestGate;
   /** Who to start, in place of the default citizens. */
   roster?: ReadonlyArray<{ id: string; name: string }>;
   /** Fail start() before the first tick unless every citizen of the roster spawned. */
@@ -163,6 +166,20 @@ export class AgentManager {
 
   /** Deaths seen per citizen, to tell whether a body named in a decision is still the same one. */
   private readonly deaths = new Map<string, number>();
+  /** The approved count is kept with the run, so a relaunch cannot start again from zero. */
+  private savedPaidGate(): PaidRequestGate | undefined {
+    const gate = this.hooks.paidGate;
+    if (!gate?.runId) return gate;
+    const key = `paid_requests:${gate.runId}`;
+    gate.persistTo(Number(this.store.getMeta(key) ?? 0), () => {
+      if (!this.store.isOpen()) return false;
+      return this.store.safeWrite("paidRequests", () =>
+        this.store.setMeta(key, String(gate.requestsTaken)),
+      ).ok;
+    });
+    return gate;
+  }
+
   constructor(
     config: AppConfig,
     store?: CivilizationStore,
@@ -185,6 +202,7 @@ export class AgentManager {
               },
             }
           : createCognition(config, {
+              paidGate: this.savedPaidGate(),
               ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
             });
     this.snapshot = emptySnapshot();
