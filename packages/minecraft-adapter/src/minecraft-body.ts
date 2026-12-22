@@ -57,10 +57,15 @@ export type BodyEvents = {
   chat: [username: string, message: string];
 };
 
+/** Armour and off-hand slots, which `items()` leaves out. */
+const WORN_SLOTS = [5, 6, 7, 8, 45];
+
 function deathSummary(position: Vec3 | undefined, inventory: InventoryItem[]): string {
   const where = position
     ? ` at ${Math.floor(position.x)} ${Math.floor(position.y)} ${Math.floor(position.z)}`
     : "";
+  // The pack may already be cleared when the death arrives: never claim nothing was lost.
+  if (!inventory.length) return `you died${where}`;
   // Bulletin lines keep 80 characters: tools first, and say how many kinds are left out.
   const items = [...inventory].sort(
     (a, b) =>
@@ -75,7 +80,6 @@ function deathSummary(position: Vec3 | undefined, inventory: InventoryItem[]): s
     line += next;
     listed += 1;
   }
-  if (!items.length) return `${line} nothing`;
   return listed < items.length ? `${line} +${items.length - listed} more` : line;
 }
 
@@ -428,6 +432,16 @@ export class MinecraftBody extends EventEmitter {
     return { x: pos.x, y: pos.y, z: pos.z };
   }
 
+  /** Everything on the body: the pack plus what is worn. */
+  private carried(): InventoryItem[] {
+    const stacked = new Map(this.inventory().map((item) => [item.name, item.count]));
+    for (const slot of WORN_SLOTS) {
+      const item = this.bot?.inventory?.slots?.[slot];
+      if (item) stacked.set(item.name, (stacked.get(item.name) ?? 0) + item.count);
+    }
+    return [...stacked.entries()].map(([name, count]) => ({ name, count }));
+  }
+
   inventory(): InventoryItem[] {
     const items = this.bot?.inventory?.items() ?? [];
     const stacked = new Map<string, number>();
@@ -626,7 +640,7 @@ export class MinecraftBody extends EventEmitter {
       this.awaitingRespawn = true;
       // Read before anything else runs: the server empties the inventory on respawn.
       const position = this.position();
-      const inventory = this.inventory();
+      const inventory = this.carried();
       this.emit("death");
       this.events?.emit(
         createEvent(
