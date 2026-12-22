@@ -45,6 +45,7 @@ import {
   type SkillContext,
 } from "@civ/skills";
 import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
+import { plankForLog } from "./recipes.js";
 import {
   deferredCapabilityResult,
   enforceModelOriginatedPlan,
@@ -62,7 +63,12 @@ import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { spaceIdenticalFailures } from "./repeat-failure-wait.js";
-import { BASIC_SHELTER_ID, PLANKS as WOOD_PLANKS } from "@civ/minecraft-knowledge";
+import {
+  BASIC_SHELTER_ID,
+  getBlueprint,
+  PLANKS as WOOD_PLANKS,
+  rotatedFootprint,
+} from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { chooseShelterSite } from "./shelter-site.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
@@ -668,13 +674,13 @@ export function shouldSearchForAnotherTree(code: string | undefined): boolean {
   );
 }
 
-export async function gatherWood(ctx: SkillContext): Promise<ActionResult> {
+export async function gatherWood(ctx: SkillContext, amount = 1): Promise<ActionResult> {
   const logsBefore = countInventoryLogs(ctx);
-  let attempt = await collectResource(ctx, LOG_BLOCK_NAMES, 1, 48);
+  let attempt = await collectResource(ctx, LOG_BLOCK_NAMES, amount, 48);
   if (!attempt.success && shouldSearchForAnotherTree(attempt.code)) {
     const walked = await wander(ctx, 28);
     if (!walked.success) return walked;
-    attempt = await collectResource(ctx, LOG_BLOCK_NAMES, 1, 48);
+    attempt = await collectResource(ctx, LOG_BLOCK_NAMES, amount, 48);
   }
   return finalizeWoodGather(ctx, logsBefore, attempt);
 }
@@ -1226,7 +1232,7 @@ async function executeScopedMining(
 
 /**
  * One step of the shelter a community citizen chose to build. Missing material is fetched or
- * crafted by the citizen's own body, as the solo build does; nothing else can supply a door or chest.
+ * crafted by the citizen's own body, from whatever wood grows nearby, as the solo build does.
  */
 async function buildScopedShelter(
   ctx: SkillContext,
@@ -1245,19 +1251,141 @@ async function buildScopedShelter(
   if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
     return result;
   const { item, count } = result.details as { item: string; count?: number };
-  const held = ctx.bot.inventory
-    .items()
-    .filter((i) => i.name === item)
-    .reduce((sum, i) => sum + i.count, 0);
-  const obtained = await executeScopedCraft(
-    ctx,
-    { ...plan, task: "obtain_item" },
-    store,
-    events,
-    item,
-    held + (count ?? 1),
-  );
+  const obtained = await procureShelterItem(ctx, plan, store, events, item, count ?? 1);
   return obtained.success ? ok({ complete: false, obtained: item }, obtained.durationMs) : obtained;
+}
+
+async function procureShelterItem(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  events: EventBus,
+  item: string,
+  count: number,
+): Promise<ActionResult> {
+  if (item.endsWith("_planks")) return topUpPlanks(ctx, count);
+  const planksFor = item.endsWith("_door") ? 6 : item === "chest" ? 8 : 4;
+  const plank = mostHeldPlank(heldCounts(ctx));
+  const worksite = () => executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+  if (item === "crafting_table") {
+    if (plank.count < planksFor) return topUpPlanks(ctx, planksFor - plank.count);
+    return craftItem(ctx, item, 1);
+  }
+  if (plank.count < planksFor) return topUpPlanks(ctx, planksFor - plank.count);
+  // Door and chest need a table this citizen may use: walk to its own before making another.
+  const crafting = scopedCraftingContext(ctx, store);
+  if (!crafting) return fail("ACCESS_DENIED", "Crafting requires community membership", 0, false);
+  const own = await reachOwnTable(crafting, store);
+  if (own && !own.success) return own;
+  if (!own) {
+    if (!heldCounts(ctx).crafting_table) {
+      if (plank.count < 4) return topUpPlanks(ctx, 4 - plank.count);
+      return craftItem(ctx, "crafting_table", 1);
+    }
+    return worksite();
+  }
+  const wanted = item.endsWith("_door") ? plank.name.replace("_planks", "_door") : item;
+  return craftItem(crafting, wanted, 1);
+}
+
+/** Planks from whatever wood the citizen holds, gathering logs first when it holds too few. */
+async function topUpPlanks(ctx: SkillContext, count: number): Promise<ActionResult> {
+  const bestLog = () =>
+    Object.entries(heldCounts(ctx))
+      .filter(([name]) => plankForLog(name))
+      .sort((a, b) => b[1] - a[1])[0];
+  const wanted = Math.ceil(count / 4);
+  let log = bestLog();
+  if (!log || log[1] < wanted) {
+    const gathered = await gatherWood(ctx, wanted - (log?.[1] ?? 0));
+    log = bestLog();
+    if (!log) return gathered;
+  }
+  return craftItem(ctx, plankForLog(log[0])!, Math.min(count, log[1] * 4));
+}
+
+/** The context in which only this citizen's or its community's crafting tables may be used. */
+function scopedCraftingContext(
+  ctx: SkillContext,
+  store: CivilizationStore,
+): SkillContext | undefined {
+  if (!ctx.citizenId) return undefined;
+  let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]>;
+  try {
+    physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  } catch {
+    return undefined;
+  }
+  const rawDimension = ctx.bot.game?.dimension;
+  return {
+    ...ctx,
+    authorizeCraftingTable: (position) => {
+      if (
+        !store.isOpen() ||
+        typeof rawDimension !== "string" ||
+        !rawDimension.trim() ||
+        ctx.bot.game?.dimension !== rawDimension
+      )
+        return false;
+      try {
+        const key = physicalBlockKey(rawDimension.replace(/^minecraft:/, ""), position);
+        return physical
+          .accessibleAssets()
+          .some((asset) => asset.kind === "crafting_table" && asset.key === key);
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/**
+ * A table this citizen may use, walking to it when it is out of crafting range. Undefined means
+ * none can be reached; a failure means the walk is not finished yet.
+ */
+async function reachOwnTable(
+  ctx: SkillContext,
+  store: CivilizationStore,
+): Promise<ActionResult | undefined> {
+  const inRange = async () =>
+    (
+      await findBlock(
+        ctx,
+        ["crafting_table"],
+        24,
+        (position) => !ctx.authorizeCraftingTable?.(position),
+      )
+    ).success;
+  if (await inRange()) return ok({ item: "crafting_table" }, 0);
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  const here = ctx.body.position();
+  if (!dimension || !here || !ctx.citizenId) return undefined;
+  const distance = (p: Vec3, from: Vec3) => Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z);
+  const tables = communityPhysicalState(store)
+    .forCitizen(ctx.citizenId)
+    .accessibleAssets()
+    .filter((asset) => asset.kind === "crafting_table")
+    .map((asset) => JSON.parse(asset.key) as [string, number, number, number])
+    .filter(([where]) => where === dimension)
+    .map(([, x, y, z]) => ({ x, y, z }))
+    .sort((a, b) => distance(a, here) - distance(b, here));
+  for (const table of tables) {
+    const block = () => ctx.bot.blockAt(new Vec3Class(table.x, table.y, table.z));
+    // Gone is known only where the world is loaded.
+    if (block() && block()!.name !== "crafting_table") continue;
+    const from = ctx.body.position() ?? here;
+    const walked = await navigationBackend().navigateToInteractWithBlock(ctx.bot, table, {
+      timeoutMs: ctx.timeoutMs ?? 18_000,
+      signal: ctx.signal,
+    });
+    if (await inRange()) return ok({ item: "crafting_table" }, walked.durationMs);
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Walking to a crafting table cancelled", walked.durationMs, false);
+    const now = ctx.body.position() ?? from;
+    if (distance(table, from) - distance(table, now) >= 4)
+      return fail("TIMEOUT", "Still walking to my crafting table", walked.durationMs, true);
+  }
+  return undefined;
 }
 
 async function executeConstruction(
@@ -1375,27 +1503,7 @@ async function executeScopedCraft(
   } catch {
     return fail("ACCESS_DENIED", "Crafting requires active community membership", 0, false);
   }
-  const rawDimension = ctx.bot.game?.dimension;
-  const scopedContext: SkillContext = {
-    ...ctx,
-    authorizeCraftingTable: (position) => {
-      if (
-        !store.isOpen() ||
-        typeof rawDimension !== "string" ||
-        !rawDimension.trim() ||
-        ctx.bot.game?.dimension !== rawDimension
-      )
-        return false;
-      try {
-        const key = physicalBlockKey(rawDimension.replace(/^minecraft:/, ""), position);
-        return physical
-          .accessibleAssets()
-          .some((asset) => asset.kind === "crafting_table" && asset.key === key);
-      } catch {
-        return false;
-      }
-    },
-  };
+  const scopedContext = scopedCraftingContext(ctx, store)!;
   const target =
     requestedItem ?? (plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx));
   if (
@@ -1407,20 +1515,14 @@ async function executeScopedCraft(
   ) {
     return ok({ item: target, count: amount }, 0);
   }
-  // A table this citizen may use, within reach. A neighbour's nearer one must not hide it.
-  const usableTable = async () =>
-    (
-      await findBlock(
-        scopedContext,
-        ["crafting_table"],
-        24,
-        (position) => !scopedContext.authorizeCraftingTable?.(position),
-      )
-    ).success;
-  if (target !== "crafting_table" && !(await usableTable())) {
+  // A table this citizen may use, walked to if need be. A neighbour's nearer one must not hide it.
+  const own = await reachOwnTable(scopedContext, store);
+  if (own && !own.success) return own;
+  if (target === "crafting_table" && own) return ok({ item: target, count: 1 }, own.durationMs);
+  if (target !== "crafting_table" && !own) {
     const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
     if (!created.success) return created;
-    if (!(await usableTable())) {
+    if (!(await reachOwnTable(scopedContext, store))?.success) {
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
@@ -1428,7 +1530,6 @@ async function executeScopedCraft(
     obtainItem(gatherContext, target, amount),
   );
   if (!obtained.success || target !== "crafting_table") return obtained;
-  if (await usableTable()) return obtained;
   const dimension = ctx.bot.game?.dimension;
   if (typeof dimension !== "string" || !dimension.trim())
     return fail("ACCESS_DENIED", "Workstation placement requires a known dimension", 0, false);
@@ -1440,12 +1541,14 @@ async function executeScopedCraft(
     temporary: true,
     cleanupPolicy: "pickup_when_idle",
   };
+  const planned = plannedFootprint(physical.loadConstructionProject());
   for (const offset of [
     { x: 1, z: 0 },
     { x: -1, z: 0 },
     { x: 0, z: 1 },
     { x: 0, z: -1 },
   ]) {
+    if (planned(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
     for (const dy of [0, 1]) {
       const dest = {
         x: Math.floor(pos.x) + offset.x,
@@ -1491,6 +1594,17 @@ async function executeScopedCraft(
     }
   }
   return fail("PURPOSELESS_PLACEMENT", "No valid workstation placement context nearby", 0, true);
+}
+
+/** Whether a column belongs to the structure this citizen has planned and not yet finished. */
+function plannedFootprint(saved: string | undefined): (x: number, z: number) => boolean {
+  const project = saved ? (JSON.parse(saved) as Partial<SettlementProject>) : undefined;
+  const blueprint = project?.blueprintId ? getBlueprint(project.blueprintId) : undefined;
+  const site = project?.site;
+  if (!blueprint || !site || project.status === "COMPLETED" || project.status === "FAILED")
+    return () => false;
+  const size = rotatedFootprint(blueprint.footprint, project.facing ?? "south");
+  return (x, z) => x >= site.x && x < site.x + size.width && z >= site.z && z < site.z + size.depth;
 }
 
 async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {

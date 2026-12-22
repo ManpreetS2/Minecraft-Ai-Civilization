@@ -15,6 +15,7 @@ import { CivilizationStore } from "./store.js";
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
+import { createBuildSession } from "@civ/skills";
 import { createProductionHarness, stubNavOk } from "./construction-production-harness.js";
 import { planCitizen } from "./planner.js";
 import { AgentManager } from "./manager.js";
@@ -216,6 +217,52 @@ describe("executor construction community scoping", () => {
       const result = await executePlan(atlas.ctx, shelter, store, events, runtime);
       expect(result.success).toBe(true);
       expect(atlas.placeRequests).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+  it("moves an unstarted shelter off a site that became blocked", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      const harness = createProductionHarness({
+        inventory: [
+          { name: "oak_planks", count: 200 },
+          { name: "oak_door", count: 1 },
+          { name: "chest", count: 1 },
+          { name: "torch", count: 1 },
+          { name: "crafting_table", count: 1 },
+        ],
+      });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      harness.ctx.citizenId = "citizen_atlas";
+      Object.assign(harness.ctx.bot, { entities: {} });
+      const site = { x: 110, y: 70, z: 110 };
+      harness.setBlock({ x: 111, y: 70, z: 111 }, "crafting_table");
+      const physical = communityPhysicalState(store).forCitizen("citizen_atlas");
+      physical.saveConstructionProject(
+        JSON.stringify({
+          id: "blocked-site",
+          type: "STARTER_SHELTER",
+          ownerCitizenId: "citizen_atlas",
+          status: "BUILDING",
+          blueprintId: BASIC_SHELTER_ID,
+          facing: "south",
+          site,
+          requiredResources: {},
+          session: createBuildSession({ blueprintId: BASIC_SHELTER_ID, origin: site }),
+        }),
+      );
+      const shelter = { ...plan, item: BASIC_SHELTER_ID };
+      const runtime = new SettlementRuntime();
+      const first = await executePlan(harness.ctx, shelter, store, new EventBus(), runtime);
+      expect(first.success).toBe(false);
+      await executePlan(harness.ctx, shelter, store, new EventBus(), runtime);
+      expect(harness.placeRequests).toHaveLength(1);
+      expect(JSON.parse(physical.loadConstructionProject()!).site).not.toEqual(site);
+      expect(harness.getBlock({ x: 111, y: 70, z: 111 })).toBe("crafting_table");
     } finally {
       store.close();
     }
