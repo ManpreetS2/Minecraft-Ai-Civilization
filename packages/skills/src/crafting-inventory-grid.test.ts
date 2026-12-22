@@ -107,8 +107,9 @@ describe("2x2 crafting leftovers (no window open)", () => {
     const result = await craftItem(fx.ctx, "stick", 1);
     expect(fx.bot.inventory.selectedItem).toBeNull();
     expect(fx.stats.clicks).toEqual([9]);
-    // The sticks have nowhere to go, so this is not a success; the planks are all still counted.
-    expect(result.success).toBe(false);
-    expect(total("acacia_planks")).toBe(61);
+    // The sticks have nowhere to go, so nothing is crafted and no plank is spent on them.
+    expect(result).toMatchObject({ success: false, code: "INVENTORY_FULL" });
+    expect(total("acacia_planks")).toBe(63);
+    expect(fx.stats.craftCalls).toEqual([]);
   }, 30_000);
 });
