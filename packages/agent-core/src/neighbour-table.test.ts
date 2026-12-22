@@ -84,17 +84,14 @@ describe("crafting beside a neighbour's table", () => {
     30_000,
   );
 
-  it("makes its own beside someone else's and crafts on the next try", async () => {
+  it("makes its own beside someone else's and crafts on the first try", async () => {
     const t = setup();
     const theirs = t.table("gpt-b", 1, 0);
-    await t.craft();
-    const assets = communityPhysicalState(t.w.store).forCitizen("gpt-a").accessibleAssets();
-    expect(assets.map((asset) => asset.kind)).toEqual(["crafting_table"]);
-    expect(t.tables()).toBe(2);
     const result = await t.craft();
     expect(result.success, JSON.stringify(result)).toBe(true);
     expect(t.fx.count("wooden_pickaxe")).toBe(1);
-    // The second try used the table it had made, and made no third one.
+    const assets = communityPhysicalState(t.w.store).forCitizen("gpt-a").accessibleAssets();
+    expect(assets.map((asset) => asset.kind)).toEqual(["crafting_table"]);
     expect(t.tables()).toBe(2);
     expect(t.opened).not.toContain(theirs);
     expect(t.w.world.blocks.get(theirs)).toBe("crafting_table");

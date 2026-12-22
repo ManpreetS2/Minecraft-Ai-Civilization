@@ -351,9 +351,27 @@ describe("authenticated executor workstation creation", { timeout: 60_000 }, () 
       owner.bot.entity.position.y,
       owner.bot.entity.position.z,
     );
+    // The rival may not use the owner's table, so it makes and uses its own (owner's decision).
+    const tables = () =>
+      [...w.world.blocks].filter(([, name]) => name === "crafting_table").map(([key]) => key);
+    const [ownersTable] = tables();
+    const opened: string[] = [];
+    const activate = rival.bot.activateBlock.bind(rival.bot);
+    rival.bot.activateBlock = (block: Parameters<typeof activate>[0]) => {
+      const p = (block as unknown as { position: { x: number; y: number; z: number } }).position;
+      opened.push(`${p.x},${p.y},${p.z}`);
+      return activate(block);
+    };
     const rivalResult = await executePlan(rival.ctx, plan, w.store, new EventBus());
-    expect(rivalResult.success).toBe(false);
-    expect(rival.count("wooden_pickaxe")).toBe(0);
+    expect(rivalResult.success, JSON.stringify(rivalResult)).toBe(true);
+    expect(rival.count("wooden_pickaxe")).toBe(1);
+    expect(opened.length).toBeGreaterThan(0);
+    expect(opened).not.toContain(ownersTable);
+    expect(tables()).toHaveLength(2);
+    expect(communityPhysicalState(w.store).forCitizen("gpt-a").accessibleAssets()).toHaveLength(1);
+    expect(communityPhysicalState(w.store).forCitizen("claude-a").accessibleAssets()).toHaveLength(
+      1,
+    );
     expect(owner.count("wooden_pickaxe")).toBe(1);
   });
   it("records a physically placed table only for its creator and preserves legacy rows", async () => {
