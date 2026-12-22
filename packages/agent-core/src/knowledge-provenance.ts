@@ -66,6 +66,9 @@ export class KnowledgeProvenance {
   ) {}
 
   initialize(filePath: string): void {
+    // The review looks up each record's audit history: unindexed, that is records x audit rows.
+    const auditIndex = `CREATE INDEX IF NOT EXISTS idx_knowledge_audit_record
+      ON knowledge_review_audit(record_kind, record_id, seq);`;
     const schema = `
       CREATE TABLE IF NOT EXISTS knowledge_provenance (
         record_kind TEXT NOT NULL, record_id TEXT NOT NULL, citizen_id TEXT NOT NULL,
@@ -78,11 +81,14 @@ export class KnowledgeProvenance {
         record_id TEXT NOT NULL, citizen_id TEXT NOT NULL, outcome TEXT NOT NULL, reason TEXT NOT NULL,
         evidence_refs TEXT NOT NULL, actor TEXT NOT NULL, release_authorization TEXT
       );
+      ${auditIndex}
     `;
     const existingSchema = Boolean(
       this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='knowledge_provenance'").get(),
     );
     this.ready = existingSchema;
+    // Before the review below, which is what needs it. An index changes no row.
+    if (existingSchema) this.db.exec(auditIndex);
     const at = new Date().toISOString();
     const pending = existingSchema ? this.dryRun(at) : undefined;
     const marker = this.db.prepare("SELECT value FROM sim_meta WHERE key=?").get(KEY);
