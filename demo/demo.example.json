@@ -3,7 +3,7 @@
   "runMinutes": 60,
   "decisionCooldownSeconds": 60,
   "paidRequests": null,
-  "spend": { "maxConcurrency": 4, "maxRequestsPerRun": 320, "spendAllowanceUsd": 4 },
+  "spend": { "maxConcurrency": 4, "maxRequestsPerRun": 300, "spendAllowanceUsd": 5 },
   "communities": [
     { "id": "community-a", "memberIds": ["citizen_atlas", "citizen_maya"] },
     { "id": "community-b", "memberIds": ["citizen_theo", "citizen_ava"] }
@@ -19,7 +19,7 @@
       "maxInputTokens": 16000,
       "maxOutputTokens": 256,
       "maxRetries": 1,
-      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1 }
+      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1.25 }
     },
     {
       "citizenId": "citizen_maya",
@@ -31,7 +31,7 @@
       "maxInputTokens": 16000,
       "maxOutputTokens": 256,
       "maxRetries": 1,
-      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1 }
+      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1.25 }
     },
     {
       "citizenId": "citizen_theo",
@@ -41,10 +41,10 @@
       "credential": { "env": "DEMO_KEY_THEO" },
       "timeoutMs": 30000,
       "maxInputTokens": 16000,
-      "maxOutputTokens": 1024,
+      "maxOutputTokens": 2048,
       "maxRetries": 1,
       "effort": "low",
-      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1 }
+      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1.25 }
     },
     {
       "citizenId": "citizen_ava",
@@ -54,10 +54,10 @@
       "credential": { "env": "DEMO_KEY_AVA" },
       "timeoutMs": 30000,
       "maxInputTokens": 16000,
-      "maxOutputTokens": 1024,
+      "maxOutputTokens": 2048,
       "maxRetries": 1,
       "effort": "low",
-      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1 }
+      "limits": { "maxRequests": 80, "spendAllowanceUsd": 1.25 }
     }
   ]
 }

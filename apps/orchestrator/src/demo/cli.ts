@@ -4,7 +4,6 @@ import { resolveFromRoot } from "@civ/shared";
 import { loadEnv } from "../env.js";
 import { startDashboardServer } from "../http-server.js";
 import { ensurePaper } from "../paper.js";
-import { liveClaudeTransportFactory } from "./claude-transport.js";
 import { parseDemoConfig } from "./config.js";
 import { runDemo } from "./run-demo.js";
 
@@ -21,7 +20,6 @@ async function main(): Promise<void> {
     env: process.env,
     paidApproval,
     dataDir: resolveFromRoot("data/demo"),
-    claudeTransportFor: liveClaudeTransportFactory(),
     proc: process,
     logger: console,
     ensurePaper: (config, hooks) => ensurePaper(config, undefined, hooks),

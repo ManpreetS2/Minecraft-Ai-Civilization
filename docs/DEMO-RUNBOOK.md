@@ -3,9 +3,6 @@
 Windows. You type every command below yourself; nothing here is run for you. **Not yet proven
 live:** these steps have not been tried against a real server or a real model provider.
 
-**Claude citizens cannot start yet.** No live Claude transport is wired
-(`apps/orchestrator/src/demo/claude-transport.ts`), so `start-demo.bat` refuses with that message.
-
 ## 1. Before the server starts
 
 - Use a new world for the run (see `server/README.md`). Do not reuse one that has builds or chests.
@@ -30,10 +27,16 @@ copy demo\demo.example.json demo\demo.json
 ```json
 "paidRequests": {
   "ownerApprovalReference": "who approved this run and when",
-  "maxRequests": 320,
+  "maxRequests": 300,
   "expiresAt": "2027-01-01T20:00:00Z"
 }
 ```
+
+`maxRequests` counts every attempt by all four citizens. Set `expiresAt` (UTC) about 90 minutes
+after you plan to start: no request is sent after it.
+
+Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
+Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
 
 Keys go in the environment (or your own `.env`) under the names in `credential.env`. Never put a key
 in the demo file.
@@ -75,6 +78,10 @@ The throwaway run needs paid approval too, and may make model calls; stop it as 
 are typed. The server remembers positions and spawn points in the world, so the real run starts
 there. Run `clear` for all four again if anything was picked up, and check with
 `data get entity Atlas Inventory` (expect `[]`).
+
+A citizen keeps the position it had when the placement run stopped, so it may have walked away from
+its site. At the start of the real run check `data get entity Atlas Pos` (and the other three); if
+you `tp` anyone again, record it as an intervention.
 
 ## 4. Run
 

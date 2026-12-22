@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
+import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
 import { fail, ok, resolveFromRoot } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
-import { liveClaudeTransportFactory } from "./claude-transport.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
 import { prepareDemo, type PrepareOptions } from "./prepare.js";
 import { runDemo } from "./run-demo.js";
@@ -82,7 +82,7 @@ function offline(over: Partial<PrepareOptions> = {}): PrepareOptions {
     env,
     paidApproval: undefined,
     dataDir,
-    claudeTransportFor: () => createScriptedClaudeTransport(() => ({})),
+    claudeTransports: () => () => createScriptedClaudeTransport(() => ({})),
     fetchImpl: createScriptedOpenAiFetch(() => ({})).fetchImpl,
     bodyFactory: bodies().bodyFactory,
     ...over,
@@ -123,11 +123,9 @@ describe("demo file", () => {
 });
 
 describe("launch refusals", () => {
-  it("ships without a live Claude transport and says so", () => {
-    expect(liveClaudeTransportFactory()).toBeUndefined();
-    expect(() => prepareDemo(offline({ claudeTransportFor: undefined }))).toThrow(
-      /Theo, Ava.*no live Claude.*claude-transport\.ts/s,
-    );
+  it("refuses a Claude citizen whose key is not a Console API key", () => {
+    const wrong = { ...env, DEMO_KEY_THEO: "sk-ant-oat01-subscription" };
+    expect(() => prepareDemo(offline({ env: wrong }))).toThrow(/citizen_theo.*Console API key/);
   });
 
   it("keeps paid requests off without both the approval and the console variable", () => {
@@ -142,15 +140,13 @@ describe("launch refusals", () => {
   it("asks the paid gate before every attempt of either family", async () => {
     const network = vi.fn(async () => new Response("{}", { status: 400 }));
     vi.stubGlobal("fetch", network);
-    const create = vi.fn(async () => {
-      throw new Error("never");
-    });
+    const claudeNetwork = vi.fn(async () => new Response("{}", { status: 400 }));
     const prepared = prepareDemo(
       offline({
         demo: approved(parseDemoConfig(example), 1),
         paidApproval: "rehearsal-1",
         fetchImpl: undefined,
-        claudeTransportFor: () => ({ paid: true, create }),
+        claudeTransports: (gate) => liveClaudeTransportFactory(gate, claudeNetwork),
       }),
     );
     const decide = (id: string, citizenName: string) =>
@@ -165,7 +161,7 @@ describe("launch refusals", () => {
     await expect(decide("citizen_maya", "Maya")).rejects.toThrow(/ceiling is used up/);
     await expect(decide("citizen_theo", "Theo")).rejects.toThrow(/ceiling is used up/);
     expect(network).toHaveBeenCalledTimes(1);
-    expect(create).not.toHaveBeenCalled();
+    expect(claudeNetwork).not.toHaveBeenCalled();
     prepared.release();
   });
 

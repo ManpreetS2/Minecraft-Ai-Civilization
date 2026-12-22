@@ -4,15 +4,15 @@ import { AgentManager, applyCommunityConfig, CivilizationStore } from "@civ/agen
 import type { AgentManagerHooks } from "@civ/agent-core";
 import {
   CitizenProviderRegistry,
-  ClaudeTransportError,
+  type CitizenRegistryOptions,
   createJsonFileCitizenSessionStore,
   PAID_RUN_APPROVAL_ENV,
   PaidRequestGate,
   preflightCitizenAssignments,
 } from "@civ/cognition/routing";
+import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import { BodyLock, DuplicateBodyError } from "@civ/minecraft-adapter";
 import { loadConfig, type AppConfig } from "@civ/shared";
-import type { ClaudeTransportFactory } from "./claude-transport.js";
 import type { DemoConfig } from "./config.js";
 
 const RUN_META_KEY = "demo_run";
@@ -26,7 +26,8 @@ export type PrepareOptions = {
   /** Read before any .env file was loaded: the operator approves each launch in their own console. */
   paidApproval: string | undefined;
   dataDir: string;
-  claudeTransportFor: ClaudeTransportFactory | undefined;
+  /** Offline tests only. Default: the live Messages transport, which asks the gate before each attempt. */
+  claudeTransports?: (gate: PaidRequestGate) => CitizenRegistryOptions["claudeTransportFor"];
   /** Offline tests only. A supplied fetch is not a paid request. */
   fetchImpl?: typeof fetch;
   bodyFactory?: AgentManagerHooks["bodyFactory"];
@@ -63,22 +64,16 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
 
 /** Throws, having connected nothing, when this launch may not run. */
 export function prepareDemo(options: PrepareOptions): PreparedDemo {
-  const { demo, env, claudeTransportFor } = options;
+  const { demo, env } = options;
   const now = options.now ?? (() => new Date());
   const gate = PaidRequestGate.fromApproval(
     demo.paidRequests ? { ...demo.paidRequests, runId: demo.runId } : undefined,
     { env: { [PAID_RUN_APPROVAL_ENV]: options.paidApproval }, now },
   );
   const refusal = gate.refusal();
+  const claudeTransportFor = (options.claudeTransports ?? liveClaudeTransportFactory)(gate);
 
   const problems: string[] = [];
-  const claude = demo.citizens.filter((c) => c.family === "claude");
-  if (!claudeTransportFor) {
-    problems.push(
-      `cannot start Claude citizens ${claude.map((c) => c.citizenName).join(", ")}: no live Claude ` +
-        "Messages transport is wired (liveClaudeTransportFactory in apps/orchestrator/src/demo/claude-transport.ts)",
-    );
-  }
   if (!options.fetchImpl && refusal) {
     problems.push(
       `paid requests are OFF (${refusal}). To turn them on, fill in "paidRequests" in the demo file ` +
@@ -135,7 +130,7 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
       resolveSecret: (ref) => env[ref.env],
       allowPaidRequests: refusal === undefined,
       fetchImpl: options.fetchImpl ?? gatedFetch(gate),
-      claudeTransportFor: gatedClaude(gate, claudeTransportFor!),
+      claudeTransportFor,
       store: createJsonFileCitizenSessionStore(sessionsPath),
       now,
     });
@@ -207,28 +202,5 @@ function gatedFetch(gate: PaidRequestGate): typeof fetch {
     const refused = gate.take();
     if (refused) throw new Error(`paid request refused: ${refused}`);
     return fetch(input, init);
-  };
-}
-
-function gatedClaude(
-  gate: PaidRequestGate,
-  factory: ClaudeTransportFactory,
-): ClaudeTransportFactory {
-  return (assignment, apiKey) => {
-    const transport = factory(assignment, apiKey);
-    if (!transport.paid) return transport;
-    return {
-      paid: true,
-      create: async (request, sendOptions) => {
-        const refused = gate.take();
-        if (refused) {
-          throw new ClaudeTransportError({
-            outcome: "not_sent",
-            safeMessage: `paid request refused: ${refused}`,
-          });
-        }
-        return transport.create(request, sendOptions);
-      },
-    };
   };
 }
