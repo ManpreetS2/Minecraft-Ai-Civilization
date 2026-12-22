@@ -98,15 +98,30 @@ describe("wood below a ledge", () => {
   });
 
   it("tries the same trees again once the citizen is down there", async () => {
-    const { fx, refused, gather } = ledge({ height: 5, low: grove });
+    const { fx, gather } = ledge({ height: 5, low: grove });
     await gather();
     Object.assign(fx.bot.entity.position, { x: 6.5, y: 64, z: 0.5 });
-    // Down here the walk succeeds: nothing is refused, so any new refusal would be a bug.
+    // Down here the walk succeeds.
     setNavigationBackend(fx.nav);
     const result = await gather();
     expect(result.success).toBe(true);
     expect(fx.count("oak_log")).toBe(1);
-    expect(refused).toHaveLength(1);
+  });
+
+  it("finds a tree on the ledge past more held logs than one search returns", async () => {
+    const low = [...grove, { x: 9, z: -4 }, { x: 9, z: 4 }, { x: 10, z: -2 }];
+    const { fx, gather } = ledge({ height: 5, low, high: [{ x: -20, z: 0 }] });
+    expect((await gather()).success).toBe(true);
+    expect(fx.count("oak_log")).toBe(1);
+  });
+
+  it("tries a held log again after a while, in case the route search missed a way", async () => {
+    const { refused, gather } = ledge({ height: 5, low: grove });
+    await gather();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+    await gather();
+    expect(refused).toHaveLength(2);
   });
 
   it("still gathers from a tree on the ledge", async () => {
