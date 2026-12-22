@@ -57,6 +57,10 @@ export type BodyEvents = {
   chat: [username: string, message: string];
 };
 
+const FREE_RESPAWNS = 2;
+/** Long enough that the capped delay cannot reset the count. */
+const QUICK_DEATH_WINDOW_MS = 3 * 60_000;
+
 /** Armour and off-hand slots, which `items()` leaves out. */
 const WORN_SLOTS = [5, 6, 7, 8, 45];
 
@@ -120,6 +124,8 @@ export class MinecraftBody extends EventEmitter {
   private lastKick?: string;
   private connectingPromise: Promise<ActionResult<{ username: string }>> | null = null;
   private awaitingRespawn = false;
+  private recentDeaths: number[] = [];
+  private respawnTimer?: ReturnType<typeof setTimeout>;
   private reconnecting = false;
   private telemetry: ConnectionTelemetry = emptyTelemetry();
   private readonly eventLoopLag?: () => number;
@@ -243,6 +249,8 @@ export class MinecraftBody extends EventEmitter {
       version: this.config.MINECRAFT_VERSION,
       hideErrors: true,
       checkTimeoutInterval: 180_000,
+      // Respawning is this class's decision, never Mineflayer's automatic one.
+      respawn: false,
     };
 
     return await new Promise((resolve) => {
@@ -637,7 +645,15 @@ export class MinecraftBody extends EventEmitter {
         void this.disconnect("citizen-deceased");
         return;
       }
+      // A reconnect onto the death screen reports the same death again: only ask to respawn.
+      if (this.awaitingRespawn) {
+        this.scheduleRespawn(bot);
+        return;
+      }
       this.awaitingRespawn = true;
+      // Nothing may act for a dead body; the next spawn sets this again.
+      this.spawned = false;
+      this.recentDeaths.push(Date.now());
       // Read before anything else runs: the server empties the inventory on respawn.
       const position = this.position();
       const inventory = this.carried();
@@ -660,11 +676,7 @@ export class MinecraftBody extends EventEmitter {
           this.citizenId,
         ),
       );
-      try {
-        bot.respawn();
-      } catch {
-        // respawn packet may fail if already respawning
-      }
+      this.scheduleRespawn(bot);
     });
 
     installModernMovement(bot);
@@ -801,7 +813,30 @@ export class MinecraftBody extends EventEmitter {
     }, delay);
   }
 
+  /**
+   * Deaths in quick succession (a lethal spawn point) are answered ever more slowly, so dying
+   * cannot become a tight loop. The citizen is never given up on: that would be permanent death.
+   */
+  private scheduleRespawn(bot: Bot): void {
+    clearTimeout(this.respawnTimer);
+    const now = Date.now();
+    this.recentDeaths = this.recentDeaths.filter((at) => now - at < QUICK_DEATH_WINDOW_MS);
+    const repeats = this.recentDeaths.length - FREE_RESPAWNS;
+    const delay = repeats <= 0 ? 0 : Math.min(30_000, 5_000 * 2 ** (repeats - 1));
+    const send = () => {
+      try {
+        bot.respawn();
+      } catch {
+        // respawn packet may fail if already respawning
+      }
+    };
+    if (!delay) return send();
+    this.respawnTimer = setTimeout(send, delay);
+    this.respawnTimer.unref?.();
+  }
+
   private teardownBot(reason: string): void {
+    clearTimeout(this.respawnTimer);
     const bot = this.bot;
     this.bot = null;
     this.spawned = false;

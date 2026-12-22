@@ -298,7 +298,8 @@ export class AgentManager {
           events: this.events,
           citizenId: identity.id,
           reconnect: record.status !== "dead",
-          allowRespawn: false,
+          // Normal respawning for tests and the demo; permanent death is the later experiment.
+          allowRespawn: !this.config.SIM_PERMADEATH_ENABLED,
         });
         if (record.status === "dead") {
           body.markDeceased();
