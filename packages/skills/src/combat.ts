@@ -7,6 +7,8 @@ import {
   type ActionResult,
 } from "@civ/shared";
 import type { SkillContext } from "./context.js";
+import { floorCell } from "./fish.js";
+import { botWorldGetter, inWater } from "./gather.js";
 import { flee, moveTo } from "./movement.js";
 import { pickupDroppedItem } from "./inventory-service.js";
 import { equipItem } from "./inventory-service.js";
@@ -46,6 +48,7 @@ const ANIMALS = new Set([
   "llama",
   "goat",
   "rabbit",
+  "mooshroom",
 ]);
 
 export function entityKey(name: string | undefined): string {
@@ -291,78 +294,102 @@ export async function fleeCreeper(
   return ok({ distanceBefore: before, distanceAfter: after }, Date.now() - started);
 }
 
+/** Where `baby` sits in the entity metadata of food animals (minecraft-data, 1.20.4 to 1.21.11). */
+const BABY_METADATA_INDEX = 16;
+
+/** Whether an animal is worth walking to: grown (a young one drops nothing) and not in water. */
+export function isHuntable(ctx: SkillContext, entityId: number): boolean {
+  const entity = ctx.bot.entities?.[entityId];
+  if (!entity?.position) return true;
+  const metadata = (entity as { metadata?: unknown[] }).metadata;
+  if (metadata?.[BABY_METADATA_INDEX] === true) return false;
+  return !inWater(floorCell(entity.position), botWorldGetter(ctx.bot));
+}
+
+const HUNT_REACH = 3;
+const HUNT_SWING_MS = 600;
+
+/** Walk up to one food animal and hit it until it is gone, within a time limit. */
 export async function huntAnimal(
   ctx: SkillContext,
-  type: "cow" | "pig" | "chicken" | "sheep",
-): Promise<ActionResult<{ target: string; collected: number; killed: boolean }>> {
+  entityId: number,
+): Promise<ActionResult<{ entityId: number; hits: number }>> {
   const started = Date.now();
-  if (!isAttackAllowed(type, "animal")) {
-    return fail(
-      "INVALID_ARGUMENT",
-      `${type} is not a huntable animal`,
-      Date.now() - started,
-      false,
-    );
+  const cancelled = () =>
+    fail("CANCELLED", "Hunt cancelled", Date.now() - started, false, { workComplete: false });
+  if (ctx.signal?.aborted) return cancelled();
+  if (!ctx.bot.entity?.position) {
+    return fail("NOT_CONNECTED", "Not spawned", Date.now() - started);
   }
-  const target = findTarget(ctx, [type], 24);
+  const target = ctx.bot.entities[entityId];
   if (!target?.position) {
-    return fail("ENTITY_NOT_FOUND", `No ${type} nearby`, Date.now() - started, true);
+    return fail("ENTITY_REMOVED", "The animal is no longer there", Date.now() - started, true);
   }
-  const beforeFood = ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  if (!isAttackAllowed(target.name, "animal")) {
+    return fail("INVALID_ARGUMENT", "Not a permitted animal", Date.now() - started, false);
+  }
+  if (!isHuntable(ctx, entityId)) {
+    return fail("TARGET_UNREACHABLE", "Young or swimming animal", Date.now() - started, true);
+  }
   await equipWeapon(ctx);
-  ctx.body.trackEntity(target, "hunt");
-  const deadline = Date.now() + (ctx.timeoutMs ?? 16_000);
-  while (Date.now() < deadline) {
-    const live = ctx.bot.entities[target.id];
-    const presence = classifyEntityPresence(ctx.bot.entities, live ?? target);
-    if (presence !== "PRESENT") break;
-    if (!live) break;
-    const pos = live.position;
-    if (!pos) break;
-    const here = ctx.bot.entity?.position;
-    if (here && here.distanceTo(pos) > 3) {
-      await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 2.4);
-      if (
-        classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target) !==
-        "PRESENT"
-      )
-        break;
+  const getBlock = botWorldGetter(ctx.bot);
+  const deadline = started + Math.min(ctx.timeoutMs ?? 20_000, 20_000);
+  let hits = 0;
+  let failedMoves = 0;
+  let outcome: "ENTITY_ESCAPED" | "TARGET_DEAD" = "ENTITY_ESCAPED";
+  ctx.body.trackEntity(target, "combat");
+  try {
+    while (Date.now() < deadline) {
+      if (ctx.signal?.aborted) return cancelled();
+      const live = ctx.bot.entities[entityId];
+      if (!live?.position || classifyEntityPresence(ctx.bot.entities, live) !== "PRESENT") {
+        if (hits === 0) {
+          return fail(
+            "ENTITY_REMOVED",
+            "The animal is no longer there",
+            Date.now() - started,
+            true,
+          );
+        }
+        outcome = "TARGET_DEAD";
+        // Drops appear a moment after the animal goes.
+        await new Promise((resolve) => setTimeout(resolve, HUNT_SWING_MS));
+        return ok({ entityId, hits }, Date.now() - started);
+      }
+      // Never follow an animal into water.
+      if (inWater(floorCell(live.position), getBlock)) {
+        return fail("TARGET_UNREACHABLE", "The animal is in water", Date.now() - started, true);
+      }
+      if (ctx.bot.entity.position.distanceTo(live.position) > HUNT_REACH) {
+        const timeoutMs = Math.max(1, deadline - Date.now());
+        const moved = await moveTo({ ...ctx, timeoutMs }, { ...live.position }, 2);
+        if (ctx.signal?.aborted) return cancelled();
+        if (ctx.bot.entity.position.distanceTo(live.position) > HUNT_REACH) {
+          failedMoves += 1;
+          if (!moved.success && failedMoves >= 3) {
+            return fail("TARGET_UNREACHABLE", moved.error, Date.now() - started, true);
+          }
+          await new Promise((resolve) => setTimeout(resolve, HUNT_SWING_MS));
+          continue;
+        }
+      }
+      try {
+        await ctx.bot.lookAt(live.position, true);
+        if (ctx.signal?.aborted) return cancelled();
+        ctx.bot.attack(live);
+        hits += 1;
+      } catch (error) {
+        return fail(
+          "ATTACK_FAILED",
+          error instanceof Error ? error.message : String(error),
+          Date.now() - started,
+          true,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, HUNT_SWING_MS));
     }
-    try {
-      await ctx.bot.lookAt(pos.offset(0, 0.6, 0), true);
-      ctx.bot.attack(live);
-    } catch (error) {
-      const gone = classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target);
-      if (gone !== "PRESENT") break;
-      ctx.body.clearTrackedEntity();
-      return fail(
-        "ATTACK_FAILED",
-        error instanceof Error ? error.message : String(error),
-        Date.now() - started,
-        true,
-      );
-    }
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    return fail("ENTITY_ESCAPED", "The animal got away", Date.now() - started, true, { hits });
+  } finally {
+    ctx.body.clearTrackedEntity(ctx.signal?.aborted ? "CANCELLED" : outcome);
   }
-  const endPresence = classifyEntityPresence(
-    ctx.bot.entities,
-    ctx.bot.entities[target.id] ?? target,
-  );
-  const killed = endPresence !== "PRESENT";
-  if (!killed) {
-    ctx.body.clearTrackedEntity("ENTITY_ESCAPED");
-    return fail("ENTITY_ESCAPED", `${type} still present`, Date.now() - started, true);
-  }
-  ctx.body.clearTrackedEntity(endPresence === "TARGET_DEAD" ? "TARGET_DEAD" : "ENTITY_REMOVED");
-  await new Promise((resolve) => setTimeout(resolve, 1_200));
-  let picked = await pickupDroppedItem(ctx, undefined, 10);
-  if (!picked.success) {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    picked = await pickupDroppedItem(ctx, undefined, 12);
-  }
-  const afterFood = ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
-  return ok(
-    { target: type, collected: Math.max(0, afterFood - beforeFood), killed: true },
-    Date.now() - started,
-  );
 }
