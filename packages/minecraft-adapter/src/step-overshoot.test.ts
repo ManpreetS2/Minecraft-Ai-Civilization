@@ -94,6 +94,27 @@ describe("a one-block step ends on the block that was checked", () => {
     expect(Math.floor(bot.entity.position.x)).toBe(-1);
   });
 
+  // The body is 0.6 wide: it is out of the liquid only with its centre 0.3 or more inside the block.
+  it.each(["lava", "water"].flatMap((liquid) => STARTS.map((x) => [liquid, x] as const)))(
+    "gets its whole body out of one block of %s from x=%s",
+    async (liquid, x) => {
+      const { bot, settle } = body({ "0,64,0": liquid }, x);
+      const result = await retreatFromHazard(bot, { dx: 1, dz: 0 });
+      await settle();
+      expect(result.success).toBe(true);
+      expect(bot.entity.position.x).toBeLessThanOrEqual(-0.3);
+      expect(bot.entity.position.x).toBeGreaterThanOrEqual(-0.7);
+    },
+  );
+
+  it.each(STARTS)("leaves the whole body on the dry block from x=%s", async (x) => {
+    const { bot, settle } = body({ "0,64,0": "fire" }, x);
+    await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    await settle();
+    expect(bot.entity.position.x).toBeLessThanOrEqual(-0.3);
+    expect(bot.entity.position.x).toBeGreaterThanOrEqual(-0.7);
+  });
+
   it("does not carry on over a drop behind the checked cell", async () => {
     const hole: Record<string, string> = {};
     for (let y = 60; y < 64; y += 1) hole[`-2,${y},0`] = "air";

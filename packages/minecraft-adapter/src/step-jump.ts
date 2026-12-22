@@ -297,6 +297,7 @@ export async function walkOntoCell(
   key: "forward" | "back",
   cell: Vec3,
   ticks = 8,
+  arriveShort = ARRIVE_SHORT,
 ): Promise<void> {
   const start = bot.entity?.position;
   if (!start) return;
@@ -310,7 +311,7 @@ export async function walkOntoCell(
   const deadline = Date.now() + ticks * 50;
   for (let tick = 0; tick < ticks && (tick < 8 || Date.now() <= deadline); tick += 1) {
     const here = bot.entity?.position;
-    if (!here || (x - here.x) * dir.x + (z - here.z) * dir.z <= ARRIVE_SHORT) break;
+    if (!here || (x - here.x) * dir.x + (z - here.z) * dir.z <= arriveShort) break;
     await waitTicks(bot, 1);
   }
   releaseMovementControls(bot);
