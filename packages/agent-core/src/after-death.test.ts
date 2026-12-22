@@ -56,6 +56,7 @@ function setup() {
     });
     (body as unknown as { bindBot(b: unknown): void }).bindBot(bot);
     (body as unknown as { bot: unknown }).bot = bot;
+    bot.emit("spawn");
     bot.emit("death");
   };
   const told = (id: string) =>

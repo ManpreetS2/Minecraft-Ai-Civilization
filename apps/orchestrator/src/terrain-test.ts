@@ -20,7 +20,7 @@ async function main(): Promise<void> {
     username,
     config,
     reconnect: false,
-    allowRespawn: false,
+    allowRespawn: !config.SIM_PERMADEATH_ENABLED,
   });
 
   console.log(`Connecting ${username} to ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}...`);

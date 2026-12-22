@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     const runtime = new SettlementRuntime();
     const bodies: MinecraftBody[] = [];
     for (const name of ["Atlas", "Bravo"]) {
-      const body = new MinecraftBody({ username: name, config, reconnect: false, events, citizenId: `citizen_${name.toLowerCase()}` });
+      const body = new MinecraftBody({ username: name, config, reconnect: false, allowRespawn: !config.SIM_PERMADEATH_ENABLED, events, citizenId: `citizen_${name.toLowerCase()}` });
       const c = await body.connect();
       out("connect", { name, success: c.success, code: (c as { code?: string }).code, error: (c as { error?: string }).error });
       if (!c.success) throw new Error(`connect failed for ${name}`);
