@@ -669,6 +669,8 @@ export async function advanceBlueprintBuild(
     // is furnished no door may be placed there. A door that is not this builder's is only
     // reported, at the final check, so the rest still gets built.
     const wrong = session.origin ? wronglyFacingDoor(ctx, session) : undefined;
+    // Once seen hung right (or gone), a later door in that cell is not this builder's to take down.
+    if (!wrong) delete session.hungDoor;
     if (wrong && (isHungDoor(session, wrong) || session.stage === "FINAL_VALIDATION")) {
       // A door that has just come out wrong is reported; the next build takes it down.
       const removed =

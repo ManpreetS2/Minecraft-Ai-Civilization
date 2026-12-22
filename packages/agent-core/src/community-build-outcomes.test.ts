@@ -191,6 +191,20 @@ describe("a shelter door that faces the wrong way", () => {
     expect(s.fx.stats.digs).not.toContain("oak_door");
     expect(s.project()?.status).not.toBe("COMPLETED");
   }, 120_000);
+
+  it("is left alone when it replaced a door this citizen had hung correctly", async () => {
+    const s = setup();
+    await s.until(() => s.placed("oak_door").length === 1);
+    await s.tick();
+    expect(s.project()?.status).not.toBe("COMPLETED");
+    const door = s.placed("oak_door")[0]!.position;
+    const state = { facing: "north", open: false };
+    for (const cell of [door, { ...door, y: door.y + 1 }])
+      s.w.world.doors.set(cellKey(cell), state);
+    await s.until(() => s.events("ActionFailed").some((e) => e.payload.code === "ACCESS_DENIED"));
+    expect(s.events("ActionFailed").some((e) => e.payload.code === "ACCESS_DENIED")).toBe(true);
+    expect(s.fx.stats.digs).not.toContain("oak_door");
+  }, 120_000);
 });
 
 describe("the run report's shelters", () => {

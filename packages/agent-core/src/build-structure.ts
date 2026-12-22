@@ -535,7 +535,7 @@ export async function dispatchCitizenBuildIntention(args: {
         reusedExisting: false,
         actionResult: fail(
           "ACCESS_DENIED",
-          `Construction site claimed by ${siteOwner}; refusing takeover`,
+          "Construction site claimed by someone else; refusing takeover",
           0,
           false,
           { siteOwner, workComplete: false },
