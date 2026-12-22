@@ -12,8 +12,9 @@ did not build, repeat that test on the merged code and leave the steps below for
 Same throwaway local server and rules as `scripts/smoke/README.md`: `127.0.0.1`, no paid model, delete the world after.
 A fresh database. The script issues the goals, so this shows the body works, not that citizens choose well.
 
-The current fixture only drives Atlas through steps 1 and 2. Steps 3 to 6 need new fixture lines, written and reviewed
-(offline) before the run.
+Steps 3 to 6 run after the build, from `apps/orchestrator/src/smoke-steps.ts` (tested offline, never on a server). Each
+logs a `smoke_step` row: passed, failed or not reached. The fixture helps them with console commands: it summons the cow,
+makes Atlas hungry, sets the difficulty to peaceful, places two beds, sets the time to night and kills Bravo.
 
 ## What it should show, in order (stop the list at 45 minutes)
 
