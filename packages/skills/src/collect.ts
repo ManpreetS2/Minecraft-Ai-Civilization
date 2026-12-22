@@ -38,6 +38,13 @@ export async function collectResource(
   let lastName = names[0] ?? "block";
   let mined = 0;
   const skipped = new Set<string>();
+  // One route search per standing cell, made only when a walk to low wood fails.
+  let route: { from: string; reaches: (log: Vec3) => boolean } | undefined;
+  const walkableFromHere = () => {
+    const from = JSON.stringify(ctx.bot.entity?.position.floored?.() ?? ctx.bot.entity?.position);
+    if (route?.from !== from) route = { from, reaches: walkableGround(ctx) };
+    return route.reaches;
+  };
   let lastApproachFailure: { code: ErrorCode; error: string } | undefined;
 
   while (countMatching(ctx, names) - before < amount) {
@@ -160,7 +167,7 @@ export async function collectResource(
         !approach.success &&
         drop > SAFE_FALL_MAX_DROP &&
         shouldBlacklistTarget(approach.code) &&
-        walkableGround(ctx);
+        walkableFromHere();
       const belowLedge = walkable !== false && !walkable(best.position);
       if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED" || belowLedge)) {
         if (belowLedge) {

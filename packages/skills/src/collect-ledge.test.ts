@@ -118,6 +118,26 @@ describe("wood below a ledge", () => {
     expect(refused.length).toBeGreaterThan(1);
   });
 
+  it("does not judge a tree too far off for the route search", async () => {
+    const { refused, gather } = ledge({
+      height: 5,
+      low: [
+        { x: 40, z: 0 },
+        { x: 40, z: 2 },
+      ],
+    });
+    await gather();
+    expect(refused.length).toBeGreaterThan(1);
+  });
+
+  it("does not write off trees across water", async () => {
+    const { fx, refused, gather } = ledge({ height: 5, low: grove, stairs: true });
+    for (let z = -20; z <= 20; z += 1) fx.world.set(`7,63,${z}`, "water");
+    fx.world.set("7,63,0", "water");
+    await gather();
+    expect(refused.length).toBeGreaterThan(1);
+  });
+
   it("still tries the other trees when the citizen is on the same ground", async () => {
     const { refused, gather } = ledge({ height: 0, low: grove });
     await gather();
