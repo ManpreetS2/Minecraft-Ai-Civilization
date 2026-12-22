@@ -1,9 +1,22 @@
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 
+const heuristicAnswers = new WeakSet<HighLevelDecision>();
+
+/** True for a rule's answer, including one served as a fallback: software decided it, no model did. */
+export function isHeuristicDecision(decision: HighLevelDecision): boolean {
+  return heuristicAnswers.has(decision);
+}
+
 export class HeuristicProvider implements CognitionProvider {
   readonly name = "heuristic";
 
   async decide(prompt: CognitionPrompt): Promise<HighLevelDecision> {
+    const decision = this.rules(prompt);
+    heuristicAnswers.add(decision);
+    return decision;
+  }
+
+  private rules(prompt: CognitionPrompt): HighLevelDecision {
     if (prompt.settlementNeeds.includes("NEED_FOOD") || (prompt.hunger ?? 20) < 12) {
       return {
         goal: "gather_food",

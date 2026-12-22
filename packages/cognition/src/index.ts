@@ -80,7 +80,7 @@ function createLoopbackOllama(host: string, model: string): OllamaProvider {
   return new OllamaProvider(host, model);
 }
 
-export { HeuristicProvider } from "./heuristic.js";
+export { HeuristicProvider, isHeuristicDecision } from "./heuristic.js";
 export { LocalFallbackCognitionProvider } from "./cloud-fallback.js";
 export { OllamaProvider, formatPrompt } from "./ollama.js";
 export {

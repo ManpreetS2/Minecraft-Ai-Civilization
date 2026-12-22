@@ -1,6 +1,8 @@
 export const INTERRUPTED_BY_THREAT = "INTERRUPTED_BY_THREAT" as const;
 
 export const THREAT_CHECK_INTERVAL_MS = 500;
+/** How a threat reason starts when the trigger was lost health rather than a hostile. */
+export const DAMAGE_REASON = "Took damage";
 const HOSTILE_RADIUS = 4;
 const CREEPER_RADIUS = 8;
 const DAMAGE_HEALTH_THRESHOLD = 10;
@@ -33,7 +35,7 @@ export function detectThreat(
     health < lastHealth &&
     health <= DAMAGE_HEALTH_THRESHOLD
   ) {
-    return { reason: `Took damage at health ${health}`, health };
+    return { reason: `${DAMAGE_REASON} at health ${health}`, health };
   }
   return undefined;
 }

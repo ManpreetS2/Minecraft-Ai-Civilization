@@ -4,21 +4,29 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
-import type { CognitionPrompt, HighLevelDecision } from "@civ/cognition";
-import { fail, loadConfig, ok, type ActionResult, type BodyObservation } from "@civ/shared";
+import { HeuristicProvider, type CognitionPrompt, type HighLevelDecision } from "@civ/cognition";
+import {
+  createEvent,
+  fail,
+  loadConfig,
+  ok,
+  type ActionResult,
+  type BodyObservation,
+} from "@civ/shared";
 import { AgentManager } from "./manager.js";
 import { planCitizen, type PlannedTask, type PlannerInput } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
 const executed: PlannedTask[] = [];
-let nextResult: () => ActionResult = () => ok({}, 0);
+let nextResult: (ctx: { signal?: AbortSignal }) => ActionResult | Promise<ActionResult> = () =>
+  ok({}, 0);
 
 vi.mock("./executor.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./executor.js")>()),
   bodyContext: () => ({}),
-  executePlan: async (_ctx: unknown, plan: PlannedTask) => {
+  executePlan: async (ctx: { signal?: AbortSignal }, plan: PlannedTask) => {
     executed.push(plan);
-    return nextResult();
+    return nextResult(ctx);
   },
 }));
 
@@ -60,7 +68,11 @@ afterEach(() => {
   for (const store of stores.splice(0)) if (store.isOpen()) store.close();
 });
 
-function world(env: Record<string, string> = {}, providerName = "fake-model") {
+function world(
+  env: Record<string, string> = {},
+  providerName = "fake-model",
+  reply: (prompt: CognitionPrompt) => Promise<HighLevelDecision> = async () => choose("explore"),
+) {
   const store = new CivilizationStore(":memory:");
   stores.push(store);
   const prompts: CognitionPrompt[] = [];
@@ -77,11 +89,12 @@ function world(env: Record<string, string> = {}, providerName = "fake-model") {
       name: providerName,
       decide: async (prompt) => {
         prompts.push(prompt);
-        return choose("explore");
+        return reply(prompt);
       },
     },
   );
   let seen = observation();
+  const bot = { health: 20 };
   const chat = vi.fn(async () => ok({}, 0));
   const add = (id: string, name: string) => {
     const record = {
@@ -102,7 +115,7 @@ function world(env: Record<string, string> = {}, providerName = "fake-model") {
         position: () => ({ x: 0, y: 64, z: 0 }),
         nearbyPlayers: () => [],
         nearbyEntities: () => [],
-        getBot: () => null,
+        getBot: () => bot,
         chat,
       } as unknown as MinecraftBody,
       busy: false,
@@ -128,6 +141,7 @@ function world(env: Record<string, string> = {}, providerName = "fake-model") {
     displaced,
     prompts,
     chat,
+    bot,
     see: (over: Partial<BodyObservation>) => (seen = observation(over)),
   };
 }
@@ -209,6 +223,123 @@ describe("a model citizen's choice is kept until it completes, fails or is repla
     const w = world({}, "heuristic");
     await w.tick();
     expect(actions()).toEqual(["mineBlock"]);
+  });
+});
+
+describe("ongoing activities stand, one-off goals end", () => {
+  const ticks = async (w: ReturnType<typeof world>, n: number) => {
+    for (let i = 0; i < n; i++) await w.tick();
+  };
+
+  it.each(["gather_wood", "gather_food", "mine_stone", "explore"] as const)(
+    "%s goes on after a successful step, until it fails",
+    async (goal) => {
+      const w = world();
+      w.atlas.pendingLlm = choose(goal);
+      await ticks(w, 5);
+      expect(executed).toHaveLength(5);
+      nextResult = () => fail("SEARCH_EXHAUSTED", "nothing left", 0, true);
+      await ticks(w, 3);
+      expect(executed).toHaveLength(6);
+    },
+  );
+
+  it.each(["craft_tools", "deposit"] as const)("%s ends once done", async (goal) => {
+    const w = world();
+    w.atlas.pendingLlm = choose(goal);
+    await ticks(w, 3);
+    expect(executed).toHaveLength(1);
+  });
+
+  it.each(["build_shelter", "contribute_to_project"] as const)(
+    "%s goes on until the build says it is complete",
+    async (goal) => {
+      const w = world();
+      w.atlas.pendingLlm = choose(goal);
+      await ticks(w, 5);
+      nextResult = () => ok({ complete: true }, 0);
+      await ticks(w, 3);
+      expect(executed).toHaveLength(6);
+    },
+  );
+
+  it("defend keeps swinging while the hostile is there, and ends when it has gone", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("defend");
+    w.see({ nearby: [zombie(5)] });
+    await ticks(w, 3);
+    expect(actions()).toEqual(["attack", "attack", "attack"]);
+    w.see({});
+    await ticks(w, 3);
+    expect(actions()).toEqual(["attack", "attack", "attack", "attack"]);
+  });
+
+  it.each([
+    ["partial result", () => ok({ complete: false }, 0)],
+    ["nothing placed", () => ok({ placedThisCall: 0 }, 0)],
+    ["cancelled attempt", () => fail("CANCELLED", "stopped", 0, true)],
+  ])("drops a choice that keeps making no progress (%s)", async (_name, result) => {
+    const w = world();
+    w.atlas.pendingLlm = choose("build_shelter");
+    nextResult = result;
+    await ticks(w, 6);
+    expect(executed).toHaveLength(3);
+    expect(w.displaced().map((event) => event.payload.action)).toEqual(["drop"]);
+  });
+
+  it("drops a choice that damage keeps interrupting", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("gather_wood");
+    w.bot.health = 10;
+    nextResult = (ctx) =>
+      new Promise((resolve) => {
+        ctx.signal!.addEventListener("abort", () => resolve(fail("CANCELLED", "hurt", 0, true)));
+        w.bot.health -= 1;
+      });
+    await ticks(w, 5);
+    expect(executed).toHaveLength(3);
+    expect(w.displaced().at(-1)!.payload).toMatchObject({ goal: "gather_wood", action: "drop" });
+  });
+});
+
+describe("what never counts as the citizen's choice", () => {
+  it("a heuristic fallback answer", async () => {
+    const heuristic = new HeuristicProvider();
+    const w = world({ LLM_COOLDOWN_MS: "0" }, "openai-responses+fallback:heuristic", (prompt) =>
+      heuristic.decide(prompt),
+    );
+    w.atlas.lastLlmAt = 0;
+    await w.tick();
+    await w.tick();
+    expect(w.prompts.length).toBeGreaterThan(0);
+    expect(w.atlas.pendingLlm).toBeUndefined();
+    expect(actions()).toEqual([]);
+  });
+
+  it("a choice made before death", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("gather_wood");
+    await w.tick();
+    w.manager["handleBodyDied"](createEvent("CitizenBodyDied", {}, "citizen_atlas"));
+    await w.tick();
+    expect(actions()).toEqual(["mineBlock"]);
+  });
+
+  it("a reply that arrives after death", async () => {
+    let answer!: (decision: HighLevelDecision) => void;
+    const w = world(
+      { LLM_COOLDOWN_MS: "0" },
+      "fake-model",
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    w.atlas.lastLlmAt = 0;
+    await w.manager["tickCitizen"](w.atlas, w.store.getSettlement(), []);
+    await vi.waitFor(() => expect(w.prompts).toHaveLength(1));
+    w.manager["handleBodyDied"](createEvent("CitizenBodyDied", {}, "citizen_atlas"));
+    answer(choose("gather_wood"));
+    await vi.waitFor(() => expect(w.manager.pendingOps()).toBe(0));
+    expect(w.atlas.pendingLlm).toBeUndefined();
+    expect(actions()).toEqual([]);
   });
 });
 
