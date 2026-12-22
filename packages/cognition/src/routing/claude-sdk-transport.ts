@@ -13,8 +13,11 @@ import { isClaudeApiKeyFormat, type PaidRequestGate } from "./paid-request-gate.
  * The only code that can send a Claude request over a network, using the official metered API key. It lives behind its
  * own import path (`@civ/cognition/routing/claude-live`) so that nothing reaches it by importing the routing package.
  *
- * One request needs all of: a registry built with `allowPaidRequests`, a PaidRequestGate that approves this attempt, a
- * Claude Console API key, and room in the cloud budget.
+ * The transport by itself refuses to send unless the key looks like a Claude Console API key, its PaidRequestGate
+ * approves the attempt, ANTHROPIC_CUSTOM_HEADERS is unset and the request is for the Messages endpoint. Used directly
+ * it has no spend or token budget, does not know which run it serves, and its gate's count lasts only as long as the
+ * process. Those come from CitizenProviderRegistry (`allowPaidRequests`, the cloud budget, the run ID match and, given
+ * a session store, a saved count), so send citizens' requests through the registry.
  *
  * It has never reached the real API. Tests drive the real SDK against simulated HTTP responses. Request and response
  * shapes, model IDs and prices were checked against platform.claude.com on 2026-12-22. A key that is not scoped to one
@@ -51,6 +54,7 @@ export function createClaudeSdkTransport(
   }
   return {
     paid: true,
+    gate: options.gate,
     async create(
       request: ClaudeMessagesRequest,
       { signal }: { signal: AbortSignal },
@@ -184,7 +188,7 @@ function safeToken(value: unknown): string | undefined {
 
 /**
  * Builds the registry's `claudeTransportFor`. Passing it to a registry is not enough to spend: the registry also needs
- * `allowPaidRequests`, and the gate must approve each attempt.
+ * `allowPaidRequests`, the approval must name its run, and the gate must approve each attempt.
  */
 export function liveClaudeTransportFactory(gate: PaidRequestGate, fetchImpl?: typeof fetch) {
   return (assignment: CitizenAssignment, apiKey: string): ClaudeMessagesTransport =>

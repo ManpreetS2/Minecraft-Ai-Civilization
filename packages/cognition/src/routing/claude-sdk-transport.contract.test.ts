@@ -735,6 +735,7 @@ describe("timeouts, cancellation and late replies", () => {
       resolveSecret: () => API_KEY,
       allowPaidRequests: true,
       claudeTransportFor: lateTransport(sim.fetchImpl),
+      store: createInMemoryCitizenSessionStore(),
     });
     const session = registry.providerFor("claude-a");
     const pending = session.decide(prompt);
@@ -1029,6 +1030,7 @@ describe("through the citizen registry", () => {
     allowPaidRequests: true,
     retryBaseDelayMs: 0,
     claudeTransportFor: liveClaudeTransportFactory(gate, sim.fetchImpl),
+    store: createInMemoryCitizenSessionStore(),
   });
   const two = [
     assignment(),
