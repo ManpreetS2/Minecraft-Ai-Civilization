@@ -92,13 +92,15 @@ describe("an interrupted shelter build", () => {
     hut.close();
   }, 30_000);
 
-  it("resumes after a disconnect cancels an action", async () => {
+  it("resumes after actions are cancelled by a disconnect", async () => {
     const hut = await halfBuilt();
     const abort = new AbortController();
     abort.abort();
     hut.fx.ctx.signal = abort.signal;
     const before = hut.built();
-    expect((await hut.finish()).complete).toBe(false);
+    const stopped = await hut.finish();
+    expect(stopped.complete).toBe(false);
+    expect(stopped.errors[0]).toMatch(/^CANCELLED: /);
     expect(hut.built()).toBe(before);
     hut.fx.ctx.signal = undefined;
     hut.restart();
