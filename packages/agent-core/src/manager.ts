@@ -5,6 +5,7 @@ import {
   type MinecraftBodyOptions,
 } from "@civ/minecraft-adapter";
 import {
+  CloudDecisionLedger,
   createCognition,
   isHeuristicDecision,
   type CognitionProvider,
@@ -47,6 +48,7 @@ import { SettlementRuntime } from "./settlement-runtime.js";
 import {
   isStoppedCode,
   lastOutcomeFrom,
+  loadCitizenLastOutcome,
   persistCitizenLastOutcome,
   physicalWorkComplete,
 } from "./task-recovery.js";
@@ -54,7 +56,7 @@ import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
 import { scopedStorageCandidate } from "./workstations.js";
 
-export type CitizenCognitionRouter = {
+export type CitizenCognitionRouter = ModelCallSource & {
   providerFor(
     citizenId: string,
   ): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
@@ -62,6 +64,7 @@ export type CitizenCognitionRouter = {
 };
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
+import { RunRecorder, type ModelCallSource } from "./run-record.js";
 
 type RuntimeCitizen = {
   record: CitizenRecord;
@@ -116,6 +119,10 @@ export type AgentManagerHooks = {
   /** Override drain timeout (tests). */
   drainTimeoutMs?: number;
   cognitionRouter?: CitizenCognitionRouter;
+  /** Who to start, in place of the default citizens. */
+  roster?: ReadonlyArray<{ id: string; name: string }>;
+  /** Fail start() before the first tick unless every citizen of the roster spawned. */
+  requireAllSpawned?: boolean;
 };
 
 export class AgentManager {
@@ -145,6 +152,8 @@ export class AgentManager {
   private lastTickMs = 0;
   private activeTick?: Promise<void>;
   private emittingPersistenceError = false;
+  /** Observer records only (manifest, model calls, samples). Nothing here is read back for a citizen. */
+  private readonly recorder: RunRecorder;
 
   constructor(
     config: AppConfig,
@@ -156,6 +165,7 @@ export class AgentManager {
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
     this.hooks =
       cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
+    this.recorder = new RunRecorder(this.store, config, this.hooks.cognitionRouter);
     this.cognition =
       cognitionOrHooks && "decide" in cognitionOrHooks
         ? cognitionOrHooks
@@ -166,7 +176,9 @@ export class AgentManager {
                 throw new Error("A routed citizen requires its own provider");
               },
             }
-          : createCognition(config);
+          : createCognition(config, {
+              ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
+            });
     this.snapshot = emptySnapshot();
     this.unsubscribeEvents = this.events.on((event) => {
       if (!this.store.isOpen()) return;
@@ -315,8 +327,9 @@ export class AgentManager {
     if (this.running) return;
     this.running = true;
     this.starting = true;
-    const wanted = DEFAULT_CITIZENS.slice(0, count);
+    const wanted = this.hooks.roster ?? DEFAULT_CITIZENS.slice(0, count);
     if (this.store.isOpen()) {
+      this.recorder.begin(wanted, () => this.citizens.values());
       this.events.emit(createEvent("SimulationStarted", { citizens: wanted.map((c) => c.name) }));
     }
 
@@ -348,6 +361,7 @@ export class AgentManager {
           record,
           body,
           busy: false,
+          lastOutcome: loadCitizenLastOutcome(this.store, identity.id),
           lastLlmAt: Date.now(),
           lastChatAt: 0,
         });
@@ -371,6 +385,13 @@ export class AgentManager {
       if (!this.shouldContinueStartup()) {
         this.running = false;
         return;
+      }
+
+      if (this.hooks.requireAllSpawned) {
+        const missing = wanted.filter((w) => !this.citizens.get(w.id)?.body.connected);
+        if (missing.length > 0) {
+          throw new Error(`Citizens did not spawn: ${missing.map((w) => w.name).join(", ")}`);
+        }
       }
 
       this.tickTimer = setInterval(() => {
@@ -406,6 +427,7 @@ export class AgentManager {
       this.perfTimer = undefined;
     }
 
+    this.recorder.stopSampling();
     this.disconnectFailures = [];
     this.cleanupFailures = [];
     for (const citizen of this.citizens.values()) {
@@ -460,6 +482,7 @@ export class AgentManager {
         ),
       );
     }
+    guarded("end run record", () => this.recorder.end());
     guarded("close store", () => this.store.close());
     guarded("unsubscribe events", () => {
       this.unsubscribeEvents?.();
@@ -717,6 +740,7 @@ export class AgentManager {
       citizen.llmBusy = true;
       const epoch = citizen.llmEpoch ?? 0;
       let providerName = "unassigned";
+      this.recorder.decisionStarted(citizen.record.id);
       const decisionWork = Promise.resolve()
         .then(() => {
           const cognition = this.cognitionFor(citizen.record.id);
@@ -739,6 +763,7 @@ export class AgentManager {
             );
             return;
           }
+          this.recorder.decisionEnded(citizen.record.id, decision.goal);
           if (this.modelDriven(citizen.record.id) && isHeuristicDecision(decision)) {
             // The model never answered, so the bulletin stays undelivered and nothing was chosen.
             const error = "heuristic fallback answer, not the citizen's choice";
@@ -778,6 +803,7 @@ export class AgentManager {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
           const message = error instanceof Error ? error.message : String(error);
+          this.recorder.decisionEnded(citizen.record.id);
           this.persistLlmCall({
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,

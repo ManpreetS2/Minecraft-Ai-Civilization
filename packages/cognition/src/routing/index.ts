@@ -50,6 +50,7 @@ export {
   isClaudeApiKeyFormat,
   PAID_RUN_APPROVAL_ENV,
   PaidRequestGate,
+  PaidRequestRefusedError,
   type PaidRequestApproval,
   type PaidRequestGateSnapshot,
 } from "./paid-request-gate.js";

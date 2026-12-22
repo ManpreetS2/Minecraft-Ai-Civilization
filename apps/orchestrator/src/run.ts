@@ -32,6 +32,11 @@ export interface RunDeps<M extends ManagerLike> {
   /** Passed through to installShutdownHandlers (tests shorten them). */
   forceGraceMs?: number;
   stopTimeoutMs?: number;
+  /** Called once the citizens are up, with a way to stop the run cleanly. */
+  onReady?(shutdown: (reason: string) => Promise<void>): void;
+  /** Named in the "Paper is not reachable" hint. */
+  startCommand?: string;
+  cognitionLabel?: string;
 }
 
 export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void> {
@@ -110,7 +115,11 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
   if (handle.isShuttingDown()) return; // signalled during readiness; stop() owns the exit
   if (!paper.ready) {
     logger.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
-    logger.error("Start it with server\\start.bat, then re-run pnpm sim:start.");
+    logger.error(
+      "Start it with server\\start.bat, then re-run " +
+        (deps.startCommand ?? "pnpm sim:start") +
+        ".",
+    );
     await stopPaper(); // a Paper we spawned that never became ready must not linger
     handle.dispose();
     proc.exit(EXIT_FAILURE);
@@ -154,8 +163,9 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
       .join(", ")}`,
   );
   logger.log(
-    `Cognition: ${config.LLM_ENABLED ? `${config.LLM_PROVIDER} (${config.OLLAMA_MODEL})` : "planner/heuristic only"}`,
+    `Cognition: ${deps.cognitionLabel ?? (config.LLM_ENABLED ? `${config.LLM_PROVIDER} (${config.OLLAMA_MODEL})` : "planner/heuristic only")}`,
   );
   logger.log("Human observer: join 127.0.0.1:25565 then /gamemode spectator");
   logger.log("");
+  deps.onReady?.((reason) => handle.shutdown(reason));
 }

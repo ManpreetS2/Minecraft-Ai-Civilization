@@ -1,4 +1,5 @@
 import { sanitizePromptText } from "@civ/shared";
+import type { CloudDecisionLedger } from "./decision-record.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecision } from "./schema.js";
 
@@ -8,11 +9,17 @@ export class OllamaProvider implements CognitionProvider {
   constructor(
     private readonly host: string,
     private readonly model: string,
+    /** Observer record of each call. Ollama is local, so there is never a price. */
+    private readonly ledger?: CloudDecisionLedger,
   ) {}
 
   async decide(prompt: CognitionPrompt, timeoutMs = 45_000): Promise<HighLevelDecision> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = new Date().toISOString();
+    const startedMs = Date.now();
+    let usage: { inputTokens?: number; outputTokens?: number } = {};
+    let ok = false;
     try {
       const response = await fetch(`${this.host.replace(/\/$/, "")}/api/chat`, {
         method: "POST",
@@ -40,11 +47,30 @@ export class OllamaProvider implements CognitionProvider {
       if (!response.ok) {
         throw new Error(`Ollama HTTP ${response.status}`);
       }
-      const body = (await response.json()) as { message?: { content?: string } };
+      const body = (await response.json()) as {
+        message?: { content?: string };
+        prompt_eval_count?: number;
+        eval_count?: number;
+      };
+      usage = { inputTokens: body.prompt_eval_count, outputTokens: body.eval_count };
       const content = body.message?.content ?? "";
-      return validateDecision(extractJson(content));
+      const decision = validateDecision(extractJson(content));
+      ok = true;
+      return decision;
     } finally {
       clearTimeout(timer);
+      this.ledger?.push({
+        id: crypto.randomUUID(),
+        citizenName: prompt.citizenName,
+        provider: this.name,
+        model: this.model,
+        trigger: "routine_deliberation",
+        startedAt,
+        completedAt: new Date().toISOString(),
+        latencyMs: Date.now() - startedMs,
+        ...usage,
+        ok,
+      });
     }
   }
 }

@@ -30,19 +30,23 @@ export const OPENAI_MODEL_PRICES: Record<string, CloudModelPrice> = {
 };
 
 /**
- * Explicit allowlist of models a Claude citizen may be assigned, with first-party list prices as of 2026-10-06. Unlike
+ * Explicit allowlist of models a Claude citizen may be assigned, with first-party list prices as of 2026-12-22. Unlike
  * the OpenAI table above, these were not checked against an invoice. Update both tables intentionally.
  */
 export const CLAUDE_ALLOWED_MODELS = [
+  "claude-opus-5-6",
+  "claude-sonnet-5-6",
   "claude-opus-5-5",
   "claude-sonnet-5-5",
   "claude-haiku-5-5",
 ] as const;
 
 export const CLAUDE_MODEL_PRICES: Record<string, CloudModelPrice> = {
+  "claude-opus-5-6": { inputPerMillionUsd: 4, outputPerMillionUsd: 20 },
+  "claude-sonnet-5-6": { inputPerMillionUsd: 2, outputPerMillionUsd: 10 },
   "claude-opus-5-5": { inputPerMillionUsd: 4, outputPerMillionUsd: 20 },
   "claude-sonnet-5-5": { inputPerMillionUsd: 2, outputPerMillionUsd: 10 },
-  // This rate applies up to 100K input tokens, which is above any citizen's input limit.
+  // This rate applies up to 100K input tokens; ClaudeMessagesProvider refuses a higher input limit.
   "claude-haiku-5-5": { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.5 },
 };
 

@@ -7,6 +7,7 @@ import {
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
 import { formatPrompt } from "./ollama.js";
+import { PaidRequestRefusedError } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecisionForLogging } from "./schema.js";
 
@@ -225,6 +226,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
 
     let lastStatus: number | undefined;
     let attempt = 0;
+    let everSent = false;
     const settlement: RequestSettlement = { unverifiedHoldUsd: 0 };
 
     try {
@@ -236,6 +238,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             throw new Error("OpenAI request cancelled");
           }
           attemptSent = true;
+          everSent = true;
           const response = await this.requestOnce(requestBody, controller.signal);
           // The provider accepted the call, so it is billable whatever its output turns out to be.
           settlement.billedStatus = response.status;
@@ -272,7 +275,8 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           let message = error instanceof Error ? error.message : String(error);
           // Only a 4xx is a provider rejection. A timeout or 5xx may have been billed without reporting usage.
           const rejected = lastStatus !== undefined && lastStatus >= 400 && lastStatus < 500;
-          if (settlement.billedStatus === undefined && attemptSent && !rejected) {
+          const sent = attemptSent && !(error instanceof PaidRequestRefusedError);
+          if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
           const waitMs = this.retryWaitMs(error as OpenAiHttpError, attempt, deadlineMs);
@@ -305,6 +309,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
               estimatedCostUsd: settlement.estimatedCostUsd,
               unverifiedHoldUsd: settlement.unverifiedHoldUsd || undefined,
               ok: false,
+              notSent: everSent ? undefined : true,
               failureReason: message,
               rejectedGoal: undefined,
               httpStatus: lastStatus ?? settlement.billedStatus,
@@ -459,6 +464,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       startedAt: partial.startedAt,
       completedAt: new Date().toISOString(),
       ok: false,
+      notSent: true,
       failureReason: partial.failureReason,
       httpStatus: partial.httpStatus,
     });
