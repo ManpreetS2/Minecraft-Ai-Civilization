@@ -163,6 +163,7 @@ export {
 export {
   createBuildSession,
   adoptPlacedDoor,
+  blocksSiteClearing,
   advanceBlueprintBuild,
   resumeBlueprintBuild,
   validateBuiltStructure,

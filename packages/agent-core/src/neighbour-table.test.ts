@@ -124,6 +124,79 @@ describe("crafting beside a neighbour's table", () => {
     expect(t.w.world.blocks.get("-1,64,0")).toBe("crafting_table");
   }, 30_000);
 
+  const explicit = (t: ReturnType<typeof setup>, forCrafting?: boolean) =>
+    executePlan(
+      t.fx.ctx,
+      { ...pickaxe, item: "crafting_table", forCrafting },
+      t.w.store,
+      new EventBus(),
+    );
+  const tableCrafts = (t: ReturnType<typeof setup>) =>
+    t.fx.stats.craftCalls.filter((call) => call.result === "crafting_table").length;
+
+  it("crafts a table when that is what was chosen, though one is in reach", async () => {
+    const t = setup();
+    t.table("gpt-a", 4, 0);
+    const result = await explicit(t);
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(tableCrafts(t)).toBe(1);
+    expect(t.fx.count("crafting_table")).toBe(1);
+  }, 30_000);
+
+  it("crafts none when a table is only wanted to craft something else", async () => {
+    const t = setup();
+    t.table("gpt-a", 40, 0);
+    const result = await explicit(t, true);
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(tableCrafts(t)).toBe(0);
+    expect(t.tables()).toBe(1);
+  }, 30_000);
+
+  it("does not walk beyond a day's errand for its old table", async () => {
+    const t = setup();
+    const mine = t.table("gpt-a", 100, 0);
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(t.opened).not.toContain(mine);
+    expect(t.tables()).toBe(2);
+  }, 30_000);
+
+  /** A planned shelter with the citizen standing in the middle of it. */
+  const standInPlan = (t: ReturnType<typeof setup>) =>
+    communityPhysicalState(t.w.store)
+      .forCitizen("gpt-a")
+      .saveConstructionProject(
+        JSON.stringify({
+          blueprintId: "basic_shelter_v1",
+          status: "PROCURING",
+          facing: "south",
+          site: { x: -1, y: 64, z: -1 },
+        }),
+      );
+
+  it("steps out of its planned shelter to set a table down", async () => {
+    const t = setup();
+    standInPlan(t);
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    const [x, , z] = [...t.w.world.blocks]
+      .find(([, name]) => name === "crafting_table")![0]
+      .split(",")
+      .map(Number) as [number, number, number];
+    expect(x >= -1 && x < 3 && z >= -1 && z < 2).toBe(false);
+  }, 30_000);
+
+  it("says once that it cannot when it cannot step out", async () => {
+    const t = setup();
+    standInPlan(t);
+    t.fx.nav.navigateToPosition = () => Promise.resolve(fail("PATH_BLOCKED", "walled in", 1, true));
+    const result = await t.craft();
+    expect(result.success).toBe(false);
+    expect(!result.success && result.retryable).toBe(false);
+    expect(!result.success && result.error).toMatch(/step out/);
+    expect(t.tables()).toBe(0);
+  }, 30_000);
+
   it("makes another when its own cannot be walked to", async () => {
     const t = setup();
     t.table("gpt-a", 60, 0);

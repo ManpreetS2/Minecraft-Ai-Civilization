@@ -32,6 +32,29 @@ const FENCE_GATES = [
   "pale_oak_fence_gate",
 ];
 
+const BARRIER_UPDATE_MS = 2_000;
+
+/**
+ * A click resolves before the server's block update arrives. Wait until the door or gate reads
+ * `open`, or give up after a bounded time; an unreadable state is not waited for.
+ */
+export async function barrierSettles(
+  ctx: SkillContext,
+  position: Vec3,
+  open: boolean,
+): Promise<boolean> {
+  const deadline = Date.now() + BARRIER_UPDATE_MS;
+  for (;;) {
+    const block = ctx.bot.blockAt(
+      new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
+    ) as { getProperties?: () => { open?: boolean | string } } | null;
+    const state = block?.getProperties?.().open;
+    if (state === undefined || String(state) === String(open)) return true;
+    if (Date.now() >= deadline || ctx.signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 export async function openDoor(
   ctx: SkillContext,
   position?: Vec3,
@@ -115,6 +138,7 @@ async function activateBarrier(
       true,
     );
   }
+  await barrierSettles(ctx, target.data.position, true);
   const after = ctx.bot.blockAt(
     new Vec3Class(
       Math.floor(target.data.position.x),

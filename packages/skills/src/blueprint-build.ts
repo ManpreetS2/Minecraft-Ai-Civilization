@@ -503,6 +503,33 @@ function entranceApproach(session: BuildSession): Vec3 {
   );
 }
 
+/**
+ * A door faces the way its placer looks, so it is hung from outside the entrance, looking in:
+ * clear of the doorway, within reach, and more ahead of the door than beside it.
+ */
+function doorStance(session: BuildSession, door: Vec3) {
+  const cell = entranceApproach(session);
+  const inX = door.x - cell.x;
+  const inZ = door.z - cell.z;
+  return {
+    cell,
+    accepts: (body: Vec3) => {
+      const dx = door.x + 0.5 - body.x;
+      const dz = door.z + 0.5 - body.z;
+      const ahead = dx * inX + dz * inZ;
+      const beside = Math.abs(dx * inZ - dz * inX);
+      return ahead >= 0.5 && ahead < 3.5 && beside < ahead && Math.abs(body.y - cell.y) <= 1.5;
+    },
+  };
+}
+
+/** Whether something here makes site clearing give up. Site selection applies the same rule. */
+export function blocksSiteClearing(name: string | undefined): boolean {
+  if (!name || name === "air" || name === "cave_air") return false;
+  if (isProtectedFurnitureName(name)) return true;
+  return !CLEARABLE.has(name) && !name.endsWith("_leaves") && !isReplaceableName(name);
+}
+
 /** Close the door validation opened. False when it is still open afterwards. */
 async function shutDoor(ctx: SkillContext, position: Vec3): Promise<boolean> {
   const isOpen = () => {
@@ -645,16 +672,17 @@ export async function advanceBlueprintBuild(
         { item: next.item, session },
       );
     }
-    if (next.block.role === "door") {
-      // A door faces the way its placer looks, so place it from outside the entrance.
-      const approach = entranceApproach(session);
-      await moveTo(ctx, { x: approach.x + 0.5, y: approach.y, z: approach.z + 0.5 }, 0.8);
-    }
-    const placed = await placeBlock(ctx, next.item, next.position, {
-      ...purposeFor(next.block),
-      projectId: session.instanceId,
-      structureId: session.blueprintId,
-    });
+    const placed = await placeBlock(
+      ctx,
+      next.item,
+      next.position,
+      {
+        ...purposeFor(next.block),
+        projectId: session.instanceId,
+        structureId: session.blueprintId,
+      },
+      next.block.role === "door" ? doorStance(session, next.position) : undefined,
+    );
     if (!placed.success) {
       session.status = "BLOCKED";
       return fail(
@@ -732,7 +760,7 @@ export async function validateBuiltStructure(
   );
   if (!toApproach.success) failures.push("ENTRANCE_BLOCKED");
   const door = await openDoor(ctx, entrance);
-  if (!door.success) failures.push("ENTRANCE_BLOCKED");
+  if (!door.success || !door.data.opened) failures.push("ENTRANCE_BLOCKED");
 
   let entered = false;
   if (standing) {

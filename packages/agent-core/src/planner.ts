@@ -64,6 +64,8 @@ export type PlannedTask = {
   occupation?: string;
   directiveId?: string;
   item?: string;
+  /** A crafting table wanted only to craft something else: a usable one already will do. */
+  forCrafting?: boolean;
   target?: { x: number; y: number; z: number };
   count?: number;
   blocked?: { code: string; missing: string };
@@ -998,6 +1000,7 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
       "crafter",
     );
     planned.item = "crafting_table";
+    planned.forCrafting = true;
     return planned;
   }
 
@@ -1065,6 +1068,7 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
         "crafter",
       );
       planned.item = next.kind === "ensure_table" ? "crafting_table" : next.item;
+      planned.forCrafting = next.kind === "ensure_table";
       return planned;
     }
   }
