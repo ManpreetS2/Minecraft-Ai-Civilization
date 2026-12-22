@@ -552,6 +552,32 @@ async function syncInventory(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
+/**
+ * Whether the crafted item has somewhere to go. With no room, Mineflayer uses up the ingredients
+ * and throws the result on the ground.
+ */
+function hasRoomForResult(
+  bot: SkillContext["bot"],
+  name: string,
+  produced: number,
+  needed: Map<number, number>,
+  crafts: number,
+): boolean {
+  if (typeof bot.inventory.emptySlotCount !== "function") return true;
+  if (bot.inventory.emptySlotCount() > 0) return true;
+  const stacks = [...bot.inventory.items()].sort((a, b) => a.slot - b.slot);
+  const stackSize = bot.registry.itemsByName[name]?.stackSize ?? 64;
+  const spare = stacks
+    .filter((held) => held.name === name)
+    .reduce((sum, held) => sum + stackSize - held.count, 0);
+  if (spare >= produced) return true;
+  // Mineflayer takes an ingredient from its first stack: using that stack up frees a slot.
+  return [...needed].some(([id, amount]) => {
+    const first = stacks.find((held) => held.type === id);
+    return Boolean(first && first.count <= amount * crafts);
+  });
+}
+
 export async function craftItem(
   ctx: SkillContext,
   itemName: string,
@@ -799,6 +825,15 @@ export async function craftItem(
           { item: name, missing: ingredientName, missingCount: need },
         );
       }
+    }
+    if (!hasRoomForResult(bot, name, crafts * resultCount, recipeIngredientIds(recipe), crafts)) {
+      return fail(
+        "INVENTORY_FULL",
+        `No room in the inventory for ${name.replaceAll("_", " ")}; store or drop something first.`,
+        Date.now() - started,
+        true,
+        { item: name, inventoryPreserved: true },
+      );
     }
     if (
       tableContext &&
