@@ -4,7 +4,12 @@ import {
   lastPathDurationMs,
   type MinecraftBodyOptions,
 } from "@civ/minecraft-adapter";
-import { createCognition, type CognitionProvider, type HighLevelDecision } from "@civ/cognition";
+import {
+  createCognition,
+  isHeuristicDecision,
+  type CognitionProvider,
+  type HighLevelDecision,
+} from "@civ/cognition";
 import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
 import {
@@ -27,7 +32,8 @@ import {
   type LastOutcome,
   type PlannedTask,
 } from "./planner.js";
-import { INTERRUPTED_BY_THREAT, watchThreats } from "./threat-watch.js";
+import { DAMAGE_REASON, INTERRUPTED_BY_THREAT, watchThreats } from "./threat-watch.js";
+import { FAILURE_BACKOFF_STREAK } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
@@ -71,8 +77,17 @@ type RuntimeCitizen = {
   lastPlan?: PlannedTask;
   lastOutcome?: LastOutcome;
   pendingLlm?: HighLevelDecision;
-  /** A model citizen's chosen goal: kept until it completes, fails or a newer decision replaces it. */
-  chosen?: { decision: HighLevelDecision; scope: string };
+  chosen?: Choice;
+};
+
+/** A model citizen's chosen goal: kept until it is done, fails or a newer decision replaces it. */
+type Choice = {
+  decision: HighLevelDecision;
+  scope: string;
+  /** Times damage stopped it. */
+  damaged: number;
+  /** Attempts in a row that changed nothing. */
+  stalls: number;
 };
 
 type PerformanceSnapshot = {
@@ -619,7 +634,9 @@ export class AgentManager {
     citizen.pendingScope = undefined;
     citizen.pendingBulletinEventIds = undefined;
     const modelDriven = this.modelDriven(citizen.record.id);
-    if (modelDriven && fresh) citizen.chosen = { decision: fresh, scope: currentScope };
+    if (modelDriven && fresh) {
+      citizen.chosen = { decision: fresh, scope: currentScope, damaged: 0, stalls: 0 };
+    }
     if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
     const chosen = citizen.chosen;
     const llmDecision = modelDriven ? chosen?.decision : fresh;
@@ -715,6 +732,20 @@ export class AgentManager {
                 { error: "decision arrived after it was cancelled", provider: providerName },
                 citizen.record.id,
               ),
+            );
+            return;
+          }
+          if (this.modelDriven(citizen.record.id) && isHeuristicDecision(decision)) {
+            // The model never answered, so the bulletin stays undelivered and nothing was chosen.
+            const error = "heuristic fallback answer, not the citizen's choice";
+            this.persistLlmCall({
+              citizenId: citizen.record.id,
+              latencyMs: lastLlmMs,
+              ok: false,
+              error,
+            });
+            this.emitIfLive(
+              createEvent("LLMSkipped", { error, provider: providerName }, citizen.record.id),
             );
             return;
           }
@@ -887,10 +918,13 @@ export class AgentManager {
     ctx.signal = citizen.abort.signal;
 
     const taskStarted = Date.now();
+    let damaged = false;
     const watch =
       plan.action === "flee" || plan.action === "attack"
         ? undefined
-        : watchThreats(citizen.body, citizen.abort);
+        : watchThreats(citizen.body, citizen.abort, (reason) => {
+            damaged = reason.startsWith(DAMAGE_REASON);
+          });
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((rawResult) => {
         const result =
@@ -907,7 +941,7 @@ export class AgentManager {
             "a nearby threat or damage stopped the action",
           );
         }
-        if (choiceEnded(result)) endChoice();
+        if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
         this.reportWrite(
           "lastOutcome",
@@ -954,6 +988,47 @@ export class AgentManager {
         citizen.busy = false;
       });
     void this.ops.track(taskWork);
+  }
+
+  /**
+   * After an action for a choice: a failure ends it, and so does finishing a one-off goal. Ongoing activities stand.
+   * Repeated damage or repeated attempts that change nothing drop it, so it cannot go round for ever.
+   */
+  private settleChoice(
+    citizen: RuntimeCitizen,
+    choice: Choice,
+    plan: PlannedTask,
+    result: ActionResult,
+    damaged: boolean,
+  ): void {
+    if (plan.source !== "llm" || citizen.chosen !== choice) return;
+    const drop = (reason: string) => {
+      citizen.chosen = undefined;
+      this.recordDisplacement(citizen.record.id, plan.goal, "drop", reason);
+    };
+    if (!result.success && !isStoppedCode(result.code)) {
+      citizen.chosen = undefined;
+    } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
+      drop("damage kept interrupting it");
+    } else if (madeProgress(result)) {
+      choice.stalls = 0;
+      const data = result.success ? (result.data as { complete?: unknown }) : undefined;
+      if (plan.task === "defend") {
+        const near = citizen.body.observe().nearby.some((e) => e.hostile && e.distance < 8);
+        if (!near) citizen.chosen = undefined;
+      } else if (BUILD_TASKS.has(plan.task)) {
+        // One placed block is a step; only the build itself says when it is done.
+        if (data?.complete === true) citizen.chosen = undefined;
+      } else if (!ONGOING_TASKS.has(plan.task)) {
+        citizen.chosen = undefined;
+      }
+    } else if (
+      // A hostile leads to a flee reflex, which is not the choice stalling.
+      !(result.success === false && result.code === INTERRUPTED_BY_THREAT) &&
+      ++choice.stalls >= FAILURE_BACKOFF_STREAK
+    ) {
+      drop("repeated attempts made no progress");
+    }
   }
 
   private maybeSocial(citizen: RuntimeCitizen, taskSucceeded: boolean): void {
@@ -1237,11 +1312,15 @@ function emptySnapshot(): DashboardSnapshot {
   };
 }
 
-/** Finished or failed. A stopped or partial attempt leaves the choice standing. */
-function choiceEnded(result: ActionResult): boolean {
-  if (!result.success) return !isStoppedCode(result.code);
-  const data = result.data as { complete?: unknown } | undefined;
-  return data?.complete !== false && physicalWorkComplete(result);
+const ONGOING_TASKS = new Set(["gather_wood", "gather_food", "mine_stone", "explore"]);
+const BUILD_TASKS = new Set(["build_shelter", "contribute_to_project"]);
+
+/** Whether the attempt changed anything. A build step with no `complete` field is a placed block or its supplies. */
+function madeProgress(result: ActionResult): boolean {
+  if (!result.success || !physicalWorkComplete(result)) return false;
+  const data = result.data as { complete?: unknown; placedThisCall?: unknown } | undefined;
+  if (typeof data?.placedThisCall === "number") return data.placedThisCall > 0;
+  return data?.complete !== false;
 }
 
 function asVec3(value: unknown): Vec3 | undefined {
