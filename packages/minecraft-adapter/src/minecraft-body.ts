@@ -34,7 +34,6 @@ import {
 import { installModernMovement } from "./movement-sync.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { loadPathfinder } from "./pathing.js";
-import { classifyHazardName } from "./hazard-nav.js";
 import {
   declaredRootCommands,
   sanitizeWhisperText,
@@ -71,13 +70,19 @@ function deathCause(bot: Bot, said: string | undefined): DeathCause {
   if (said) return { cause: said, causeSource: "server" };
   const here = bot.entity?.position;
   if (here && typeof bot.blockAt === "function") {
-    for (const dy of [0, -1]) {
-      const at = new Vec3Class(Math.floor(here.x), Math.floor(here.y) + dy, Math.floor(here.z));
-      const kind = classifyHazardName(bot.blockAt(at)?.name);
-      if (kind === "lava" || kind === "fire" || kind === "magma") {
-        return { cause: kind, causeSource: "surroundings" };
-      }
-    }
+    const name = (dy: number) =>
+      bot.blockAt(new Vec3Class(Math.floor(here.x), Math.floor(here.y) + dy, Math.floor(here.z)))
+        ?.name;
+    // Only what certainly hurts: a campfire may be unlit, and of the block below only magma burns.
+    const feet = name(0);
+    const cause = /^(flowing_)?lava$/.test(feet ?? "")
+      ? "lava"
+      : feet === "fire" || feet === "soul_fire"
+        ? "fire"
+        : name(-1) === "magma_block"
+          ? "magma"
+          : undefined;
+    if (cause) return { cause, causeSource: "surroundings" };
   }
   return { cause: "unknown", causeSource: "unknown" };
 }
@@ -840,6 +845,8 @@ export class MinecraftBody extends EventEmitter {
     });
 
     bot.on("end", (reason) => {
+      // Nothing can be sent on an ended connection.
+      clearTimeout(this.respawnTimer);
       this.spawned = false;
       this.telemetry.disconnects += 1;
       this.emit("disconnected", String(reason));

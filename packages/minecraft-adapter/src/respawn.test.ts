@@ -160,6 +160,18 @@ describe("cause of death", () => {
     expect(cause(t)).toEqual(["lava", "surroundings"]);
   });
 
+  it.each([
+    ["an unlit campfire at the feet", "campfire", "stone"],
+    ["lava only underneath", "air", "lava"],
+  ])("does not blame %s", (_case, feet, below) => {
+    const t = setup();
+    Object.assign(t.bot, {
+      blockAt: (p: { y: number }) => ({ name: p.y === 64 ? feet : below }),
+    });
+    t.bot.emit("death");
+    expect(cause(t)).toEqual(["unknown", "unknown"]);
+  });
+
   it("is unknown when nothing shows it", () => {
     const t = setup();
     t.bot.emit("death");
@@ -197,6 +209,14 @@ describe("a lost respawn request", () => {
     expect(t.bot.respawn).toHaveBeenCalledTimes(4);
     const gaveUp = t.seen.filter((event) => event.payload.code === "RESPAWN_FAILED");
     expect(gaveUp).toHaveLength(1);
+  });
+
+  it("is not repeated after the connection ends", async () => {
+    const t = setup();
+    t.bot.emit("death");
+    t.bot.emit("end", "lost");
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(t.bot.respawn).toHaveBeenCalledTimes(1);
   });
 
   it("is not repeated once the citizen is back, and the recovery is logged", async () => {
