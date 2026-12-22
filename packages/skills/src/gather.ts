@@ -13,7 +13,7 @@ import { lookAtPosition } from "./look.js";
 import { moveTo } from "./movement.js";
 import { floorCell, isStandingInLiquid, isWaterName } from "./fish.js";
 
-function botWorldGetter(bot: SkillContext["bot"]) {
+export function botWorldGetter(bot: SkillContext["bot"]) {
   return (pos: Vec3) => {
     const block = (bot as Partial<SkillContext["bot"]>).blockAt?.call(
       bot,
@@ -27,7 +27,7 @@ function botWorldGetter(bot: SkillContext["bot"]) {
 /** Leave the water at or below this oxygen level (a few breaths above the reflex's critical 4). */
 export const OXYGEN_LEAVE_WATER_AT = 6;
 
-function inWater(pos: Vec3, getBlock: (pos: Vec3) => { name: string } | undefined): boolean {
+export function inWater(pos: Vec3, getBlock: (pos: Vec3) => { name: string } | undefined): boolean {
   return isWaterName(getBlock(pos)?.name) || isWaterName(getBlock({ ...pos, y: pos.y + 1 })?.name);
 }
 

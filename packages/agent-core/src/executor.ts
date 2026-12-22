@@ -21,8 +21,10 @@ import {
   collectItem,
   collectResource,
   craftItem,
+  cropAge,
   depositItems,
   eatFood,
+  huntAnimal,
   equipItem,
   findBlock,
   fishAtShore,
@@ -117,6 +119,7 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
 }
 
 const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"];
+const RIPE_BERRY_AGE = 2;
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
 export async function executePlan(
@@ -714,9 +717,18 @@ export function countInventoryFood(ctx: SkillContext): number {
  */
 export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
   const foodBefore = countInventoryFood(ctx);
-  const berries = await findBlock(ctx, ["sweet_berry_bush"], 20);
+  // A young bush drops nothing and is destroyed by digging it, so only ripe ones are food.
+  const picking: SkillContext = {
+    ...ctx,
+    skipBlock: (position) => {
+      if (ctx.skipBlock?.(position)) return true;
+      const age = cropAge(ctx.bot.blockAt(new Vec3Class(position.x, position.y, position.z)));
+      return age !== undefined && age < RIPE_BERRY_AGE;
+    },
+  };
+  const berries = await findBlock(picking, ["sweet_berry_bush"], 20);
   if (berries.success) {
-    const mined = await mineBlock(ctx, ["sweet_berry_bush"], 20);
+    const mined = await mineBlock(picking, ["sweet_berry_bush"], 20);
     if (mined.success) {
       await collectItem(ctx, undefined, 8);
     }
@@ -725,11 +737,11 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
 
   const animal = ctx.body.nearbyEntities(20).find((e) => FOOD_MOBS.has(e.name.toLowerCase()));
   if (animal) {
-    const attacked = await attack(ctx, animal.id);
-    if (attacked.success) {
+    const hunted = await huntAnimal(ctx, animal.id);
+    if (hunted.success) {
       await collectItem(ctx, undefined, 10);
     }
-    return finalizeFoodGather(ctx, foodBefore, attacked, animal.name);
+    return finalizeFoodGather(ctx, foodBefore, hunted, animal.name);
   }
 
   if (foodBefore > 0) {

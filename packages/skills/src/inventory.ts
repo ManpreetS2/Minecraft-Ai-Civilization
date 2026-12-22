@@ -51,6 +51,16 @@ export async function equipItem(
   return ok({ item: result.data.item }, result.durationMs);
 }
 
+const HARMFUL_FOOD = new Set([
+  "pufferfish",
+  "poisonous_potato",
+  "spider_eye",
+  "rotten_flesh",
+  "chicken",
+  "suspicious_stew",
+  "chorus_fruit",
+]);
+
 export async function eatFood(
   ctx: SkillContext,
 ): Promise<ActionResult<{ item: string; food: number; consumed: boolean }>> {
@@ -59,7 +69,9 @@ export async function eatFood(
   const knowledge = minecraftKnowledge();
   const hunger = ctx.bot.food ?? 20;
   // Read the live bot inventory directly (no slot snapshot) so a minimal bot still reaches equip during shutdown.
-  const food = ctx.bot.inventory.items().find((item) => knowledge.isFood(item.name));
+  const edible = ctx.bot.inventory.items().filter((item) => knowledge.isFood(item.name));
+  // Food that poisons, sickens or teleports is eaten only when nothing else is held.
+  const food = edible.find((item) => !HARMFUL_FOOD.has(item.name)) ?? edible[0];
   if (!food) {
     return fail("NO_FOOD", "No edible item in inventory", Date.now() - started, true);
   }

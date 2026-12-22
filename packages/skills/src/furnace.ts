@@ -134,34 +134,60 @@ export async function smeltItem(
     return fail("UNKNOWN_ITEM", "Missing item ids for smelt", Date.now() - started, true);
   }
   let furnace: FurnaceWindow | undefined;
+  let ownFuel = false;
+  let loaded = false;
+  // Take back only what this citizen put in (and what was cooked from it).
+  const recover = async () => {
+    if (!furnace || !loaded) return;
+    if (furnace.outputItem()) await furnace.takeOutput();
+    if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
+    if (ownFuel && furnace.fuelItem() && furnace.takeFuel) await furnace.takeFuel();
+  };
   try {
     furnace = (await ctx.bot.openFurnace(block)) as unknown as FurnaceWindow;
-    await furnace.putInput(inType, null, count);
-    if (!furnace.fuelItem()) {
-      const units = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
-      await furnace.putFuel(fuelType, null, units);
-    }
-    const deadline = Date.now() + Math.min(ctx.timeoutMs ?? 30_000, 25_000);
-    while (Date.now() < deadline) {
-      const out = furnace.outputItem();
-      if (out && out.count >= 1) break;
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-    const produced = furnace.outputItem();
-    if (!produced || produced.count < 1) {
+    if (furnace.inputItem() || furnace.outputItem()) {
       furnace.close();
       return fail(
-        "SMELT_FAILED",
-        `${inName} did not produce ${outName} in time`,
+        "WORKSTATION_UNAVAILABLE",
+        "The furnace holds someone's items; leaving them alone",
         Date.now() - started,
         true,
       );
     }
-    await furnace.takeOutput();
-    if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
-    if (furnace.fuelItem() && furnace.takeFuel) await furnace.takeFuel();
+    loaded = true;
+    await furnace.putInput(inType, null, count);
+    if (!furnace.fuelItem()) {
+      const units = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
+      ownFuel = true;
+      await furnace.putFuel(fuelType, null, units);
+    }
+    const deadline = Date.now() + Math.min(ctx.timeoutMs ?? 90_000, count * 11_000, 90_000);
+    while (Date.now() < deadline && !ctx.signal?.aborted) {
+      const out = furnace.outputItem();
+      if (out && out.count >= count) break;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    const produced = furnace.outputItem()?.count ?? 0;
+    await recover();
     furnace.close();
+    if (ctx.signal?.aborted) {
+      return fail("CANCELLED", "Cooking cancelled", Date.now() - started, false);
+    }
+    if (produced < count) {
+      return fail(
+        "SMELT_FAILED",
+        `Only ${produced} of ${count} ${outName} cooked in time`,
+        Date.now() - started,
+        true,
+        { produced },
+      );
+    }
   } catch (error) {
+    try {
+      await recover();
+    } catch {
+      // the furnace may already be unusable
+    }
     try {
       furnace?.close();
     } catch {
