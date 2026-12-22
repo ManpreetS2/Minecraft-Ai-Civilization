@@ -52,8 +52,8 @@ async function building() {
     waitForTicks: async () => {
       if (!held.has("back")) return;
       const yaw = bot.entity.yaw ?? 0;
-      bot.entity.position.x += Math.round(Math.sin(yaw));
-      bot.entity.position.z += Math.round(Math.cos(yaw));
+      bot.entity.position.x = Math.floor(bot.entity.position.x) + Math.round(Math.sin(yaw)) + 0.5;
+      bot.entity.position.z = Math.floor(bot.entity.position.z) + Math.round(Math.cos(yaw)) + 0.5;
     },
   });
   const store = new CivilizationStore(":memory:");
@@ -181,6 +181,21 @@ describe("danger during a shelter build", () => {
     expect(await t.tick()).toMatchObject({ success: false, code: "CANCELLED" });
     t.store.close();
   }, 30_000);
+
+  it.each(["fire", "lava"])(
+    "steps away when only the edge of its body is in %s",
+    async (name) => {
+      const t = await building();
+      // Centre on a dry block, shoulder 0.1 into the hazard next to it.
+      const at = t.cell();
+      Object.assign(t.bot.entity.position, { x: at.x + 0.8, z: at.z + 0.5 });
+      t.set(1, 0, 0, name);
+      expect((await t.tick()).success).toBe(true);
+      expect(t.cell()).not.toEqual(at);
+      t.store.close();
+    },
+    30_000,
+  );
 
   it("keeps building while wading with air to breathe", async () => {
     const t = await building();

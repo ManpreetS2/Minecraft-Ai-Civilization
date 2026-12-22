@@ -3,7 +3,7 @@
  * so they could leave the cell that had been checked. Run here on Mineflayer's own movement physics.
  */
 import { createRequire } from "node:module";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import type { Bot } from "mineflayer";
 import { retreatFromHazard } from "./hazard-nav.js";
@@ -82,12 +82,37 @@ describe("a one-block step ends on the block that was checked", () => {
     expect(Math.floor(bot.entity.position.x)).toBe(-1);
   });
 
-  it.each(["lava", "water"])("gets out of one block of %s onto the dry block", async (liquid) => {
-    const { bot, settle } = body({ "0,64,0": liquid }, 0.5);
+  it("keeps its eight ticks when the clock jumps under load", async () => {
+    const { bot, settle } = body({}, 0.95);
+    // Every look at the clock is a second later than the last one.
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 1_000));
     const result = await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    clock.mockRestore();
     await settle();
     expect(result.success).toBe(true);
     expect(Math.floor(bot.entity.position.x)).toBe(-1);
+  });
+
+  // The body is 0.6 wide: it is out of the liquid only with its centre 0.3 or more inside the block.
+  it.each(["lava", "water"].flatMap((liquid) => STARTS.map((x) => [liquid, x] as const)))(
+    "gets its whole body out of one block of %s from x=%s",
+    async (liquid, x) => {
+      const { bot, settle } = body({ "0,64,0": liquid }, x);
+      const result = await retreatFromHazard(bot, { dx: 1, dz: 0 });
+      await settle();
+      expect(result.success).toBe(true);
+      expect(bot.entity.position.x).toBeLessThanOrEqual(-0.3);
+      expect(bot.entity.position.x).toBeGreaterThanOrEqual(-0.7);
+    },
+  );
+
+  it.each(STARTS)("leaves the whole body on the dry block from x=%s", async (x) => {
+    const { bot, settle } = body({ "0,64,0": "fire" }, x);
+    await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    await settle();
+    expect(bot.entity.position.x).toBeLessThanOrEqual(-0.3);
+    expect(bot.entity.position.x).toBeGreaterThanOrEqual(-0.7);
   });
 
   it("does not carry on over a drop behind the checked cell", async () => {

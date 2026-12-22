@@ -297,6 +297,7 @@ export async function walkOntoCell(
   key: "forward" | "back",
   cell: Vec3,
   ticks = 8,
+  arriveShort = ARRIVE_SHORT,
 ): Promise<void> {
   const start = bot.entity?.position;
   if (!start) return;
@@ -305,11 +306,12 @@ export async function walkOntoCell(
   const length = Math.hypot(x - start.x, z - start.z) || 1;
   const dir = { x: (x - start.x) / length, z: (z - start.z) / length };
   bot.setControlState(key, true);
-  // Under load several physics ticks can pass in one wait, so the hold is bounded in time too.
+  // Under load several physics ticks can pass in one wait, so a longer hold is bounded in time too.
+  // The first eight waits are always given: cutting them short could leave the body in the hazard.
   const deadline = Date.now() + ticks * 50;
-  for (let tick = 0; tick < ticks && Date.now() <= deadline; tick += 1) {
+  for (let tick = 0; tick < ticks && (tick < 8 || Date.now() <= deadline); tick += 1) {
     const here = bot.entity?.position;
-    if (!here || (x - here.x) * dir.x + (z - here.z) * dir.z <= ARRIVE_SHORT) break;
+    if (!here || (x - here.x) * dir.x + (z - here.z) * dir.z <= arriveShort) break;
     await waitTicks(bot, 1);
   }
   releaseMovementControls(bot);
