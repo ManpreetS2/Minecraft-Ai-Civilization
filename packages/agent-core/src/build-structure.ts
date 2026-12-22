@@ -41,6 +41,8 @@ export type BuildStructureProject = SettlementProject & {
   materialShortfall?: Record<string, number>;
   lastPersistOk?: boolean;
   lastPersistReason?: string;
+  /** The completion of this structure has been recorded as an event. */
+  completionAnnounced?: boolean;
 };
 
 export type ConstructionDispatchPhase =
@@ -704,6 +706,7 @@ export async function dispatchCitizenBuildIntention(args: {
       project.status = "BUILDING";
       project.remainingResources = reconciled.remaining;
       args.runtime.project = project;
+      args.persist?.(project);
       return {
         phase: "PARTIAL",
         project,
@@ -711,7 +714,14 @@ export async function dispatchCitizenBuildIntention(args: {
         shortfall: reconciled.remaining,
         worldVerifiedComplete: false,
         reusedExisting,
-        actionResult: result,
+        // The builder believes it finished but the world does not match: that is a failure.
+        actionResult: fail(
+          "VERIFY_FAILED",
+          "The structure does not match its plan yet; it is not complete",
+          result.durationMs,
+          true,
+          { workComplete: false },
+        ),
       };
     }
     project = transitionProject(project, {

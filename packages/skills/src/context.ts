@@ -15,6 +15,8 @@ export type SkillContext = {
   authorizeBed?: (position: { x: number; y: number; z: number }) => boolean;
   authorizeFarmCell?: (soil: { x: number; y: number; z: number }) => boolean;
   authorizeGatherBlock?: (position: { x: number; y: number; z: number }) => boolean;
+  /** Told only of a block this body itself placed and then observed, never of one found standing. */
+  onBlockPlaced?: (name: string, position: { x: number; y: number; z: number }) => void;
   authorizePlacement?: (position: { x: number; y: number; z: number }) => boolean;
   authorizeFishingSite?: (stand: { x: number; y: number; z: number }) => boolean;
   skipBlock?: (position: { x: number; y: number; z: number }) => boolean;
