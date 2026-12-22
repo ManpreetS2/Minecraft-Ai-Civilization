@@ -13,6 +13,7 @@ import {
   EventBus,
   formatSimEvent,
   resolveFromRoot,
+  type ActionResult,
   type AppConfig,
   type CitizenRecord,
   type PresentedEvent,
@@ -37,7 +38,12 @@ import {
   scopeSettlementForCitizen,
 } from "./community-comms.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
-import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
+import {
+  isStoppedCode,
+  lastOutcomeFrom,
+  persistCitizenLastOutcome,
+  physicalWorkComplete,
+} from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
 import { scopedStorageCandidate } from "./workstations.js";
@@ -65,6 +71,8 @@ type RuntimeCitizen = {
   lastPlan?: PlannedTask;
   lastOutcome?: LastOutcome;
   pendingLlm?: HighLevelDecision;
+  /** A model citizen's chosen goal: kept until it completes, fails or a newer decision replaces it. */
+  chosen?: { decision: HighLevelDecision; scope: string };
 };
 
 type PerformanceSnapshot = {
@@ -189,6 +197,22 @@ export class AgentManager {
     return this.hooks.cognitionRouter?.providerFor(citizenId) ?? this.cognition;
   }
 
+  /** A real model chooses for this citizen; the heuristic provider is not a model. */
+  private modelDriven(citizenId: string): boolean {
+    if (!this.config.LLM_ENABLED) return false;
+    return Boolean(this.hooks.cognitionRouter) || this.cognitionFor(citizenId).name !== "heuristic";
+  }
+
+  private recordDisplacement(
+    citizenId: string,
+    goal: string,
+    action: string,
+    reason: string,
+  ): void {
+    // No visibility class: an observer's record, never part of any citizen's bulletin.
+    this.emitIfLive(createEvent("ModelChoiceDisplaced", { goal, action, reason }, citizenId));
+  }
+
   private handleBodyDied(event: SimEvent): void {
     const id = event.citizenId;
     if (!id) return;
@@ -196,6 +220,7 @@ export class AgentManager {
     if (!citizen) return;
     citizen.llmEpoch = (citizen.llmEpoch ?? 0) + 1;
     citizen.pendingLlm = undefined;
+    citizen.chosen = undefined;
     citizen.pendingBulletinEventIds = undefined;
     citizen.pendingScope = undefined;
     // A respawning body must not carry on the old action from the spawn point.
@@ -585,15 +610,20 @@ export class AgentManager {
     }
 
     const currentScope = this.cognitionScope(citizen.record.id);
-    const llmDecision: HighLevelDecision | undefined =
+    const fresh: HighLevelDecision | undefined =
       citizen.pendingScope !== undefined && citizen.pendingScope !== currentScope
         ? undefined
         : citizen.pendingLlm;
-    const bulletinIds = llmDecision ? (citizen.pendingBulletinEventIds ?? []) : [];
+    const bulletinIds = fresh ? (citizen.pendingBulletinEventIds ?? []) : [];
     citizen.pendingLlm = undefined;
     citizen.pendingScope = undefined;
     citizen.pendingBulletinEventIds = undefined;
-    if (llmDecision?.communication && scoped && this.ops.canAcceptWork()) {
+    const modelDriven = this.modelDriven(citizen.record.id);
+    if (modelDriven && fresh) citizen.chosen = { decision: fresh, scope: currentScope };
+    if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
+    const chosen = citizen.chosen;
+    const llmDecision = modelDriven ? chosen?.decision : fresh;
+    if (fresh?.communication && scoped && this.ops.canAcceptWork()) {
       performCommunicationIntent({
         store: this.store,
         speakerId: citizen.record.id,
@@ -611,7 +641,7 @@ export class AgentManager {
               }
             : undefined;
         },
-        intent: llmDecision.communication,
+        intent: fresh.communication,
         bulletinEventIds: bulletinIds,
         emit: (event) => this.emitIfLive(event),
       });
@@ -622,6 +652,8 @@ export class AgentManager {
       (this.hooks.cognitionRouter ? !citizen.llmBusy : llmInFlight === 0) &&
       now - citizen.lastLlmAt > this.config.LLM_COOLDOWN_MS &&
       (scoped ||
+        // It idles without a choice, so it has to be asked.
+        modelDriven ||
         assignedNeeds.length > 1 ||
         (observation.food ?? 20) < 12 ||
         Boolean(observation.nearby.find((e) => e.hostile)));
@@ -651,7 +683,8 @@ export class AgentManager {
         citizenName: citizen.record.name,
         health: observation.health,
         hunger: observation.food,
-        occupation: citizen.record.occupation,
+        // The label is set by the planner, not chosen: a model citizen is not told it is one.
+        occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
         settlementNeeds: settlement.needs,
         memories: [...memories.map((m) => m.content), ...persistentFacts],
@@ -738,6 +771,7 @@ export class AgentManager {
       assignedNeeds,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
+      modelDriven,
       lastOutcome: citizen.lastOutcome,
       home: (() => {
         const home = this.store.getCitizenHome(citizen.record.id);
@@ -772,6 +806,7 @@ export class AgentManager {
     citizen.record.reason = plan.reason;
     if (plan.occupation) citizen.record.occupation = plan.occupation;
     this.persistCitizen(citizen.record);
+    if (plan.idle) return;
 
     // Only actions with a scoped executor may use community state.
     const scopedHomeUse =
@@ -804,6 +839,7 @@ export class AgentManager {
         "claimHome",
       ]).has(plan.action)
     ) {
+      if (plan.source === "llm") citizen.chosen = undefined;
       citizen.record.currentAction = undefined;
       citizen.record.reason = `Community action '${plan.action}' is not available in this runtime`;
       this.persistCitizen(citizen.record);
@@ -837,6 +873,15 @@ export class AgentManager {
     if (!ctx) return;
     if (!this.ops.canAcceptWork()) return;
 
+    const displaced = plan.modelProvenance;
+    if (modelDriven && displaced?.kind === "overridden_safety") {
+      this.recordDisplacement(citizen.record.id, displaced.goal, plan.action, displaced.reason);
+    }
+    // Ends the choice this action carried out, and never a newer one.
+    const endChoice = () => {
+      if (plan.source === "llm" && citizen.chosen === chosen) citizen.chosen = undefined;
+    };
+
     citizen.busy = true;
     citizen.abort = new AbortController();
     ctx.signal = citizen.abort.signal;
@@ -854,6 +899,15 @@ export class AgentManager {
             : rawResult;
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
+        if (modelDriven && plan.source === "llm" && watch?.tripped && !result.success) {
+          this.recordDisplacement(
+            citizen.record.id,
+            plan.goal,
+            "abort",
+            "a nearby threat or damage stopped the action",
+          );
+        }
+        if (choiceEnded(result)) endChoice();
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
         this.reportWrite(
           "lastOutcome",
@@ -890,6 +944,7 @@ export class AgentManager {
       .catch((error: unknown) => {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
+        endChoice();
         this.emitIfLive(
           createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id),
         );
@@ -904,6 +959,8 @@ export class AgentManager {
   private maybeSocial(citizen: RuntimeCitizen, taskSucceeded: boolean): void {
     if (!this.ops.canWrite() || !this.store.isOpen()) return;
     if (citizen.body.isDeceased() || citizen.record.status === "dead") return;
+    // Canned words and trust changes are software's, not the citizen's.
+    if (this.modelDriven(citizen.record.id) || this.store.hasCommunities()) return;
     const task = citizen.lastPlan?.task ?? "";
     const goal = citizen.lastPlan?.goal ?? "";
     // Deferred / unsupported voluntary goals must not fabricate help, rest, or cooperation evidence.
@@ -1178,6 +1235,13 @@ function emptySnapshot(): DashboardSnapshot {
       reconnectAttempts: 0,
     },
   };
+}
+
+/** Finished or failed. A stopped or partial attempt leaves the choice standing. */
+function choiceEnded(result: ActionResult): boolean {
+  if (!result.success) return !isStoppedCode(result.code);
+  const data = result.data as { complete?: unknown } | undefined;
+  return data?.complete !== false && physicalWorkComplete(result);
 }
 
 function asVec3(value: unknown): Vec3 | undefined {

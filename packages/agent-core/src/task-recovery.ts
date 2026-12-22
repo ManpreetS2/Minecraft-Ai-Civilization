@@ -175,6 +175,10 @@ const STREAK_NEUTRAL_CODES = new Set([
   "NOT_SLEEP_TIME",
 ]);
 
+export function isStoppedCode(code: string | undefined): boolean {
+  return code !== undefined && STREAK_NEUTRAL_CODES.has(code);
+}
+
 function safeStreak(previous: LastOutcome | undefined, task: string): number {
   if (previous?.task !== task) return 0;
   return typeof previous.streak === "number" &&

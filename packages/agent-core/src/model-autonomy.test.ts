@@ -1,0 +1,308 @@
+/**
+ * A model-driven citizen does what it chose, or nothing: software may only step in with a bounded emergency reflex, and says so.
+ * Real tick and SQLite; the body, the physical executor and the model are fakes.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MinecraftBody } from "@civ/minecraft-adapter";
+import type { CognitionPrompt, HighLevelDecision } from "@civ/cognition";
+import { fail, loadConfig, ok, type ActionResult, type BodyObservation } from "@civ/shared";
+import { AgentManager } from "./manager.js";
+import { planCitizen, type PlannedTask, type PlannerInput } from "./planner.js";
+import { CivilizationStore } from "./store.js";
+
+const executed: PlannedTask[] = [];
+let nextResult: () => ActionResult = () => ok({}, 0);
+
+vi.mock("./executor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./executor.js")>()),
+  bodyContext: () => ({}),
+  executePlan: async (_ctx: unknown, plan: PlannedTask) => {
+    executed.push(plan);
+    return nextResult();
+  },
+}));
+
+const zombie = (distance: number) => ({
+  id: 1,
+  name: "zombie",
+  type: "mob",
+  hostile: true,
+  position: { x: distance, y: 64, z: 0 },
+  distance,
+});
+
+function observation(over: Partial<BodyObservation> = {}): BodyObservation {
+  return {
+    username: "Atlas",
+    connected: true,
+    spawned: true,
+    health: 20,
+    food: 20,
+    inventory: [],
+    players: [],
+    nearby: [],
+    ...over,
+  };
+}
+
+const choose = (goal: HighLevelDecision["goal"]): HighLevelDecision => ({
+  goal,
+  priority: 0.5,
+  reason: `chose ${goal}`,
+});
+
+const stores: CivilizationStore[] = [];
+beforeEach(() => {
+  executed.length = 0;
+  nextResult = () => ok({}, 0);
+});
+afterEach(() => {
+  for (const store of stores.splice(0)) if (store.isOpen()) store.close();
+});
+
+function world(env: Record<string, string> = {}, providerName = "fake-model") {
+  const store = new CivilizationStore(":memory:");
+  stores.push(store);
+  const prompts: CognitionPrompt[] = [];
+  const manager = new AgentManager(
+    loadConfig({
+      DEMO_PROFILE: "none",
+      LLM_PROVIDER: "none",
+      LLM_ENABLED: "true",
+      LLM_COOLDOWN_MS: "3600000",
+      ...env,
+    }),
+    store,
+    {
+      name: providerName,
+      decide: async (prompt) => {
+        prompts.push(prompt);
+        return choose("explore");
+      },
+    },
+  );
+  let seen = observation();
+  const chat = vi.fn(async () => ok({}, 0));
+  const add = (id: string, name: string) => {
+    const record = {
+      id,
+      name,
+      minecraftUsername: name,
+      createdAt: new Date().toISOString(),
+      status: "online" as const,
+      occupation: "lumberjack",
+    };
+    store.upsertCitizen(record);
+    const citizen = {
+      record,
+      body: {
+        connected: true,
+        isDeceased: () => false,
+        observe: () => seen,
+        position: () => ({ x: 0, y: 64, z: 0 }),
+        nearbyPlayers: () => [],
+        nearbyEntities: () => [],
+        getBot: () => null,
+        chat,
+      } as unknown as MinecraftBody,
+      busy: false,
+      lastLlmAt: Date.now(),
+      lastChatAt: 0,
+    } as ReturnType<AgentManager["list"]>[number];
+    (manager as unknown as { citizens: Map<string, unknown> }).citizens.set(id, citizen);
+    return citizen;
+  };
+  const atlas = add("citizen_atlas", "Atlas");
+  const tick = async (citizen = atlas) => {
+    await manager["tickCitizen"](citizen, store.getSettlement(), []);
+    await vi.waitFor(() => expect(manager.pendingOps()).toBe(0));
+  };
+  const displaced = () =>
+    manager.events.getRecent(100).filter((event) => event.type === "ModelChoiceDisplaced");
+  return {
+    store,
+    manager,
+    atlas,
+    add,
+    tick,
+    displaced,
+    prompts,
+    chat,
+    see: (over: Partial<BodyObservation>) => (seen = observation(over)),
+  };
+}
+
+const actions = () => executed.map((plan) => plan.action);
+
+describe("a model citizen's choice is kept until it completes, fails or is replaced", () => {
+  it("does nothing of its own while the citizen has not chosen", async () => {
+    const w = world();
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual([]);
+  });
+
+  it("keeps the goal across ticks while the work is unfinished, then idles once it completes", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("build_shelter");
+    nextResult = () => ok({ complete: false }, 0);
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual(["buildShelter", "buildShelter"]);
+    nextResult = () => ok({ complete: true }, 0);
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual(["buildShelter", "buildShelter", "buildShelter"]);
+  });
+
+  it("ends the goal when it fails, without choosing a corrective for the citizen", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("mine_stone");
+    nextResult = () => fail("MISSING_TOOL", "no pickaxe", 0, false);
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual(["mineBlock"]);
+  });
+
+  it("is replaced by a newer decision, and survives a cancelled attempt", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("gather_wood");
+    nextResult = () => fail("CANCELLED", "stopped", 0, true);
+    await w.tick();
+    await w.tick();
+    w.atlas.pendingLlm = choose("gather_food");
+    await w.tick();
+    expect(executed.map((plan) => plan.task)).toEqual([
+      "gather_wood",
+      "gather_wood",
+      "gather_food",
+    ]);
+  });
+
+  it("logs each time a reflex displaces the choice, then returns to it", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("gather_wood");
+    w.see({ nearby: [zombie(5)] });
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual(["flee", "flee"]);
+    expect(w.displaced().map((event) => event.payload)).toEqual([
+      expect.objectContaining({ goal: "gather_wood", action: "flee" }),
+      expect.objectContaining({ goal: "gather_wood", action: "flee" }),
+    ]);
+    w.see({});
+    await w.tick();
+    expect(actions()).toEqual(["flee", "flee", "mineBlock"]);
+  });
+
+  it("leaves a heuristic-only citizen to the planner as before", async () => {
+    const w = world({}, "heuristic");
+    await w.tick();
+    expect(actions()).toEqual(["mineBlock"]);
+  });
+});
+
+describe("software does not speak or judge for a model citizen", () => {
+  const jointWork = async (w: ReturnType<typeof world>) => {
+    const other = w.add("citizen_maya", "Maya");
+    other.busy = true;
+    other.lastPlan = { task: "gather_wood" } as PlannedTask;
+    w.atlas.lastPlan = { task: "gather_wood", goal: "gather_wood" } as PlannedTask;
+    w.atlas.body.nearbyPlayers = () => [{ username: "Maya", distance: 2 }] as never;
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    w.manager["maybeSocial"](w.atlas, true);
+    vi.restoreAllMocks();
+    return w.store.listRelationships(w.atlas.record.id);
+  };
+
+  it("no canned chat or trust change for model citizens", async () => {
+    const w = world();
+    expect(await jointWork(w)).toEqual([]);
+    expect(w.chat).not.toHaveBeenCalled();
+  });
+
+  it("no canned chat or trust change once there are communities", async () => {
+    const w = world({ LLM_ENABLED: "false" }, "heuristic");
+    w.store.upsertCommunity("north", "North", {
+      actor: "orchestrator-config",
+      reason: "test setup",
+    });
+    expect(await jointWork(w)).toEqual([]);
+    expect(w.chat).not.toHaveBeenCalled();
+  });
+
+  it("keeps it for heuristic-only citizens without communities", async () => {
+    const w = world({ LLM_ENABLED: "false" }, "heuristic");
+    expect(await jointWork(w)).not.toEqual([]);
+    expect(w.chat).toHaveBeenCalled();
+  });
+
+  it("does not tell a model citizen it has an occupation", async () => {
+    const w = world({ LLM_COOLDOWN_MS: "0" });
+    w.atlas.lastLlmAt = 0;
+    await w.tick();
+    expect(w.prompts).toHaveLength(1);
+    expect(w.prompts[0]!.occupation).toBeUndefined();
+  });
+});
+
+describe("planner for a model-driven citizen", () => {
+  const input = (over: Partial<PlannerInput> = {}): PlannerInput => ({
+    citizenId: "citizen_atlas",
+    observation: observation(),
+    settlement: new CivilizationStore(":memory:").getSettlement(),
+    assignedNeeds: ["NEED_WOOD"],
+    modelDriven: true,
+    ...over,
+  });
+  const wood = { llmGoal: "gather_wood", llmReason: "I want wood" };
+
+  it("lets a fresh choice win over a repeated-failure backoff and a corrective", () => {
+    const planned = planCitizen(
+      input({
+        ...wood,
+        lastOutcome: {
+          task: "gather_wood",
+          action: "mineBlock",
+          success: false,
+          code: "INVENTORY_FULL",
+          streak: 5,
+        },
+      }),
+    );
+    expect(planned).toMatchObject({ action: "mineBlock", source: "llm" });
+  });
+
+  it("keeps only the emergency reflexes, each marked as a displacement", () => {
+    const emergencies: Array<[Partial<BodyObservation>, string]> = [
+      [{ health: 5, nearby: [zombie(9)] }, "flee"],
+      [{ food: 6, inventory: [{ name: "bread", count: 1 }] }, "eatFood"],
+      [{ nearby: [zombie(6)] }, "flee"],
+    ];
+    for (const [over, action] of emergencies) {
+      const planned = planCitizen(input({ ...wood, observation: observation(over) }));
+      expect(planned).toMatchObject({ action, source: "reflex" });
+      expect(planned.modelProvenance).toMatchObject({
+        kind: "overridden_safety",
+        goal: "gather_wood",
+      });
+    }
+  });
+
+  it("does not replace a choice for hunger without food, night, or a distant hostile", () => {
+    for (const over of [{ food: 7 }, { isNight: true, nearby: [zombie(9)] }, { health: 3 }]) {
+      expect(planCitizen(input({ ...wood, observation: observation(over) })).source).toBe("llm");
+    }
+  });
+
+  it("lets a citizen that chose to fight stand its ground", () => {
+    const planned = planCitizen(
+      input({
+        llmGoal: "defend",
+        llmReason: "fight",
+        observation: observation({ nearby: [zombie(3)] }),
+      }),
+    );
+    expect(planned).toMatchObject({ action: "attack", source: "llm" });
+  });
+});
