@@ -7,6 +7,7 @@ import {
 import {
   CloudDecisionLedger,
   createCognition,
+  type PaidRequestGate,
   isHeuristicDecision,
   type CognitionProvider,
   type HighLevelDecision,
@@ -34,11 +35,15 @@ import {
   type PlannedTask,
 } from "./planner.js";
 import { DAMAGE_REASON, INTERRUPTED_BY_THREAT, watchThreats } from "./threat-watch.js";
-import { FAILURE_BACKOFF_STREAK } from "./failure-backoff.js";
+import {
+  FAILURE_BACKOFF_STREAK,
+  HUNGER_REFLEX_BACKOFF_MS,
+  HUNGER_REFLEX_TASKS,
+} from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
-import { seedCommunitiesOnce } from "./community-config.js";
+import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
 import {
   COMMUNICATION_GUIDE,
   performCommunicationIntent,
@@ -79,6 +84,8 @@ type RuntimeCitizen = {
   lastChatAt: number;
   lastPlan?: PlannedTask;
   lastOutcome?: LastOutcome;
+  /** When each failed hunger reflex may run again. */
+  reflexRetryAt?: Map<string, number>;
   pendingLlm?: HighLevelDecision;
   chosen?: Choice;
 };
@@ -119,6 +126,8 @@ export type AgentManagerHooks = {
   /** Override drain timeout (tests). */
   drainTimeoutMs?: number;
   cognitionRouter?: CitizenCognitionRouter;
+  /** The owner's approval for paid requests from the single configured provider. Absent: none are sent. */
+  paidGate?: PaidRequestGate;
   /** Who to start, in place of the default citizens. */
   roster?: ReadonlyArray<{ id: string; name: string }>;
   /** Fail start() before the first tick unless every citizen of the roster spawned. */
@@ -155,6 +164,22 @@ export class AgentManager {
   /** Observer records only (manifest, model calls, samples). Nothing here is read back for a citizen. */
   private readonly recorder: RunRecorder;
 
+  /** Deaths seen per citizen, to tell whether a body named in a decision is still the same one. */
+  private readonly deaths = new Map<string, number>();
+  /** The approved count is kept with the run, so a relaunch cannot start again from zero. */
+  private savedPaidGate(): PaidRequestGate | undefined {
+    const gate = this.hooks.paidGate;
+    if (!gate?.runId) return gate;
+    const key = `paid_requests:${gate.runId}`;
+    gate.persistTo(Number(this.store.getMeta(key) ?? 0), () => {
+      if (!this.store.isOpen()) return false;
+      return this.store.safeWrite("paidRequests", () =>
+        this.store.setMeta(key, String(gate.requestsTaken)),
+      ).ok;
+    });
+    return gate;
+  }
+
   constructor(
     config: AppConfig,
     store?: CivilizationStore,
@@ -177,6 +202,7 @@ export class AgentManager {
               },
             }
           : createCognition(config, {
+              paidGate: this.savedPaidGate(),
               ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
             });
     this.snapshot = emptySnapshot();
@@ -189,6 +215,9 @@ export class AgentManager {
         console.error(
           `[manager] unexpected event persistence failure: ${wrote.error instanceof Error ? wrote.error.message : String(wrote.error)}`,
         );
+      }
+      if ((event.type === "CitizenDied" || event.type === "CitizenBodyDied") && event.citizenId) {
+        this.afterDeath(event.citizenId);
       }
       if (event.type === "CitizenDied") this.handleDeathEvent(event);
       if (event.type === "CitizenBodyDied" || event.type === "CitizenDisconnected")
@@ -238,6 +267,43 @@ export class AgentManager {
   ): void {
     // No visibility class: an observer's record, never part of any citizen's bulletin.
     this.emitIfLive(createEvent("ModelChoiceDisplaced", { goal, action, reason }, citizenId));
+  }
+
+  /** What was decided about or offered by the body that just died does not carry over to the next one. */
+  private afterDeath(deadId: string): void {
+    this.deaths.set(deadId, (this.deaths.get(deadId) ?? 0) + 1);
+    this.reportWrite(
+      "lapseInvitations",
+      this.store.safeWrite("lapseInvitations", () => lapseInvitations(this.store, deadId)),
+    );
+    for (const citizen of this.citizens.values()) {
+      if (this.attacks(citizen.pendingLlm, deadId)) {
+        citizen.pendingLlm = undefined;
+        this.recordStaleAttack(citizen.record.id);
+      }
+      if (this.attacks(citizen.chosen?.decision, deadId)) {
+        citizen.chosen = undefined;
+        this.recordStaleAttack(citizen.record.id);
+      }
+    }
+  }
+
+  private attacks(decision: HighLevelDecision | undefined, targetId: string): boolean {
+    if (decision?.goal !== "attack_citizen") return false;
+    const wanted = decision.targetCitizenId?.trim().toLowerCase();
+    const target = this.citizens.get(targetId)?.record;
+    return [target?.id, target?.name, target?.minecraftUsername].some(
+      (name) => name !== undefined && name.toLowerCase() === wanted,
+    );
+  }
+
+  private recordStaleAttack(citizenId: string): void {
+    this.recordDisplacement(
+      citizenId,
+      "attack_citizen",
+      "drop",
+      "the target died since the decision",
+    );
   }
 
   private handleBodyDied(event: SimEvent): void {
@@ -723,17 +789,25 @@ export class AgentManager {
         citizenName: citizen.record.name,
         health: observation.health,
         hunger: observation.food,
+        community: this.store.hasCommunities()
+          ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
+          : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
         settlementNeeds: settlement.needs,
-        memories: [...memories.map((m) => m.content), ...persistentFacts],
+        memories: [
+          ...memories.map((m) => m.content),
+          ...persistentFacts,
+          ...(scoped ? this.invitationLines(citizen.record.id) : []),
+        ],
         nearbyCitizens: observation.players.map((p) => p.username),
         ...contextPack?.promptExtras,
         ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
       };
       llmInFlight += 1;
       citizen.llmBusy = true;
+      const deathsWhenAsked = new Map(this.deaths);
       const epoch = citizen.llmEpoch ?? 0;
       let providerName = "unassigned";
       this.recorder.decisionStarted(citizen.record.id);
@@ -775,7 +849,12 @@ export class AgentManager {
             return;
           }
           const acknowledged = new Set(contextPack?.acknowledge() ?? []);
-          citizen.pendingLlm = decision;
+          // An attack on someone who died while the model was answering was meant for that body.
+          const stale = [...this.deaths].some(
+            ([id, count]) => count !== deathsWhenAsked.get(id) && this.attacks(decision, id),
+          );
+          if (stale) this.recordStaleAttack(citizen.record.id);
+          citizen.pendingLlm = stale ? undefined : decision;
           citizen.pendingScope = currentScope;
           citizen.pendingBulletinEventIds = contextPack?.bulletin.deliveredEventIds.map((id) =>
             acknowledged.has(id) ? id : "",
@@ -828,8 +907,16 @@ export class AgentManager {
       assignedNeeds,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
+      llmTargetCitizen: llmDecision?.targetCitizenId,
+      llmTargetResource: llmDecision?.targetResource,
+      llmTargetCount: llmDecision?.targetCount,
       modelDriven,
       lastOutcome: citizen.lastOutcome,
+      backedOffReflexes: new Set(
+        [...(citizen.reflexRetryAt ?? [])]
+          .filter(([, at]) => at > Date.now())
+          .map(([name]) => name),
+      ),
       home: (() => {
         const home = this.store.getCitizenHome(citizen.record.id);
         return home
@@ -855,6 +942,18 @@ export class AgentManager {
         ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension)
         : undefined,
     });
+    // An attack is one attempt: whatever runs now, the choice is spent, so no interrupted attack resumes.
+    if (chosen && chosen.decision.goal === "attack_citizen") {
+      citizen.chosen = undefined;
+      if (plan.source !== "llm") {
+        this.recordDisplacement(
+          citizen.record.id,
+          "attack_citizen",
+          "drop",
+          "an interrupted attack is not resumed",
+        );
+      }
+    }
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
     citizen.record.currentTask = plan.task;
@@ -894,6 +993,12 @@ export class AgentManager {
         "wander",
         "deferCapability",
         "claimHome",
+        "sleepInBed",
+        "giveItem",
+        "attackCitizen",
+        "leaveCommunity",
+        "joinCommunity",
+        "inviteCitizen",
       ]).has(plan.action)
     ) {
       if (plan.source === "llm") citizen.chosen = undefined;
@@ -907,6 +1012,7 @@ export class AgentManager {
             task: plan.task,
             success: false,
             code: "UNSUPPORTED_ACTION",
+            summary: `Task ${plan.task} failed: ${citizen.record.reason}`,
             error: citizen.record.reason,
             visibility: { class: "actor_private" },
           },
@@ -945,12 +1051,11 @@ export class AgentManager {
 
     const taskStarted = Date.now();
     let damaged = false;
-    const watch =
-      plan.action === "flee" || plan.action === "attack"
-        ? undefined
-        : watchThreats(citizen.body, citizen.abort, (reason) => {
-            damaged = reason.startsWith(DAMAGE_REASON);
-          });
+    const watch = ["flee", "attack", "attackCitizen"].includes(plan.action)
+      ? undefined
+      : watchThreats(citizen.body, citizen.abort, (reason) => {
+          damaged = reason.startsWith(DAMAGE_REASON);
+        });
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((rawResult) => {
         const result =
@@ -967,6 +1072,12 @@ export class AgentManager {
             "a nearby threat or damage stopped the action",
           );
         }
+        if (plan.source === "reflex" && HUNGER_REFLEX_TASKS.has(plan.task)) {
+          const retryAt = (citizen.reflexRetryAt ??= new Map());
+          if (physicalWorkComplete(result)) retryAt.delete(plan.task);
+          else if (result.success || !isStoppedCode(result.code))
+            retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
+        }
         if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
         this.reportWrite(
@@ -975,29 +1086,32 @@ export class AgentManager {
             persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
           ),
         );
+        // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
-          this.emitIfLive(
-            createEvent(
-              result.success ? "TaskCompleted" : "TaskFailed",
-              {
-                task: plan.task,
-                visibility: { class: "actor_private" },
-                success: result.success,
-                persisted: result.success ? persistConfirmed(result) : false,
-                code: result.success ? undefined : result.code,
-                error: result.success ? undefined : result.error,
-              },
-              citizen.record.id,
-            ),
+          // The event's summary is the memory's text: that is what lets the provenance guard accept it.
+          const memory = completionMemoryForTask(plan.task, result);
+          const event = createEvent(
+            result.success ? "TaskCompleted" : "TaskFailed",
+            {
+              task: plan.task,
+              summary: memory,
+              visibility: { class: "actor_private" },
+              success: result.success,
+              persisted: result.success ? persistConfirmed(result) : false,
+              code: result.success ? undefined : result.code,
+              error: result.success ? undefined : result.error,
+            },
+            citizen.record.id,
           );
-        }
-        const memory = completionMemoryForTask(plan.task, result);
-        if (memory) {
-          const completedClaim =
-            memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
-          this.persistMemory(
-            createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
-          );
+          this.emitIfLive(event);
+          if (memory) {
+            const completedClaim =
+              memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
+            this.persistMemory(
+              createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+              { sourceEventId: event.id },
+            );
+          }
         }
         this.maybeSocial(citizen, result.success);
       })
@@ -1032,7 +1146,8 @@ export class AgentManager {
       citizen.chosen = undefined;
       this.recordDisplacement(citizen.record.id, plan.goal, "drop", reason);
     };
-    if (!result.success && !isStoppedCode(result.code)) {
+    // Daylight is not an interruption: trying again at once cannot help, so the citizen chooses anew.
+    if (!result.success && (!isStoppedCode(result.code) || result.code === "NOT_SLEEP_TIME")) {
       citizen.chosen = undefined;
     } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
       drop("damage kept interrupting it");
@@ -1055,6 +1170,16 @@ export class AgentManager {
     ) {
       drop("repeated attempts made no progress");
     }
+  }
+
+  /** Private to the invited citizen: it goes into that citizen's prompt only. */
+  private invitationLines(citizenId: string): string[] {
+    const names = new Map(this.store.getCitizens().map((c) => [c.id, c.name]));
+    return standingInvitations(this.store, citizenId).map((invitation) => {
+      const minutes = Math.ceil((invitation.expiresAt - Date.now()) / 60_000);
+      const inviter = names.get(invitation.inviterId) ?? invitation.inviterId;
+      return `${inviter} invited you to join community ${invitation.communityId}. The invitation stands for ${minutes} more minutes (join_community, naming ${inviter}).`;
+    });
   }
 
   private maybeSocial(citizen: RuntimeCitizen, taskSucceeded: boolean): void {
@@ -1129,15 +1254,21 @@ export class AgentManager {
     if (!decision.shouldSpeak || !decision.message) return;
     citizen.lastChatAt = Date.now();
     void citizen.body.chat(decision.message);
-    this.emitIfLive(
-      createEvent(
-        "ConversationOccurred",
-        { message: decision.message, other: other.record.name, cause },
-        citizen.record.id,
-      ),
+    const spoken = createEvent(
+      "ConversationOccurred",
+      {
+        message: decision.message,
+        other: other.record.name,
+        cause,
+        // Only the speaker may read it back, as its own line.
+        visibility: { class: "actor_private" },
+      },
+      citizen.record.id,
     );
+    this.emitIfLive(spoken);
     this.persistMemory(
       createMemory(citizen.record.id, "social", decision.message, 0.5, other.record.id),
+      { sourceEventId: spoken.id },
     );
   }
 

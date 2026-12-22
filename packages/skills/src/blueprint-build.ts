@@ -12,6 +12,7 @@ import {
   isProtectedFurnitureName,
   isReplaceableName,
   isShelterType,
+  matchBlockProperties,
   migrateLegacyStage,
   nextBuildStage,
   resolveMaterials,
@@ -34,6 +35,7 @@ import { depositItem, pickupDroppedItem } from "./inventory-service.js";
 import { inventoryCount } from "./inventory.js";
 import { moveTo } from "./movement.js";
 import { openDoor } from "./doors.js";
+import { closeDoor } from "./library.js";
 import { equipForBlock } from "./tools.js";
 import { placeBlock } from "./world.js";
 import { digUnlessAborted } from "./dig-abort.js";
@@ -54,6 +56,8 @@ export type BuildSession = {
   placed: number;
   total: number;
   failures: StructureValidationCode[];
+  /** The door this builder hung itself; the only door it may take down again. */
+  hungDoor?: { position: Vec3; name: string };
 };
 
 export type BuildAdvance = {
@@ -104,6 +108,25 @@ function purposeFor(block: PlannedBlock): PlacementIntent {
   }
   if (block.role === "bed") return { purpose: "shelter_blueprint", structureId: "bed" };
   return { purpose: "shelter_blueprint", structureId: block.role };
+}
+
+/**
+ * A door already standing in the doorway decides the door wood: the plan follows what was built,
+ * so changing inventory cannot turn a placed door into a wrong one.
+ */
+export function adoptPlacedDoor(
+  session: BuildSession,
+  getBlock: (pos: Vec3) => string | undefined,
+): void {
+  if (!session.origin) return;
+  const expanded = expandedFromSession(session);
+  const { dx, dy, dz } = expanded.entranceLocal;
+  const name = getBlock(
+    worldPosition(session.origin, dx, dy, dz, expanded.blueprint.footprint, session.facing),
+  );
+  const doors: readonly string[] =
+    expanded.blueprint.allowedMaterialSubstitutions.DOOR_MATERIAL ?? [];
+  if (name && doors.includes(name)) session.materials.DOOR_MATERIAL = name;
 }
 
 export function createBuildSession(args: {
@@ -470,6 +493,126 @@ function nextUnplacedBlock(
   return undefined;
 }
 
+/** The ground cell one step outside the doorway. */
+function entranceApproach(session: BuildSession): Vec3 {
+  const expanded = expandedFromSession(session);
+  return worldPosition(
+    session.origin!,
+    expanded.entranceLocal.dx,
+    0,
+    expanded.entranceLocal.dz - 1,
+    expanded.blueprint.footprint,
+    session.facing,
+  );
+}
+
+/**
+ * A door faces the way its placer looks, so it is hung from outside the entrance, looking in:
+ * clear of the doorway, within reach, and more ahead of the door than beside it.
+ */
+function doorStance(session: BuildSession, door: Vec3) {
+  const cell = entranceApproach(session);
+  const inX = door.x - cell.x;
+  const inZ = door.z - cell.z;
+  return {
+    cell,
+    accepts: (body: Vec3) => {
+      const dx = door.x + 0.5 - body.x;
+      const dz = door.z + 0.5 - body.z;
+      const ahead = dx * inX + dz * inZ;
+      const beside = Math.abs(dx * inZ - dz * inX);
+      return ahead >= 0.5 && ahead < 3.5 && beside < ahead && Math.abs(body.y - cell.y) <= 1.5;
+    },
+  };
+}
+
+function doorCell(session: BuildSession): Vec3 {
+  const expanded = expandedFromSession(session);
+  const { dx, dy, dz } = expanded.entranceLocal;
+  return worldPosition(session.origin!, dx, dy, dz, expanded.blueprint.footprint, session.facing);
+}
+
+/** The door standing in the doorway, when it is seen to face another way than planned. */
+function wronglyFacingDoor(
+  ctx: SkillContext,
+  session: BuildSession,
+): { position: Vec3; name: string } | undefined {
+  const position = doorCell(session);
+  const block = ctx.bot.blockAt(
+    new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
+  ) as { name: string; getProperties?: () => Record<string, unknown> } | null;
+  const facing = block?.getProperties?.().facing;
+  if (!block?.name.endsWith("_door") || facing === undefined) return undefined;
+  const wanted = { facing: session.facing };
+  return matchBlockProperties(wanted, { facing: String(facing) }).ok
+    ? undefined
+    : { position, name: block.name };
+}
+
+function isHungDoor(session: BuildSession, door: { position: Vec3; name: string }): boolean {
+  const own = session.hungDoor;
+  return Boolean(
+    own &&
+    own.name === door.name &&
+    (["x", "y", "z"] as const).every((axis) => own.position[axis] === door.position[axis]),
+  );
+}
+
+/** Dig out this builder's own wrongly hung door. Any other door is left standing. */
+async function takeDownDoor(
+  ctx: SkillContext,
+  session: BuildSession,
+  door: { position: Vec3; name: string },
+): Promise<ActionResult> {
+  const allowed = () => !ctx.authorizeGatherBlock || ctx.authorizeGatherBlock(door.position);
+  if (!isHungDoor(session, door) || !allowed())
+    return fail(
+      "ACCESS_DENIED",
+      "The door in my doorway faces the wrong way and is not mine to take down",
+      0,
+      true,
+    );
+  const moved = await moveTo(ctx, entranceApproach(session), 2);
+  if (!moved.success) return moved;
+  await lookAtPosition(ctx, door.position);
+  const cell = new Vec3Class(door.position.x, door.position.y, door.position.z);
+  const block = ctx.bot.blockAt(cell);
+  if (ctx.signal?.aborted || !allowed() || block?.name !== door.name)
+    return fail("INTERRUPTED", "Stopped before taking my door down", 0, true);
+  try {
+    if ((await digUnlessAborted(ctx, block)) === "aborted")
+      return fail("INTERRUPTED", "Stopped while taking my door down", 0, true);
+  } catch (error) {
+    return fail("DIG_FAILED", error instanceof Error ? error.message : String(error), 0, true);
+  }
+  await wait(250);
+  if (ctx.bot.blockAt(cell)?.name === door.name)
+    return fail("VERIFY_FAILED", "My wrongly facing door is still standing", 0, true);
+  delete session.hungDoor;
+  await collectNearbyDrops(ctx);
+  return ok({ removed: door.name }, 0);
+}
+
+/** Whether something here makes site clearing give up. Site selection applies the same rule. */
+export function blocksSiteClearing(name: string | undefined): boolean {
+  if (!name || name === "air" || name === "cave_air") return false;
+  if (isProtectedFurnitureName(name)) return true;
+  return !CLEARABLE.has(name) && !name.endsWith("_leaves") && !isReplaceableName(name);
+}
+
+/** Close the door validation opened. False when it is still open afterwards. */
+async function shutDoor(ctx: SkillContext, position: Vec3): Promise<boolean> {
+  const isOpen = () => {
+    const block = ctx.bot.blockAt(
+      new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
+    ) as { getProperties?: () => { open?: boolean | string } } | null;
+    return String(block?.getProperties?.().open) === "true";
+  };
+  if (!isOpen()) return true;
+  await closeDoor(ctx, position);
+  return !isOpen();
+}
+
 export async function advanceBlueprintBuild(
   ctx: SkillContext,
   session: BuildSession,
@@ -507,6 +650,7 @@ export async function advanceBlueprintBuild(
   }
 
   session.materials = resolveMaterials(blueprint, inventoryBag(ctx), session.materials);
+  adoptPlacedDoor(session, (pos) => blockName(ctx, pos));
   revalidateSession(ctx, session);
   let placedThisCall = 0;
   const maxPlacements = opts?.maxPlacements ?? 1;
@@ -520,6 +664,25 @@ export async function advanceBlueprintBuild(
         true,
         { session },
       );
+    }
+    // Checked as soon as it hangs, while the doorway can still take another: once the interior
+    // is furnished no door may be placed there. A door that is not this builder's is only
+    // reported, at the final check, so the rest still gets built.
+    const wrong = session.origin ? wronglyFacingDoor(ctx, session) : undefined;
+    // Once seen hung right (or gone), a later door in that cell is not this builder's to take down.
+    if (!wrong) delete session.hungDoor;
+    if (wrong && (isHungDoor(session, wrong) || session.stage === "FINAL_VALIDATION")) {
+      // A door that has just come out wrong is reported; the next build takes it down.
+      const removed =
+        placedThisCall > 0
+          ? fail("VERIFY_FAILED", "The door I hung faces the wrong way", 0, true)
+          : await takeDownDoor(ctx, session, wrong);
+      if (!removed.success) {
+        session.status = "BLOCKED";
+        return fail(removed.code, removed.error, Date.now() - started, true, { session });
+      }
+      session.stage = "DOOR_ACCESS";
+      continue;
     }
     if (session.stage === "SITE_SELECTION") {
       const site = await Promise.resolve(selectBlueprintSite(ctx, session, known));
@@ -598,11 +761,25 @@ export async function advanceBlueprintBuild(
         { item: next.item, session },
       );
     }
-    const placed = await placeBlock(ctx, next.item, next.position, {
-      ...purposeFor(next.block),
-      projectId: session.instanceId,
-      structureId: session.blueprintId,
-    });
+    const placed = await placeBlock(
+      next.block.role === "door"
+        ? {
+            ...ctx,
+            onBlockPlaced: (name, position) => {
+              session.hungDoor = { name, position };
+              ctx.onBlockPlaced?.(name, position);
+            },
+          }
+        : ctx,
+      next.item,
+      next.position,
+      {
+        ...purposeFor(next.block),
+        projectId: session.instanceId,
+        structureId: session.blueprintId,
+      },
+      next.block.role === "door" ? doorStance(session, next.position) : undefined,
+    );
     if (!placed.success) {
       session.status = "BLOCKED";
       return fail(
@@ -663,14 +840,7 @@ export async function validateBuiltStructure(
     expanded.blueprint.footprint,
     session.facing,
   );
-  const approach = worldPosition(
-    origin,
-    expanded.entranceLocal.dx,
-    0,
-    expanded.entranceLocal.dz - 1,
-    expanded.blueprint.footprint,
-    session.facing,
-  );
+  const approach = entranceApproach(session);
   const standing =
     expanded.interiorLocal.find((cell) => {
       const occupied = expanded.workstationLocal.some(
@@ -687,7 +857,7 @@ export async function validateBuiltStructure(
   );
   if (!toApproach.success) failures.push("ENTRANCE_BLOCKED");
   const door = await openDoor(ctx, entrance);
-  if (!door.success) failures.push("ENTRANCE_BLOCKED");
+  if (!door.success || !door.data.opened) failures.push("ENTRANCE_BLOCKED");
 
   let entered = false;
   if (standing) {
@@ -738,6 +908,7 @@ export async function validateBuiltStructure(
   );
   const exited = movedOut.success;
   if (!exited) failures.push("ENTRANCE_BLOCKED");
+  if (!(await shutDoor(ctx, entrance))) failures.push("DOOR_LEFT_OPEN");
 
   return {
     ok: failures.length === 0,

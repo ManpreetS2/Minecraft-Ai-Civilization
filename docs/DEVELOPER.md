@@ -10,6 +10,10 @@ The Paper server is configured with `online-mode=false` so Mineflayer bots can j
 
 ## Paper ownership and shutdown
 
+With a cloud model (`CLOUD_LLM_ENABLED=true`), `pnpm sim:start` sends no request until you set `SIM_RUN_ID` and type
+`CIV_APPROVE_PAID_RUN=<that id>` in the console you start it from (PowerShell: `$env:CIV_APPROVE_PAID_RUN="<that id>"`).
+A line in `.env` does not count. The approval covers `CLOUD_MAX_REQUESTS_PER_RUN` requests for that id, restarts included.
+
 `pnpm sim:start` only ever stops a Paper that **it spawned itself**. A server that was already reachable on `MINECRAFT_HOST:MINECRAFT_PORT` is never touched.
 
 On shutdown (Ctrl+C, Ctrl+Break, SIGTERM, startup failure) the order is: citizens disconnect, SQLite closes, the dashboard closes, then the Paper we spawned is stopped:

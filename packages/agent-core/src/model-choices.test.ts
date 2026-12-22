@@ -1,0 +1,784 @@
+/**
+ * Goals a model citizen can choose: each does only what was chosen, and reports what the world showed.
+ * Real dispatch, executor and SQLite; the bot and navigation are fakes.
+ */
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Vec3 } from "vec3";
+import { MODEL_GOALS } from "@civ/cognition";
+import { EventBus, type ActionResult, type SettlementState } from "@civ/shared";
+import { attackHostile, obtainItem, type SkillContext } from "@civ/skills";
+import { applyCommunityConfig, inviteByChoice, joinByChoice } from "./community-config.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import { executePlan } from "./executor.js";
+import { dispatchCognitionGoal } from "./goal-dispatch.js";
+import { claimHome } from "./homes.js";
+import { planCitizen, type PlannedTask } from "./planner.js";
+import { CivilizationStore } from "./store.js";
+
+vi.mock("@civ/minecraft-adapter", async (importOriginal) => {
+  const done = async () => ({ success: true, data: {}, durationMs: 0 });
+  return {
+    ...(await importOriginal<typeof import("@civ/minecraft-adapter")>()),
+    navigationBackend: () => ({
+      navigateTo: done,
+      navigateNear: done,
+      navigateToPosition: done,
+      navigateToInteractWithBlock: done,
+      navigateToPlaceBlock: done,
+    }),
+  };
+});
+
+vi.mock("@civ/skills", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@civ/skills")>()),
+  obtainItem: vi.fn(async () => ({ success: true, data: {}, durationMs: 0 })),
+  attackHostile: vi.fn(async () => ({ success: true, data: {}, durationMs: 0 })),
+}));
+
+const stores: CivilizationStore[] = [];
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+});
+
+const audit = { actor: "orchestrator-config" as const, reason: "test setup" };
+const config = {
+  COMMUNITIES_JSON: JSON.stringify([
+    { id: "north", name: "North", memberIds: ["citizen_atlas"] },
+    { id: "south", name: "South", memberIds: ["citizen_maya"] },
+  ]),
+};
+
+function world() {
+  const store = new CivilizationStore(":memory:");
+  stores.push(store);
+  for (const [id, name] of [
+    ["citizen_atlas", "Atlas"],
+    ["citizen_maya", "Maya"],
+  ] as const)
+    store.upsertCitizen({
+      id,
+      name,
+      minecraftUsername: name,
+      createdAt: new Date().toISOString(),
+      status: "online",
+    });
+  applyCommunityConfig(store, config);
+
+  const blocks = new Map<string, string>();
+  const key = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
+  const blockAt = (p: Vec3) => {
+    const name = blocks.get(key(p)) ?? (p.y < 64 ? "stone" : "air");
+    return {
+      name,
+      position: p,
+      boundingBox: name === "air" ? "empty" : "block",
+    };
+  };
+  const items: Array<{ name: string; count: number; type: number; slot: number }> = [];
+  const slots: unknown[] = [];
+  const maya = { id: 2, type: "player", position: new Vec3(2, 64, 0) };
+  const self = { id: 1, position: new Vec3(0, 64, 0), yaw: 0 };
+  const entities: Record<number, unknown> = { 1: self, 2: maya };
+  let visible = true;
+  const bot = Object.assign(new EventEmitter(), {
+    entity: self,
+    entities,
+    players: { Maya: { entity: maya } },
+    health: 20,
+    food: 10,
+    time: { timeOfDay: 15_000 },
+    game: { dimension: "overworld" },
+    isRaining: false,
+    isSleeping: false,
+    registry: { itemsByName: {}, blocksByName: {} },
+    inventory: {
+      items: () => items.filter((i) => i.count > 0),
+      slots,
+      inventoryStart: 9,
+      inventoryEnd: 45,
+    },
+    blockAt,
+    findBlocks: ({ matching }: { matching: (block: { name: string }) => boolean }) =>
+      [...blocks]
+        .filter(([, name]) => matching({ name }))
+        .map(([at]) => new Vec3(...(at.split(",").map(Number) as [number, number, number]))),
+    lookAt: async () => {},
+    look: async () => {},
+    equip: async () => {},
+    attack: vi.fn(),
+    consume: vi.fn(async () => {}),
+    toss: vi.fn(async (_type: number, _meta: null, count: number) => {
+      items[0]!.count -= count;
+    }),
+    tossStack: vi.fn(async (stack: { count: number }) => {
+      stack.count = 0;
+    }),
+    placeBlock: async (reference: { position: Vec3 }, face: Vec3) => {
+      const at = reference.position.plus(face);
+      const held = items.find((i) => i.name.endsWith("_bed"))!;
+      blocks.set(key(at), held.name);
+      blocks.set(key(at.offset(1, 0, 0)), held.name);
+      held.count -= 1;
+    },
+    sleep: vi.fn(async () => {
+      bot.isSleeping = true;
+      setTimeout(() => bot.emit("wake"), 1);
+    }),
+    wake: async () => {
+      bot.isSleeping = false;
+    },
+  });
+  const ctx = {
+    citizenId: "citizen_atlas",
+    bot,
+    body: {
+      position: () => self.position,
+      nearbyEntities: () => [],
+      nearbyPlayers: () =>
+        visible ? [{ username: "Maya", position: maya.position, distance: 2 }] : [],
+      trackEntity: () => {},
+      clearTrackedEntity: () => {},
+      unreachable: { has: () => false },
+      observe: () => ({ inventory: [] }),
+    },
+  } as unknown as SkillContext;
+
+  const plan = (llmGoal: string, over: Partial<PlannedTask> = {}): PlannedTask => {
+    const mapped = dispatchCognitionGoal(llmGoal);
+    if ("unsupported" in mapped) throw new Error(`unsupported ${llmGoal}`);
+    return {
+      goal: llmGoal,
+      task: mapped.task,
+      action: mapped.action,
+      source: "llm",
+      reason: "chosen",
+      priority: 0.8,
+      ...over,
+    };
+  };
+  const events = new EventBus();
+  const run = (goal: string, over?: Partial<PlannedTask>): Promise<ActionResult> =>
+    executePlan(ctx, plan(goal, over), store, events);
+  const give = (name: string, count: number) => {
+    const slot = 9 + items.length;
+    const item = { name, count, type: items.length + 1, slot };
+    items.push(item);
+    slots[slot] = item;
+  };
+  /** Maya's own view of the same world, with Atlas two blocks away. */
+  const asMaya = (goal: string, over?: Partial<PlannedTask>) => {
+    const view = Object.assign(Object.create(bot) as typeof bot, {
+      entity: maya,
+      players: { Atlas: { entity: self } },
+      entities,
+    });
+    return executePlan(
+      {
+        ...ctx,
+        citizenId: "citizen_maya",
+        bot: view,
+        body: {
+          ...ctx.body,
+          position: () => maya.position,
+          nearbyPlayers: () =>
+            visible ? [{ username: "Atlas", position: self.position, distance: 2 }] : [],
+        },
+      } as unknown as SkillContext,
+      plan(goal, over),
+      store,
+      events,
+    );
+  };
+  return {
+    asMaya,
+    store,
+    bot,
+    ctx,
+    run,
+    plan,
+    events,
+    blocks,
+    items,
+    give,
+    maya,
+    hide: () => (visible = false),
+    communityOf: (id = "citizen_atlas") => store.getCommunityDirectory().communityOf(id),
+  };
+}
+
+const code = (result: ActionResult) => (result.success ? "ok" : result.code);
+
+describe("model goals", () => {
+  it("offers a model only goals that dispatch to real work", () => {
+    for (const goal of MODEL_GOALS) {
+      const mapped = dispatchCognitionGoal(goal);
+      // rest is the choice to do nothing: the planner idles on it, so there is no work to dispatch.
+      expect("unsupported" in mapped || (mapped.deferred && goal !== "rest"), goal).toBeFalsy();
+    }
+  });
+
+  it("carries the named citizen, item and count into the plan", () => {
+    const planned = planCitizen({
+      citizenId: "citizen_atlas",
+      observation: {
+        username: "Atlas",
+        connected: true,
+        spawned: true,
+        inventory: [],
+        players: [],
+        nearby: [],
+      },
+      settlement: { needs: [] } as unknown as SettlementState,
+      assignedNeeds: [],
+      modelDriven: true,
+      llmGoal: "give_item",
+      llmReason: "share",
+      llmTargetCitizen: "Maya",
+      llmTargetResource: "bread",
+      llmTargetCount: 3,
+    });
+    expect(planned).toMatchObject({
+      action: "giveItem",
+      targetName: "Maya",
+      item: "bread",
+      count: 3,
+    });
+  });
+
+  it("never lets anything but the citizen's own choice attack, give, sleep, leave or join", async () => {
+    const w = world();
+    for (const goal of [
+      "attack_citizen",
+      "give_item",
+      "sleep",
+      "leave_community",
+      "join_community",
+      "invite_citizen",
+    ]) {
+      const result = await w.run(goal, { source: "planner", targetName: "Maya", item: "bread" });
+      expect(code(result), goal).toBe("ACCESS_DENIED");
+    }
+    expect(w.bot.attack).not.toHaveBeenCalled();
+    expect(w.communityOf()).toBe("north");
+  });
+});
+
+describe("eat", () => {
+  it("fails when nothing was observed to be eaten, and succeeds when hunger rose", async () => {
+    const w = world();
+    w.give("bread", 2);
+    expect(code(await w.run("eat"))).toBe("VERIFY_FAILED");
+    w.bot.consume.mockImplementation(async () => {
+      w.bot.food = 15;
+    });
+    expect(code(await w.run("eat"))).toBe("ok");
+  });
+});
+
+describe("give_item", () => {
+  it("succeeds only when the named citizen is seen to pick the item up", async () => {
+    const w = world();
+    w.give("bread", 2);
+    w.bot.tossStack.mockImplementation(async (stack: { count: number }) => {
+      stack.count = 0;
+      setTimeout(() =>
+        w.bot.emit("playerCollect", w.maya, {
+          id: 9,
+          getDroppedItem: () => ({ name: "bread" }),
+        }),
+      );
+    });
+    const result = await w.run("give_item", { targetName: "maya", item: "bread", count: 2 });
+    expect(result).toMatchObject({ success: true, data: { item: "bread", count: 2 } });
+  });
+
+  it("reports a throw nobody picked up as a failure", async () => {
+    const w = world();
+    w.give("bread", 2);
+    const result = await w.run("give_item", { targetName: "Maya", item: "bread" });
+    expect(code(result)).toBe("TRANSFER_INCOMPLETE");
+  }, 10_000);
+
+  it("refuses an unheld item or a citizen it cannot perceive, and throws nothing", async () => {
+    const w = world();
+    expect(code(await w.run("give_item", { targetName: "Maya", item: "bread" }))).toBe(
+      "ITEM_NOT_FOUND",
+    );
+    w.give("bread", 1);
+    w.hide();
+    expect(code(await w.run("give_item", { targetName: "Maya", item: "bread" }))).toBe(
+      "ENTITY_NOT_FOUND",
+    );
+    expect(w.bot.toss).not.toHaveBeenCalled();
+    expect(w.bot.tossStack).not.toHaveBeenCalled();
+  });
+});
+
+describe("attack_citizen", () => {
+  it("fights the named visible citizen and succeeds on an observed death", async () => {
+    const w = world();
+    w.bot.attack.mockImplementation(() => {
+      w.bot.emit("entityHurt", w.maya);
+      w.bot.emit("entityDead", w.maya);
+    });
+    const result = await w.run("attack_citizen", { targetName: "Maya" });
+    expect(result).toMatchObject({ success: true, data: { hits: 1, killed: true } });
+    expect(w.bot.listenerCount("entityDead")).toBe(0);
+  });
+
+  it("does not call swinging a success", async () => {
+    const w = world();
+    w.bot.attack.mockImplementation(() => {
+      w.bot.health = 4;
+    });
+    expect(code(await w.run("attack_citizen", { targetName: "Maya" }))).toBe("VERIFY_FAILED");
+    expect(w.bot.attack).toHaveBeenCalledTimes(1);
+  });
+
+  it("never strikes a citizen out of sight, behind a wall, or a player who is not a citizen", async () => {
+    const w = world();
+    w.blocks.set("1,65,0", "stone");
+    expect(code(await w.run("attack_citizen", { targetName: "Maya" }))).toBe("ENTITY_NOT_FOUND");
+    w.blocks.clear();
+    expect(code(await w.run("attack_citizen", { targetName: "Steve" }))).toBe("ENTITY_NOT_FOUND");
+    w.hide();
+    expect(code(await w.run("attack_citizen", { targetName: "Maya" }))).toBe("ENTITY_NOT_FOUND");
+    expect(w.bot.attack).not.toHaveBeenCalled();
+  });
+});
+
+describe("leave_community and join_community", () => {
+  it("leaves with loss of access, joins a seen citizen's community, and survives a restart", async () => {
+    const w = world();
+    const chest = { x: 5, y: 64, z: 5 };
+    const maya = communityPhysicalState(w.store).forCitizen("citizen_maya");
+    maya.registerAsset("chest", "overworld", chest);
+    maya.grantAsset(physicalBlockKey("overworld", chest), "citizen_atlas");
+    const atlas = communityPhysicalState(w.store).forCitizen("citizen_atlas");
+    const table = { x: 6, y: 64, z: 6 };
+    atlas.registerAsset("crafting_table", "overworld", table);
+
+    expect(code(await w.run("join_community", { targetName: "Maya" }))).toBe("CLAIM_CONFLICT");
+    expect(code(await w.run("leave_community"))).toBe("ok");
+    expect(w.communityOf()).toBeUndefined();
+    expect(code(await w.run("leave_community"))).toBe("INVALID_ARGUMENT");
+    expect(() => communityPhysicalState(w.store).forCitizen("citizen_atlas")).toThrow();
+    applyCommunityConfig(w.store, config);
+    expect(w.communityOf()).toBeUndefined();
+
+    expect(code(await w.asMaya("invite_citizen", { targetName: "Atlas" }))).toBe("ok");
+    expect(code(await w.run("join_community", { targetName: "Maya" }))).toBe("ok");
+    expect(w.communityOf()).toBe("south");
+    // Nothing of the old community comes along.
+    expect(communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets()).toEqual(
+      [chest].map((position) => expect.objectContaining({ position })),
+    );
+    expect(() => applyCommunityConfig(w.store, config)).not.toThrow();
+    expect(w.communityOf()).toBe("south");
+    expect(w.store.listCommunityAudit().filter((row) => row.actor === "citizen-choice")).toEqual([
+      expect.objectContaining({ action: "remove_member", communityId: "north" }),
+      expect.objectContaining({ action: "add_member", communityId: "south" }),
+    ]);
+  });
+
+  it("revokes what a community's members had granted to the one who leaves", async () => {
+    const w = world();
+    const chest = { x: 5, y: 64, z: 5 };
+    w.store.upsertCitizen({
+      id: "citizen_nia",
+      name: "Nia",
+      minecraftUsername: "Nia",
+      createdAt: new Date().toISOString(),
+      status: "online",
+    });
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    const nia = communityPhysicalState(w.store).forCitizen("citizen_nia");
+    nia.registerAsset("chest", "overworld", chest);
+    nia.grantAsset(physicalBlockKey("overworld", chest), "citizen_atlas");
+    await w.run("leave_community");
+    await w.asMaya("invite_citizen", { targetName: "Atlas" });
+    await w.run("join_community", { targetName: "Maya" });
+    expect(w.communityOf()).toBe("south");
+    expect(communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets()).toEqual(
+      [],
+    );
+  });
+});
+
+describe("sleep", () => {
+  const roof = (w: ReturnType<typeof world>) => {
+    for (let x = -3; x <= 3; x += 1)
+      for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
+  };
+
+  it("places the held bed under a roof, owns both halves and sleeps in it, then reuses it", async () => {
+    const w = world();
+    roof(w);
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    const beds = communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets();
+    expect(beds.map((bed) => bed.kind)).toEqual(["bed", "bed"]);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(w.bot.sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it("never uses another citizen's bed, claimed or placed", async () => {
+    const w = world();
+    w.blocks.set("3,64,0", "red_bed");
+    w.blocks.set("0,64,3", "blue_bed");
+    claimHome(w.store, {
+      citizenId: "citizen_maya",
+      bed: { x: 3, y: 64, z: 0 },
+      origin: { x: 3, y: 64, z: 0 },
+    });
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_maya")
+      .registerAsset("bed", "overworld", { x: 0, y: 64, z: 3 });
+    expect(code(await w.run("sleep"))).toBe("BED_MISSING");
+    expect(w.bot.sleep).not.toHaveBeenCalled();
+  });
+
+  it("places nothing by day", async () => {
+    const w = world();
+    roof(w);
+    w.give("red_bed", 1);
+    w.bot.time.timeOfDay = 1_000;
+    expect(code(await w.run("sleep"))).toBe("NOT_SLEEP_TIME");
+    expect(w.items[0]!.count).toBe(1);
+  });
+});
+
+describe("farm", () => {
+  it("fails truthfully with no water nearby and claims no land", async () => {
+    const w = world();
+    expect(code(await w.run("farm"))).toBe("SITE_UNSUITABLE");
+    expect(communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets()).toEqual(
+      [],
+    );
+  });
+});
+
+describe("craft_tools and defend", () => {
+  it("crafts one more of the item the citizen named, even when one is held", async () => {
+    const w = world();
+    w.give("wooden_hoe", 1);
+    w.store.db.exec("DELETE FROM community_members; DELETE FROM communities");
+    await w.run("craft_tools", { item: "wooden_hoe" });
+    expect(vi.mocked(obtainItem)).toHaveBeenCalledWith(expect.anything(), "wooden_hoe", 2);
+  });
+
+  it("fights the nearby hostile mob rather than swinging once, and never a citizen", async () => {
+    const w = world();
+    w.ctx.body.nearbyEntities = () =>
+      [{ id: 7, name: "zombie", hostile: true, distance: 3 }] as never;
+    await w.run("defend");
+    expect(vi.mocked(attackHostile)).toHaveBeenCalledWith(expect.anything(), ["zombie"], {
+      stopAtHealth: 6,
+    });
+    expect(w.bot.attack).not.toHaveBeenCalled();
+  });
+});
+
+describe("an invitation to a community", () => {
+  const outsider = async () => {
+    const w = world();
+    await w.run("leave_community");
+    return w;
+  };
+  const join = async (w: ReturnType<typeof world>) =>
+    code(await w.run("join_community", { targetName: "Maya" }));
+
+  it("is needed to join: asking without one changes nothing", async () => {
+    const w = await outsider();
+    expect(await join(w)).toBe("ACCESS_DENIED");
+    expect(w.communityOf()).toBeUndefined();
+  });
+
+  it("is only for a citizen the member can see, and only a member can give it", async () => {
+    const w = await outsider();
+    w.blocks.set("1,65,0", "stone");
+    expect(code(await w.asMaya("invite_citizen", { targetName: "Atlas" }))).toBe(
+      "ENTITY_NOT_FOUND",
+    );
+    w.blocks.clear();
+    expect(code(await w.run("invite_citizen", { targetName: "Maya" }))).toBe("ACCESS_DENIED");
+    w.hide();
+    expect(code(await w.asMaya("invite_citizen", { targetName: "Atlas" }))).toBe(
+      "ENTITY_NOT_FOUND",
+    );
+    expect(await join(w)).toBe("ACCESS_DENIED");
+  });
+
+  it("expires, lapses when the inviter leaves, and works once", async () => {
+    const w = await outsider();
+    // Given just over ten minutes ago.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 10 * 60_000 - 1 });
+    try {
+      await w.asMaya("invite_citizen", { targetName: "Atlas" });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await join(w)).toBe("ACCESS_DENIED");
+    await w.asMaya("invite_citizen", { targetName: "Atlas" });
+    await w.asMaya("leave_community");
+    expect(await join(w)).toBe("ACCESS_DENIED");
+
+    const again = await outsider();
+    await again.asMaya("invite_citizen", { targetName: "Atlas" });
+    expect(await join(again)).toBe("ok");
+    await again.run("leave_community");
+    expect(await join(again)).toBe("ACCESS_DENIED");
+  });
+});
+
+describe("the owner's configuration still revokes", () => {
+  const northEmpty = {
+    COMMUNITIES_JSON: JSON.stringify([
+      { id: "north", name: "North", memberIds: [] },
+      { id: "south", name: "South", memberIds: ["citizen_maya"] },
+    ]),
+  };
+
+  const lists = (north: string[], south: string[]) => ({
+    COMMUNITIES_JSON: JSON.stringify([
+      { id: "north", name: "North", memberIds: north },
+      { id: "south", name: "South", memberIds: south },
+    ]),
+  });
+
+  it("applies a move and the other removals in one edit, and a move back", () => {
+    const w = world();
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    applyCommunityConfig(w.store, lists(["citizen_atlas", "citizen_nia"], ["citizen_maya"]));
+
+    applyCommunityConfig(w.store, lists([], ["citizen_maya", "citizen_atlas"]));
+    expect(w.communityOf()).toBe("south");
+    expect(w.communityOf("citizen_nia")).toBeUndefined();
+
+    applyCommunityConfig(w.store, lists(["citizen_atlas"], ["citizen_maya"]));
+    expect(w.communityOf()).toBe("north");
+  });
+
+  it("removes a citizen taken out of memberIds although it had rejoined by choice", async () => {
+    const w = world();
+    w.store.upsertCitizen({
+      id: "citizen_nia",
+      name: "Nia",
+      minecraftUsername: "Nia",
+      createdAt: new Date().toISOString(),
+      status: "online",
+    });
+    await w.run("leave_community");
+    // Atlas comes back to north by choice.
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    inviteByChoice(w.store, "citizen_nia", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_nia");
+    expect(w.communityOf()).toBe("north");
+
+    applyCommunityConfig(w.store, northEmpty);
+    expect(w.communityOf()).toBeUndefined();
+    // Another member's invitation cannot undo the owner's removal.
+    w.store.addCommunityMember("north", "citizen_nia", {
+      actor: "orchestrator-config",
+      reason: "test setup",
+    });
+    inviteByChoice(w.store, "citizen_nia", "citizen_atlas");
+    expect(joinByChoice(w.store, "citizen_atlas", "citizen_nia")).toBeUndefined();
+    applyCommunityConfig(w.store, northEmpty);
+    expect(w.communityOf()).toBeUndefined();
+  });
+});
+
+describe("an edit to the configuration wins over an earlier choice", () => {
+  const file = (north: string[] | null, south: string[]) => ({
+    COMMUNITIES_JSON: JSON.stringify([
+      ...(north ? [{ id: "north", name: "North", memberIds: north }] : []),
+      { id: "south", name: "South", memberIds: south },
+    ]),
+  });
+  const usual = file(["citizen_atlas", "citizen_nia"], ["citizen_maya"]);
+
+  async function afterLeaving() {
+    const w = world();
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    applyCommunityConfig(w.store, usual);
+    await w.run("leave_community");
+    expect(w.communityOf()).toBeUndefined();
+    return w;
+  }
+
+  it("keeps the choice across restarts while the file is unchanged", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, usual);
+    applyCommunityConfig(w.store, usual);
+    expect(w.communityOf()).toBeUndefined();
+  });
+
+  it("brings back a citizen who is unlisted and then listed again", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, file(["citizen_nia"], ["citizen_maya"]));
+    expect(w.communityOf()).toBeUndefined();
+    applyCommunityConfig(w.store, usual);
+    expect(w.communityOf()).toBe("north");
+    expect(w.store.membershipChosenByCitizen("citizen_atlas")).toBe(false);
+  });
+
+  it("moves a citizen who left to the community that now lists it", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, file(["citizen_nia"], ["citizen_maya", "citizen_atlas"]));
+    expect(w.communityOf()).toBe("south");
+  });
+
+  it("does not treat a renamed community as newly listing those who left it", async () => {
+    const w = await afterLeaving();
+    w.store.removeCommunityMember("north", "citizen_nia", {
+      actor: "citizen-choice",
+      reason: "test setup",
+    });
+    const renamed = {
+      COMMUNITIES_JSON: usual.COMMUNITIES_JSON.replace('"id":"north"', '"id":"arctic"'),
+    };
+    applyCommunityConfig(w.store, renamed);
+    expect(w.communityOf()).toBeUndefined();
+    expect(w.communityOf("citizen_nia")).toBeUndefined();
+  });
+
+  it("records the owner's word when the citizen is already where the edit lists it", async () => {
+    const w = await afterLeaving();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    const revision = w.store.membershipRevision("citizen_atlas");
+    applyCommunityConfig(w.store, file(["citizen_nia"], ["citizen_maya", "citizen_atlas"]));
+    expect(w.communityOf()).toBe("south");
+    expect(w.store.membershipChosenByCitizen("citizen_atlas")).toBe(false);
+    // Nothing moved, so work and homes tied to the membership stay valid.
+    expect(w.store.membershipRevision("citizen_atlas")).toBe(revision);
+  });
+
+  it("still lets members of a dropped community be invited back", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, file(null, ["citizen_maya"]));
+    w.store.removeCommunityMember("north", "citizen_nia", {
+      actor: "citizen-choice",
+      reason: "test setup",
+    });
+    w.store.addCommunityMember("north", "citizen_maya_friend", audit);
+    inviteByChoice(w.store, "citizen_maya_friend", "citizen_nia");
+    expect(joinByChoice(w.store, "citizen_nia", "citizen_maya_friend")).toBe("north");
+  });
+
+  it("treats an emptied list as taking everyone out", async () => {
+    const w = await afterLeaving();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    applyCommunityConfig(w.store, { COMMUNITIES_JSON: "[]" });
+    expect(w.communityOf()).toBeUndefined();
+  });
+
+  it.each([
+    ["from its list", file(["citizen_nia"], ["citizen_maya"])],
+    ["with its whole community", file(null, ["citizen_maya"])],
+  ])("removes a citizen taken %s although it joined another by choice", async (_name, edit) => {
+    const w = await afterLeaving();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    expect(w.communityOf()).toBe("south");
+    applyCommunityConfig(w.store, edit);
+    expect(w.communityOf()).toBeUndefined();
+    expect(w.store.membershipChosenByCitizen("citizen_atlas")).toBe(false);
+  });
+});
+
+describe("an attack stays on the body that was chosen", () => {
+  const respawn = (w: ReturnType<typeof world>, event: "entityDead" | "entityGone") => {
+    w.bot.attack.mockImplementation(() => {
+      w.bot.emit(event, w.maya);
+      const next = { ...w.maya, position: new Vec3(2, 64, 0) };
+      w.bot.entities[w.maya.id] = next;
+      w.bot.players.Maya = { entity: next };
+    });
+  };
+
+  it.each(["entityDead", "entityGone"] as const)(
+    "never follows the citizen into a new body after %s",
+    async (event) => {
+      const w = world();
+      respawn(w, event);
+      await w.run("attack_citizen", { targetName: "Maya" });
+      expect(w.bot.attack).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("stops at once when the action is aborted", async () => {
+    const w = world();
+    const abort = new AbortController();
+    w.ctx.signal = abort.signal;
+    w.bot.attack.mockImplementation(() => abort.abort());
+    expect(code(await w.run("attack_citizen", { targetName: "Maya" }))).toBe("CANCELLED");
+    expect(w.bot.attack).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when health is too low to swing", async () => {
+    const w = world();
+    w.bot.health = 4;
+    const result = await w.run("attack_citizen", { targetName: "Maya" });
+    expect(result).toMatchObject({ success: false, code: "ATTACK_FAILED" });
+    expect(result.success ? "" : result.error).toMatch(/health/i);
+    expect(w.bot.attack).not.toHaveBeenCalled();
+  });
+});
+
+describe("what is not the citizen's", () => {
+  it("does not claim a bed beside the one it placed", async () => {
+    const w = world();
+    for (let x = -3; x <= 3; x += 1)
+      for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
+    // Someone's unrecorded bed of the same colour, next to the first cell tried.
+    w.blocks.set("1,64,1", "red_bed");
+    w.give("red_bed", 1);
+    await w.run("sleep");
+    const mine = communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .accessibleAssets()
+      .map((asset) => `${asset.position.x},${asset.position.z}`);
+    expect(mine.sort()).toEqual(["1,0", "2,0"]);
+  });
+
+  it("does not farm a plot another citizen owns", async () => {
+    const w = world();
+    for (let x = 1; x <= 3; x += 1)
+      for (let z = 1; z <= 3; z += 1) w.blocks.set(`${x},63,${z}`, "dirt");
+    w.blocks.set("4,63,2", "water");
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_maya")
+      .registerAsset("farm", "overworld", { x: 2, y: 63, z: 2 });
+    w.give("wooden_hoe", 1);
+    w.give("wheat_seeds", 9);
+    expect(code(await w.run("farm"))).toBe("ACCESS_DENIED");
+    expect(communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets()).toEqual(
+      [],
+    );
+  });
+
+  it("leaves a non-member unable to gather, mine, craft, farm or build", async () => {
+    const w = world();
+    await w.run("leave_community");
+    w.give("bread", 1);
+    w.bot.consume.mockImplementation(async () => {
+      w.bot.food = 15;
+    });
+    for (const goal of [
+      "gather_wood",
+      "gather_food",
+      "mine_stone",
+      "craft_tools",
+      "farm",
+      "build_shelter",
+      "contribute_to_project",
+    ]) {
+      expect((await w.run(goal)).success, goal).toBe(false);
+    }
+    expect(code(await w.run("eat"))).toBe("ok");
+  });
+});

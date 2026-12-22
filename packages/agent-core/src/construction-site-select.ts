@@ -12,6 +12,7 @@ import {
   type KnownStructureRecord,
   type StructureBlueprint,
 } from "@civ/minecraft-knowledge";
+import { blocksSiteClearing } from "@civ/skills";
 import { cellClaimKey } from "./claims.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 
@@ -76,6 +77,23 @@ function volumeHasProtected(
   return undefined;
 }
 
+function volumeObstruction(
+  origin: Vec3,
+  size: { width: number; depth: number },
+  height: number,
+  getBlock: (pos: Vec3) => string | undefined,
+): string | undefined {
+  for (let dx = 0; dx < size.width; dx += 1) {
+    for (let dz = 0; dz < size.depth; dz += 1) {
+      for (let dy = 0; dy <= height; dy += 1) {
+        const name = getBlock({ x: origin.x + dx, y: origin.y + dy, z: origin.z + dz });
+        if (blocksSiteClearing(name)) return name;
+      }
+    }
+  }
+  return undefined;
+}
+
 /**
  * Pick a construction site. Never treats undefined blocks as air.
  */
@@ -103,6 +121,11 @@ export function selectConstructionSite(args: {
     const protectedHit = volumeHasProtected(origin, size, height, args.getBlock);
     if (protectedHit) {
       scored.push({ origin, facing, score: 0, ok: false, reason: `protected ${protectedHit}` });
+      continue;
+    }
+    const obstruction = volumeObstruction(origin, size, height, args.getBlock);
+    if (obstruction) {
+      scored.push({ origin, facing, score: 0, ok: false, reason: `blocked by ${obstruction}` });
       continue;
     }
     const key = cellClaimKey(origin.x, origin.y, origin.z);

@@ -64,6 +64,10 @@ export type PlannedTask = {
   occupation?: string;
   directiveId?: string;
   item?: string;
+  /** Another citizen the chooser named. */
+  targetName?: string;
+  /** A crafting table wanted only to craft something else: a usable one already will do. */
+  forCrafting?: boolean;
   target?: { x: number; y: number; z: number };
   count?: number;
   blocked?: { code: string; missing: string };
@@ -101,12 +105,18 @@ export type PlannerInput = {
   workRole?: WorkRole;
   llmGoal?: string;
   llmReason?: string;
+  /** What the model named alongside its goal. */
+  llmTargetCitizen?: string;
+  llmTargetResource?: string;
+  llmTargetCount?: number;
   /** A real model chooses for this citizen: no planner script, only its goal or an emergency reflex. */
   modelDriven?: boolean;
   projectStatus?: string;
   /** Active structure project owned by this citizen — resumes without human injection. */
   constructionProject?: BuildStructureProject;
   lastOutcome?: LastOutcome;
+  /** Hunger reflex tasks that failed recently and are still waiting. */
+  backedOffReflexes?: ReadonlySet<string>;
   /** Already-claimed home. Planner never assigns houses by roster; selection stays UNVERIFIED. */
   home?: {
     homeId: string;
@@ -517,6 +527,14 @@ function planModelCitizen(input: PlannerInput): PlannedTask {
       directive.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
     return annotateModelOverride(planned, choice, "human directive");
   }
+  // rest is the citizen choosing to do nothing: it stands, and nothing runs, until it chooses again.
+  if (choice.candidate?.goal === "rest") {
+    return {
+      ...task("rest", "rest", "idle", "llm", input.llmReason!, 0),
+      modelProvenance: { kind: "accepted", goal: "rest" },
+      idle: true,
+    };
+  }
   if (choice.candidate) return choice.candidate;
   // Left from the planner script, only while nothing is chosen: existing tests require both.
   const unchosen = hungerWithoutFood(input) ?? bedtimeRule(input);
@@ -527,13 +545,13 @@ function planModelCitizen(input: PlannerInput): PlannedTask {
   };
 }
 
-/** Immediate physical danger only. Eating is here because no goal lets a model choose to eat. */
+/** Immediate physical danger only, and hunger with food held. */
 function emergencyReflex(input: PlannerInput, chosenGoal?: string): PlannedTask | undefined {
   const obs = input.observation;
   const hostile = obs.nearby.find((e) => e.hostile && e.distance < 10);
   const flee = (reason: string) => task("survive", "flee_danger", "flee", "reflex", reason, 1);
   if ((obs.health ?? 20) <= 6 && hostile) return flee("Critical health near a hostile");
-  if ((obs.food ?? 20) <= 7 && personalFoodCount(obs) > 0) {
+  if ((obs.food ?? 20) <= 7 && personalFoodCount(obs) > 0 && chosenGoal !== "eat") {
     return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is held", 0.95);
   }
   // A citizen that chose to fight keeps fighting until its health is critical.
@@ -550,7 +568,8 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
   const stored = Object.entries(settlement.storageContents ?? {}).some(
     ([name, qty]) => FOOD_ITEM_NAMES.has(name) && Number(qty) > 0,
   );
-  if (stored) {
+  const waiting = (name: string) => input.backedOffReflexes?.has(name) ?? false;
+  if (stored && !waiting("withdraw_food")) {
     return task(
       "survive",
       "withdraw_food",
@@ -561,7 +580,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
     );
   }
   // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
-  if (shouldBackoffFoodSearch(input.lastOutcome)) {
+  if (shouldBackoffFoodSearch(input.lastOutcome) || waiting("acquire_food")) {
     const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
     const knownShore = nearestReachableSite(obs.position, input.knownSites ?? [], "shore");
     const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
@@ -576,7 +595,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
         farmReachable: Boolean(farm),
       })
     ) {
-      if (animals) {
+      if (animals && !waiting("acquire_food")) {
         return task(
           "survive",
           "acquire_food",
@@ -587,7 +606,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
           "gatherer",
         );
       }
-      if (canFish) {
+      if (canFish && !waiting("fish_shore")) {
         const planned = task(
           "survive",
           "fish_shore",
@@ -600,7 +619,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
         planned.target = shore;
         return planned;
       }
-      if (farm) {
+      if (farm && !waiting("work_farm")) {
         const planned = task(
           "survive",
           "work_farm",
@@ -614,6 +633,8 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
         return planned;
       }
     }
+    // Nothing left to try for now: the reflex stands aside.
+    if (waiting("acquire_food")) return undefined;
     return task(
       "idle",
       "observe",
@@ -779,6 +800,11 @@ function resolveModelProposal(input: PlannerInput): ModelProposalResolution {
     mapped.deferred ? 0.2 : 0.8,
     mapped.occupation,
   );
+  planned.targetName = input.llmTargetCitizen;
+  if (planned.action === "craftItem" || planned.action === "giveItem") {
+    planned.item = input.llmTargetResource;
+    planned.count = input.llmTargetCount;
+  }
   const enforced = enforceModelOriginatedPlan(attachDiscoveredTarget(planned, input));
   if (enforced.action === "deferCapability" && mapped.deferred) {
     enforced.modelProvenance = { kind: "accepted", goal: mapped.goal };
@@ -864,17 +890,9 @@ function attachDiscoveredTarget(planned: PlannedTask, input: PlannerInput): Plan
     planned.blocked = { code: "SEARCH_EXHAUSTED", missing: "ore_site" };
     return planned;
   }
+  // With no known plot, the executor looks for one near the citizen.
   if (planned.action === "workFarmPlot" && !planned.target) {
-    const farm = (input.knownSites ?? []).find((site) => site.kind === "farm");
-    if (farm) {
-      planned.target = farm.origin;
-      return planned;
-    }
-    planned.action = "blocked";
-    planned.task = "blocked";
-    planned.goal = "blocked";
-    planned.reason = "BLOCKED: llm asked to farm but no discovered farm origin";
-    planned.blocked = { code: "SEARCH_EXHAUSTED", missing: "farm_site" };
+    planned.target = (input.knownSites ?? []).find((site) => site.kind === "farm")?.origin;
     return planned;
   }
   if (planned.action === "claimHome" || planned.action === "travelTowardHousing") {
@@ -1064,6 +1082,7 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
       "crafter",
     );
     planned.item = "crafting_table";
+    planned.forCrafting = true;
     return planned;
   }
 
@@ -1131,6 +1150,7 @@ function correctiveFromFailure(input: PlannerInput): PlannedTask | undefined {
         "crafter",
       );
       planned.item = next.kind === "ensure_table" ? "crafting_table" : next.item;
+      planned.forCrafting = next.kind === "ensure_table";
       return planned;
     }
   }

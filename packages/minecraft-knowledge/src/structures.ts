@@ -55,7 +55,8 @@ export const MATERIAL_CATEGORIES = {
   FLOOR_MATERIAL: [...PLANK_BLOCKS, "cobblestone", "stone_bricks"],
   ROOF_MATERIAL: [...PLANK_BLOCKS, "cobblestone", "stone_bricks"],
   FOUNDATION_MATERIAL: ["cobblestone", "stone_bricks", ...PLANK_BLOCKS],
-  DOOR_MATERIAL: ["oak_door", "spruce_door", "birch_door"],
+  // One door per plank wood: a shelter takes whatever grows nearby.
+  DOOR_MATERIAL: PLANK_BLOCKS.map((plank) => plank.replace("_planks", "_door")),
   LIGHT_MATERIAL: ["torch"],
   STORAGE_MATERIAL: ["chest"],
   WORKSTATION_MATERIAL: ["crafting_table"],
@@ -87,6 +88,7 @@ export const STRUCTURE_VALIDATION_CODES = [
   "ROOF_INCOMPLETE",
   "WORKSTATION_UNREACHABLE",
   "STRUCTURE_INCOMPLETE",
+  "DOOR_LEFT_OPEN",
 ] as const;
 
 export type StructureValidationCode = (typeof STRUCTURE_VALIDATION_CODES)[number];

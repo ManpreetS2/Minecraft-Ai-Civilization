@@ -1,3 +1,8 @@
+import {
+  PAID_RUN_APPROVAL_ENV,
+  PaidRequestGate,
+  PaidRequestRefusedError,
+} from "./routing/paid-request-gate.js";
 import type { AppConfig } from "@civ/shared";
 import { resolveCognitionConfig } from "./config.js";
 import { CloudBudgetGate } from "./cloud-budget.js";
@@ -15,7 +20,11 @@ export type CreateCognitionOptions = {
   fetchImpl?: typeof fetch;
   ledger?: CloudDecisionLedger;
   budget?: CloudBudgetGate;
+  /** The owner's approval for this run. Without it no cloud request is sent. */
+  paidGate?: PaidRequestGate;
 };
+
+export { PAID_RUN_APPROVAL_ENV, PaidRequestGate };
 
 export function createCognition(
   config: AppConfig,
@@ -47,7 +56,11 @@ export function createCognition(
       maxRetries: cog.cloud.maxRetries,
       budget,
       ledger: options.ledger,
-      fetchImpl: options.fetchImpl,
+      // Nothing paid leaves without the run's approval, asked before every attempt. A supplied fetch is a test's.
+      fetchImpl:
+        options.paidGate || !options.fetchImpl
+          ? gatedFetch(options.paidGate ?? PaidRequestGate.denyAll(), options.fetchImpl)
+          : options.fetchImpl,
     });
     if (cog.cloud.fallbackProvider === "heuristic") {
       return new LocalFallbackCognitionProvider(provider, new HeuristicProvider());
@@ -64,6 +77,14 @@ export function createCognition(
     return new OllamaProvider(cog.host, cog.routineModel, options.ledger);
   }
   return new HeuristicProvider();
+}
+
+function gatedFetch(gate: PaidRequestGate, fetchImpl?: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const refusal = gate.take();
+    if (refusal) throw new PaidRequestRefusedError(`OpenAI request not sent: ${refusal}`);
+    return (fetchImpl ?? globalThis.fetch)(input, init);
+  };
 }
 
 /** Ollama can proxy hosted models, so only a server on this machine counts as a non-paid fallback. */
@@ -115,6 +136,7 @@ export {
   GOALS as COGNITION_GOALS,
   GOAL_ALIASES,
   GOAL_SET,
+  MODEL_GOALS,
   type Goal as CognitionGoal,
 } from "./goals.js";
 
@@ -134,6 +156,14 @@ export const GOALS = [
   "rest",
   "explore",
   "defend",
+  "eat",
+  "sleep",
+  "give_item",
+  "farm",
+  "attack_citizen",
+  "leave_community",
+  "join_community",
+  "invite_citizen",
 ] as const satisfies readonly CognitionGoal[];
 
 export type Goal = (typeof GOALS)[number];

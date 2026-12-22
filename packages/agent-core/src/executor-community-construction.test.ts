@@ -15,6 +15,9 @@ import { CivilizationStore } from "./store.js";
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
+import { createBuildSession } from "@civ/skills";
+import { getBlueprint } from "@civ/minecraft-knowledge";
+import { selectConstructionSite } from "./construction-site-select.js";
 import { createProductionHarness, stubNavOk } from "./construction-production-harness.js";
 import { planCitizen } from "./planner.js";
 import { AgentManager } from "./manager.js";
@@ -179,6 +182,127 @@ describe("executor construction community scoping", () => {
       expect(revoked).toBe(true);
       expect(harness.placeRequests).toEqual([]);
       expect(store.getCommunityDirectory().communityOf("citizen_atlas")).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+  it("does not hide a citizen's own materials behind another community's shelter plan", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.upsertCommunity("south", "South", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      store.addCommunityMember("south", "citizen_theo", audit);
+      const runtime = new SettlementRuntime();
+      const events = new EventBus();
+      const shelter = { ...plan, item: BASIC_SHELTER_ID };
+      // Theo starts a shelter with nothing in hand, so only Theo's plan is waiting on materials.
+      const theo = createProductionHarness();
+      theo.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      theo.ctx.citizenId = "citizen_theo";
+      Object.assign(theo.ctx.bot, { entities: {} });
+      await executePlan(theo.ctx, shelter, store, events, runtime);
+      // Atlas carries exactly what their own shelter needs.
+      const atlas = createProductionHarness({
+        inventory: [
+          { name: "oak_planks", count: 42 },
+          { name: "oak_door", count: 1 },
+          { name: "chest", count: 1 },
+          { name: "torch", count: 1 },
+          { name: "crafting_table", count: 1 },
+        ],
+      });
+      atlas.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      atlas.ctx.citizenId = "citizen_atlas";
+      Object.assign(atlas.ctx.bot, { entities: {} });
+      const result = await executePlan(atlas.ctx, shelter, store, events, runtime);
+      expect(result.success).toBe(true);
+      expect(atlas.placeRequests).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+  it("moves an unstarted shelter off a site that became blocked", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      const harness = createProductionHarness({
+        inventory: [
+          { name: "oak_planks", count: 200 },
+          { name: "oak_door", count: 1 },
+          { name: "chest", count: 1 },
+          { name: "torch", count: 1 },
+          { name: "crafting_table", count: 1 },
+        ],
+      });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 30, 30, 70);
+      harness.ctx.citizenId = "citizen_atlas";
+      Object.assign(harness.ctx.bot, { entities: {} });
+      const site = { x: 110, y: 70, z: 110 };
+      harness.setBlock({ x: 111, y: 70, z: 111 }, "crafting_table");
+      const physical = communityPhysicalState(store).forCitizen("citizen_atlas");
+      physical.saveConstructionProject(
+        JSON.stringify({
+          id: "blocked-site",
+          type: "STARTER_SHELTER",
+          ownerCitizenId: "citizen_atlas",
+          status: "BUILDING",
+          blueprintId: BASIC_SHELTER_ID,
+          facing: "south",
+          site,
+          requiredResources: {},
+          session: createBuildSession({ blueprintId: BASIC_SHELTER_ID, origin: site }),
+        }),
+      );
+      const shelter = { ...plan, item: BASIC_SHELTER_ID };
+      const runtime = new SettlementRuntime();
+      const first = await executePlan(harness.ctx, shelter, store, new EventBus(), runtime);
+      expect(first.success).toBe(false);
+      await executePlan(harness.ctx, shelter, store, new EventBus(), runtime);
+      expect(harness.placeRequests).toHaveLength(1);
+      expect(JSON.parse(physical.loadConstructionProject()!).site).not.toEqual(site);
+      expect(harness.getBlock({ x: 111, y: 70, z: 111 })).toBe("crafting_table");
+    } finally {
+      store.close();
+    }
+  });
+  it("does not keep choosing a site that site clearing refuses", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      const harness = createProductionHarness({
+        inventory: [
+          { name: "oak_planks", count: 200 },
+          { name: "oak_door", count: 1 },
+          { name: "chest", count: 1 },
+          { name: "torch", count: 1 },
+          { name: "crafting_table", count: 1 },
+        ],
+      });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 40, 40, 70);
+      harness.ctx.citizenId = "citizen_atlas";
+      Object.assign(harness.ctx.bot, { entities: {} });
+      // The site the selector prefers, with a trunk left standing in it.
+      const preferred = selectConstructionSite({
+        blueprint: getBlueprint(BASIC_SHELTER_ID)!,
+        from: { x: 100, y: 70, z: 100 },
+        citizenId: "citizen_atlas",
+        runtime: new SettlementRuntime(),
+        getBlock: harness.getBlock,
+      });
+      expect(preferred.ok).toBe(true);
+      const site = preferred.ok ? preferred.site.origin : { x: 0, y: 0, z: 0 };
+      harness.setBlock({ x: site.x + 1, y: site.y + 2, z: site.z + 1 }, "oak_log");
+      const shelter = { ...plan, item: BASIC_SHELTER_ID };
+      const runtime = new SettlementRuntime();
+      for (let i = 0; i < 2; i++)
+        await executePlan(harness.ctx, shelter, store, new EventBus(), runtime);
+      expect(harness.placeRequests.length).toBeGreaterThan(0);
     } finally {
       store.close();
     }

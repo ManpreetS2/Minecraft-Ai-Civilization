@@ -55,15 +55,15 @@ export type LegacyFactMigrationReport = {
 };
 
 /**
- * SEC-001: every community / membership write must carry this audit context. The only legitimate actor is the
- * orchestrator's own configuration path (community-config.ts); nothing derived from LLM, tool or HTTP input may
- * construct one. The literal type plus the runtime check make an accidental pass-through fail loudly.
+ * SEC-001: every community / membership write must carry this audit context, and only community-config.ts may
+ * construct one: from the orchestrator's configuration, or for the acting citizen's own choice to leave or join.
+ * Nothing from tool or HTTP input, and no name a model supplies for anyone but itself, changes a membership.
  */
-export type CommunityAudit = { actor: "orchestrator-config"; reason: string };
+export type CommunityAudit = { actor: "orchestrator-config" | "citizen-choice"; reason: string };
 function assertCommunityAudit(audit: CommunityAudit): void {
   if (
     !audit ||
-    audit.actor !== "orchestrator-config" ||
+    (audit.actor !== "orchestrator-config" && audit.actor !== "citizen-choice") ||
     typeof audit.reason !== "string" ||
     !audit.reason.trim()
   ) {
@@ -943,6 +943,30 @@ export class CivilizationStore {
       )
       .get(citizenId) as { revision: number };
     return row.revision;
+  }
+
+  /**
+   * The owner's configuration now agrees with where the citizen already is. Nothing moves and the membership revision
+   * stays, but the membership is no longer the citizen's choice. Orchestrator-config path only.
+   */
+  confirmCommunityMember(
+    communityId: string,
+    citizenId: string,
+    audit: CommunityAudit,
+    at = new Date().toISOString(),
+  ): void {
+    assertCommunityAudit(audit);
+    this.auditCommunity(audit, "confirm_member", communityId, citizenId, at);
+  }
+
+  /** True when the citizen's latest membership change was its own choice, which configuration must not undo. */
+  membershipChosenByCitizen(citizenId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT actor FROM community_audit WHERE citizen_id = ? AND action IN ('add_member','remove_member','confirm_member') ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(citizenId) as { actor: string } | undefined;
+    return row?.actor === "citizen-choice";
   }
 
   /** True when the most recent audited action for this (community, citizen) pair is an explicit removal. */

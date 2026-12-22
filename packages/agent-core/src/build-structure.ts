@@ -6,6 +6,7 @@
  */
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import {
+  PLANK_BLOCKS,
   WORKSHOP_CABIN_ID,
   getBlueprint,
   preflightBuildStructure,
@@ -15,6 +16,7 @@ import {
   type Cardinal,
 } from "@civ/minecraft-knowledge";
 import {
+  adoptPlacedDoor,
   advanceBlueprintBuild,
   createBuildSession,
   type BuildAdvance,
@@ -39,6 +41,8 @@ export type BuildStructureProject = SettlementProject & {
   materialShortfall?: Record<string, number>;
   lastPersistOk?: boolean;
   lastPersistReason?: string;
+  /** The completion of this structure has been recorded as an event. */
+  completionAnnounced?: boolean;
 };
 
 export type ConstructionDispatchPhase =
@@ -214,6 +218,7 @@ export function applyWorldReconcileToSession(
   unknown: number;
   unverified: number;
 } {
+  adoptPlacedDoor(session, getBlock);
   const remaining = remainingAfterPartialBuild(
     session.blueprintId,
     origin,
@@ -222,6 +227,7 @@ export function applyWorldReconcileToSession(
     {},
     getBlockProperties,
     session.extras ?? ["chest", "lighting", "crafting_table"],
+    session.materials,
   );
   session.placed = remaining.correct;
   session.total = Object.values(remaining.billOfMaterials).reduce((sum, n) => sum + n, 0);
@@ -408,7 +414,11 @@ export async function dispatchCitizenBuildIntention(args: {
         verified: reconciled.session.placed,
         remainingResources: reconciled.remaining,
       };
-      if (reconciled.complete) {
+      // With a body, a structure that was never recorded complete is walked into and checked
+      // first: matching blocks alone do not show that the entrance and chest work.
+      if (reconciled.complete && args.ctx && project.status !== "COMPLETED") {
+        project.session!.status = "IN_PROGRESS";
+      } else if (reconciled.complete) {
         project = {
           ...(transitionProject(project, {
             type: "verified",
@@ -471,16 +481,25 @@ export async function dispatchCitizenBuildIntention(args: {
     const authInv = intention.inventory ?? {};
     const remaining = project.remainingResources ?? project.requiredResources;
     const shortfall: Record<string, number> = {};
+    const planks = PLANK_BLOCKS.reduce((sum, name) => sum + (authInv[name] ?? 0), 0);
+    const holdsDoor = Object.entries(authInv).some(
+      ([name, count]) => name.endsWith("_door") && count > 0,
+    );
+    let planksNeeded = 0;
     for (const [item, need] of Object.entries(remaining)) {
-      const have = authInv[item] ?? 0;
       if (item.endsWith("_planks")) {
-        const planks =
-          (authInv.oak_planks ?? 0) + (authInv.spruce_planks ?? 0) + (authInv.birch_planks ?? 0);
-        if (planks < need) shortfall[item] = need - planks;
+        planksNeeded += need;
         continue;
       }
+      if (item.endsWith("_door") && holdsDoor) continue;
+      const have = authInv[item] ?? 0;
       if (have < need) shortfall[item] = need - have;
     }
+    // The final check puts one plank in the chest, so building fetches that one too.
+    if (project.status !== "COMPLETED" && project.session?.extras.includes("chest"))
+      planksNeeded += 1;
+    if (planks < planksNeeded)
+      shortfall[project.session?.materials.WALL_MATERIAL ?? "oak_planks"] = planksNeeded - planks;
     project = { ...project, materialShortfall: shortfall };
     if (Object.keys(shortfall).length > 0) {
       project = transitionProject(project, { type: "materials_missing" }) as BuildStructureProject;
@@ -516,7 +535,7 @@ export async function dispatchCitizenBuildIntention(args: {
         reusedExisting: false,
         actionResult: fail(
           "ACCESS_DENIED",
-          `Construction site claimed by ${siteOwner}; refusing takeover`,
+          "Construction site claimed by someone else; refusing takeover",
           0,
           false,
           { siteOwner, workComplete: false },
@@ -639,6 +658,10 @@ export async function dispatchCitizenBuildIntention(args: {
         status: "BLOCKED",
       };
     }
+    // Nothing is built yet, so a blocked site is given up and the next build chooses another.
+    if (result.code === "SITE_UNSUITABLE" && session.stage === "SITE_CLEARING") {
+      project = { ...project, status: "FAILED" };
+    }
     args.runtime.project = project;
     const persist = args.persist?.(project);
     if (persist && !persist.ok) {
@@ -683,6 +706,7 @@ export async function dispatchCitizenBuildIntention(args: {
       project.status = "BUILDING";
       project.remainingResources = reconciled.remaining;
       args.runtime.project = project;
+      args.persist?.(project);
       return {
         phase: "PARTIAL",
         project,
@@ -690,7 +714,14 @@ export async function dispatchCitizenBuildIntention(args: {
         shortfall: reconciled.remaining,
         worldVerifiedComplete: false,
         reusedExisting,
-        actionResult: result,
+        // The builder believes it finished but the world does not match: that is a failure.
+        actionResult: fail(
+          "VERIFY_FAILED",
+          "The structure does not match its plan yet; it is not complete",
+          result.durationMs,
+          true,
+          { workComplete: false },
+        ),
       };
     }
     project = transitionProject(project, {
@@ -767,6 +798,8 @@ export async function executeBuildStructurePlan(args: {
   persist?: PersistProjectFn;
   advance?: AdvanceBuildFn;
   cancelled?: boolean;
+  /** Optional features for a newly planned structure. A stored project keeps its own. */
+  extras?: BuildStructureIntention["extras"];
 }): Promise<ActionResult> {
   const citizenId = args.ctx.citizenId;
   if (!citizenId) {
@@ -797,7 +830,8 @@ export async function executeBuildStructurePlan(args: {
         }
       : undefined);
 
-  let origin: Vec3 | undefined = args.plan.target ?? args.runtime.project?.site ?? undefined;
+  const kept = args.runtime.project?.status === "FAILED" ? undefined : args.runtime.project?.site;
+  let origin: Vec3 | undefined = args.plan.target ?? kept;
   let facing: Cardinal =
     (args.runtime.project as BuildStructureProject | undefined)?.facing ?? "south";
 
@@ -862,6 +896,15 @@ export async function executeBuildStructurePlan(args: {
   }
 
   const dispatched = await dispatchCitizenBuildIntention({
+    getBlockProperties: (pos) => {
+      const block = args.ctx.bot.blockAt(
+        new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
+      ) as { getProperties?: () => Record<string, unknown> } | null;
+      const state = block?.getProperties?.();
+      return state && Object.keys(state).length
+        ? Object.fromEntries(Object.entries(state).map(([key, value]) => [key, String(value)]))
+        : undefined;
+    },
     intention: {
       citizenId,
       blueprintId: args.plan.item,
@@ -869,6 +912,7 @@ export async function executeBuildStructurePlan(args: {
       origin: { x: origin.x, y: origin.y, z: origin.z },
       facing,
       inventory: authorizedInventoryForCitizen(args.runtime, citizenId, physical),
+      ...(args.extras ? { extras: args.extras } : {}),
     },
     runtime: args.runtime,
     getBlock,

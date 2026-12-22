@@ -104,6 +104,7 @@ export function normalizeDecisionInput(input: unknown): unknown {
   } else {
     delete next.targetResource;
   }
+  if (source.targetCount === null) delete next.targetCount;
   return next;
 }
 

@@ -105,10 +105,20 @@ export type SharedCraftWorld = {
   dropped: DroppedItem[];
   entities: Record<string, unknown>;
   nextEntityId: number;
+  /** Placed doors: the way the placer looked, and whether the door stands open. */
+  doors: Map<string, { facing: string; open: boolean }>;
+  chests: Map<string, Record<string, number>>;
 };
 
 export function createSharedCraftWorld(): SharedCraftWorld {
-  return { blocks: new Map(), dropped: [], entities: {}, nextEntityId: 100 };
+  return {
+    blocks: new Map(),
+    dropped: [],
+    entities: {},
+    nextEntityId: 100,
+    doors: new Map(),
+    chests: new Map(),
+  };
 }
 
 export type CraftFixtureOptions = {
@@ -234,6 +244,17 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       position,
       boundingBox: meta?.boundingBox ?? (name === "air" ? "empty" : "block"),
       diggable: meta?.diggable ?? true,
+      getProperties(): Record<string, string | boolean> {
+        const door = shared.doors.get(key(x, y, z));
+        if (!name.endsWith("_door") || !door) return {};
+        return {
+          facing: door.facing,
+          half: blockNameAt(x, y - 1, z) === name ? "upper" : "lower",
+          hinge: "left",
+          open: door.open,
+          powered: false,
+        };
+      },
       harvestTools: meta?.harvestTools as Record<string, boolean> | undefined,
       // prismarine-block: no harvestTools => any (or no) tool works; otherwise the held item id must be listed.
       canHarvest(heldItemType: number | null) {
@@ -359,8 +380,30 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       bot.heldItem = null;
     },
     async lookAt() {},
-    async activateBlock(block: { name: string }) {
+    async openContainer(block: { position: Vec3 }) {
+      const at = key(block.position.x, block.position.y, block.position.z);
+      const contents = shared.chests.get(at) ?? {};
+      shared.chests.set(at, contents);
+      return {
+        containerItems: () =>
+          Object.entries(contents).map(([name, held]) => ({ name, count: held })),
+        async deposit(type: number, _metadata: null, amount: number) {
+          const name = data.items[type]!.name;
+          if (!removeItem(type, amount)) throw new Error("missing item");
+          contents[name] = (contents[name] ?? 0) + amount;
+        },
+        close() {},
+      };
+    },
+    async activateBlock(block: { name: string; position?: Vec3 }) {
       stats.activateBlockCalls += 1;
+      if (block.name.endsWith("_door") && block.position) {
+        const { x, y, z } = block.position;
+        const door = shared.doors.get(key(x, y, z));
+        // As on a server: the new state arrives some time after the click resolves.
+        if (door) setTimeout(() => (door.open = !door.open), 150); // both halves share the state
+        return;
+      }
       if (block.name !== "crafting_table") return;
       stats.windowOpens += 1;
       bot.currentWindow = windowStub;
@@ -405,6 +448,14 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         block.position.z,
       ).canHarvest(held);
       world.set(key(block.position.x, block.position.y, block.position.z), "air");
+      // Vanilla removes the other door half with the one that is dug.
+      if (name.endsWith("_door")) {
+        for (const dy of [-1, 1]) {
+          const y = block.position.y + dy;
+          if (blockNameAt(block.position.x, y, block.position.z) === name)
+            world.set(key(block.position.x, y, block.position.z), "air");
+        }
+      }
       stats.digs.push(name);
       const drop = harvested ? dropFor(name) : undefined;
       if (drop) {
@@ -441,7 +492,17 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         throw new Error("placement out of reach");
       world.set(key(dest.x, dest.y, dest.z), held.name);
       // Vanilla creates both door halves from one item.
-      if (held.name.endsWith("_door")) world.set(key(dest.x, dest.y + 1, dest.z), held.name);
+      if (held.name.endsWith("_door")) {
+        world.set(key(dest.x, dest.y + 1, dest.z), held.name);
+        // Vanilla: a door faces the way the placer is looking.
+        const dx = dest.x + 0.5 - bot.entity.position.x;
+        const dz = dest.z + 0.5 - bot.entity.position.z;
+        const facing =
+          Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "east" : "west") : dz > 0 ? "south" : "north";
+        const state = { facing, open: false };
+        shared.doors.set(key(dest.x, dest.y, dest.z), state);
+        shared.doors.set(key(dest.x, dest.y + 1, dest.z), state);
+      }
       stats.placed.push({ name: held.name, position: { x: dest.x, y: dest.y, z: dest.z } });
       removeItem(held.type, 1);
     },

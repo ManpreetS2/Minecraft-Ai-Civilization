@@ -451,6 +451,8 @@ export async function dropItem(
   itemName: string,
   count: number,
   purpose: DropPurpose,
+  /** Where to throw. Default: up and straight ahead. */
+  aim?: Vec3,
 ): Promise<
   ActionResult<{ item: string; count: number; purpose: DropPurpose; droppedEntityId?: number }>
 > {
@@ -474,7 +476,8 @@ export async function dropItem(
   const before = physical;
   const whole = stacks.find((stack) => stack.count === count);
   try {
-    await ctx.bot.look(ctx.bot.entity?.yaw ?? 0, 1.2, true).catch(() => undefined);
+    if (aim) await lookAtPosition(ctx, aim);
+    else await ctx.bot.look(ctx.bot.entity?.yaw ?? 0, 1.2, true).catch(() => undefined);
     await wait(80);
     if (whole && count === whole.count) {
       const item = ctx.bot.inventory.slots[whole.slot];

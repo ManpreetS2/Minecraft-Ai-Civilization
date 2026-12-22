@@ -3,6 +3,17 @@ import type { LastOutcome } from "./planner.js";
 /** Matches task-recovery RETRYABLE_FAILURE_LIMIT without requiring that WIP module at commit time. */
 export const FAILURE_BACKOFF_STREAK = 3;
 
+/** How long a failed hunger reflex waits before trying again, whatever the failure was. */
+export const HUNGER_REFLEX_BACKOFF_MS = 5 * 60_000;
+
+/** What the hunger reflex can start. A citizen's own choice of the same work is never held back. */
+export const HUNGER_REFLEX_TASKS = new Set([
+  "withdraw_food",
+  "acquire_food",
+  "fish_shore",
+  "work_farm",
+]);
+
 /** Codes that mean the same physical attempt should not be re-issued immediately. */
 export const FOOD_SEARCH_EXHAUSTED_CODES = new Set(["FOOD_NOT_FOUND", "SEARCH_EXHAUSTED"]);
 

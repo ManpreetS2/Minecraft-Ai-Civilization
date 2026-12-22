@@ -299,6 +299,11 @@ export async function placeBlock(
   itemName: string,
   position: Vec3,
   intent?: PlacementIntent,
+  /**
+   * Place only from here: for a block that faces the way its placer looks. `cell` is where to
+   * walk to; `accepts` judges where the body actually ended up.
+   */
+  from?: { cell: Vec3; accepts: (body: Vec3) => boolean },
 ): Promise<ActionResult<{ name: string; position: Vec3 }>> {
   const started = Date.now();
   const bot = ctx.bot;
@@ -374,11 +379,29 @@ export async function placeBlock(
       existingName: occupant?.name,
     });
   }
-  const move = await navigationBackend().navigateToPlaceBlock(ctx.bot, position, {
-    timeoutMs: ctx.timeoutMs ?? 16_000,
-    signal: ctx.signal,
-  });
-  if (!move.success) return move;
+  const walk = { timeoutMs: ctx.timeoutMs ?? 16_000, signal: ctx.signal };
+  if (from) {
+    const stands = () => {
+      const body = ctx.body.position();
+      return Boolean(body && from.accepts(body));
+    };
+    // Not the general placing walk: it may end on any side of the block.
+    if (!stands()) {
+      // Navigation goals name the block to stand in.
+      await navigationBackend().navigateNear(ctx.bot, from.cell, 0.5, walk);
+    }
+    if (!stands())
+      return fail(
+        "PATH_BLOCKED",
+        `Cannot stand where ${name} would face the right way; not placed`,
+        Date.now() - started,
+        true,
+        { item: name, position },
+      );
+  } else {
+    const move = await navigationBackend().navigateToPlaceBlock(ctx.bot, position, walk);
+    if (!move.success) return move;
+  }
   const existing = bot.blockAt(dest);
   const expectedName = name.replace(/^minecraft:/, "");
   if (existing && !knowledge.isReplaceable(existing.name) && existing.name !== "air") {
@@ -517,5 +540,6 @@ export async function placeBlock(
     }
   }
   void beforeCount; // inventory decrement is Mineflayer-side; progress counting is session/reconcile responsibility
+  ctx.onBlockPlaced?.(afterName, { x: dest.x, y: dest.y, z: dest.z });
   return ok({ name: after.name, position }, Date.now() - started);
 }

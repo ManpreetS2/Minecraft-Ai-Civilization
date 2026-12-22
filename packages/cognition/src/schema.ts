@@ -32,6 +32,10 @@ export const DecisionSchema = z.object({
   priority: z.number().min(0).max(1),
   reason: z.string().min(1).max(280),
   targetCitizenId: z.string().optional(),
+  /** Item or block name a goal uses (give_item, craft_tools). */
+  targetResource: z.string().max(64).optional().catch(undefined),
+  /** How many of that item. */
+  targetCount: z.number().int().min(1).max(64).optional().catch(undefined),
   /** Optional and voluntary. A malformed intent is dropped; it never invalidates the goal decision. */
   communication: CommunicationIntentSchema.optional().catch(undefined),
 });
@@ -54,6 +58,8 @@ export type CognitionPrompt = {
   citizenName: string;
   health?: number;
   hunger?: number;
+  /** The citizen's own community id, or "none". Absent where there are no communities. */
+  community?: string;
   occupation?: string;
   inventory: string[];
   settlementNeeds: string[];

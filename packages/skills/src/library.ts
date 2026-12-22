@@ -8,6 +8,7 @@ import { mineBlock } from "./gather.js";
 import { placeBlock } from "./world.js";
 import { eatFood } from "./inventory.js";
 import { openDoor } from "./doors.js";
+import { barrierSettles } from "./doors.js";
 import { pickupDroppedItem, transferItemToCitizen } from "./inventory-service.js";
 
 export async function navigateTo(ctx: SkillContext, target: Vec3) {
@@ -105,5 +106,7 @@ export async function closeDoor(
   } catch {
     return fail("PLACE_FAILED", "Could not close door", Date.now() - started, true);
   }
+  if (!(await barrierSettles(ctx, opened.data.position, false)))
+    return fail("VERIFY_FAILED", "The door is still open", Date.now() - started, true);
   return ok({ position: opened.data.position, opened: false }, Date.now() - started);
 }

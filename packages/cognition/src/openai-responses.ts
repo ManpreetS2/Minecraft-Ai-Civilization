@@ -1,4 +1,4 @@
-import { GOALS } from "./goals.js";
+import { MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
 import { CloudAdmissionError, type CloudBudget, type CloudUsageReport } from "./cloud-budget.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "./decision-record.js";
 import {
@@ -93,18 +93,31 @@ export const DECISION_SYSTEM_PROMPT =
  * nullable one here. normalizeDecisionInput omits null targets and communication fields.
  * The `reason` length limits are enforced by validateDecision because strict schemas do not list them.
  */
-const DECISION_JSON_SCHEMA = {
+export const OPENAI_DECISION_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["goal", "priority", "reason", "targetCitizenId", "communication"],
+  required: [
+    "goal",
+    "priority",
+    "reason",
+    "targetCitizenId",
+    "targetResource",
+    "targetCount",
+    "communication",
+  ],
   properties: {
-    goal: { type: "string", enum: [...GOALS] },
+    goal: { type: "string", enum: [...MODEL_GOALS], description: MODEL_GOAL_FACTS },
     priority: { type: "number", minimum: 0, maximum: 1 },
     reason: { type: "string", description: "One short sentence, at most 280 characters." },
     targetCitizenId: {
       type: ["string", "null"],
       description: "Citizen this goal targets, or null if none.",
     },
+    targetResource: {
+      type: ["string", "null"],
+      description: "Item or block name this goal uses, or null if none.",
+    },
+    targetCount: { type: ["integer", "null"], description: "How many of that item, or null." },
     communication: {
       type: ["object", "null"],
       additionalProperties: false,
@@ -358,7 +371,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           type: "json_schema",
           name: "high_level_decision",
           strict: true,
-          schema: DECISION_JSON_SCHEMA,
+          schema: OPENAI_DECISION_SCHEMA,
         },
       },
     });

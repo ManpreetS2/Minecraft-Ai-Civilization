@@ -68,7 +68,14 @@ export { equipForBlock } from "./tools.js";
 export { openDoor, openFenceGate } from "./doors.js";
 export { classifySkill, type SkillStatus } from "./skill-result.js";
 export { climbLadder } from "./climb.js";
-export { attackHostile, fleeCreeper, huntAnimal, isAttackAllowed, isHuntable } from "./combat.js";
+export {
+  attackCitizen,
+  attackHostile,
+  fleeCreeper,
+  huntAnimal,
+  isAttackAllowed,
+  isHuntable,
+} from "./combat.js";
 export {
   harvestCrop,
   harvestCropAt,
@@ -162,6 +169,8 @@ export {
 } from "./structure.js";
 export {
   createBuildSession,
+  adoptPlacedDoor,
+  blocksSiteClearing,
   advanceBlueprintBuild,
   resumeBlueprintBuild,
   validateBuiltStructure,
@@ -184,6 +193,7 @@ export {
   findStacks,
   countItem,
   transferItemToCitizen,
+  dropItem as tossItem,
 } from "./inventory-service.js";
 export { ItemReservationBook } from "./inventory-reservations.js";
 export {
