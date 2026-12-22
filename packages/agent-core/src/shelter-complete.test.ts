@@ -66,3 +66,21 @@ describe("starter shelter from wood only", () => {
     expect(complete).toBe(true);
   }, 60_000);
 });
+
+/** The hut needs 65 planks (walls, door, chest, two tables), so 17 logs is the least that works. */
+describe("starter shelter limits", () => {
+  it("finishes with exactly enough wood", async () => {
+    const { failures, complete } = await buildFrom([{ name: "oak_log", count: 17 }]);
+    expect(failures).toEqual([]);
+    expect(complete).toBe(true);
+  }, 60_000);
+
+  it("stops with a full inventory and spends no wood", async () => {
+    const junk = Array.from({ length: 35 }, () => ({ name: "dirt", count: 64 }));
+    const { fx, failures, complete } = await buildFrom([{ name: "oak_log", count: 24 }, ...junk]);
+    expect(complete).toBe(false);
+    expect(failures.every((failure) => failure.startsWith("INVENTORY_FULL"))).toBe(true);
+    expect(fx.count("oak_log")).toBe(24);
+    expect(fx.stats.placed).toEqual([]);
+  }, 60_000);
+});

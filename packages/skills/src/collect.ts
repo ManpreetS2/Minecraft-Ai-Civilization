@@ -8,6 +8,7 @@ import {
   equipToolForBlock,
   navigationBackend,
   pickBestResourceTarget,
+  SAFE_FALL_MAX_DROP,
   shouldBlacklistTarget,
 } from "@civ/minecraft-adapter";
 import { minecraftKnowledge, refuseAccidentalPropertyBreak } from "@civ/minecraft-knowledge";
@@ -19,7 +20,16 @@ import { inventorySpace, canFitDrop } from "./inventory.js";
 import { expectedDropItems } from "./drop-mapping.js";
 import { digUnlessAborted } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
+import { groundUnderLog, walkableGround } from "./ledge.js";
 import { equipForBlock } from "./tools.js";
+
+/**
+ * Logs each body skipped because they stand behind a drop (#115). This is not a timed blacklist:
+ * every gather checks the route again, so they return once the citizen can walk to them.
+ */
+const behindDrop = new WeakMap<object, Map<string, number>>();
+/** The route search does not model jumps, so a held log still gets an occasional real attempt. */
+const HELD_RETRY_MS = 10 * 60_000;
 
 export async function collectResource(
   ctx: SkillContext,
@@ -36,6 +46,30 @@ export async function collectResource(
   let lastName = names[0] ?? "block";
   let mined = 0;
   const skipped = new Set<string>();
+  // One route search per standing cell, made only when a walk to low wood fails.
+  let route: { from: string; reaches: (log: Vec3) => boolean } | undefined;
+  const walkableFromHere = () => {
+    const from = JSON.stringify(ctx.bot.entity?.position.floored?.() ?? ctx.bot.entity?.position);
+    if (route?.from !== from) route = { from, reaches: walkableGround(ctx) };
+    return route.reaches;
+  };
+  const heldBack = behindDrop.get(ctx.body) ?? new Map<string, number>();
+  behindDrop.set(ctx.body, heldBack);
+  const stillBehindDrop = (position: Vec3): boolean => {
+    const id = `${position.x},${position.y},${position.z}`;
+    const since = heldBack.get(id);
+    if (since === undefined) return false;
+    if (Date.now() - since < HELD_RETRY_MS && !walkableFromHere()(position)) {
+      // Keep reporting the ledge: "no block found" would send the caller off wandering.
+      lastApproachFailure ??= {
+        code: "HAZARD_BLOCKED",
+        error: "The wood stands below a drop with no safe way down",
+      };
+      return true;
+    }
+    heldBack.delete(id);
+    return false;
+  };
   let lastApproachFailure: { code: ErrorCode; error: string } | undefined;
 
   while (countMatching(ctx, names) - before < amount) {
@@ -63,10 +97,12 @@ export async function collectResource(
     const countAtIterationStart = countMatching(ctx, names);
     const candidates = [
       ...(prefer ? [{ name: names[0] ?? "block", position: prefer }] : []),
-      ...findBlockCandidates(ctx, names, maxDistance),
+      // Held logs are filtered out below, so ask for that many more.
+      ...findBlockCandidates(ctx, names, maxDistance, Math.min(200, 20 + heldBack.size)),
     ].filter(
       (candidate) =>
-        !skipped.has(`${candidate.position.x},${candidate.position.y},${candidate.position.z}`),
+        !skipped.has(`${candidate.position.x},${candidate.position.y},${candidate.position.z}`) &&
+        !stillBehindDrop(candidate.position),
     );
     if (candidates.length === 0) break;
     const best = pickBestResourceTarget(ctx.bot, candidates, {
@@ -151,7 +187,33 @@ export async function collectResource(
         : 99;
       // A VERIFY_FAILED approach ("eye-reach is not enough") means navigation gave up out of reach
       // (e.g. a log high on a tall trunk): skip it and try a lower or other log instead.
-      if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED")) {
+      // #115: a tree standing below a drop the citizen may not take is not worth digging from
+      // above (the drop falls out of reach) or retrying log by log.
+      const drop = approach.success ? 0 : ledgeDrop(ctx, best.position, block.name);
+      const walkable =
+        !approach.success &&
+        drop > SAFE_FALL_MAX_DROP &&
+        shouldBlacklistTarget(approach.code) &&
+        walkableFromHere();
+      const belowLedge = walkable !== false && !walkable(best.position);
+      if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED" || belowLedge)) {
+        if (belowLedge) {
+          skipped.add(key);
+          heldBack.set(`${best.position.x},${best.position.y},${best.position.z}`, Date.now());
+          for (const other of candidates) {
+            const { x, z } = other.position;
+            if (Math.hypot(x - best.position.x, z - best.position.z) > SAME_GROVE_RADIUS) continue;
+            if (ledgeDrop(ctx, other.position, other.name) <= SAFE_FALL_MAX_DROP) continue;
+            if (walkable && walkable(other.position)) continue;
+            skipped.add(`${x},${other.position.y},${z}`);
+            heldBack.set(`${x},${other.position.y},${z}`, Date.now());
+          }
+          lastApproachFailure = {
+            code: approach.code,
+            error: `${approach.error}; the wood stands ${drop} blocks below with no safe way down`,
+          };
+          continue;
+        }
         if (shouldBlacklistTarget(approach.code)) {
           // Repeat failures on the same target keep it out for minutes, not one attempt's length.
           ctx.body.unreachable.markEscalating(best.position, 25_000);
@@ -304,6 +366,17 @@ export async function collectResource(
     { name: lastName, collected: gained, position: lastPos ?? { x: 0, y: 0, z: 0 } },
     Date.now() - started,
   );
+}
+
+/** Trees this close to one below a ledge are behind the same drop. */
+const SAME_GROVE_RADIUS = 8;
+
+/** How far below the citizen's feet the ground under a log is; 0 for other blocks. */
+function ledgeDrop(ctx: SkillContext, position: Vec3, name: string): number {
+  const feet = ctx.bot.entity?.position.y;
+  if (feet === undefined || !name.endsWith("_log")) return 0;
+  const ground = groundUnderLog(ctx, position);
+  return ground === undefined ? 0 : Math.floor(feet + 0.01) - ground;
 }
 
 function blockMissing(ctx: SkillContext, position: Vec3, expected: string): boolean {

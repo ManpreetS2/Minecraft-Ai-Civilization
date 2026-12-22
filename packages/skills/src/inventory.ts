@@ -51,6 +51,16 @@ export async function equipItem(
   return ok({ item: result.data.item }, result.durationMs);
 }
 
+const HARMFUL_FOOD = new Set([
+  "pufferfish",
+  "poisonous_potato",
+  "spider_eye",
+  "rotten_flesh",
+  "chicken",
+  "suspicious_stew",
+  "chorus_fruit",
+]);
+
 export async function eatFood(
   ctx: SkillContext,
 ): Promise<ActionResult<{ item: string; food: number; consumed: boolean }>> {
@@ -59,7 +69,9 @@ export async function eatFood(
   const knowledge = minecraftKnowledge();
   const hunger = ctx.bot.food ?? 20;
   // Read the live bot inventory directly (no slot snapshot) so a minimal bot still reaches equip during shutdown.
-  const food = ctx.bot.inventory.items().find((item) => knowledge.isFood(item.name));
+  const edible = ctx.bot.inventory.items().filter((item) => knowledge.isFood(item.name));
+  // Food that poisons, sickens or teleports is eaten only when nothing else is held.
+  const food = edible.find((item) => !HARMFUL_FOOD.has(item.name)) ?? edible[0];
   if (!food) {
     return fail("NO_FOOD", "No edible item in inventory", Date.now() - started, true);
   }
@@ -421,12 +433,14 @@ async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
       (item) =>
         item.name === "cooked_beef" || item.name === "stick" || item.name.endsWith("_sapling"),
     );
+  // With no free slot, unequip() throws the held stack on the ground: keep holding it instead.
+  const canEmpty = bot.inventory.emptySlotCount?.() !== 0;
   try {
     if (safe) await bot.equip(safe, "hand");
-    else await bot.unequip("hand");
+    else if (canEmpty) await bot.unequip("hand");
   } catch {
     try {
-      await bot.unequip("hand");
+      if (canEmpty) await bot.unequip("hand");
     } catch {
       // already empty
     }
@@ -552,6 +566,43 @@ async function syncInventory(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
+function ingredientsTaken(
+  ctx: SkillContext,
+  recipe: MineflayerRecipe,
+  before: Record<string, number>,
+): boolean {
+  return [...recipeIngredientIds(recipe).keys()].some((id) => {
+    const name = ctx.bot.registry.items[id]?.name;
+    return Boolean(name && countItem(ctx, name) < (before[name] ?? 0));
+  });
+}
+
+/**
+ * Whether the crafted item has somewhere to go. With no room, Mineflayer uses up the ingredients
+ * and throws the result on the ground.
+ */
+function hasRoomForResult(
+  bot: SkillContext["bot"],
+  name: string,
+  produced: number,
+  needed: Map<number, number>,
+): boolean {
+  if (typeof bot.inventory.emptySlotCount !== "function") return true;
+  if (bot.inventory.emptySlotCount() > 0) return true;
+  const stacks = [...bot.inventory.items()].sort((a, b) => a.slot - b.slot);
+  const stackSize = bot.registry.itemsByName[name]?.stackSize ?? 64;
+  const spare = stacks
+    .filter((held) => held.name === name)
+    .reduce((sum, held) => sum + stackSize - held.count, 0);
+  if (spare >= produced) return true;
+  // Mineflayer takes an ingredient from its first stack, and stores each result before the next
+  // craft, so the first craft alone has to use that stack up to free a slot.
+  return [...needed].some(([id, amount]) => {
+    const first = stacks.find((held) => held.type === id);
+    return Boolean(first && first.count <= amount);
+  });
+}
+
 export async function craftItem(
   ctx: SkillContext,
   itemName: string,
@@ -610,7 +661,13 @@ export async function craftItem(
   if (craftingTable && craftingTable.name !== "crafting_table") craftingTable = null;
 
   if (needsTable && (!craftingTable || craftingTable.name !== "crafting_table")) {
-    const found = await findBlock(ctx, ["crafting_table"], 24);
+    let found = await findBlock(ctx, ["crafting_table"], 24);
+    const allowed = ctx.authorizeCraftingTable;
+    // Someone else's table may be nearer than one this citizen may use.
+    if (found.success && allowed && !allowed(found.data.position)) {
+      const own = await findBlock(ctx, ["crafting_table"], 24, (position) => !allowed(position));
+      if (own.success) found = own;
+    }
     if (!found.success) {
       return fail(
         "NEED_WORKSTATION",
@@ -773,6 +830,7 @@ export async function craftItem(
   }
   const pool = owned.slice(0, 6);
   let lastError = "no recipe attempted";
+  let attempted = false;
   for (const recipe of pool) {
     if (ctx.signal?.aborted) {
       return fail("CANCELLED", "Crafting cancelled for this citizen", Date.now() - started, false, {
@@ -800,6 +858,8 @@ export async function craftItem(
         );
       }
     }
+    // Another variant may use up a stack and so make room.
+    if (!hasRoomForResult(bot, name, crafts * resultCount, recipeIngredientIds(recipe))) continue;
     if (
       tableContext &&
       ctx.authorizeCraftingTable &&
@@ -813,6 +873,7 @@ export async function craftItem(
         { item: name },
       );
     }
+    attempted = true;
     const beforeNow = countItem(ctx, name);
     const invBefore = inventorySnapshot(ctx);
     try {
@@ -833,6 +894,14 @@ export async function craftItem(
       await wait(250);
       const gained = countItem(ctx, name) - beforeNow;
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
+      // Another variant is only safe when this one is known to have done nothing: a craft that
+      // timed out may still run, and missing ingredients mean the result may still arrive (#114).
+      if (ingredientsTaken(ctx, recipe, invBefore)) {
+        const late = await waitForItemGain(ctx, name, beforeNow, CRAFT_RESULT_WAIT_MS);
+        if (late > 0) return ok({ item: name, count: late }, Date.now() - started);
+        break;
+      }
+      if (lastError.includes("timed out")) break;
       continue;
     }
     await returnCraftLeftovers(bot);
@@ -868,6 +937,17 @@ export async function craftItem(
       (id) => bot.registry.items[id]?.name ?? String(id),
     );
     console.warn(`craft ${name} recipe ${used.join("+")} did not increase inventory`);
+    // craft() reported success, so the result may only be late: crafting again could make two.
+    break;
+  }
+  if (!attempted) {
+    return fail(
+      "INVENTORY_FULL",
+      `No room in the inventory for ${name.replaceAll("_", " ")}; store or drop something first.`,
+      Date.now() - started,
+      true,
+      { item: name, inventoryPreserved: true },
+    );
   }
   return fail(
     "VERIFY_FAILED",

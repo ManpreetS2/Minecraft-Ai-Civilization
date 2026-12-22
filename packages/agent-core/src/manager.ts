@@ -198,6 +198,8 @@ export class AgentManager {
     citizen.pendingLlm = undefined;
     citizen.pendingBulletinEventIds = undefined;
     citizen.pendingScope = undefined;
+    // A respawning body must not carry on the old action from the spawn point.
+    if (event.type === "CitizenBodyDied") citizen.abort?.abort();
     try {
       const provider = this.hooks.cognitionRouter?.providerFor(id);
       if (event.type === "CitizenDisconnected") provider?.suspend?.("disconnected");
@@ -296,7 +298,8 @@ export class AgentManager {
           events: this.events,
           citizenId: identity.id,
           reconnect: record.status !== "dead",
-          allowRespawn: false,
+          // Normal respawning for tests and the demo; permanent death is the later experiment.
+          allowRespawn: !this.config.SIM_PERMADEATH_ENABLED,
         });
         if (record.status === "dead") {
           body.markDeceased();

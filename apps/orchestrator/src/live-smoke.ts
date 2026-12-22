@@ -16,6 +16,7 @@ async function main(): Promise<void> {
     username: config.MINECRAFT_USERNAME,
     config,
     reconnect: false,
+    allowRespawn: !config.SIM_PERMADEATH_ENABLED,
   });
 
   console.log(

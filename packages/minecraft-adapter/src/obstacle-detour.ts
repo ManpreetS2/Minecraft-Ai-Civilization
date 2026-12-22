@@ -3,7 +3,8 @@ import { Vec3 as Vec3Class } from "vec3";
 import type { Vec3 } from "@civ/shared";
 import { hasJumpHeadroom, isVerifiedStanding } from "./interaction.js";
 import { headingToward, isSafeDetour } from "./hazard-nav.js";
-import { evaluateStepJump, isTwoBlockObstruction, walkForward } from "./step-jump.js";
+import { installModernMovement } from "./movement-sync.js";
+import { evaluateStepJump, isTwoBlockObstruction, walkOntoCell } from "./step-jump.js";
 import { isTreePart, LocalTerrainMemory, terrainMemory } from "./terrain-memory.js";
 
 function isFenceName(name: string | undefined): boolean {
@@ -221,12 +222,11 @@ export async function stepToStandingCell(
   } catch {
     // yaw already set
   }
-  const end = await walkForward(bot, 8, signal);
-  const pos =
-    end ??
-    (bot.entity?.position
-      ? { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z }
-      : undefined);
+  installModernMovement(bot);
+  if (!signal?.aborted) await walkOntoCell(bot, "forward", dest);
+  const pos = bot.entity?.position
+    ? { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z }
+    : undefined;
   if (!pos) return { moved: false, position: undefined };
   const closer = Math.hypot(pos.x - tx, pos.z - tz) + 0.15 < Math.hypot(start.x - tx, start.z - tz);
   const changedCell =

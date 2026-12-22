@@ -68,7 +68,7 @@ export { equipForBlock } from "./tools.js";
 export { openDoor, openFenceGate } from "./doors.js";
 export { classifySkill, type SkillStatus } from "./skill-result.js";
 export { climbLadder } from "./climb.js";
-export { attackHostile, fleeCreeper, huntAnimal, isAttackAllowed } from "./combat.js";
+export { attackHostile, fleeCreeper, huntAnimal, isAttackAllowed, isHuntable } from "./combat.js";
 export {
   harvestCrop,
   harvestCropAt,
@@ -199,3 +199,4 @@ export {
   assistProject,
   closeDoor,
 } from "./library.js";
+export { getClearOfDanger } from "./danger.js";

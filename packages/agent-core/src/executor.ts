@@ -20,9 +20,13 @@ import {
   attack,
   collectItem,
   collectResource,
+  getClearOfDanger,
   craftItem,
+  cropAge,
   depositItems,
   eatFood,
+  huntAnimal,
+  isHuntable,
   equipItem,
   findBlock,
   fishAtShore,
@@ -48,7 +52,7 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { knownChest, knownCraftingTable } from "./workstations.js";
+import { knownChest } from "./workstations.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
@@ -57,6 +61,7 @@ import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
+import { spaceIdenticalFailures } from "./repeat-failure-wait.js";
 import { BASIC_SHELTER_ID, PLANKS as WOOD_PLANKS } from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { chooseShelterSite } from "./shelter-site.js";
@@ -116,15 +121,9 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
   return undefined;
 }
 
-const PLANKS = [
-  "oak_planks",
-  "spruce_planks",
-  "birch_planks",
-  "jungle_planks",
-  "acacia_planks",
-  "dark_oak_planks",
-];
 const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"];
+const RIPE_BERRY_AGE = 2;
+const MAX_HUNT_CANDIDATES = 3;
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
 export async function executePlan(
@@ -394,25 +393,29 @@ export async function executePlan(
           : fail("INVALID_ARGUMENT", "Mining requires a resource and selected site", 0, false);
       break;
     case "buildStructure": {
-      result = store.hasCommunities()
-        ? await withScopedGather(ctx, store, (scopedCtx) =>
-            executeConstruction(scopedCtx, plan, store, runtime),
-          )
-        : await executeConstruction(ctx, plan, store, runtime);
+      result =
+        (await getClearOfDanger(ctx)) ??
+        (store.hasCommunities()
+          ? await withScopedGather(ctx, store, (scopedCtx) =>
+              executeConstruction(scopedCtx, plan, store, runtime),
+            )
+          : await executeConstruction(ctx, plan, store, runtime));
       break;
     }
     case "buildShelter":
-      result = store.hasCommunities()
-        ? await withScopedGather(ctx, store, (scopedCtx) =>
-            executeConstruction(
-              scopedCtx,
-              { ...plan, item: BASIC_SHELTER_ID, target: undefined },
-              store,
-              runtime,
-              true,
-            ),
-          )
-        : await buildShelter(ctx, store);
+      result =
+        (await getClearOfDanger(ctx)) ??
+        (store.hasCommunities()
+          ? await withScopedGather(ctx, store, (scopedCtx) =>
+              executeConstruction(
+                scopedCtx,
+                { ...plan, item: BASIC_SHELTER_ID, target: undefined },
+                store,
+                runtime,
+                true,
+              ),
+            )
+          : await buildShelter(ctx, store));
       break;
     case "mineBlock":
       result = store.hasCommunities()
@@ -431,6 +434,13 @@ export async function executePlan(
       );
       break;
   }
+
+  await spaceIdenticalFailures(
+    ctx.bot,
+    JSON.stringify([plan.action, plan.task, plan.item, plan.target]),
+    result,
+    ctx.signal,
+  );
 
   const foodMeta = foodResultMeta(result);
   events.emit(
@@ -722,22 +732,39 @@ export function countInventoryFood(ctx: SkillContext): number {
  */
 export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
   const foodBefore = countInventoryFood(ctx);
-  const berries = await findBlock(ctx, ["sweet_berry_bush"], 20);
+  // A young bush drops nothing and is destroyed by digging it, so only ripe ones are food.
+  const picking: SkillContext = {
+    ...ctx,
+    skipBlock: (position) => {
+      if (ctx.skipBlock?.(position)) return true;
+      const age = cropAge(ctx.bot.blockAt(new Vec3Class(position.x, position.y, position.z)));
+      return age !== undefined && age < RIPE_BERRY_AGE;
+    },
+  };
+  const berries = await findBlock(picking, ["sweet_berry_bush"], 20);
   if (berries.success) {
-    const mined = await mineBlock(ctx, ["sweet_berry_bush"], 20);
+    const mined = await mineBlock(picking, ["sweet_berry_bush"], 20);
     if (mined.success) {
       await collectItem(ctx, undefined, 8);
     }
     return finalizeFoodGather(ctx, foodBefore, mined, "sweet_berry_bush");
   }
 
-  const animal = ctx.body.nearbyEntities(20).find((e) => FOOD_MOBS.has(e.name.toLowerCase()));
-  if (animal) {
-    const attacked = await attack(ctx, animal.id);
-    if (attacked.success) {
+  const animals = ctx.body
+    .nearbyEntities(20)
+    .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()) && isHuntable(ctx, e.id))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, MAX_HUNT_CANDIDATES);
+  for (const [index, animal] of animals.entries()) {
+    const hunted = await huntAnimal(ctx, animal.id);
+    // One that cannot be reached must not hide the others.
+    const tryNext =
+      !hunted.success && ["TARGET_UNREACHABLE", "ENTITY_REMOVED"].includes(hunted.code);
+    if (tryNext && index < animals.length - 1) continue;
+    if (hunted.success) {
       await collectItem(ctx, undefined, 10);
     }
-    return finalizeFoodGather(ctx, foodBefore, attacked, animal.name);
+    return finalizeFoodGather(ctx, foodBefore, hunted, animal.name);
   }
 
   if (foodBefore > 0) {
@@ -1347,26 +1374,22 @@ async function executeScopedCraft(
   ) {
     return ok({ item: target, count: amount }, 0);
   }
-  if (target !== "crafting_table") {
-    let authorized = knownCraftingTable(ctx, store);
-    if (!authorized) {
-      const created = await executeScopedCraft(
-        ctx,
-        { ...plan, task: "craft_table" },
-        store,
-        events,
-      );
-      if (!created.success) return created;
-      authorized = knownCraftingTable(ctx, store);
-    }
+  // A table this citizen may use, within reach. A neighbour's nearer one must not hide it.
+  const usableTable = async () =>
+    (
+      await findBlock(
+        scopedContext,
+        ["crafting_table"],
+        24,
+        (position) => !scopedContext.authorizeCraftingTable?.(position),
+      )
+    ).success;
+  if (target !== "crafting_table" && !(await usableTable())) {
+    const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+    if (!created.success) return created;
+    // On the call that makes a table, the nearest one must still be usable, as before.
     const nearby = await findBlock(ctx, ["crafting_table"], 24);
-    if (
-      !authorized ||
-      !nearby.success ||
-      nearby.data.position.x !== authorized.x ||
-      nearby.data.position.y !== authorized.y ||
-      nearby.data.position.z !== authorized.z
-    ) {
+    if (!nearby.success || !scopedContext.authorizeCraftingTable?.(nearby.data.position)) {
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
@@ -1374,7 +1397,7 @@ async function executeScopedCraft(
     obtainItem(gatherContext, target, amount),
   );
   if (!obtained.success || target !== "crafting_table") return obtained;
-  if (knownCraftingTable(ctx, store)) return obtained;
+  if (await usableTable()) return obtained;
   const dimension = ctx.bot.game?.dimension;
   if (typeof dimension !== "string" || !dimension.trim())
     return fail("ACCESS_DENIED", "Workstation placement requires a known dimension", 0, false);
@@ -1449,14 +1472,14 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
 
   if (has(LOG_BLOCK_NAMES.map((n) => n)) || has(["oak_log", "birch_log", "spruce_log"])) {
     const log = ctx.bot.inventory.items().find((i) => i.name.endsWith("_log"));
-    if (log && count("oak_planks") + count("spruce_planks") + count("birch_planks") < 8) {
+    if (log && WOOD_PLANKS.reduce((sum, name) => sum + count(name), 0) < 8) {
       const plankName = log.name.replace("_log", "_planks");
       const crafted = await craftItem(ctx, plankName, 1);
       if (!crafted.success) return crafted;
     }
   }
 
-  if (!has(["crafting_table"]) && PLANKS.some((p) => count(p) >= 4)) {
+  if (!has(["crafting_table"]) && WOOD_PLANKS.some((p) => count(p) >= 4)) {
     const table = await craftItem(ctx, "crafting_table", 1);
     if (table.success) {
       const pos = ctx.body.position();
@@ -1470,12 +1493,12 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
     }
   }
 
-  if (PLANKS.some((p) => count(p) >= 2) && count("stick") < 4) {
+  if (WOOD_PLANKS.some((p) => count(p) >= 2) && count("stick") < 4) {
     const sticks = await craftItem(ctx, "stick", 1);
     if (!sticks.success && sticks.code !== "NO_RECIPE") return sticks;
   }
 
-  if (!has(PICKAXES) && count("stick") >= 2 && PLANKS.some((p) => count(p) >= 3)) {
+  if (!has(PICKAXES) && count("stick") >= 2 && WOOD_PLANKS.some((p) => count(p) >= 3)) {
     return craftItem(ctx, "wooden_pickaxe", 1);
   }
   if (

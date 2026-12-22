@@ -3,7 +3,7 @@ import { Vec3 as Vec3Class } from "vec3";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { canOccupyFeet, canStandOn, isVerifiedStanding } from "./interaction.js";
 import { DISPOSABLE_SCAFFOLD, isProtectedFromPathfinder } from "./path-recovery.js";
-import { releaseMovementControls } from "./step-jump.js";
+import { releaseMovementControls, walkOntoCell } from "./step-jump.js";
 import { installModernMovement } from "./movement-sync.js";
 
 const CARDINALS = [
@@ -653,23 +653,6 @@ export async function attemptHazardBridge(
   return ok({ placed: plan.placeAt, item: after.name }, 0);
 }
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitTicks(bot: Bot, n: number): Promise<void> {
-  const fn = (bot as Bot & { waitForTicks?: (ticks: number) => Promise<void> }).waitForTicks;
-  if (typeof fn === "function") {
-    try {
-      await fn.call(bot, n);
-      return;
-    } catch {
-      // physics paused
-    }
-  }
-  await wait(Math.max(40, n * 50));
-}
-
 export async function retreatFromHazard(
   bot: Bot,
   heading: { dx: number; dz: number },
@@ -699,10 +682,16 @@ export async function retreatFromHazard(
     bot.entity.yaw = Math.atan2(-(faceX - start.x), -(faceZ - start.z));
     bot.entity.pitch = 0;
   }
-  bot.setControlState("back", true);
-  await waitTicks(bot, 8);
-  bot.setControlState("back", false);
-  releaseMovementControls(bot);
+  // Lava and water drag: one block takes far longer there. The hold still ends on the checked cell.
+  const wading = classifyHazardName(sample(bot, start.x, start.y, start.z)?.name);
+  // Lava leaves almost no momentum, so the key is held until the whole body is over the new cell.
+  await walkOntoCell(
+    bot,
+    "back",
+    dest,
+    wading === "lava" ? 45 : wading === "water" ? 30 : 8,
+    wading === "lava" ? 0.12 : undefined,
+  );
   const end = bot.entity?.position ?? start;
   const here = { x: end.x, y: end.y, z: end.z };
   if (

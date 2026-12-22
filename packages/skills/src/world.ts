@@ -43,6 +43,25 @@ function isBedBlock(block: { name: string } | null | undefined): boolean {
   return Boolean(block?.name.endsWith("_bed"));
 }
 
+/** Vanilla skips the night only after sleepers have lain in bed for 100 ticks. */
+const IN_BED_MS = 6_000;
+
+/** Stay in bed until the server wakes the citizen, the time limit passes, or the rest is cancelled. */
+async function waitInBed(bot: SkillContext["bot"], signal?: AbortSignal): Promise<void> {
+  if (!bot.isSleeping || signal?.aborted || typeof bot.once !== "function") return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      bot.removeListener("wake", done);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, IN_BED_MS);
+    bot.once("wake", done);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
 export async function sleep(
   ctx: SkillContext,
   preferred?: Vec3,
@@ -202,10 +221,14 @@ export async function sleep(
       true,
     );
   }
+  await waitInBed(bot, ctx.signal);
   try {
     await bot.wake();
   } catch {
     // already awake is fine
+  }
+  if (ctx.signal?.aborted) {
+    return fail("CANCELLED", "Got out of bed: rest cancelled", Date.now() - started, false);
   }
   return ok(
     { rested: true, designated, position: target.position, name: bed.name },
