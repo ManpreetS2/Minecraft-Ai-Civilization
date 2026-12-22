@@ -373,6 +373,8 @@ export class CivilizationStore {
         UNIQUE(citizen_id, fact_key)
       );
     `);
+    // Newest-event reads run on every decision and tick; without this they sort the whole table.
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_events_newest ON events(timestamp, id);`);
     this.migrateCommunities();
     this.migrateHomes();
     this.knowledge.initialize(this.filePath);
