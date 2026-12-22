@@ -33,8 +33,10 @@
     "vitest": "^4.1.12"
   },
   "pnpm": {
+    "ignoredBuiltDependencies": [
+      "better-sqlite3"
+    ],
     "onlyBuiltDependencies": [
-      "better-sqlite3",
       "esbuild"
     ],
     "overrides": {
