@@ -199,3 +199,4 @@ export {
   assistProject,
   closeDoor,
 } from "./library.js";
+export { getClearOfDanger } from "./danger.js";

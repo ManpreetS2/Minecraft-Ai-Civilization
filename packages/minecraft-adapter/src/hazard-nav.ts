@@ -682,7 +682,9 @@ export async function retreatFromHazard(
     bot.entity.yaw = Math.atan2(-(faceX - start.x), -(faceZ - start.z));
     bot.entity.pitch = 0;
   }
-  await walkOntoCell(bot, "back", dest);
+  // Lava and water drag: one block takes far longer there. The hold still ends on the checked cell.
+  const wading = classifyHazardName(sample(bot, start.x, start.y, start.z)?.name);
+  await walkOntoCell(bot, "back", dest, wading === "lava" || wading === "water" ? 30 : 8);
   const end = bot.entity?.position ?? start;
   const here = { x: end.x, y: end.y, z: end.z };
   if (

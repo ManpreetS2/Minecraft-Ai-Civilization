@@ -82,6 +82,14 @@ describe("a one-block step ends on the block that was checked", () => {
     expect(Math.floor(bot.entity.position.x)).toBe(-1);
   });
 
+  it.each(["lava", "water"])("gets out of one block of %s onto the dry block", async (liquid) => {
+    const { bot, settle } = body({ "0,64,0": liquid }, 0.5);
+    const result = await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    await settle();
+    expect(result.success).toBe(true);
+    expect(Math.floor(bot.entity.position.x)).toBe(-1);
+  });
+
   it("does not carry on over a drop behind the checked cell", async () => {
     const hole: Record<string, string> = {};
     for (let y = 60; y < 64; y += 1) hole[`-2,${y},0`] = "air";

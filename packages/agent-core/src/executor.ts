@@ -20,6 +20,7 @@ import {
   attack,
   collectItem,
   collectResource,
+  getClearOfDanger,
   craftItem,
   depositItems,
   eatFood,
@@ -386,25 +387,29 @@ export async function executePlan(
           : fail("INVALID_ARGUMENT", "Mining requires a resource and selected site", 0, false);
       break;
     case "buildStructure": {
-      result = store.hasCommunities()
-        ? await withScopedGather(ctx, store, (scopedCtx) =>
-            executeConstruction(scopedCtx, plan, store, runtime),
-          )
-        : await executeConstruction(ctx, plan, store, runtime);
+      result =
+        (await getClearOfDanger(ctx)) ??
+        (store.hasCommunities()
+          ? await withScopedGather(ctx, store, (scopedCtx) =>
+              executeConstruction(scopedCtx, plan, store, runtime),
+            )
+          : await executeConstruction(ctx, plan, store, runtime));
       break;
     }
     case "buildShelter":
-      result = store.hasCommunities()
-        ? await withScopedGather(ctx, store, (scopedCtx) =>
-            executeConstruction(
-              scopedCtx,
-              { ...plan, item: BASIC_SHELTER_ID, target: undefined },
-              store,
-              runtime,
-              true,
-            ),
-          )
-        : await buildShelter(ctx, store);
+      result =
+        (await getClearOfDanger(ctx)) ??
+        (store.hasCommunities()
+          ? await withScopedGather(ctx, store, (scopedCtx) =>
+              executeConstruction(
+                scopedCtx,
+                { ...plan, item: BASIC_SHELTER_ID, target: undefined },
+                store,
+                runtime,
+                true,
+              ),
+            )
+          : await buildShelter(ctx, store));
       break;
     case "mineBlock":
       result = store.hasCommunities()
