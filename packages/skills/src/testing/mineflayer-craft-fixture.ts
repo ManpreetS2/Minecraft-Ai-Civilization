@@ -349,7 +349,13 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
         throw new Error("cannot consume");
       bot.food = Math.min(20, bot.food + value);
     },
+    /** As Mineflayer: with no free slot at all, the held stack is thrown on the ground. */
     async unequip() {
+      if (bot.inventory.emptySlotCount() === 0) {
+        const held = bot.heldItem ?? (slots[36] as FixtureItem);
+        items.splice(items.indexOf(held), 1);
+        slots[held.slot] = null;
+      }
       bot.heldItem = null;
     },
     async lookAt() {},

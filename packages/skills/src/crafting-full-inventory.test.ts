@@ -74,4 +74,30 @@ describe("crafting with a full inventory", () => {
     expect(result.success).toBe(true);
     expect(fx.count("oak_planks")).toBe(4);
   });
+
+  it("throws nothing away while getting ready to craft", async () => {
+    const fx = setup([{ name: "oak_log", count: 24 }, ...junk(35)]);
+    const before = fx.totalItems();
+    await craftItem(fx.ctx, "oak_planks", 1);
+    expect(fx.totalItems()).toBe(before);
+  });
+
+  it("refuses two crafts when the first would not yet free a slot", async () => {
+    const fx = setup([{ name: "oak_log", count: 2 }, ...junk(35)]);
+    const result = await craftItem(fx.ctx, "oak_planks", 8);
+    expect(result).toMatchObject({ success: false, code: "INVENTORY_FULL" });
+    expect(fx.count("oak_log")).toBe(2);
+  });
+
+  it("uses the wood type whose stack it can use up", async () => {
+    const fx = setup([
+      { name: "oak_planks", count: 64 },
+      { name: "birch_planks", count: 2 },
+      ...junk(34),
+    ]);
+    const result = await craftItem(fx.ctx, "stick", 1);
+    expect(result.success).toBe(true);
+    expect(fx.count("oak_planks")).toBe(64);
+    expect(fx.count("stick")).toBe(4);
+  });
 });

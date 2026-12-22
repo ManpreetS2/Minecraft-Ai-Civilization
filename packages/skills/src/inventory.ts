@@ -421,12 +421,14 @@ async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
       (item) =>
         item.name === "cooked_beef" || item.name === "stick" || item.name.endsWith("_sapling"),
     );
+  // With no free slot, unequip() throws the held stack on the ground: keep holding it instead.
+  const canEmpty = bot.inventory.emptySlotCount?.() !== 0;
   try {
     if (safe) await bot.equip(safe, "hand");
-    else await bot.unequip("hand");
+    else if (canEmpty) await bot.unequip("hand");
   } catch {
     try {
-      await bot.unequip("hand");
+      if (canEmpty) await bot.unequip("hand");
     } catch {
       // already empty
     }
@@ -561,7 +563,6 @@ function hasRoomForResult(
   name: string,
   produced: number,
   needed: Map<number, number>,
-  crafts: number,
 ): boolean {
   if (typeof bot.inventory.emptySlotCount !== "function") return true;
   if (bot.inventory.emptySlotCount() > 0) return true;
@@ -571,10 +572,11 @@ function hasRoomForResult(
     .filter((held) => held.name === name)
     .reduce((sum, held) => sum + stackSize - held.count, 0);
   if (spare >= produced) return true;
-  // Mineflayer takes an ingredient from its first stack: using that stack up frees a slot.
+  // Mineflayer takes an ingredient from its first stack, and stores each result before the next
+  // craft, so the first craft alone has to use that stack up to free a slot.
   return [...needed].some(([id, amount]) => {
     const first = stacks.find((held) => held.type === id);
-    return Boolean(first && first.count <= amount * crafts);
+    return Boolean(first && first.count <= amount);
   });
 }
 
@@ -799,6 +801,7 @@ export async function craftItem(
   }
   const pool = owned.slice(0, 6);
   let lastError = "no recipe attempted";
+  let attempted = false;
   for (const recipe of pool) {
     if (ctx.signal?.aborted) {
       return fail("CANCELLED", "Crafting cancelled for this citizen", Date.now() - started, false, {
@@ -826,15 +829,8 @@ export async function craftItem(
         );
       }
     }
-    if (!hasRoomForResult(bot, name, crafts * resultCount, recipeIngredientIds(recipe), crafts)) {
-      return fail(
-        "INVENTORY_FULL",
-        `No room in the inventory for ${name.replaceAll("_", " ")}; store or drop something first.`,
-        Date.now() - started,
-        true,
-        { item: name, inventoryPreserved: true },
-      );
-    }
+    // Another variant may use up a stack and so make room.
+    if (!hasRoomForResult(bot, name, crafts * resultCount, recipeIngredientIds(recipe))) continue;
     if (
       tableContext &&
       ctx.authorizeCraftingTable &&
@@ -848,6 +844,7 @@ export async function craftItem(
         { item: name },
       );
     }
+    attempted = true;
     const beforeNow = countItem(ctx, name);
     const invBefore = inventorySnapshot(ctx);
     try {
@@ -903,6 +900,15 @@ export async function craftItem(
       (id) => bot.registry.items[id]?.name ?? String(id),
     );
     console.warn(`craft ${name} recipe ${used.join("+")} did not increase inventory`);
+  }
+  if (!attempted) {
+    return fail(
+      "INVENTORY_FULL",
+      `No room in the inventory for ${name.replaceAll("_", " ")}; store or drop something first.`,
+      Date.now() - started,
+      true,
+      { item: name, inventoryPreserved: true },
+    );
   }
   return fail(
     "VERIFY_FAILED",
