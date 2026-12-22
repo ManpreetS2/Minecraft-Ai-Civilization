@@ -8,6 +8,7 @@ import {
   equipToolForBlock,
   navigationBackend,
   pickBestResourceTarget,
+  SAFE_FALL_MAX_DROP,
   shouldBlacklistTarget,
 } from "@civ/minecraft-adapter";
 import { minecraftKnowledge, refuseAccidentalPropertyBreak } from "@civ/minecraft-knowledge";
@@ -151,7 +152,26 @@ export async function collectResource(
         : 99;
       // A VERIFY_FAILED approach ("eye-reach is not enough") means navigation gave up out of reach
       // (e.g. a log high on a tall trunk): skip it and try a lower or other log instead.
-      if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED")) {
+      // #115: a tree standing below a drop the citizen may not take is not worth digging from
+      // above (the drop falls out of reach) or retrying log by log.
+      const drop = approach.success ? 0 : ledgeDrop(ctx, best.position, block.name);
+      const belowLedge =
+        !approach.success && drop > SAFE_FALL_MAX_DROP && shouldBlacklistTarget(approach.code);
+      if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED" || belowLedge)) {
+        if (belowLedge) {
+          for (const other of candidates) {
+            const { x, z } = other.position;
+            if (Math.hypot(x - best.position.x, z - best.position.z) > SAME_GROVE_RADIUS) continue;
+            if (ledgeDrop(ctx, other.position, other.name) <= SAFE_FALL_MAX_DROP) continue;
+            skipped.add(`${x},${other.position.y},${z}`);
+            ctx.body.unreachable.markEscalating(other.position, 25_000);
+          }
+          lastApproachFailure = {
+            code: approach.code,
+            error: `${approach.error}; the wood stands ${drop} blocks below with no safe way down`,
+          };
+          continue;
+        }
         if (shouldBlacklistTarget(approach.code)) {
           // Repeat failures on the same target keep it out for minutes, not one attempt's length.
           ctx.body.unreachable.markEscalating(best.position, 25_000);
@@ -304,6 +324,28 @@ export async function collectResource(
     { name: lastName, collected: gained, position: lastPos ?? { x: 0, y: 0, z: 0 } },
     Date.now() - started,
   );
+}
+
+/** Trees this close to one below a ledge are behind the same drop. */
+const SAME_GROVE_RADIUS = 8;
+
+/**
+ * How far below the citizen's feet the ground under a log is. 0 for other blocks, and when no
+ * ground is found, so an unknown column is never treated as a ledge.
+ */
+function ledgeDrop(ctx: SkillContext, position: Vec3, name: string): number {
+  const feet = ctx.bot.entity?.position.y;
+  if (feet === undefined || !name.endsWith("_log")) return 0;
+  const x = Math.floor(position.x);
+  const z = Math.floor(position.z);
+  for (let stand = Math.floor(position.y), step = 0; step < 24; stand -= 1, step += 1) {
+    const below = ctx.bot.blockAt(new Vec3Class(x, stand - 1, z))?.name;
+    if (!below) return 0;
+    if (below === "air" || below === "cave_air") continue;
+    if (below.endsWith("_log") || below.endsWith("_leaves")) continue;
+    return Math.floor(feet + 0.01) - stand;
+  }
+  return 0;
 }
 
 function blockMissing(ctx: SkillContext, position: Vec3, expected: string): boolean {
