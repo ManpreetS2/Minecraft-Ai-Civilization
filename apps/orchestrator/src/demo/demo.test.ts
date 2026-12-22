@@ -91,14 +91,14 @@ function offline(over: Partial<PrepareOptions> = {}): PrepareOptions {
 }
 
 describe("demo file", () => {
-  it("accepts the committed example: neutral 2v2, paid off, 60 minutes", () => {
+  it("accepts the committed example: neutral 2v2, paid off, 60 minutes", async () => {
     const demo = parseDemoConfig(example);
     expect(demo.paidRequests).toBeNull();
     expect(demo.runMinutes).toBe(60);
     const prepared = prepareDemo(offline({ demo }));
     expect(prepared.config.DEMO_PROFILE).toBe("none");
     expect(prepared.config.COMMUNITIES_JSON).not.toMatch(/cooperat/i);
-    prepared.release();
+    await close(prepared);
   });
 
   it.each<[string, (raw: Raw) => void, RegExp]>([
@@ -129,13 +129,13 @@ describe("launch refusals", () => {
     expect(() => prepareDemo(offline({ env: wrong }))).toThrow(/citizen_theo.*Console API key/);
   });
 
-  it("keeps paid requests off without both the approval and the console variable", () => {
+  it("keeps paid requests off without both the approval and the console variable", async () => {
     const live = offline({ fetchImpl: undefined });
     expect(() => prepareDemo(live)).toThrow(/paid requests are OFF/);
     expect(() => prepareDemo({ ...live, paidApproval: "rehearsal-1" })).toThrow(/OFF/);
     const demo = approved(parseDemoConfig(example), 1);
     expect(() => prepareDemo({ ...live, demo })).toThrow(/CIV_APPROVE_PAID_RUN/);
-    prepareDemo({ ...live, demo, paidApproval: "rehearsal-1" }).release();
+    await close(prepareDemo({ ...live, demo, paidApproval: "rehearsal-1" }));
   });
 
   it("asks the paid gate before every attempt of either family", async () => {
@@ -163,22 +163,21 @@ describe("launch refusals", () => {
     await expect(decide("citizen_theo", "Theo")).rejects.toThrow(/ceiling is used up/);
     expect(network).toHaveBeenCalledTimes(1);
     expect(claudeNetwork).not.toHaveBeenCalled();
-    prepared.release();
+    await close(prepared);
   });
 
-  it("refuses a second run on the same database", () => {
+  it("refuses a second run on the same database", async () => {
     let clock = Date.parse("2026-01-01T00:00:00Z");
     const options = offline({ now: () => new Date(clock) });
     const first = prepareDemo(options);
     expect(() => prepareDemo(options)).toThrow(/already running/);
     expect(first.beginClock()).toBe(60 * 60_000);
-    first.release();
-    void first.manager.stop();
+    await close(first);
 
     clock += 20 * 60_000;
     const resumed = prepareDemo(options);
     expect(resumed.beginClock()).toBe(40 * 60_000);
-    resumed.release();
+    await close(resumed);
 
     unlinkSync(join(dataDir, "rehearsal-1", "sessions.json"));
     expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
