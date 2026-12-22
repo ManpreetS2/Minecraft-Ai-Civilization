@@ -6,8 +6,9 @@ import type { CivilizationStore, CommunityAudit } from "./store.js";
  * SEC-001: the ONLY production path that writes community membership.
  *
  * Starting membership comes from the orchestrator's own configuration (COMMUNITIES_JSON). Afterwards a citizen may
- * leave or join by its own choice (leaveByChoice / joinByChoice), never another citizen's, and never from tool calls
- * or HTTP input. Seeding is idempotent; members a listed community no longer names are revoked through the
+ * leave by its own choice, or join on a member's standing invitation (leaveByChoice / inviteByChoice / joinByChoice),
+ * never from tool calls or HTTP input. Taking a citizen out of a listed community's memberIds still revokes it,
+ * however it got back in, until the owner lists it again. Seeding is idempotent; members a listed community no longer names are revoked through the
  * audited `removeCommunityMember` path. A config entry that would move an existing member to a
  * different community is a conflict and throws before anything is written (a move needs an explicit, audited
  * `store.removeCommunityMember` by orchestrator code first).
@@ -46,16 +47,21 @@ export function applyCommunityConfig(
   }
   let membersAdded = 0;
   let membersRemoved = 0;
+  // Every removal before any addition, so the owner can move a citizen in one edit.
   for (const entry of entries) {
     store.upsertCommunity(entry.id, entry.name, AUDIT, at);
+    const revoked = recordListed(store, entry.id, entry.memberIds);
     // The config is the source of truth for the communities it lists: a persisted member it no longer lists loses
-    // membership through the AUDITED removal path (which also flags the facts that membership authorized).
+    // membership through the AUDITED removal path (which also flags the facts that membership authorized). One it
+    // never listed, and who joined by choice, stays.
     const listed = new Set(entry.memberIds);
     for (const current of store.getCommunityDirectory().membersOf(entry.id)) {
-      if (store.membershipChosenByCitizen(current)) continue;
-      if (!listed.has(current) && store.removeCommunityMember(entry.id, current, REVOKE_AUDIT, at))
-        membersRemoved += 1;
+      if (listed.has(current)) continue;
+      if (store.membershipChosenByCitizen(current) && !revoked.has(current)) continue;
+      if (store.removeCommunityMember(entry.id, current, REVOKE_AUDIT, at)) membersRemoved += 1;
     }
+  }
+  for (const entry of entries) {
     for (const memberId of entry.memberIds) {
       // An explicit audited removal is a tombstone: the config seed must not silently undo it on the next start.
       // (Re-admitting is a deliberate orchestrator act: store.addCommunityMember with its own audit.)
@@ -65,6 +71,33 @@ export function applyCommunityConfig(
     }
   }
   return { communitiesTouched: entries.length, membersAdded, membersRemoved };
+}
+
+type ConfiguredMembers = { listed: string[]; revoked: string[] };
+
+function configuredMembers(store: CivilizationStore, communityId: string): ConfiguredMembers {
+  const row = store.db
+    .prepare("SELECT value FROM sim_meta WHERE key = ?")
+    .get(`configured_members:${communityId}`) as { value: string } | undefined;
+  return row ? (JSON.parse(row.value) as ConfiguredMembers) : { listed: [], revoked: [] };
+}
+
+/** Remember what the owner listed, so that taking a name out is seen as a removal. Returns the removed names. */
+function recordListed(
+  store: CivilizationStore,
+  communityId: string,
+  listed: readonly string[],
+): Set<string> {
+  const before = configuredMembers(store, communityId);
+  const revoked = new Set([...before.revoked, ...before.listed]);
+  for (const id of listed) revoked.delete(id);
+  store.db
+    .prepare("INSERT OR REPLACE INTO sim_meta(key, value) VALUES (?, ?)")
+    .run(
+      `configured_members:${communityId}`,
+      JSON.stringify({ listed: [...listed], revoked: [...revoked] } satisfies ConfiguredMembers),
+    );
+  return revoked;
 }
 
 const CHOSE_TO_LEAVE: CommunityAudit = {
@@ -88,13 +121,81 @@ export function leaveByChoice(store: CivilizationStore, citizenId: string): stri
   return communityId;
 }
 
-/** The acting citizen joins a community. The project defines no approval step, so none is asked for. */
+export const INVITATION_MS = 10 * 60_000;
+
+function invitations(store: CivilizationStore) {
+  store.db.exec(`CREATE TABLE IF NOT EXISTS community_invitations (
+    invitee_id TEXT NOT NULL, inviter_id TEXT NOT NULL, community_id TEXT NOT NULL,
+    inviter_revision INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    PRIMARY KEY (invitee_id, inviter_id))`);
+  return store.db;
+}
+
+/** A member invites one other citizen. The caller must have established that the member chose this and sees them. */
+export function inviteByChoice(
+  store: CivilizationStore,
+  inviterId: string,
+  inviteeId: string,
+): string | undefined {
+  const directory = store.getCommunityDirectory();
+  const communityId = directory.communityOf(inviterId);
+  if (!communityId || directory.communityOf(inviteeId) === communityId) return undefined;
+  invitations(store)
+    .prepare("INSERT OR REPLACE INTO community_invitations VALUES (?,?,?,?,?)")
+    .run(
+      inviteeId,
+      inviterId,
+      communityId,
+      store.membershipRevision(inviterId),
+      Date.now() + INVITATION_MS,
+    );
+  return communityId;
+}
+
+export type Invitation = { inviterId: string; communityId: string; expiresAt: number };
+
+/** Invitations this citizen could accept now: unexpired, from someone still a member, and not barred by the owner. */
+export function standingInvitations(store: CivilizationStore, inviteeId: string): Invitation[] {
+  const rows = invitations(store)
+    .prepare(
+      `SELECT inviter_id, community_id, inviter_revision, expires_at FROM community_invitations
+       WHERE invitee_id = ? AND expires_at > ? ORDER BY expires_at`,
+    )
+    .all(inviteeId, Date.now()) as Array<{
+    inviter_id: string;
+    community_id: string;
+    inviter_revision: number;
+    expires_at: number;
+  }>;
+  return rows
+    .filter(
+      (row) =>
+        store.membershipRevision(row.inviter_id) === row.inviter_revision &&
+        !configuredMembers(store, row.community_id).revoked.includes(inviteeId),
+    )
+    .map((row) => ({
+      inviterId: row.inviter_id,
+      communityId: row.community_id,
+      expiresAt: row.expires_at,
+    }));
+}
+
+/** The acting citizen accepts a standing invitation. Returns the community joined, if there was one to accept. */
 export function joinByChoice(
   store: CivilizationStore,
   citizenId: string,
-  communityId: string,
-): boolean {
-  return store.addCommunityMember(communityId, citizenId, CHOSE_TO_JOIN);
+  inviterId: string,
+): string | undefined {
+  if (store.getCommunityDirectory().communityOf(citizenId)) return undefined;
+  const invitation = standingInvitations(store, citizenId).find(
+    (entry) => entry.inviterId === inviterId,
+  );
+  if (!invitation) return undefined;
+  store.addCommunityMember(invitation.communityId, citizenId, CHOSE_TO_JOIN);
+  invitations(store)
+    .prepare("DELETE FROM community_invitations WHERE invitee_id = ? AND community_id = ?")
+    .run(citizenId, invitation.communityId);
+  return invitation.communityId;
 }
 
 const seeded = new WeakMap<CivilizationStore, string>();

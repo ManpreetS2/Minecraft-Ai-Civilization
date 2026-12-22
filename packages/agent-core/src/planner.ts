@@ -523,6 +523,14 @@ function planModelCitizen(input: PlannerInput): PlannedTask {
       directive.args?.item ?? (mapped.task === "obtain_item" ? mapped.goal : undefined);
     return annotateModelOverride(planned, choice, "human directive");
   }
+  // rest is the citizen choosing to do nothing: it stands, and nothing runs, until it chooses again.
+  if (choice.candidate?.goal === "rest") {
+    return {
+      ...task("rest", "rest", "idle", "llm", input.llmReason!, 0),
+      modelProvenance: { kind: "accepted", goal: "rest" },
+      idle: true,
+    };
+  }
   if (choice.candidate) return choice.candidate;
   // Left from the planner script, only while nothing is chosen: existing tests require both.
   const unchosen = hungerWithoutFood(input) ?? bedtimeRule(input);

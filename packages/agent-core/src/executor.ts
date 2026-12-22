@@ -49,6 +49,7 @@ import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js
 import {
   attackNamedCitizen,
   giveItem,
+  inviteNamedCitizen,
   joinCommunity,
   leaveCommunity,
   sleepInBed,
@@ -177,6 +178,9 @@ export async function executePlan(
       break;
     case "leaveCommunity":
       result = leaveCommunity(ctx, store);
+      break;
+    case "inviteCitizen":
+      result = inviteNamedCitizen(ctx, store, plan.targetName);
       break;
     case "joinCommunity":
       result = joinCommunity(ctx, store, plan.targetName);

@@ -1,6 +1,6 @@
 import type { CognitionContext } from "@civ/psychology";
 import type { RelevantGameKnowledge } from "./context-builder.js";
-import { MODEL_GOALS } from "./goals.js";
+import { MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
 import { trimCognitionContext } from "./trim.js";
 
 export function buildDeliberationMessages(
@@ -22,7 +22,9 @@ export function buildDeliberationMessages(
     "If Relevant Minecraft facts are present, treat them as engine truth, not memories.",
     "Do not assign personality labels such as brave, kind, or hateful.",
     "Do not include chain-of-thought.",
-    "For give_item, attack_citizen or join_community, include targetCitizenId of someone actually present.",
+    "For give_item, attack_citizen or invite_citizen, include targetCitizenId of someone actually present.",
+    "Idle rest is allowed when nothing urgent is happening.",
+    MODEL_GOAL_FACTS,
     `Allowed goals: ${MODEL_GOALS.join(", ")}.`,
   ].join(" ");
 

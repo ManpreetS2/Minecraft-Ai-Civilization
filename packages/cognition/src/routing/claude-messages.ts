@@ -5,7 +5,7 @@ import {
   isAllowedClaudeModel,
 } from "../cloud-prices.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
-import { MODEL_GOALS } from "../goals.js";
+import { MODEL_GOAL_FACTS, MODEL_GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
@@ -132,13 +132,12 @@ export const CLAUDE_DECISION_SCHEMA = {
     "communication",
   ],
   properties: {
-    goal: { type: "string", enum: [...MODEL_GOALS] },
+    goal: { type: "string", enum: [...MODEL_GOALS], description: MODEL_GOAL_FACTS },
     priority: { type: "number", description: "From 0 to 1." },
     reason: { type: "string", description: "One short sentence, at most 280 characters." },
     targetCitizenId: {
       anyOf: [{ type: "string" }, { type: "null" }],
-      description:
-        "Citizen this goal targets (for join_community, a member of that community), or null.",
+      description: "Citizen this goal targets, or null if none.",
     },
     targetResource: {
       anyOf: [{ type: "string" }, { type: "null" }],

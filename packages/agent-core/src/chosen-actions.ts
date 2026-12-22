@@ -8,6 +8,7 @@ import {
   countItem,
   evaluateFarmPreconditions,
   findTillablePlot,
+  hasLineOfSight,
   inspectFarm,
   moveTo,
   placeBlock,
@@ -17,7 +18,7 @@ import {
   type SkillContext,
 } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
-import { joinByChoice, leaveByChoice } from "./community-config.js";
+import { inviteByChoice, joinByChoice, leaveByChoice } from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { scopedHome } from "./scoped-home-binding.js";
 import type { CivilizationStore } from "./store.js";
@@ -28,21 +29,28 @@ const OWN_BED_REACH = 96;
 
 type Perceived = { record: CitizenRecord; username: string; position: Vec3 };
 
-/** Another living citizen this one can perceive right now. An unknown name and an unseen citizen read the same. */
-function perceive(
-  ctx: SkillContext,
+function namedCitizen(
   store: CivilizationStore,
   name: string | undefined,
-): Perceived | undefined {
+): CitizenRecord | undefined {
   const wanted = name?.trim().toLowerCase();
   if (!wanted) return undefined;
-  const record = store
+  return store
     .getCitizens()
     .find((citizen) =>
       [citizen.id, citizen.name, citizen.minecraftUsername].some(
         (value) => value.toLowerCase() === wanted,
       ),
     );
+}
+
+/** Another living citizen this one can perceive right now. An unknown name and an unseen citizen read the same. */
+function perceive(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+): Perceived | undefined {
+  const record = namedCitizen(store, name);
   if (!record || record.id === ctx.citizenId || record.status === "dead") return undefined;
   const seen = ctx.body
     .nearbyPlayers(SIGHT)
@@ -136,23 +144,50 @@ export function leaveCommunity(ctx: SkillContext, store: CivilizationStore): Act
   return left ? ok({ left }, 0) : fail("INVALID_ARGUMENT", "You belong to no community", 0, false);
 }
 
-/** Join the community of a citizen in sight. */
+/** A member invites a citizen it can actually see. Only that citizen is told. */
+export function inviteNamedCitizen(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+): ActionResult {
+  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId))
+    return fail("ACCESS_DENIED", "Only a member of a community can invite", 0, false);
+  const target = perceive(ctx, store, name);
+  const here = ctx.body.position();
+  const seen =
+    target &&
+    here &&
+    hasLineOfSight(
+      { ...here, y: here.y + 1.6 },
+      { ...target.position, y: target.position.y + 1 },
+      (cell) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)) ?? undefined,
+      SIGHT * 2,
+    );
+  if (!target || !seen) return notSeen(name);
+  return inviteByChoice(store, ctx.citizenId, target.record.id)
+    ? ok({ invited: target.username }, 0)
+    : fail("CLAIM_CONFLICT", `${target.username} is already in your community`, 0, false);
+}
+
+/** Accept a standing invitation from the named citizen. */
 export function joinCommunity(
   ctx: SkillContext,
   store: CivilizationStore,
   name: string | undefined,
 ): ActionResult {
-  const directory = store.getCommunityDirectory();
   if (!ctx.citizenId) return fail("ACCESS_DENIED", "No authenticated citizen", 0, false);
-  if (directory.communityOf(ctx.citizenId))
+  if (store.getCommunityDirectory().communityOf(ctx.citizenId))
     return fail("CLAIM_CONFLICT", "Leave your community before joining another", 0, false);
-  const target = perceive(ctx, store, name);
-  if (!target) return notSeen(name);
-  const community = directory.communityOf(target.record.id);
-  if (!community)
-    return fail("INVALID_ARGUMENT", `${target.username} belongs to no community`, 0, false);
-  joinByChoice(store, ctx.citizenId, community);
-  return ok({ joined: community }, 0);
+  const inviter = namedCitizen(store, name);
+  const joined = inviter && joinByChoice(store, ctx.citizenId, inviter.id);
+  return joined
+    ? ok({ joined }, 0)
+    : fail(
+        "ACCESS_DENIED",
+        `You have no standing invitation from ${name ?? "(no name)"}`,
+        0,
+        false,
+      );
 }
 
 /** Sleep in the citizen's home bed, a bed it placed or was given, or one it holds and can legally put down. */
@@ -221,6 +256,15 @@ export async function sleepInBed(
     if (ctx.signal?.aborted) return fail("CANCELLED", "Sleep cancelled", 0, false);
     const cell = { x: base.x + dx, y: base.y, z: base.z + dz };
     if (!["air", "cave_air"].includes(blockName(cell) ?? "")) continue;
+    // A bed fills two cells. Only the ones this placement filled are the citizen's.
+    const parts = [
+      [0, 0],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ].map(([sx, sz]) => ({ x: cell.x + sx!, y: cell.y, z: cell.z + sz! }));
+    const already = new Set(parts.filter((part) => blockName(part)?.endsWith("_bed")));
     const placed = await run.place((scoped) =>
       placeBlock(scoped, bed, cell, { purpose: "sleeping_berth", item: bed }),
     );
@@ -228,16 +272,9 @@ export async function sleepInBed(
       refused = placed;
       continue;
     }
-    // A bed fills two cells: both are the citizen's.
-    for (const [sx, sz] of [
-      [0, 0],
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      const part = { x: cell.x + sx, y: cell.y, z: cell.z + sz };
-      if (blockName(part) === bed) physical?.registerAsset("bed", dimension, part);
+    for (const part of parts) {
+      if (!already.has(part) && blockName(part) === bed)
+        physical?.registerAsset("bed", dimension, part);
     }
     return sleepAt(cell);
   }

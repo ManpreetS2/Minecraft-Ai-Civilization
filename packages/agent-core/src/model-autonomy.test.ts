@@ -13,6 +13,7 @@ import {
   type ActionResult,
   type BodyObservation,
 } from "@civ/shared";
+import { inviteByChoice } from "./community-config.js";
 import { AgentManager } from "./manager.js";
 import { planCitizen, type PlannedTask, type PlannerInput } from "./planner.js";
 import { CivilizationStore } from "./store.js";
@@ -217,6 +218,65 @@ describe("a model citizen's choice is kept until it completes, fails or is repla
     expect(executed).toEqual([
       expect.objectContaining({ action: "attackCitizen", targetName: "Maya", source: "llm" }),
     ]);
+  });
+
+  const communities = (w: ReturnType<typeof world>) => {
+    const audit = { actor: "orchestrator-config" as const, reason: "test" };
+    w.store.upsertCommunity("north", "North", audit);
+    w.store.addCommunityMember("north", "citizen_atlas", audit);
+  };
+
+  it("never resumes an attack that a reflex displaced", async () => {
+    const w = world();
+    communities(w);
+    w.atlas.pendingLlm = { ...choose("attack_citizen"), targetCitizenId: "Maya" };
+    w.see({ nearby: [zombie(5)] });
+    await w.tick();
+    w.see({});
+    await w.tick();
+    expect(actions()).toEqual(["flee"]);
+    expect(w.displaced().length).toBeGreaterThan(0);
+  });
+
+  it("never resumes an attack that was interrupted", async () => {
+    const w = world();
+    communities(w);
+    w.atlas.pendingLlm = { ...choose("attack_citizen"), targetCitizenId: "Maya" };
+    nextResult = () => fail("CANCELLED", "stopped", 0, true);
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual(["attackCitizen"]);
+  });
+
+  it("does nothing at all, for as long as it is the choice, when the citizen chose rest", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("rest");
+    w.see({ food: 7, isNight: true });
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual([]);
+    expect(w.atlas.record.currentGoal).toBe("rest");
+    w.atlas.pendingLlm = choose("explore");
+    await w.tick();
+    expect(actions()).toEqual(["wander"]);
+  });
+
+  it("delivers an invitation to the invited citizen's prompt and no other", async () => {
+    const w = world({ LLM_COOLDOWN_MS: "0" });
+    communities(w);
+    const maya = w.add("citizen_maya", "Maya");
+    const nia = w.add("citizen_nia", "Nia");
+    inviteByChoice(w.store, "citizen_atlas", "citizen_maya");
+    for (const citizen of [maya, nia]) {
+      citizen.lastLlmAt = 0;
+      await w.tick(citizen);
+    }
+    const told = (name: string) =>
+      w.prompts
+        .filter((prompt) => prompt.citizenName === name)
+        .some((prompt) => prompt.memories.some((line) => /Atlas invited you/.test(line)));
+    expect(told("Maya")).toBe(true);
+    expect(told("Nia")).toBe(false);
   });
 
   it("leaves a heuristic-only citizen to the planner as before", async () => {

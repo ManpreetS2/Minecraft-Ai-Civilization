@@ -124,13 +124,26 @@ export async function attackHostile(
     );
   }
   const healthBefore = ctx.bot.health ?? 20;
+  const tooHurt = () =>
+    options.stopAtHealth !== undefined && (ctx.bot.health ?? 20) <= options.stopAtHealth;
+  const lowHealth = () =>
+    fail(
+      "ATTACK_FAILED",
+      `Health ${ctx.bot.health} is too low to attack`,
+      Date.now() - started,
+      true,
+    );
+  if (tooHurt()) return lowHealth();
   const weapon = await equipWeapon(ctx);
   const meleeRange = entityKey(target.name) === "skeleton" ? 2.6 : 3.2;
   let hits = 0;
   ctx.body.trackEntity(target, "combat");
   const deadline = Date.now() + (options.timeoutMs ?? ctx.timeoutMs ?? 20_000);
   while (Date.now() < deadline) {
-    if (options.stopAtHealth !== undefined && (ctx.bot.health ?? 20) <= options.stopAtHealth) break;
+    if (tooHurt()) {
+      ctx.body.clearTrackedEntity();
+      return lowHealth();
+    }
     if (ctx.signal?.aborted) {
       ctx.body.clearTrackedEntity("CANCELLED");
       return fail("CANCELLED", "attackHostile interrupted", Date.now() - started, true);
@@ -402,7 +415,7 @@ const CITIZEN_FIGHT_MS = 15_000;
 const CRITICAL_HEALTH = 6;
 
 /**
- * One bounded fight with one named citizen, only while that citizen can be seen. The caller must have established that
+ * One bounded fight with one named citizen's present body, only while it can be seen. The caller must have established that
  * the name belongs to another citizen and that the acting citizen chose this: nothing else may target a player.
  * Success needs the server's own report that the target was hurt or died; swinging is not evidence.
  */
@@ -413,8 +426,14 @@ export async function attackCitizen(
 ): Promise<ActionResult<{ target: string; hits: number; hurt: number; killed: boolean }>> {
   const started = Date.now();
   const bot = ctx.bot;
+  const lowHealth = () => (bot.health ?? 20) <= CRITICAL_HEALTH;
+  const tooHurt = () =>
+    fail("ATTACK_FAILED", `Health ${bot.health} is too low to attack`, Date.now() - started, true);
+  if (lowHealth()) return tooHurt();
+  const bound: { body?: unknown } = {};
   const visible = () => {
     const entity = bot.players[username]?.entity;
+    if (bound.body && entity !== bound.body) return undefined;
     const origin = bot.entity?.position;
     if (!entity?.position || !origin) return undefined;
     if (classifyEntityPresence(bot.entities, entity) !== "PRESENT") return undefined;
@@ -428,29 +447,38 @@ export async function attackCitizen(
     return seen ? entity : undefined;
   };
   const first = visible();
+  bound.body = first;
   if (!first) {
     return fail("ENTITY_NOT_FOUND", `You cannot see ${username}`, Date.now() - started, true);
   }
   let hits = 0;
   let hurt = 0;
   let killed = false;
+  // The server keeps a player's entity id across respawn, so the body ending is what ends the fight.
+  let gone = false;
+  const onGone = (entity: { id: number }) => {
+    if (entity.id === first.id) gone = true;
+  };
   const onHurt = (entity: { id: number }) => {
     if (entity.id === first.id && hits > 0) hurt += 1;
   };
   const onDead = (entity: { id: number }) => {
-    if (entity.id === first.id && hits > 0) killed = true;
+    if (entity.id !== first.id) return;
+    gone = true;
+    if (hits > 0) killed = true;
   };
   bot.on("entityHurt", onHurt);
   bot.on("entityDead", onDead);
+  bot.on("entityGone", onGone);
   ctx.body.trackEntity(first, "combat");
   try {
     await equipWeapon(ctx);
     const deadline = started + (options.timeoutMs ?? CITIZEN_FIGHT_MS);
     let failedMoves = 0;
-    while (Date.now() < deadline && !killed) {
+    while (Date.now() < deadline && !gone) {
       if (ctx.signal?.aborted)
         return fail("CANCELLED", "Attack interrupted", Date.now() - started, false);
-      if ((bot.health ?? 20) <= CRITICAL_HEALTH) break;
+      if (lowHealth()) break;
       const target = visible();
       if (!target) break;
       if (bot.entity.position.distanceTo(target.position) > HUNT_REACH) {
@@ -466,6 +494,7 @@ export async function attackCitizen(
       try {
         await bot.lookAt(target.position.offset(0, 1, 0), true);
         if (ctx.signal?.aborted) continue;
+        if (gone || visible() !== target) break;
         // Counted first: the server's answer can arrive during the swing.
         hits += 1;
         bot.attack(target);
@@ -481,12 +510,14 @@ export async function attackCitizen(
     }
     if (hurt > 0 || killed)
       return ok({ target: username, hits, hurt, killed }, Date.now() - started);
+    if (hits === 0 && lowHealth()) return tooHurt();
     return hits > 0
       ? fail("VERIFY_FAILED", `${username} was not observed to be hurt`, Date.now() - started, true)
       : fail("TARGET_UNREACHABLE", `Could not get to ${username}`, Date.now() - started, true);
   } finally {
     bot.removeListener("entityHurt", onHurt);
     bot.removeListener("entityDead", onDead);
+    bot.removeListener("entityGone", onGone);
     ctx.body.clearTrackedEntity(ctx.signal?.aborted ? "CANCELLED" : undefined);
   }
 }

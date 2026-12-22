@@ -37,7 +37,7 @@ import { FAILURE_BACKOFF_STREAK } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
-import { seedCommunitiesOnce } from "./community-config.js";
+import { seedCommunitiesOnce, standingInvitations } from "./community-config.js";
 import {
   COMMUNICATION_GUIDE,
   performCommunicationIntent,
@@ -704,7 +704,11 @@ export class AgentManager {
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
         settlementNeeds: settlement.needs,
-        memories: [...memories.map((m) => m.content), ...persistentFacts],
+        memories: [
+          ...memories.map((m) => m.content),
+          ...persistentFacts,
+          ...(scoped ? this.invitationLines(citizen.record.id) : []),
+        ],
         nearbyCitizens: observation.players.map((p) => p.username),
         ...contextPack?.promptExtras,
         ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
@@ -832,6 +836,18 @@ export class AgentManager {
         ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension)
         : undefined,
     });
+    // An attack is one attempt: whatever runs now, the choice is spent, so no interrupted attack resumes.
+    if (chosen && chosen.decision.goal === "attack_citizen") {
+      citizen.chosen = undefined;
+      if (plan.source !== "llm") {
+        this.recordDisplacement(
+          citizen.record.id,
+          "attack_citizen",
+          "drop",
+          "an interrupted attack is not resumed",
+        );
+      }
+    }
     citizen.lastPlan = plan;
     citizen.record.currentGoal = plan.goal;
     citizen.record.currentTask = plan.task;
@@ -876,6 +892,7 @@ export class AgentManager {
         "attackCitizen",
         "leaveCommunity",
         "joinCommunity",
+        "inviteCitizen",
       ]).has(plan.action)
     ) {
       if (plan.source === "llm") citizen.chosen = undefined;
@@ -1036,6 +1053,16 @@ export class AgentManager {
     ) {
       drop("repeated attempts made no progress");
     }
+  }
+
+  /** Private to the invited citizen: it goes into that citizen's prompt only. */
+  private invitationLines(citizenId: string): string[] {
+    const names = new Map(this.store.getCitizens().map((c) => [c.id, c.name]));
+    return standingInvitations(this.store, citizenId).map((invitation) => {
+      const minutes = Math.ceil((invitation.expiresAt - Date.now()) / 60_000);
+      const inviter = names.get(invitation.inviterId) ?? invitation.inviterId;
+      return `${inviter} invited you to join community ${invitation.communityId}. The invitation stands for ${minutes} more minutes (join_community, naming ${inviter}).`;
+    });
   }
 
   private maybeSocial(citizen: RuntimeCitizen, taskSucceeded: boolean): void {

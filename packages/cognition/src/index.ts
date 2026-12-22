@@ -142,6 +142,7 @@ export const GOALS = [
   "attack_citizen",
   "leave_community",
   "join_community",
+  "invite_citizen",
 ] as const satisfies readonly CognitionGoal[];
 
 export type Goal = (typeof GOALS)[number];
