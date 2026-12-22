@@ -143,7 +143,7 @@ export type CitizenRegistryOptions = {
   resolveSecret: (ref: CredentialRef) => string | undefined;
   /** Required. Without an injected fetch, GPT citizens need allowPaidRequests. */
   fetchImpl?: FetchLike;
-  /** Required for Claude citizens. No live transport ships in this repository yet. */
+  /** Required for Claude citizens. The live one is liveClaudeTransportFactory from routing/claude-live. */
   claudeTransportFor?: (assignment: CitizenAssignment, apiKey: string) => ClaudeMessagesTransport;
   /** Must be set deliberately before anything can use the real network. Default false. */
   allowPaidRequests?: boolean;
@@ -481,9 +481,7 @@ function assertAssignment(assignment: CitizenAssignment, options: CitizenRegistr
     );
   }
   if (family === "claude" && !options.claudeTransportFor) {
-    throw new Error(
-      `citizen ${citizenId}: no Claude transport was supplied, and none ships with this repository`,
-    );
+    throw new Error(`citizen ${citizenId}: no Claude transport was supplied`);
   }
   if (assignment.fallback?.kind === "loopback-ollama") {
     let hostname: string;
