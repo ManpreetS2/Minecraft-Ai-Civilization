@@ -1,12 +1,16 @@
 /** Respawning: who sends it, how soon after repeated deaths, and never a tight loop. */
 import { EventEmitter } from "node:events";
+import mineflayer from "mineflayer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus, loadConfig, type SimEvent } from "@civ/shared";
 import { MinecraftBody } from "./minecraft-body.js";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
-function setup(allowRespawn = true) {
+function setup(allowRespawn = true, alive = true) {
   vi.useFakeTimers();
   const bot = Object.assign(new EventEmitter(), {
     _client: new EventEmitter(),
@@ -33,6 +37,7 @@ function setup(allowRespawn = true) {
   });
   (body as unknown as { bindBot(b: unknown): void }).bindBot(bot);
   (body as unknown as { bot: unknown }).bot = bot;
+  if (alive) bot.emit("spawn");
   /** A death followed by the spawn that the respawn brings. */
   const dieAndComeBack = async (wait: number) => {
     bot.emit("death");
@@ -96,5 +101,35 @@ describe("respawning", () => {
     expect(t.bot.respawn).not.toHaveBeenCalled();
     expect(t.body.isDeceased()).toBe(true);
     expect(t.count("CitizenDied")).toBe(1);
+  });
+
+  it("treats joining onto the death screen as the old death, not a new one", () => {
+    const t = setup(true, false);
+    t.bot.emit("death");
+    expect(t.bot.respawn).toHaveBeenCalledTimes(1);
+    expect(t.count("CitizenBodyDied")).toBe(0);
+  });
+
+  it("drops a waiting respawn when the body disconnects", async () => {
+    const t = setup();
+    await t.dieAndComeBack(0);
+    await t.dieAndComeBack(0);
+    t.bot.emit("death");
+    await t.body.disconnect("test");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.bot.respawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("turns off Mineflayer's own automatic respawn", async () => {
+    const create = vi.spyOn(mineflayer, "createBot").mockImplementation(() => {
+      throw new Error("no server in tests");
+    });
+    const body = new MinecraftBody({
+      username: "Joiner",
+      config: loadConfig({}),
+      reconnect: false,
+    });
+    await body.connect().catch(() => undefined);
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ respawn: false });
   });
 });

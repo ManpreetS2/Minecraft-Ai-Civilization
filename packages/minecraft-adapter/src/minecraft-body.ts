@@ -623,6 +623,8 @@ export class MinecraftBody extends EventEmitter {
       this.emit("health");
     });
 
+    // False until this connection has had a living body.
+    let alive = false;
     bot.on("death", () => {
       if (this.deceased) return;
       this.stopPathfinding();
@@ -645,8 +647,8 @@ export class MinecraftBody extends EventEmitter {
         void this.disconnect("citizen-deceased");
         return;
       }
-      // A reconnect onto the death screen reports the same death again: only ask to respawn.
-      if (this.awaitingRespawn) {
+      // Joining onto the death screen reports an old death again: only ask to respawn.
+      if (this.awaitingRespawn || !alive) {
         this.scheduleRespawn(bot);
         return;
       }
@@ -683,6 +685,7 @@ export class MinecraftBody extends EventEmitter {
 
     bot.on("spawn", () => {
       if (this.deceased) return;
+      alive = true;
       this.spawned = true;
       try {
         loadPathfinder(bot);
