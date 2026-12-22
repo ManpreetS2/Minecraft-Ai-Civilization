@@ -1387,9 +1387,7 @@ async function executeScopedCraft(
   if (target !== "crafting_table" && !(await usableTable())) {
     const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
     if (!created.success) return created;
-    // On the call that makes a table, the nearest one must still be usable, as before.
-    const nearby = await findBlock(ctx, ["crafting_table"], 24);
-    if (!nearby.success || !scopedContext.authorizeCraftingTable?.(nearby.data.position)) {
+    if (!(await usableTable())) {
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
