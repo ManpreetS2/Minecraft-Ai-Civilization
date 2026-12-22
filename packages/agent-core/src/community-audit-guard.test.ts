@@ -20,7 +20,7 @@ describe("community membership writers", () => {
     const callers = ["apps", "packages", "scripts"]
       .flatMap((dir) => sources(join(root, dir)))
       .filter((path) =>
-        /\.(upsertCommunity|addCommunityMember|removeCommunityMember)\(/.test(
+        /\.(upsertCommunity|addCommunityMember|removeCommunityMember|confirmCommunityMember)\(/.test(
           readFileSync(path, "utf8"),
         ),
       )
