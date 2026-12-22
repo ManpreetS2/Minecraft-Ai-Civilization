@@ -55,11 +55,21 @@ time set day
 
 (Before 1.21.11 the rule was called `keepInventory`.)
 
-A citizen must have joined once before the console can move it or clear it. So start the demo once
-as a throwaway run with a different `runId` (for example `placement`), wait for all four to spawn,
-type the commands below, then stop it with Ctrl+C.
+The console can only move, clear and inspect a citizen who is online. **Placement mode** connects
+all four and does nothing else: no model calls, no planner, no database, no keys or paid approval
+needed. They stand still until you press Ctrl+C.
 
 ```
+pnpm demo:place
+```
+
+(`pnpm demo:place other.json` uses another demo file.)
+
+When it says all four are connected, type in the Paper console. `peaceful` stops mobs hurting them
+while they stand idle.
+
+```
+difficulty peaceful
 spawnpoint Atlas AX AY AZ
 spawnpoint Maya  AX AY AZ
 spawnpoint Theo  BX BY BZ
@@ -68,32 +78,71 @@ tp Atlas AX AY AZ
 tp Maya  AX AY AZ
 tp Theo  BX BY BZ
 tp Ava   BX BY BZ
-clear Atlas
-clear Maya
-clear Theo
-clear Ava
 ```
 
-The throwaway run needs paid approval too, and may make model calls; stop it as soon as the commands
-are typed. The server remembers positions and spawn points in the world, so the real run starts
-there. Run `clear` for all four again if anything was picked up, and check with
-`data get entity Atlas Inventory` (expect `[]`).
+Then, **for each of the four names** (shown for Atlas):
 
-A citizen keeps the position it had when the placement run stopped, so it may have walked away from
-its site. At the start of the real run check `data get entity Atlas Pos` (and the other three); if
-you `tp` anyone again, record it as an intervention.
+```
+clear Atlas
+effect clear Atlas
+effect give Atlas minecraft:instant_health 1 5
+effect give Atlas minecraft:saturation 1 20
+xp set Atlas 0 levels
+xp set Atlas 0 points
+data get entity Atlas Inventory
+data get entity Atlas equipment
+data get entity Atlas Health
+data get entity Atlas foodLevel
+data get entity Atlas Pos
+```
+
+Expect an empty inventory (`[]`), no equipment (empty or "Found no elements"), health `20.0f`, food
+`20` and a position at its site. Press Ctrl+C in the demo window, wait for it to exit, then:
+
+```
+difficulty easy
+time set day
+```
+
+The server keeps each citizen's position, pack and spawn point, so the real run starts there.
 
 ## 4. Run
 
+In **Command Prompt** (cmd):
+
 ```bat
-set CIV_APPROVE_PAID_RUN=<runId from demo.json>
+set CIV_APPROVE_PAID_RUN=rehearsal-1
 start-demo.bat
 ```
 
-`start-demo.bat other.json` uses another demo file. The variable lasts for that console window only.
+In **PowerShell** (where `set X=Y` does nothing):
+
+```powershell
+$env:CIV_APPROVE_PAID_RUN = "rehearsal-1"
+.\start-demo.bat
+```
+
+Use the `runId` from `demo.json` in place of `rehearsal-1`. The variable lasts for that window only.
+`start-demo.bat other.json` uses another demo file.
+
+As soon as it prints "Simulation ready", check all four in the Paper console:
+
+```
+data get entity Atlas Inventory
+data get entity Atlas Health
+data get entity Atlas foodLevel
+data get entity Atlas XpLevel
+data get entity Atlas Pos
+```
+
+Citizens are already acting, so something they picked up since starting is theirs. Anything left
+from before the run is not: reset it with the commands of section 3 and **record it as an
+intervention** (time, citizen, command). The same applies to any `tp`, `effect` or `give` during the
+run.
 
 The demo refuses to start unless all four citizens spawn. It stops by itself after `runMinutes`
 (default 60) and prints each citizen's requests, tokens and estimated cost. Ctrl+C stops it early.
-A restarted run is not an uninterrupted 60 minutes: record it as a restart.
+A restarted run is not an uninterrupted 60 minutes: record it as a restart. A restart keeps the
+spending and the approval's request count, and needs the same four citizens.
 
 After the run type `stop` in the Paper console.

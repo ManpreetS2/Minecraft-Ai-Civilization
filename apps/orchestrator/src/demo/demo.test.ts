@@ -9,6 +9,7 @@ import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter
 import { fail, ok, resolveFromRoot } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
+import { placeCitizens } from "./place.js";
 import { prepareDemo, type PrepareOptions } from "./prepare.js";
 import { runDemo } from "./run-demo.js";
 
@@ -185,6 +186,103 @@ describe("launch refusals", () => {
     clock += 40 * 60_000;
     expect(() => prepareDemo(options)).toThrow(/already ended/);
   });
+});
+
+function decide(prepared: ReturnType<typeof prepareDemo>, id: string, citizenName: string) {
+  return prepared.registry.providerFor(id).decide({
+    citizenName,
+    inventory: [],
+    settlementNeeds: [],
+    memories: [],
+    nearbyCitizens: [],
+  });
+}
+
+async function close(prepared: ReturnType<typeof prepareDemo>): Promise<void> {
+  await prepared.manager.stop();
+  prepared.release();
+}
+
+describe("paid runs across a relaunch", () => {
+  const paid = (maxRequests: number) => {
+    const openai = createScriptedOpenAiFetch(() => ({}));
+    const options = offline({
+      demo: approved(parseDemoConfig(example), maxRequests),
+      paidApproval: "rehearsal-1",
+      fetchImpl: openai.fetchImpl,
+    });
+    return { openai, options };
+  };
+
+  it("keeps the approval's request count, and refuses to launch once it is used up", async () => {
+    const { openai, options } = paid(2);
+    const first = prepareDemo(options);
+    await decide(first, "citizen_atlas", "Atlas");
+    await close(first);
+
+    const second = prepareDemo(options);
+    await decide(second, "citizen_atlas", "Atlas");
+    await expect(decide(second, "citizen_maya", "Maya")).rejects.toThrow(/used up/);
+    await close(second);
+
+    expect(() => prepareDemo(options)).toThrow(/used up/);
+    expect(openai.calls).toHaveLength(2);
+  });
+
+  it("holds no spend for a request the gate refused", async () => {
+    const { options } = paid(1);
+    const prepared = prepareDemo(options);
+    await decide(prepared, "citizen_atlas", "Atlas");
+    await expect(decide(prepared, "citizen_maya", "Maya")).rejects.toThrow(/used up/);
+    expect(prepared.registry.accounting().citizens["citizen_maya"]?.unverifiedHoldUsd).toBe(0);
+    await close(prepared);
+  });
+
+  it("refuses other citizens under the same runId, which would forget their spending", async () => {
+    const options = offline();
+    await close(prepareDemo(options));
+    const renamed = parseDemoConfig(example.replaceAll("citizen_atlas", "citizen_new"));
+    expect(() => prepareDemo({ ...options, demo: renamed })).toThrow(/different citizens/);
+    await close(prepareDemo(options));
+  });
+
+  it("refuses to start when the Claude transport would refuse every request", () => {
+    const options = offline({ env: { ...env, ANTHROPIC_CUSTOM_HEADERS: "x-extra: 1" } });
+    expect(() => prepareDemo(options)).toThrow(/ANTHROPIC_CUSTOM_HEADERS/);
+  });
+});
+
+describe("placement", () => {
+  const start = (failing?: string) => {
+    const world = bodies(failing);
+    const proc = new FakeProcess();
+    const lines: string[] = [];
+    const running = placeCitizens({
+      demo: parseDemoConfig(example),
+      env: {},
+      bodyFactory: world.bodyFactory,
+      proc,
+      logger: { log: (m) => void lines.push(m), error: (m) => void lines.push(String(m)) },
+    });
+    return { world, proc, lines, running };
+  };
+
+  it("holds all four connected, with no keys or approval, until Ctrl+C", async () => {
+    const { world, proc, running } = start();
+    await running;
+    expect([...world.connected]).toEqual(["Atlas", "Maya", "Theo", "Ava"]);
+    proc.emit("SIGINT", "SIGINT");
+    expect(await proc.exited).toBe(0);
+    expect(world.connected.size).toBe(0);
+  }, 20_000);
+
+  it("leaves nobody connected when a citizen does not spawn", async () => {
+    const { world, proc, lines, running } = start("Theo");
+    await running;
+    expect(await proc.exited).toBe(1);
+    expect(world.connected.size).toBe(0);
+    expect(lines.join("\n")).toMatch(/Theo/);
+  }, 20_000);
 });
 
 function approved(demo: DemoConfig, maxRequests: number): DemoConfig {

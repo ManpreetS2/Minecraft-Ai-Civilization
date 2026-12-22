@@ -17,7 +17,13 @@ import type { DemoConfig } from "./config.js";
 
 const RUN_META_KEY = "demo_run";
 
-type RunRecord = { runId: string; startedAt?: string; endsAt?: string };
+type RunRecord = {
+  runId: string;
+  /** Who is in the run. Spending is saved per citizen id, so another id would start from zero. */
+  roster: string;
+  startedAt?: string;
+  endsAt?: string;
+};
 
 export type PrepareOptions = {
   demo: DemoConfig;
@@ -74,6 +80,10 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
   const claudeTransportFor = (options.claudeTransports ?? liveClaudeTransportFactory)(gate);
 
   const problems: string[] = [];
+  // The live Claude transport refuses every request while this is set.
+  if (env.ANTHROPIC_CUSTOM_HEADERS || process.env.ANTHROPIC_CUSTOM_HEADERS) {
+    problems.push("ANTHROPIC_CUSTOM_HEADERS is set; remove it before starting");
+  }
   if (!options.fetchImpl && refusal) {
     problems.push(
       `paid requests are OFF (${refusal}). To turn them on, fill in "paidRequests" in the demo file ` +
@@ -114,28 +124,23 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
     const sessionsPath = join(runDir, "sessions.json");
     const prior = readRunRecord(store);
     assertMayResume(prior, demo, now(), existsSync(sessionsPath));
-    for (const citizen of demo.citizens) {
-      const stored = store.getCitizen(citizen.citizenId);
-      if (stored && stored.name !== citizen.citizenName) {
-        throw new Error(
-          `${citizen.citizenId} was '${stored.name}' in this run; refusing to rename it`,
-        );
-      }
-    }
-
     const registry = new CitizenProviderRegistry({
       runId: demo.runId,
       assignments: demo.citizens,
       experiment: demo.spend,
       resolveSecret: (ref) => env[ref.env],
       allowPaidRequests: refusal === undefined,
-      fetchImpl: options.fetchImpl ?? gatedFetch(gate),
+      paidRequestGate: gate,
+      fetchImpl: options.fetchImpl,
       claudeTransportFor,
       store: createJsonFileCitizenSessionStore(sessionsPath),
       now,
     });
+    // The registry has just restored the count of earlier launches.
+    const usedUp = refusal === undefined ? gate.refusal() : undefined;
+    if (usedUp) throw new Error(`paid requests are OFF (${usedUp})`);
     applyCommunityConfig(store, config);
-    const record: RunRecord = prior ?? { runId: demo.runId };
+    const record: RunRecord = prior ?? { runId: demo.runId, roster: rosterOf(demo) };
     const openStore = store;
     openStore.setMeta(RUN_META_KEY, JSON.stringify(record));
 
@@ -174,6 +179,13 @@ function readRunRecord(store: CivilizationStore): RunRecord | undefined {
   return raw ? (JSON.parse(raw) as RunRecord) : undefined;
 }
 
+function rosterOf(demo: DemoConfig): string {
+  return demo.citizens
+    .map((c) => `${c.citizenId}=${c.citizenName}`)
+    .sort()
+    .join(", ");
+}
+
 /** A database holds one run. A restart may resume it until its end time, never start another. */
 function assertMayResume(
   prior: RunRecord | undefined,
@@ -185,6 +197,11 @@ function assertMayResume(
   if (prior.runId !== demo.runId) {
     throw new Error(`this database belongs to run '${prior.runId}', not '${demo.runId}'`);
   }
+  if (prior.roster !== rosterOf(demo)) {
+    throw new Error(
+      `run '${demo.runId}' was started with different citizens (${prior.roster}); choose a new runId`,
+    );
+  }
   if (!prior.endsAt) return; // never got as far as four spawned citizens
   if (now.getTime() >= Date.parse(prior.endsAt)) {
     throw new Error(`run '${demo.runId}' has already ended; choose a new runId for a new run`);
@@ -194,13 +211,4 @@ function assertMayResume(
       `run '${demo.runId}' has no sessions.json, so its spending is unknown; choose a new runId`,
     );
   }
-}
-
-/** Asked before every attempt, so an expired or used-up approval stops spending mid-run. */
-function gatedFetch(gate: PaidRequestGate): typeof fetch {
-  return async (input, init) => {
-    const refused = gate.take();
-    if (refused) throw new Error(`paid request refused: ${refused}`);
-    return fetch(input, init);
-  };
 }
