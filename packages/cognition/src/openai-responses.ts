@@ -7,6 +7,7 @@ import {
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
 import { formatPrompt } from "./ollama.js";
+import { PaidRequestRefusedError } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { extractJson, validateDecisionForLogging } from "./schema.js";
 
@@ -261,7 +262,8 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           let message = error instanceof Error ? error.message : String(error);
           // Only a 4xx is a provider rejection. A timeout or 5xx may have been billed without reporting usage.
           const rejected = lastStatus !== undefined && lastStatus >= 400 && lastStatus < 500;
-          if (settlement.billedStatus === undefined && attemptSent && !rejected) {
+          const sent = attemptSent && !(error instanceof PaidRequestRefusedError);
+          if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
           const waitMs = this.retryWaitMs(error as OpenAiHttpError, attempt, deadlineMs);
