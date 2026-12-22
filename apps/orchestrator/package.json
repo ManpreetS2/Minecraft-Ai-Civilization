@@ -8,16 +8,20 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "atlas": "tsx src/atlas-cli.ts",
+    "report": "tsx src/run-report.ts",
     "terrain": "tsx src/terrain-test.ts",
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "demo": "tsx src/demo/cli.ts"
   },
   "dependencies": {
     "@civ/agent-core": "workspace:*",
+    "@civ/cognition": "workspace:*",
     "@civ/minecraft-adapter": "workspace:*",
     "@civ/shared": "workspace:*",
     "dotenv": "^18.0.10",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"

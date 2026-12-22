@@ -1,0 +1,148 @@
+# First demo runbook (2 GPT + 2 Claude, 60 minutes)
+
+Windows. You type every command below yourself; nothing here is run for you. **Not yet proven
+live:** these steps have not been tried against a real server or a real model provider.
+
+## 1. Before the server starts
+
+- Use a new world for the run (see `server/README.md`). Do not reuse one that has builds or chests.
+- In `server\server.properties`: `spawn-protection=0`, `difficulty=easy`, `gamemode=survival`,
+  `online-mode=false`, `server-ip=127.0.0.1`.
+- Start Paper yourself (`server\start.bat`). The demo does not start or stop it.
+
+## 2. Demo file
+
+```bat
+pnpm install
+copy demo\demo.example.json demo\demo.json
+```
+
+- `runId`: a new one for every run. Its database, spend accounting and lock are in
+  `data\demo\<runId>\`. Starting the same `runId` again **resumes** that run until its original end
+  time; after that it is refused.
+- `citizens`: the user name, model, key variable and spend limit of each citizen.
+- `spend`: the ceiling for the whole run, which a restart does not reset.
+- `paidRequests`: `null` means off, and nothing starts. To spend money:
+
+```json
+"paidRequests": {
+  "ownerApprovalReference": "who approved this run and when",
+  "maxRequests": 300,
+  "expiresAt": "2027-01-01T20:00:00Z"
+}
+```
+
+`maxRequests` counts every attempt by all four citizens. Set `expiresAt` (UTC) about 90 minutes
+after you plan to start: no request is sent after it.
+
+Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
+Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
+
+Keys go in the environment (or your own `.env`) under the names in `credential.env`. Never put a key
+in the demo file.
+
+## 3. Two start sites (Paper console)
+
+Pick two natural spots about 120-200 blocks apart, on dry land, with similar trees and animals. Join
+as an observer (`127.0.0.1:25565`) to choose them, then `op <your-name>` and `gamemode spectator`.
+Write down both coordinates. Below, `AX AY AZ` is site A and `BX BY BZ` is site B; `AY` is the block
+above the ground.
+
+```
+gamerule keep_inventory false
+time set day
+```
+
+(Before 1.21.11 the rule was called `keepInventory`.)
+
+The console can only move, clear and inspect a citizen who is online. **Placement mode** connects
+all four and does nothing else: no model calls, no planner, no database, no keys or paid approval
+needed. They stand still until you press Ctrl+C.
+
+```
+pnpm demo:place
+```
+
+(`pnpm demo:place other.json` uses another demo file.)
+
+When it says all four are connected, type in the Paper console. `peaceful` stops mobs hurting them
+while they stand idle.
+
+```
+difficulty peaceful
+spawnpoint Atlas AX AY AZ
+spawnpoint Maya  AX AY AZ
+spawnpoint Theo  BX BY BZ
+spawnpoint Ava   BX BY BZ
+tp Atlas AX AY AZ
+tp Maya  AX AY AZ
+tp Theo  BX BY BZ
+tp Ava   BX BY BZ
+```
+
+Then, **for each of the four names** (shown for Atlas):
+
+```
+clear Atlas
+effect clear Atlas
+effect give Atlas minecraft:instant_health 1 5
+effect give Atlas minecraft:saturation 1 20
+xp set Atlas 0 levels
+xp set Atlas 0 points
+data get entity Atlas Inventory
+data get entity Atlas equipment
+data get entity Atlas Health
+data get entity Atlas foodLevel
+data get entity Atlas Pos
+```
+
+Expect an empty inventory (`[]`), no equipment (empty or "Found no elements"), health `20.0f`, food
+`20` and a position at its site. Press Ctrl+C in the demo window, wait for it to exit, then:
+
+```
+difficulty easy
+time set day
+```
+
+The server keeps each citizen's position, pack and spawn point, so the real run starts there.
+
+## 4. Run
+
+In **Command Prompt** (cmd):
+
+```bat
+set CIV_APPROVE_PAID_RUN=rehearsal-1
+start-demo.bat
+```
+
+In **PowerShell** (where `set X=Y` does nothing):
+
+```powershell
+$env:CIV_APPROVE_PAID_RUN = "rehearsal-1"
+.\start-demo.bat
+```
+
+Use the `runId` from `demo.json` in place of `rehearsal-1`. The variable lasts for that window only.
+`start-demo.bat other.json` uses another demo file.
+
+As soon as it prints "Simulation ready", check all four in the Paper console:
+
+```
+data get entity Atlas Inventory
+data get entity Atlas Health
+data get entity Atlas foodLevel
+data get entity Atlas XpLevel
+data get entity Atlas Pos
+```
+
+Citizens are already acting, so something they picked up since starting is theirs. Anything left
+from before the run is not: reset it with the commands of section 3 and **record it as an
+intervention** (time, citizen, command). The same applies to any `tp`, `effect` or `give` during the
+run.
+
+The demo refuses to start unless all four citizens spawn. It stops by itself after `runMinutes`
+(default 60) and prints each citizen's requests, tokens and estimated cost. Ctrl+C stops it early.
+A restarted run is not an uninterrupted 60 minutes: record it as a restart. A restart keeps the
+spending and the approval's request count, and needs the same four citizens.
+
+After the run type `stop` in the Paper console.

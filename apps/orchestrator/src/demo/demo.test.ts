@@ -1,0 +1,352 @@
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
+import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
+import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
+import { fail, ok, resolveFromRoot } from "@civ/shared";
+import type { ProcessLike } from "../signals.js";
+import { parseDemoConfig, type DemoConfig } from "./config.js";
+import { placeCitizens } from "./place.js";
+import { prepareDemo, type PrepareOptions } from "./prepare.js";
+import { runDemo } from "./run-demo.js";
+
+const example = readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8");
+const env = {
+  DEMO_KEY_ATLAS: "synthetic-gpt-1",
+  DEMO_KEY_MAYA: "synthetic-gpt-2",
+  DEMO_KEY_THEO: "sk-ant-api03-synthetic-1",
+  DEMO_KEY_AVA: "sk-ant-api03-synthetic-2",
+};
+
+type Raw = {
+  runMinutes: number;
+  spend?: unknown;
+  communities: Array<{ id: string; memberIds: string[] }>;
+  citizens: Array<Record<string, unknown>>;
+};
+
+function edited(edit: (raw: Raw) => void): string {
+  const raw = JSON.parse(example) as Raw;
+  edit(raw);
+  return JSON.stringify(raw);
+}
+
+let dataDir: string;
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), "civ-demo-"));
+});
+afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+  vi.unstubAllGlobals();
+});
+
+function bodies(failing?: string) {
+  const connected = new Set<string>();
+  const made: string[] = [];
+  const bodyFactory = ({ username }: MinecraftBodyOptions) => {
+    made.push(username);
+    const body = {
+      connected: false,
+      isDeceased: () => false,
+      connect: async () => {
+        if (username === failing) return fail("TIMEOUT", "no spawn", 0, true);
+        body.connected = true;
+        connected.add(username);
+        return ok({ username }, 0);
+      },
+      observe: () => ({
+        username,
+        connected: true,
+        spawned: false,
+        inventory: [],
+        players: [],
+        nearby: [],
+      }),
+      inventory: () => [],
+      reconnectAttempts: () => 0,
+      disconnect: async () => {
+        body.connected = false;
+        connected.delete(username);
+      },
+    };
+    return body as unknown as MinecraftBody;
+  };
+  return { bodyFactory, connected, made };
+}
+
+function offline(over: Partial<PrepareOptions> = {}): PrepareOptions {
+  return {
+    demo: parseDemoConfig(example),
+    env,
+    paidApproval: undefined,
+    dataDir,
+    claudeTransports: () => () => createScriptedClaudeTransport(() => ({})),
+    fetchImpl: createScriptedOpenAiFetch(() => ({})).fetchImpl,
+    bodyFactory: bodies().bodyFactory,
+    ...over,
+  };
+}
+
+describe("demo file", () => {
+  it("accepts the committed example: neutral 2v2, paid off, 60 minutes", () => {
+    const demo = parseDemoConfig(example);
+    expect(demo.paidRequests).toBeNull();
+    expect(demo.runMinutes).toBe(60);
+    const prepared = prepareDemo(offline({ demo }));
+    expect(prepared.config.DEMO_PROFILE).toBe("none");
+    expect(prepared.config.COMMUNITIES_JSON).not.toMatch(/cooperat/i);
+    prepared.release();
+  });
+
+  it.each<[string, (raw: Raw) => void, RegExp]>([
+    ["three citizens", (r) => void r.citizens.pop(), /citizens/],
+    ["one community", (r) => void r.communities.pop(), /communities/],
+    [
+      "a community of three",
+      (r) => void r.communities[0]!.memberIds.push("citizen_theo"),
+      /memberIds/,
+    ],
+    [
+      "a citizen in both",
+      (r) => (r.communities[1]!.memberIds = ["citizen_atlas", "citizen_ava"]),
+      /two each/,
+    ],
+    ["an illegal user name", (r) => (r.citizens[0]!.citizenName = "GPT-A"), /Minecraft user name/],
+    ["no spend block", (r) => delete r.spend, /spend/],
+    ["no citizen limit", (r) => delete r.citizens[0]!.limits, /limits/],
+    ["a fallback", (r) => (r.citizens[0]!.fallback = { kind: "heuristic" }), /fallback/],
+  ])("refuses %s", (_name, edit, message) => {
+    expect(() => parseDemoConfig(edited(edit))).toThrow(message);
+  });
+});
+
+describe("launch refusals", () => {
+  it("refuses a Claude citizen whose key is not a Console API key", () => {
+    const wrong = { ...env, DEMO_KEY_THEO: "sk-ant-oat01-subscription" };
+    expect(() => prepareDemo(offline({ env: wrong }))).toThrow(/citizen_theo.*Console API key/);
+  });
+
+  it("keeps paid requests off without both the approval and the console variable", () => {
+    const live = offline({ fetchImpl: undefined });
+    expect(() => prepareDemo(live)).toThrow(/paid requests are OFF/);
+    expect(() => prepareDemo({ ...live, paidApproval: "rehearsal-1" })).toThrow(/OFF/);
+    const demo = approved(parseDemoConfig(example), 1);
+    expect(() => prepareDemo({ ...live, demo })).toThrow(/CIV_APPROVE_PAID_RUN/);
+    prepareDemo({ ...live, demo, paidApproval: "rehearsal-1" }).release();
+  });
+
+  it("asks the paid gate before every attempt of either family", async () => {
+    const network = vi.fn(async () => new Response("{}", { status: 400 }));
+    vi.stubGlobal("fetch", network);
+    const claudeNetwork = vi.fn(async () => new Response("{}", { status: 400 }));
+    const prepared = prepareDemo(
+      offline({
+        demo: approved(parseDemoConfig(example), 1),
+        paidApproval: "rehearsal-1",
+        fetchImpl: undefined,
+        claudeTransports: (gate) => liveClaudeTransportFactory(gate, claudeNetwork),
+      }),
+    );
+    const decide = (id: string, citizenName: string) =>
+      prepared.registry.providerFor(id).decide({
+        citizenName,
+        inventory: [],
+        settlementNeeds: [],
+        memories: [],
+        nearbyCitizens: [],
+      });
+    await expect(decide("citizen_atlas", "Atlas")).rejects.toThrow();
+    await expect(decide("citizen_maya", "Maya")).rejects.toThrow(/ceiling is used up/);
+    await expect(decide("citizen_theo", "Theo")).rejects.toThrow(/ceiling is used up/);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(claudeNetwork).not.toHaveBeenCalled();
+    prepared.release();
+  });
+
+  it("refuses a second run on the same database", () => {
+    let clock = Date.parse("2026-01-01T00:00:00Z");
+    const options = offline({ now: () => new Date(clock) });
+    const first = prepareDemo(options);
+    expect(() => prepareDemo(options)).toThrow(/already running/);
+    expect(first.beginClock()).toBe(60 * 60_000);
+    first.release();
+    void first.manager.stop();
+
+    clock += 20 * 60_000;
+    const resumed = prepareDemo(options);
+    expect(resumed.beginClock()).toBe(40 * 60_000);
+    resumed.release();
+
+    unlinkSync(join(dataDir, "rehearsal-1", "sessions.json"));
+    expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+
+    clock += 40 * 60_000;
+    expect(() => prepareDemo(options)).toThrow(/already ended/);
+  });
+});
+
+function decide(prepared: ReturnType<typeof prepareDemo>, id: string, citizenName: string) {
+  return prepared.registry.providerFor(id).decide({
+    citizenName,
+    inventory: [],
+    settlementNeeds: [],
+    memories: [],
+    nearbyCitizens: [],
+  });
+}
+
+async function close(prepared: ReturnType<typeof prepareDemo>): Promise<void> {
+  await prepared.manager.stop();
+  prepared.release();
+}
+
+describe("paid runs across a relaunch", () => {
+  const paid = (maxRequests: number) => {
+    const openai = createScriptedOpenAiFetch(() => ({}));
+    const options = offline({
+      demo: approved(parseDemoConfig(example), maxRequests),
+      paidApproval: "rehearsal-1",
+      fetchImpl: openai.fetchImpl,
+    });
+    return { openai, options };
+  };
+
+  it("keeps the approval's request count, and refuses to launch once it is used up", async () => {
+    const { openai, options } = paid(2);
+    const first = prepareDemo(options);
+    await decide(first, "citizen_atlas", "Atlas");
+    await close(first);
+
+    const second = prepareDemo(options);
+    await decide(second, "citizen_atlas", "Atlas");
+    await expect(decide(second, "citizen_maya", "Maya")).rejects.toThrow(/used up/);
+    await close(second);
+
+    expect(() => prepareDemo(options)).toThrow(/used up/);
+    expect(openai.calls).toHaveLength(2);
+  });
+
+  it("holds no spend for a request the gate refused", async () => {
+    const { options } = paid(1);
+    const prepared = prepareDemo(options);
+    await decide(prepared, "citizen_atlas", "Atlas");
+    await expect(decide(prepared, "citizen_maya", "Maya")).rejects.toThrow(/used up/);
+    expect(prepared.registry.accounting().citizens["citizen_maya"]?.unverifiedHoldUsd).toBe(0);
+    await close(prepared);
+  });
+
+  it("refuses other citizens under the same runId, which would forget their spending", async () => {
+    const options = offline();
+    await close(prepareDemo(options));
+    const renamed = parseDemoConfig(example.replaceAll("citizen_atlas", "citizen_new"));
+    expect(() => prepareDemo({ ...options, demo: renamed })).toThrow(/different citizens/);
+    await close(prepareDemo(options));
+  });
+
+  it("refuses to start when the Claude transport would refuse every request", () => {
+    const options = offline({ env: { ...env, ANTHROPIC_CUSTOM_HEADERS: "x-extra: 1" } });
+    expect(() => prepareDemo(options)).toThrow(/ANTHROPIC_CUSTOM_HEADERS/);
+  });
+});
+
+describe("placement", () => {
+  const start = (failing?: string) => {
+    const world = bodies(failing);
+    const proc = new FakeProcess();
+    const lines: string[] = [];
+    const running = placeCitizens({
+      demo: parseDemoConfig(example),
+      env: {},
+      bodyFactory: world.bodyFactory,
+      proc,
+      logger: { log: (m) => void lines.push(m), error: (m) => void lines.push(String(m)) },
+    });
+    return { world, proc, lines, running };
+  };
+
+  it("holds all four connected, with no keys or approval, until Ctrl+C", async () => {
+    const { world, proc, running } = start();
+    await running;
+    expect([...world.connected]).toEqual(["Atlas", "Maya", "Theo", "Ava"]);
+    proc.emit("SIGINT", "SIGINT");
+    expect(await proc.exited).toBe(0);
+    expect(world.connected.size).toBe(0);
+  }, 20_000);
+
+  it("leaves nobody connected when a citizen does not spawn", async () => {
+    const { world, proc, lines, running } = start("Theo");
+    await running;
+    expect(await proc.exited).toBe(1);
+    expect(world.connected.size).toBe(0);
+    expect(lines.join("\n")).toMatch(/Theo/);
+  }, 20_000);
+});
+
+function approved(demo: DemoConfig, maxRequests: number): DemoConfig {
+  return {
+    ...demo,
+    paidRequests: {
+      ownerApprovalReference: "test",
+      maxRequests,
+      expiresAt: "2999-01-01T00:00:00Z",
+    },
+  };
+}
+
+class FakeProcess extends EventEmitter implements ProcessLike {
+  exitCode: number | string | null | undefined;
+  private done!: (code: number) => void;
+  readonly exited = new Promise<number>((resolve) => (this.done = resolve));
+  exit(code?: number): void {
+    this.done(code ?? 0);
+  }
+}
+
+function launch(failing?: string) {
+  const world = bodies(failing);
+  const proc = new FakeProcess();
+  const lines: string[] = [];
+  const logger = {
+    log: (m: string) => void lines.push(m),
+    error: (...a: unknown[]) => void lines.push(a.map(String).join(" ")),
+  };
+  const running = runDemo({
+    ...offline({
+      // 0.6 seconds of run.
+      demo: parseDemoConfig(edited((r) => (r.runMinutes = 0.01))),
+      bodyFactory: world.bodyFactory,
+    }),
+    proc,
+    logger,
+    ensurePaper: async () => ({
+      ready: true,
+      spawned: false,
+      keptRunning: false,
+      stop: async () => undefined,
+    }),
+    startDashboard: async () => ({ url: "test", close: async () => undefined }),
+  });
+  return { world, proc, lines, running };
+}
+
+describe("demo run", () => {
+  it("spawns four citizens and stops cleanly after the run length", async () => {
+    const { world, proc, lines, running } = launch();
+    await running;
+    expect(world.made).toEqual(["Atlas", "Maya", "Theo", "Ava"]);
+    expect(await proc.exited).toBe(0);
+    expect(world.connected.size).toBe(0);
+    expect(lines.join("\n")).toMatch(/run length reached[\s\S]*Model accounting/);
+  }, 20_000);
+
+  it("stops, leaving nobody connected, when a citizen does not spawn", async () => {
+    const { world, proc, lines, running } = launch("Theo");
+    await running;
+    expect(await proc.exited).toBe(1);
+    expect(world.connected.size).toBe(0);
+    expect(lines.join("\n")).toMatch(/did not spawn: Theo/);
+  }, 20_000);
+});

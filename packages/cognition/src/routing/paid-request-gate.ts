@@ -27,7 +27,16 @@ export type PaidRequestGateSnapshot = {
   revokedFor?: string;
 };
 
+/** The gate refused an attempt before it left this process, so it cannot have been billed. */
+export class PaidRequestRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PaidRequestRefusedError";
+  }
+}
+
 export class PaidRequestGate {
+  private readonly savers: Array<() => boolean> = [];
   private taken = 0;
   private denied = 0;
   private revokedFor: string | undefined;
@@ -81,6 +90,24 @@ export class PaidRequestGate {
     return undefined;
   }
 
+  /** The run the approval names, if it names one. */
+  get runId(): string | undefined {
+    return this.approval?.runId;
+  }
+
+  get requestsTaken(): number {
+    return this.taken;
+  }
+
+  /**
+   * Continues the count of an earlier launch of the same run, and from now on saves every claimed attempt before it may
+   * be sent. `save` returns false if it could not, which revokes the gate.
+   */
+  persistTo(alreadyTaken: number, save: () => boolean): void {
+    this.taken = Math.max(this.taken, alreadyTaken);
+    this.savers.push(save);
+  }
+
   /** Claims one attempt, immediately before sending. Returns why it was refused, or undefined. */
   take(): string | undefined {
     const refusal = this.refusal();
@@ -88,8 +115,12 @@ export class PaidRequestGate {
       this.denied += 1;
       return refusal;
     }
+    // Counted first: an attempt that might be forgotten is never given back.
     this.taken += 1;
-    return undefined;
+    if (this.savers.every((save) => save())) return undefined;
+    this.denied += 1;
+    this.revoke("the approved request count could not be saved");
+    return this.refusal();
   }
 
   /** Permanent for this gate. Use it when a run is stopped or something looks wrong. */

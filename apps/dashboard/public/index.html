@@ -175,6 +175,7 @@
               <th>Goal</th>
               <th>Task</th>
               <th>Why</th>
+              <th>Inventory</th>
             </tr>
           </thead>
           <tbody id="citizens"></tbody>
@@ -216,6 +217,7 @@
               <td>${dead ? "—" : escapeHtml(friendlyTask(c.currentGoal))}<br><span class="sub">${escapeHtml(c.decisionSource || "")}</span></td>
               <td>${dead ? "—" : escapeHtml(friendlyTask(c.currentTask))}<br><span class="sub">${escapeHtml(c.currentAction || "")}</span></td>
               <td>${escapeHtml(c.reason || "")}</td>
+              <td>${escapeHtml(inventoryText(c))}</td>
             </tr>`;
           })
           .join("");
@@ -299,6 +301,10 @@
           timeLabel: localTime(e.timestamp),
           technical: e,
         };
+      }
+      function inventoryText(c) {
+        if (!c.connected) return "unknown";
+        return (c.inventory || []).map((i) => `${i.name} x${i.count}`).join(", ") || "empty";
       }
       function friendlyTask(task) {
         if (!task) return "";

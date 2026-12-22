@@ -9,13 +9,13 @@ import { GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
+import type { PaidRequestGate } from "./paid-request-gate.js";
 import { extractJson, validateDecisionForLogging } from "../schema.js";
 
 /**
  * Claude Messages API decision provider with the same cost rules as OpenAiResponsesProvider.
  *
- * Offline status: every test uses a scripted transport, so this has never reached the real API. The shape follows the
- * Messages API reference current on 2026-11-01. See docs/AI_PROVIDER_ROUTING.md for what a live transport must add.
+ * The live transport is claude-sdk-transport.ts. No test reaches the real API, so it is unproven against it.
  */
 export type ClaudeMessagesRequest = {
   model: string;
@@ -44,6 +44,8 @@ export type ClaudeMessagesResponse = {
 export type ClaudeMessagesTransport = {
   /** Set by a transport that can spend money. A registry refuses it unless paid requests were enabled. */
   paid?: boolean;
+  /** The gate a paid transport asks before every send. A registry requires it, to bind it to the run. */
+  gate?: PaidRequestGate;
   create(
     request: ClaudeMessagesRequest,
     options: { signal: AbortSignal },
@@ -156,6 +158,8 @@ export const CLAUDE_DECISION_SCHEMA = {
  */
 const CLAUDE_REQUEST_FRAMING_TOKENS = 1024;
 
+const HAIKU_MAX_INPUT_TOKENS = 100_000;
+
 /** 408, 409 and 429 mean the request was not processed; 5xx may have been, so those attempts are held. */
 const RETRYABLE_STATUSES = new Set([408, 409, 429, 500, 502, 503, 504, 529]);
 const DEFAULT_RETRY_BASE_DELAY_MS = 500;
@@ -186,6 +190,12 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       );
     }
     if (!config.apiKey.trim()) throw new Error("A Claude API key is required");
+    // Above this Haiku 5.5 is billed at five times the rate in the price table, so the bound would not hold.
+    if (config.model === "claude-haiku-5-5" && config.maxInputTokens > HAIKU_MAX_INPUT_TOKENS) {
+      throw new RangeError(
+        `maxInputTokens for ${config.model} must be at most ${HAIKU_MAX_INPUT_TOKENS}`,
+      );
+    }
     for (const [name, value, min] of [
       ["maxOutputTokens", config.maxOutputTokens, 1],
       ["maxInputTokens", config.maxInputTokens, 1],
@@ -259,6 +269,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     const settlement: Settlement = { unverifiedHoldUsd: 0 };
     const deadlineMs = startedMs + timeoutMs;
 
+    let everSent = false;
     try {
       for (let attempt = 1; ; attempt += 1) {
         let attemptSent = false;
@@ -286,6 +297,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           // A 4xx means the request was refused. Anything else sent may have been billed without reporting usage.
           const rejected = status !== undefined && status >= 400 && status < 500;
           const sent = attemptSent && !isNotSent(error);
+          everSent ||= sent || settlement.billedStatus !== undefined;
           if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
@@ -300,6 +312,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
             }
             this.push(prompt, startedAt, startedMs, settlement, {
               ok: false,
+              notSent: everSent ? undefined : true,
               failureReason: message,
               httpStatus: status,
             });
@@ -433,7 +446,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     settlement: Settlement,
     outcome: Pick<
       CloudDecisionRecord,
-      "ok" | "acceptedGoal" | "requestId" | "failureReason" | "httpStatus"
+      "ok" | "notSent" | "acceptedGoal" | "requestId" | "failureReason" | "httpStatus"
     >,
   ): void {
     this.ledger.push({
@@ -465,6 +478,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       startedAt: at,
       completedAt: at,
       ok: false,
+      notSent: true,
       failureReason,
     });
   }
@@ -534,8 +548,12 @@ function readClaudeUsage(
   ) {
     return "invalid";
   }
-  // These requests ask for neither, but an account setting could apply one, and the price table covers neither.
-  if ((raw.service_tier ?? "standard") !== "standard" || (raw.speed ?? "standard") !== "standard")
+  // These requests ask for none of these, but an account setting could apply one, and the price table covers none.
+  if (
+    (raw.service_tier ?? "standard") !== "standard" ||
+    (raw.speed ?? "standard") !== "standard" ||
+    raw.inference_geo === "us"
+  )
     return "nonstandard";
   return {
     model,
