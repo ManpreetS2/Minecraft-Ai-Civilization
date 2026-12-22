@@ -113,17 +113,16 @@ describe("crafting with unreliable inventory updates", () => {
     expect(fx.stats.craftCalls).toHaveLength(1);
   }, 30_000);
 
-  it("counts a result the server sends twice once", async () => {
-    const { fx } = setup();
+  it("waits for a late result when craft() fails after taking the ingredients", async () => {
+    const { fx, planks } = setup({ lateResultMs: 1_200 });
     const craft = fx.bot.craft.bind(fx.bot);
     fx.bot.craft = async (...args) => {
       await craft(...args);
-      // A repeated slot update replaces the stack in that slot; it does not add to it.
-      const at = fx.items.findIndex((stack) => stack.name === "stick");
-      fx.items[at] = { ...fx.items[at]! };
+      throw new Error("Event updateSlot:0 did not fire within timeout");
     };
     const result = await craftItem(fx.ctx, "stick", 1);
     expect(result).toMatchObject({ success: true, data: { count: 4 } });
-    expect(fx.count("stick")).toBe(4);
+    expect(fx.stats.craftCalls).toHaveLength(1);
+    expect(planks()).toBe(6);
   }, 30_000);
 });

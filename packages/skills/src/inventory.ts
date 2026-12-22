@@ -846,7 +846,12 @@ export async function craftItem(
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
       // Another variant is only safe when this one is known to have done nothing: a craft that
       // timed out may still run, and missing ingredients mean the result may still arrive (#114).
-      if (lastError.includes("timed out") || ingredientsTaken(ctx, recipe, invBefore)) break;
+      if (ingredientsTaken(ctx, recipe, invBefore)) {
+        const late = await waitForItemGain(ctx, name, beforeNow, CRAFT_RESULT_WAIT_MS);
+        if (late > 0) return ok({ item: name, count: late }, Date.now() - started);
+        break;
+      }
+      if (lastError.includes("timed out")) break;
       continue;
     }
     await returnCraftLeftovers(bot);
