@@ -116,14 +116,6 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
   return undefined;
 }
 
-const PLANKS = [
-  "oak_planks",
-  "spruce_planks",
-  "birch_planks",
-  "jungle_planks",
-  "acacia_planks",
-  "dark_oak_planks",
-];
 const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"];
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
@@ -1449,14 +1441,14 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
 
   if (has(LOG_BLOCK_NAMES.map((n) => n)) || has(["oak_log", "birch_log", "spruce_log"])) {
     const log = ctx.bot.inventory.items().find((i) => i.name.endsWith("_log"));
-    if (log && count("oak_planks") + count("spruce_planks") + count("birch_planks") < 8) {
+    if (log && WOOD_PLANKS.reduce((sum, name) => sum + count(name), 0) < 8) {
       const plankName = log.name.replace("_log", "_planks");
       const crafted = await craftItem(ctx, plankName, 1);
       if (!crafted.success) return crafted;
     }
   }
 
-  if (!has(["crafting_table"]) && PLANKS.some((p) => count(p) >= 4)) {
+  if (!has(["crafting_table"]) && WOOD_PLANKS.some((p) => count(p) >= 4)) {
     const table = await craftItem(ctx, "crafting_table", 1);
     if (table.success) {
       const pos = ctx.body.position();
@@ -1470,12 +1462,12 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
     }
   }
 
-  if (PLANKS.some((p) => count(p) >= 2) && count("stick") < 4) {
+  if (WOOD_PLANKS.some((p) => count(p) >= 2) && count("stick") < 4) {
     const sticks = await craftItem(ctx, "stick", 1);
     if (!sticks.success && sticks.code !== "NO_RECIPE") return sticks;
   }
 
-  if (!has(PICKAXES) && count("stick") >= 2 && PLANKS.some((p) => count(p) >= 3)) {
+  if (!has(PICKAXES) && count("stick") >= 2 && WOOD_PLANKS.some((p) => count(p) >= 3)) {
     return craftItem(ctx, "wooden_pickaxe", 1);
   }
   if (
