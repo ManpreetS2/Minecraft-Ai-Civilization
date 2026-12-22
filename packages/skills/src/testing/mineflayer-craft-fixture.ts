@@ -400,7 +400,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       if (block.name.endsWith("_door") && block.position) {
         const { x, y, z } = block.position;
         const door = shared.doors.get(key(x, y, z));
-        if (door) door.open = !door.open; // both halves share the state
+        // As on a server: the new state arrives some time after the click resolves.
+        if (door) setTimeout(() => (door.open = !door.open), 150); // both halves share the state
         return;
       }
       if (block.name !== "crafting_table") return;

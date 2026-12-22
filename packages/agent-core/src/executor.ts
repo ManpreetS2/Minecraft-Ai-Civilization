@@ -1344,7 +1344,8 @@ async function procureShelterItem(
   if (item.endsWith("_planks")) return topUpPlanks(ctx, count);
   const planksFor = item.endsWith("_door") ? 6 : item === "chest" ? 8 : 4;
   const plank = mostHeldPlank(heldCounts(ctx));
-  const worksite = () => executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+  const worksite = () =>
+    executeScopedCraft(ctx, { ...plan, task: "craft_table", forCrafting: true }, store, events);
   if (item === "crafting_table") {
     if (plank.count < planksFor) return topUpPlanks(ctx, planksFor - plank.count);
     return craftItem(ctx, item, 1);
@@ -1417,6 +1418,9 @@ function scopedCraftingContext(
   };
 }
 
+/** How far a citizen walks back to a table it already has before making another. */
+const MAX_TABLE_WALK = 64;
+
 /**
  * A table this citizen may use, walking to it when it is out of crafting range. Undefined means
  * none can be reached; a failure means the walk is not finished yet.
@@ -1446,6 +1450,7 @@ async function reachOwnTable(
     .map((asset) => JSON.parse(asset.key) as [string, number, number, number])
     .filter(([where]) => where === dimension)
     .map(([, x, y, z]) => ({ x, y, z }))
+    .filter((table) => distance(table, here) <= MAX_TABLE_WALK)
     .sort((a, b) => distance(a, here) - distance(b, here));
   for (const table of tables) {
     const block = () => ctx.bot.blockAt(new Vec3Class(table.x, table.y, table.z));
@@ -1594,11 +1599,18 @@ async function executeScopedCraft(
     return ok({ item: target, count: amount }, 0);
   }
   // A table this citizen may use, walked to if need be. A neighbour's nearer one must not hide it.
-  const own = await reachOwnTable(scopedContext, store);
+  // A table that was itself chosen is crafted, whatever else stands nearby.
+  const forCrafting = target !== "crafting_table" || plan.forCrafting === true;
+  const own = forCrafting ? await reachOwnTable(scopedContext, store) : undefined;
   if (own && !own.success) return own;
   if (target === "crafting_table" && own) return ok({ item: target, count: 1 }, own.durationMs);
   if (target !== "crafting_table" && !own) {
-    const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+    const created = await executeScopedCraft(
+      ctx,
+      { ...plan, task: "craft_table", forCrafting: true },
+      store,
+      events,
+    );
     if (!created.success) return created;
     if (!(await reachOwnTable(scopedContext, store))?.success) {
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
@@ -1608,10 +1620,18 @@ async function executeScopedCraft(
     obtainItem(gatherContext, target, amount),
   );
   if (!obtained.success || target !== "crafting_table") return obtained;
+  // It is in hand; set it down only when there is none to craft at.
+  const nearby = await findBlock(
+    scopedContext,
+    ["crafting_table"],
+    24,
+    (position) => !scopedContext.authorizeCraftingTable?.(position),
+  );
+  if (nearby.success) return obtained;
   const dimension = ctx.bot.game?.dimension;
   if (typeof dimension !== "string" || !dimension.trim())
     return fail("ACCESS_DENIED", "Workstation placement requires a known dimension", 0, false);
-  const pos = ctx.body.position();
+  let pos = ctx.body.position();
   if (!pos) return fail("NOT_CONNECTED", "No position to place workstation", 0, true);
   const intent: PlacementIntent = {
     purpose: "temporary_worksite",
@@ -1620,13 +1640,30 @@ async function executeScopedCraft(
     cleanupPolicy: "pickup_when_idle",
   };
   const planned = plannedFootprint(physical.loadConstructionProject());
-  for (const offset of [
+  const beside = [
     { x: 1, z: 0 },
     { x: -1, z: 0 },
     { x: 0, z: 1 },
     { x: 0, z: -1 },
-  ]) {
-    if (planned(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
+  ];
+  if (planned && planned.covers(Math.floor(pos.x), Math.floor(pos.z))) {
+    const walked = await navigationBackend().navigateToPosition(ctx.bot, planned.outside, {
+      range: 0.5,
+      timeoutMs: ctx.timeoutMs ?? 18_000,
+      signal: ctx.signal,
+    });
+    pos = ctx.body.position() ?? pos;
+    const { x, z } = { x: Math.floor(pos.x), z: Math.floor(pos.z) };
+    if (beside.every((offset) => planned.covers(x + offset.x, z + offset.z)))
+      return fail(
+        "PATH_BLOCKED",
+        "Inside my planned shelter with no room for a crafting table, and could not step out",
+        walked.durationMs,
+        false,
+      );
+  }
+  for (const offset of beside) {
+    if (planned?.covers(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
     for (const dy of [0, 1]) {
       const dest = {
         x: Math.floor(pos.x) + offset.x,
@@ -1674,15 +1711,26 @@ async function executeScopedCraft(
   return fail("PURPOSELESS_PLACEMENT", "No valid workstation placement context nearby", 0, true);
 }
 
-/** Whether a column belongs to the structure this citizen has planned and not yet finished. */
-function plannedFootprint(saved: string | undefined): (x: number, z: number) => boolean {
+/**
+ * The columns of the structure this citizen has planned and not yet finished, its doorstep
+ * included, and a spot clear of them.
+ */
+function plannedFootprint(
+  saved: string | undefined,
+): { covers: (x: number, z: number) => boolean; outside: Vec3 } | undefined {
   const project = saved ? (JSON.parse(saved) as Partial<SettlementProject>) : undefined;
   const blueprint = project?.blueprintId ? getBlueprint(project.blueprintId) : undefined;
   const site = project?.site;
   if (!blueprint || !site || project.status === "COMPLETED" || project.status === "FAILED")
-    return () => false;
+    return undefined;
   const size = rotatedFootprint(blueprint.footprint, project.facing ?? "south");
-  return (x, z) => x >= site.x && x < site.x + size.width && z >= site.z && z < site.z + size.depth;
+  const doorstep = { x: site.x + Math.floor(size.width / 2), z: site.z - 1 };
+  return {
+    covers: (x, z) =>
+      (x >= site.x && x < site.x + size.width && z >= site.z && z < site.z + size.depth) ||
+      (x === doorstep.x && z === doorstep.z),
+    outside: { x: site.x - 2, y: site.y, z: site.z + 1 },
+  };
 }
 
 async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {

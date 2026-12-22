@@ -63,6 +63,8 @@ describe("community shelter from an empty inventory", () => {
       expect(placed("chest")).toBe(1);
       // One table inside the shelter and one to craft at, never a third.
       expect(placed("crafting_table")).toBeLessThanOrEqual(2);
+      // Any click still on its way to the door has landed by now.
+      await new Promise((resolve) => setTimeout(resolve, 400));
       const door = fx.stats.placed.find((p) => p.name === `${wood}_door`)!.position;
       expect(w.world.doors.get(`${door.x},${door.y},${door.z}`)).toEqual({
         facing: "south",
