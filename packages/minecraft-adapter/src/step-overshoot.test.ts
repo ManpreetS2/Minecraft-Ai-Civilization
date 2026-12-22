@@ -3,7 +3,7 @@
  * so they could leave the cell that had been checked. Run here on Mineflayer's own movement physics.
  */
 import { createRequire } from "node:module";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import type { Bot } from "mineflayer";
 import { retreatFromHazard } from "./hazard-nav.js";
@@ -79,6 +79,18 @@ describe("a one-block step ends on the block that was checked", () => {
     const result = await stepToStandingCell(bot, { x: -1, y: 64, z: 0 });
     await settle();
     expect(result.moved).toBe(true);
+    expect(Math.floor(bot.entity.position.x)).toBe(-1);
+  });
+
+  it("keeps its eight ticks when the clock jumps under load", async () => {
+    const { bot, settle } = body({}, 0.95);
+    // Every look at the clock is a second later than the last one.
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 1_000));
+    const result = await retreatFromHazard(bot, { dx: 1, dz: 0 });
+    clock.mockRestore();
+    await settle();
+    expect(result.success).toBe(true);
     expect(Math.floor(bot.entity.position.x)).toBe(-1);
   });
 
