@@ -400,6 +400,8 @@ export class CitizenProviderRegistry {
       if (gate !== (paidGate ?? options.paidRequestGate ?? gate))
         throw new Error(`citizen ${citizenId}: paid citizens must use the same PaidRequestGate`);
       if (paidGate) return paidGate;
+      if (!options.store)
+        throw new Error(`citizen ${citizenId}: paid requests need a session store`);
       if (gate.runId && gate.runId !== options.runId) {
         throw new Error(
           `citizen ${citizenId}: the paid approval is for run ${gate.runId}, not ${options.runId}`,

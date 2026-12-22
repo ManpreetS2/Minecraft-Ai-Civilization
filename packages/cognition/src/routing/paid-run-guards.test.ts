@@ -175,6 +175,19 @@ describe("one gate counts the whole registry", () => {
   });
 });
 
+describe("a paid run needs a session store", () => {
+  it.each([
+    ["GPT", gptA],
+    ["Claude", claudeA],
+  ])("refuses to start a paid %s citizen without one", (_family, assignment) => {
+    const net = network();
+    expect(() => registry(net, gate(), { assignments: [assignment], store: undefined })).toThrow(
+      /session store/,
+    );
+    expect(net.sent).toEqual([]);
+  });
+});
+
 describe("a relaunch continues the approved count", () => {
   it("does not start again from zero", async () => {
     const net = network();
