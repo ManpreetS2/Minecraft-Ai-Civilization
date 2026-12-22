@@ -33,4 +33,5 @@ export {
   isDeferredGoal,
   deferredCapabilityResult,
 } from "./goal-dispatch.js";
+export { runReport } from "./run-report.js";
 export { OperationTracker, type DrainResult } from "./lifecycle.js";

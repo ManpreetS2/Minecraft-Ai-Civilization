@@ -4,7 +4,12 @@ import {
   lastPathDurationMs,
   type MinecraftBodyOptions,
 } from "@civ/minecraft-adapter";
-import { createCognition, type CognitionProvider, type HighLevelDecision } from "@civ/cognition";
+import {
+  CloudDecisionLedger,
+  createCognition,
+  type CognitionProvider,
+  type HighLevelDecision,
+} from "@civ/cognition";
 import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
 import {
@@ -42,7 +47,7 @@ import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
 import { scopedStorageCandidate } from "./workstations.js";
 
-export type CitizenCognitionRouter = {
+export type CitizenCognitionRouter = ModelCallSource & {
   providerFor(
     citizenId: string,
   ): CognitionProvider & { cancel(): void; suspend?(reason: string): void; resume?(): void };
@@ -50,6 +55,7 @@ export type CitizenCognitionRouter = {
 };
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
+import { RunRecorder, type ModelCallSource } from "./run-record.js";
 
 type RuntimeCitizen = {
   record: CitizenRecord;
@@ -122,6 +128,8 @@ export class AgentManager {
   private lastTickMs = 0;
   private activeTick?: Promise<void>;
   private emittingPersistenceError = false;
+  /** Observer records only (manifest, model calls, samples). Nothing here is read back for a citizen. */
+  private readonly recorder: RunRecorder;
 
   constructor(
     config: AppConfig,
@@ -133,6 +141,7 @@ export class AgentManager {
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
     this.hooks =
       cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
+    this.recorder = new RunRecorder(this.store, config, this.hooks.cognitionRouter);
     this.cognition =
       cognitionOrHooks && "decide" in cognitionOrHooks
         ? cognitionOrHooks
@@ -143,7 +152,9 @@ export class AgentManager {
                 throw new Error("A routed citizen requires its own provider");
               },
             }
-          : createCognition(config);
+          : createCognition(config, {
+              ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
+            });
     this.snapshot = emptySnapshot();
     this.unsubscribeEvents = this.events.on((event) => {
       if (!this.store.isOpen()) return;
@@ -277,6 +288,7 @@ export class AgentManager {
     this.starting = true;
     const wanted = DEFAULT_CITIZENS.slice(0, count);
     if (this.store.isOpen()) {
+      this.recorder.begin(wanted, () => this.citizens.values());
       this.events.emit(createEvent("SimulationStarted", { citizens: wanted.map((c) => c.name) }));
     }
 
@@ -366,6 +378,7 @@ export class AgentManager {
       this.perfTimer = undefined;
     }
 
+    this.recorder.stopSampling();
     this.disconnectFailures = [];
     this.cleanupFailures = [];
     for (const citizen of this.citizens.values()) {
@@ -420,6 +433,7 @@ export class AgentManager {
         ),
       );
     }
+    guarded("end run record", () => this.recorder.end());
     guarded("close store", () => this.store.close());
     guarded("unsubscribe events", () => {
       this.unsubscribeEvents?.();

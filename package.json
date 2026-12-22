@@ -12,6 +12,7 @@
     "dev": "pnpm --filter @civ/orchestrator dev",
     "atlas": "pnpm --filter @civ/orchestrator atlas",
     "sim:start": "pnpm --filter @civ/orchestrator start",
+    "report": "pnpm --silent --filter @civ/orchestrator report",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",

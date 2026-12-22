@@ -1,0 +1,240 @@
+import Database from "better-sqlite3";
+import { HEARING_RADIUS_BLOCKS } from "./community-comms.js";
+import { SAMPLE_INTERVAL_MS, type RunManifest } from "./run-record.js";
+
+/** A plain-text report of the latest run. Read-only. Anything not measured is said to be so, never shown as zero. */
+
+type Row = Record<string, unknown>;
+type Segment = { id: number; from: string; to: string; ended: boolean; manifest: RunManifest };
+type Event = { type: string; citizen: string; payload: Row };
+
+const OPEN_END = "9999";
+
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const ms = (timestamp: string): number => Date.parse(timestamp);
+
+function tally(values: Iterable<string>): string {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, count]) => `${name} ${count}`)
+    .join(", ");
+}
+
+const counted = (values: string[]): string =>
+  values.length ? `${values.length} (${tally(values)})` : "none recorded";
+
+function duration(milliseconds: number): string {
+  const seconds = Math.round(milliseconds / 1000);
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function usage(calls: Row[]): string[] {
+  const known = calls.filter((c) => c.input_tokens !== null && c.output_tokens !== null);
+  const priced = calls.filter((c) => c.estimated_cost_usd !== null);
+  const sum = (rows: Row[], key: string) => rows.reduce((t, r) => t + Number(r[key] ?? 0), 0);
+  const unknown = calls.length - known.length;
+  const held = sum(calls, "unverified_hold_usd");
+  const why = calls.length ? "no call reported usage" : "no model call was recorded";
+  return [
+    known.length
+      ? `Tokens: ${sum(known, "input_tokens")} in, ${sum(known, "output_tokens")} out` +
+        (unknown ? ` (${unknown} more call(s) reported no usage)` : "")
+      : `Tokens: not measured (${why})`,
+    (priced.length
+      ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices`
+      : `Cost: not measured (${why})`) +
+      (held ? `; plus $${held.toFixed(6)} held for calls whose billing is unknown` : ""),
+    calls.length
+      ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
+      : "Model calls: none recorded",
+  ];
+}
+
+function ticks(samples: Map<number, Row[]>): string {
+  let gameTicks = 0;
+  let wall = 0;
+  let lowest = Number.POSITIVE_INFINITY;
+  for (const rows of samples.values()) {
+    const read = rows.filter((r) => r.game_age !== null);
+    for (let i = 1; i < read.length; i += 1) {
+      const elapsed = ms(str(read[i]!.timestamp)) - ms(str(read[i - 1]!.timestamp));
+      const advanced = Number(read[i]!.game_age) - Number(read[i - 1]!.game_age);
+      // A world age that goes backwards is a different world or a stale reading, not a tick rate.
+      if (elapsed <= 0 || advanced < 0) continue;
+      gameTicks += advanced;
+      wall += elapsed;
+      // Very short intervals are dominated by the server's once-a-second clock packet.
+      if (elapsed >= SAMPLE_INTERVAL_MS / 2) lowest = Math.min(lowest, (advanced * 1000) / elapsed);
+    }
+  }
+  if (wall === 0) return "Ticks/TPS: not measured (fewer than two world-age samples)";
+  const low = Number.isFinite(lowest) ? `, lowest sampled ${lowest.toFixed(1)} TPS` : "";
+  return `Ticks/TPS: ${gameTicks} game ticks over ${duration(wall)}, mean ${((gameTicks * 1000) / wall).toFixed(1)} TPS${low}`;
+}
+
+function contact(events: Event[], distances: Row[], community: Map<string, string>): string[] {
+  if (new Set(community.values()).size < 2) {
+    return ["Cross-community contact: not measured (fewer than two communities recorded)"];
+  }
+  const cross = events.filter((e) => {
+    if (e.type !== "ConversationOccurred") return false;
+    const speaker = community.get(e.citizen);
+    if (!speaker) return false;
+    const listeners = Array.isArray(e.payload.listenerIds) ? e.payload.listenerIds : [];
+    const audience = (e.payload.visibility as Row | undefined)?.audience as Row | undefined;
+    return [
+      ...listeners.map((id) => community.get(str(id))),
+      str(audience?.communityId) || undefined,
+    ].some((other) => other !== undefined && other !== speaker);
+  });
+  const between = distances.filter((d) => {
+    const a = community.get(str(d.citizen_a));
+    const b = community.get(str(d.citizen_b));
+    return a !== undefined && b !== undefined && a !== b;
+  });
+  const lines = [`Cross-community conversations: ${cross.length || "none observed"}`];
+  if (!between.length) {
+    lines.push("Distance between communities: not measured (no position samples)");
+    return lines;
+  }
+  const closest = between.reduce((low, d) => Math.min(low, Number(d.distance)), Infinity);
+  const near = new Set(
+    between.filter((d) => Number(d.distance) <= HEARING_RADIUS_BLOCKS).map((d) => str(d.timestamp)),
+  );
+  const sampled = new Set(between.map((d) => str(d.timestamp))).size;
+  lines.push(
+    `Distance between communities: closest sampled distance ${closest.toFixed(1)} blocks; ` +
+      (near.size
+        ? `within hearing (${HEARING_RADIUS_BLOCKS} blocks) in ${near.size} of ${sampled} samples`
+        : `within hearing (${HEARING_RADIUS_BLOCKS} blocks): none observed in ${sampled} samples`),
+    `(sampled every ${SAMPLE_INTERVAL_MS / 1000} s, so a brief approach between samples can be missed)`,
+  );
+  return lines;
+}
+
+export function runReport(databasePath: string): string {
+  const db = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    return report(db);
+  } finally {
+    db.close();
+  }
+}
+
+function report(db: Database.Database): string {
+  const hasRuns = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_segments'`)
+    .get();
+  const all = hasRuns ? (db.prepare(`SELECT * FROM run_segments ORDER BY id`).all() as Row[]) : [];
+  const latest = all.at(-1);
+  if (!latest) return "No run has been recorded in this database.\n";
+
+  const segments: Segment[] = all.flatMap((row, index) =>
+    row.run_id === latest.run_id
+      ? [
+          {
+            id: Number(row.id),
+            from: str(row.started_at),
+            to: str(row.ended_at) || str(all[index + 1]?.started_at) || OPEN_END,
+            ended: Boolean(row.ended_at),
+            manifest: JSON.parse(str(row.manifest)) as RunManifest,
+          },
+        ]
+      : [],
+  );
+  const manifest = segments.at(-1)!.manifest;
+
+  const inRun = (table: "events" | "llm_calls"): Row[] => {
+    const query = db.prepare(
+      `SELECT * FROM ${table} WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp`,
+    );
+    return segments.flatMap((s) => query.all(s.from, s.to) as Row[]);
+  };
+  const ofSegments = (table: "model_calls" | "tick_samples" | "distance_samples") => {
+    const query = db.prepare(`SELECT * FROM ${table} WHERE segment_id = ? ORDER BY timestamp`);
+    return new Map(segments.map((s) => [s.id, query.all(s.id) as Row[]]));
+  };
+
+  const events: Event[] = inRun("events").map((row) => ({
+    type: str(row.type),
+    citizen: str(row.citizen_id),
+    payload: JSON.parse(str(row.payload)) as Row,
+  }));
+  const decisions = inRun("llm_calls");
+  const calls = [...ofSegments("model_calls").values()].flat();
+  const samples = ofSegments("tick_samples");
+  const distances = [...ofSegments("distance_samples").values()].flat();
+
+  // A run that was never stopped cleanly lasted at least until its last record.
+  let total = 0;
+  for (const s of segments) {
+    const end = s.ended ? s.to : str(samples.get(s.id)?.at(-1)?.timestamp) || s.from;
+    total += Math.max(0, ms(end) - ms(s.from));
+  }
+  const unclean = segments.filter((s) => !s.ended).length;
+
+  const community = new Map<string, string>();
+  for (const s of segments)
+    for (const c of s.manifest.citizens) if (c.community) community.set(c.id, c.community);
+  const names = new Map(manifest.citizens.map((c) => [c.id, c.name]));
+
+  const restarts = segments.length - 1;
+  const directives = events.filter((e) => e.type === "HumanDirectiveIssued");
+  const lines = [
+    `# Run ${manifest.runId}`,
+    "",
+    `Started: ${segments[0]!.from}`,
+    `Duration: ${duration(total)}${unclean ? ` (at least: ${unclean} start(s) have no clean stop recorded)` : ""}`,
+    `Code: ${manifest.gitSha}${manifest.gitDirty ? " with uncommitted changes" : ""}`,
+    `World seed (operator-supplied): ${manifest.worldSeed ?? "not supplied"}`,
+    ticks(samples),
+    ...usage(calls),
+    "",
+    "## Interventions",
+    `Human directives: ${directives.length}`,
+    `Restarts: ${restarts}` +
+      (manifest.runIdFromOperator ? "" : " (SIM_RUN_ID not set, so a restart starts a new run)"),
+    "Server console commands, teleports and in-game human help: not measured",
+    "",
+    "## Contact between communities",
+    ...contact(events, distances, community),
+  ];
+
+  for (const citizen of manifest.citizens) {
+    const mine = events.filter((e) => e.citizen === citizen.id);
+    const made = decisions.filter((d) => d.citizen_id === citizen.id);
+    const accepted = made.filter((d) => d.ok);
+    const actions = (type: string) =>
+      mine.filter((e) => e.type === type && typeof e.payload.action === "string");
+    const deaths = mine.filter((e) => e.type === "CitizenDied" || e.type === "CitizenBodyDied");
+    const spoke = mine.filter((e) => e.type === "ConversationOccurred");
+    // Lines with cause joint_work are written by the runtime, not chosen by the citizen.
+    const chosen = spoke.filter((e) => e.payload.cause !== "joint_work");
+    const scripted = spoke.length - chosen.length;
+    const heardBy = chosen.flatMap((e) =>
+      Array.isArray(e.payload.listenerIds) ? e.payload.listenerIds.map(str) : [],
+    );
+    lines.push(
+      "",
+      `## ${citizen.name}${citizen.community ? ` (${citizen.community})` : ""}`,
+      `Model: ${citizen.provider} ${citizen.model}, ${citizen.authentication}`,
+      `Decisions by the model: ${accepted.length ? counted(accepted.map((d) => str(d.goal) || "no goal")) : "none recorded"}` +
+        (made.length > accepted.length
+          ? `; ${made.length - accepted.length} failed request(s)`
+          : ""),
+      `Tasks started, by who chose them: ${counted(mine.filter((e) => e.type === "TaskStarted").map((e) => str(e.payload.source) || "unknown"))}`,
+      `Physical actions succeeded: ${counted(actions("ActionCompleted").map((e) => str(e.payload.action)))}`,
+      `Physical actions failed, by code: ${counted(actions("ActionFailed").map((e) => str(e.payload.code) || "UNKNOWN"))}`,
+      `Deaths: ${deaths.length ? `${deaths.length} (${tally(deaths.map((e) => str(e.payload.cause) || "cause unknown"))})` : "none observed"}`,
+      `Conversations started: ${
+        chosen.length
+          ? `${chosen.length}${heardBy.length ? `; heard by ${tally(heardBy.map((id) => names.get(id) ?? id))}` : ""}`
+          : "none observed"
+      }` + (scripted ? ` (plus ${scripted} runtime-written line(s), not counted)` : ""),
+      ...usage(calls.filter((c) => c.citizen_id === citizen.id)),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}

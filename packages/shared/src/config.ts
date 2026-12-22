@@ -14,6 +14,8 @@ const envSchema = z.object({
   SIM_CITIZEN_COUNT: z.coerce.number().int().default(5),
   SIM_TICK_MS: z.coerce.number().int().default(1500),
   SIM_RUN_ID: z.string().optional(),
+  /** The seed the operator set on the server. Recorded in the run manifest only, never shown to a citizen. */
+  WORLD_SEED: z.string().optional(),
   SIM_PERMADEATH_ENABLED: z
     .enum(["true", "false"])
     .default("false")
