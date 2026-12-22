@@ -698,6 +698,35 @@ function containerAccessFailure(
   return undefined;
 }
 
+type CursorWindow = {
+  selectedItem?: unknown;
+  slots?: unknown[];
+  inventoryStart?: number;
+};
+
+/**
+ * A transfer that stops partway leaves the rest of the stack on the cursor. Put it back where it
+ * came from before closing, or the inventory reads short until the server catches up.
+ */
+async function returnCursor(
+  ctx: SkillContext,
+  window: CursorWindow,
+  side: "inventory" | "container",
+): Promise<void> {
+  const start = window.inventoryStart;
+  if (!window.selectedItem || start === undefined) return;
+  const [from, to] = side === "inventory" ? [start, start + 36] : [0, start];
+  for (let slot = from; slot < to; slot += 1) {
+    if (window.slots?.[slot]) continue;
+    try {
+      await ctx.bot.clickWindow(slot, 0, 0);
+    } catch {
+      // Best effort: closing the window returns it too, and the counts below stay cautious.
+    }
+    return;
+  }
+}
+
 export async function depositItem(
   ctx: SkillContext,
   itemName: string,
@@ -767,11 +796,16 @@ export async function depositItem(
       await chest.deposit(stack.type, null, Math.min(want, stack.count));
     } catch (error) {
       moveError = error;
+      await returnCursor(ctx, chest as unknown as CursorWindow, "inventory");
     }
     const containerAfter = containerCounts(chest)[name] ?? 0;
     close();
     const citizenAfter = await waitForCount(ctx, name, (value) => value < citizenBefore);
-    const depositedCitizen = citizenBefore - citizenAfter;
+    // Never claim more than the chest actually gained.
+    const depositedCitizen = Math.min(
+      citizenBefore - citizenAfter,
+      containerAfter - containerBefore,
+    );
     const depositedContainer = containerAfter - containerBefore;
     if (depositedCitizen <= 0 || depositedContainer <= 0) {
       if (moveError) throw moveError;
@@ -876,12 +910,13 @@ export async function withdrawItem(
       await chest.withdraw(stack.type, null, Math.min(count, stack.count));
     } catch (error) {
       moveError = error;
+      await returnCursor(ctx, chest as unknown as CursorWindow, "container");
     }
     const containerAfter = containerCounts(chest)[name] ?? 0;
     close();
     const citizenAfter = await waitForCount(ctx, name, (value) => value > citizenBefore);
-    const gained = citizenAfter - citizenBefore;
     const removed = containerBefore - containerAfter;
+    const gained = Math.min(citizenAfter - citizenBefore, removed);
     if (gained <= 0 || removed <= 0) {
       if (moveError) throw moveError;
       return fail(

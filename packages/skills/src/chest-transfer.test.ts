@@ -1,6 +1,7 @@
 /**
- * Hard cases for chest deposit and withdraw. The fake chest follows Mineflayer's transfer: it moves
- * what fits and then throws "destination full", and it stays open until close() is called.
+ * Hard cases for chest deposit and withdraw. The fake chest follows Mineflayer's transfer: it picks
+ * up the whole source stack, puts down what fits, throws "destination full" with the rest still on
+ * the cursor, and stays open until close(). The server returns a cursor left at close only later.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createNavigationBackend, setNavigationBackend } from "@civ/minecraft-adapter";
@@ -50,26 +51,57 @@ function setup(options: {
       slots[stack.slot] = null;
     }
   };
+  const window = {
+    open: false,
+    inventoryStart: 27,
+    slots: Array.from({ length: 63 }, () => null) as unknown[],
+    selectedItem: null as { name: string; count: number; to: "citizen" | "chest" } | null,
+  };
+  const giveBack = (cursor: NonNullable<typeof window.selectedItem>) => {
+    if (cursor.to === "citizen") change(cursor.count);
+    else chest.stored += cursor.count;
+  };
   const move = async (count: number, toChest: boolean) => {
     if (options.ignore) return;
     const moved = Math.min(count, options.room ?? count);
-    chest.stored += toChest ? moved : -moved;
-    change(toChest ? -moved : moved);
-    if (moved < count || options.error) throw new Error(options.error ?? "destination full");
+    // The whole stack leaves its slot; what was not asked for goes straight back.
+    const source = toChest ? held() : chest.stored;
+    if (toChest) change(-source);
+    else chest.stored = 0;
+    if (toChest) chest.stored += moved;
+    else change(moved);
+    const back = source - count;
+    if (back > 0) giveBack({ name: "oak_log", count: back, to: toChest ? "citizen" : "chest" });
+    if (moved < count) {
+      window.selectedItem = {
+        name: "oak_log",
+        count: count - moved,
+        to: toChest ? "citizen" : "chest",
+      };
+      throw new Error("destination full");
+    }
+    if (options.error) throw new Error(options.error);
   };
   Object.assign(fx.bot, {
     async openContainer() {
       chest.open = true;
       chest.opened += 1;
-      return {
+      return Object.assign(window, {
         containerItems: () =>
           chest.stored > 0 ? [{ name: "oak_log", type: id, count: chest.stored }] : [],
         deposit: (_type: number, _meta: null, count: number) => move(count, true),
         withdraw: (_type: number, _meta: null, count: number) => move(count, false),
         close: () => {
           chest.open = false;
+          const cursor = window.selectedItem;
+          window.selectedItem = null;
+          if (cursor) setTimeout(() => giveBack(cursor), 200);
         },
-      };
+      });
+    },
+    async clickWindow() {
+      if (window.selectedItem) giveBack(window.selectedItem);
+      window.selectedItem = null;
     },
   });
   const held = () => fx.count("oak_log");
