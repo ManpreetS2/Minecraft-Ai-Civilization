@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import mineflayer, { type Bot, type BotOptions } from "mineflayer";
 import {
   createEvent,
+  withEventVisibility,
   distance,
   fail,
   ok,
@@ -55,6 +56,28 @@ export type BodyEvents = {
   death: [];
   chat: [username: string, message: string];
 };
+
+function deathSummary(position: Vec3 | undefined, inventory: InventoryItem[]): string {
+  const where = position
+    ? ` at ${Math.floor(position.x)} ${Math.floor(position.y)} ${Math.floor(position.z)}`
+    : "";
+  // Bulletin lines keep 80 characters: tools first, and say how many kinds are left out.
+  const items = [...inventory].sort(
+    (a, b) =>
+      Number(/_(pickaxe|axe|sword|shovel|hoe)$/.test(b.name)) -
+      Number(/_(pickaxe|axe|sword|shovel|hoe)$/.test(a.name)),
+  );
+  let line = `you died${where}, lost`;
+  let listed = 0;
+  for (const item of items) {
+    const next = `${listed ? "," : ""} ${item.count} ${item.name}`;
+    if (line.length + next.length > 68) break;
+    line += next;
+    listed += 1;
+  }
+  if (!items.length) return `${line} nothing`;
+  return listed < items.length ? `${line} +${items.length - listed} more` : line;
+}
 
 export type MinecraftBodyOptions = {
   username: string;
@@ -601,17 +624,25 @@ export class MinecraftBody extends EventEmitter {
         return;
       }
       this.awaitingRespawn = true;
+      // Read before anything else runs: the server empties the inventory on respawn.
+      const position = this.position();
+      const inventory = this.inventory();
       this.emit("death");
       this.events?.emit(
         createEvent(
           "CitizenBodyDied",
-          {
-            username: this.username,
-            position: this.position(),
-            terminal: false,
-            inventory: this.inventory(),
-            droppedByMinecraft: true,
-          },
+          // The citizen's own experience: it may read this, and nobody else.
+          withEventVisibility(
+            {
+              username: this.username,
+              position,
+              terminal: false,
+              inventory,
+              droppedByMinecraft: true,
+              summary: deathSummary(position, inventory),
+            },
+            { class: "actor_private" },
+          ),
           this.citizenId,
         ),
       );
