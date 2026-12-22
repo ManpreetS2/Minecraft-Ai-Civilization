@@ -127,7 +127,7 @@ pnpm sim:start
 
 ## Recreate after cloning this repository
 
-1. Install Java 21 and Node.js 22+.
+1. Install Java 21 and Node.js 22.14+.
 2. Clone the repo. The `server/` directory will contain README, `start.bat`, and `*.example` files only — no jar and no world.
 3. Download Paper 1.21.11 build 132 and save it as `server/paper.jar`.
 4. Copy `server.properties.example` → `server.properties`.
