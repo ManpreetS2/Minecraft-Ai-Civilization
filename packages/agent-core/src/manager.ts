@@ -771,6 +771,9 @@ export class AgentManager {
       assignedNeeds,
       llmGoal: llmDecision?.goal,
       llmReason: llmDecision?.reason,
+      llmTargetCitizen: llmDecision?.targetCitizenId,
+      llmTargetResource: llmDecision?.targetResource,
+      llmTargetCount: llmDecision?.targetCount,
       modelDriven,
       lastOutcome: citizen.lastOutcome,
       home: (() => {
@@ -837,6 +840,11 @@ export class AgentManager {
         "wander",
         "deferCapability",
         "claimHome",
+        "sleepInBed",
+        "giveItem",
+        "attackCitizen",
+        "leaveCommunity",
+        "joinCommunity",
       ]).has(plan.action)
     ) {
       if (plan.source === "llm") citizen.chosen = undefined;
@@ -887,10 +895,9 @@ export class AgentManager {
     ctx.signal = citizen.abort.signal;
 
     const taskStarted = Date.now();
-    const watch =
-      plan.action === "flee" || plan.action === "attack"
-        ? undefined
-        : watchThreats(citizen.body, citizen.abort);
+    const watch = ["flee", "attack", "attackCitizen"].includes(plan.action)
+      ? undefined
+      : watchThreats(citizen.body, citizen.abort);
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((rawResult) => {
         const result =

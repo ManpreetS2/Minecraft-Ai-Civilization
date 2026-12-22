@@ -1,4 +1,4 @@
-import { GOALS } from "./goals.js";
+import { MODEL_GOALS } from "./goals.js";
 import { CloudAdmissionError, type CloudBudget, type CloudUsageReport } from "./cloud-budget.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "./decision-record.js";
 import {
@@ -95,15 +95,29 @@ export const DECISION_SYSTEM_PROMPT =
 const DECISION_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["goal", "priority", "reason", "targetCitizenId", "communication"],
+  required: [
+    "goal",
+    "priority",
+    "reason",
+    "targetCitizenId",
+    "targetResource",
+    "targetCount",
+    "communication",
+  ],
   properties: {
-    goal: { type: "string", enum: [...GOALS] },
+    goal: { type: "string", enum: [...MODEL_GOALS] },
     priority: { type: "number", minimum: 0, maximum: 1 },
     reason: { type: "string", description: "One short sentence, at most 280 characters." },
     targetCitizenId: {
       type: ["string", "null"],
-      description: "Citizen this goal targets, or null if none.",
+      description:
+        "Citizen this goal targets (for join_community, a member of that community), or null.",
     },
+    targetResource: {
+      type: ["string", "null"],
+      description: "Item or block name this goal uses, or null if none.",
+    },
+    targetCount: { type: ["integer", "null"], description: "How many of that item, or null." },
     communication: {
       type: ["object", "null"],
       additionalProperties: false,

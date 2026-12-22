@@ -19,11 +19,41 @@ export const GOALS = [
   "seek_safety",
   "socialize",
   "reconsider",
+  "eat",
+  "sleep",
+  "give_item",
+  "farm",
+  "attack_citizen",
+  "leave_community",
+  "join_community",
 ] as const;
 
 export type Goal = (typeof GOALS)[number];
 
 export const GOAL_SET = new Set<string>(GOALS);
+
+/**
+ * The goals offered to a model: only those the executor can carry out. The wider GOALS list is still accepted from
+ * local and heuristic providers, where the rest fail closed.
+ */
+export const MODEL_GOALS = [
+  "gather_food",
+  "gather_wood",
+  "mine_stone",
+  "craft_tools",
+  "build_shelter",
+  "contribute_to_project",
+  "deposit",
+  "explore",
+  "defend",
+  "eat",
+  "sleep",
+  "give_item",
+  "farm",
+  "attack_citizen",
+  "leave_community",
+  "join_community",
+] as const satisfies readonly Goal[];
 
 /** Related phrasing only. Never map gather_food → gather_wood. */
 export const GOAL_ALIASES: Record<string, Goal> = {
@@ -57,7 +87,6 @@ export const GOAL_ALIASES: Record<string, Goal> = {
   converse: "socialize",
   idle: "rest",
   wait: "rest",
-  sleep: "rest",
   think: "reconsider",
   rethink: "reconsider",
   pause: "reconsider",

@@ -43,7 +43,23 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
   rest: { task: "rest", action: "deferCapability", deferred: true },
   explore: { task: "explore", action: "wander" },
   defend: { task: "defend", action: "attack", occupation: "guard" },
+  eat: { task: "eat", action: "eatFood" },
+  sleep: { task: "sleep", action: "sleepInBed" },
+  give_item: { task: "give_item", action: "giveItem" },
+  farm: { task: "work_farm", action: "workFarmPlot" },
+  attack_citizen: { task: "attack_citizen", action: "attackCitizen" },
+  leave_community: { task: "leave_community", action: "leaveCommunity" },
+  join_community: { task: "join_community", action: "joinCommunity" },
 };
+
+/** Actions that only a citizen's own decision may start: never a reflex, planner or directive. */
+export const CHOICE_ONLY_ACTIONS = new Set([
+  "sleepInBed",
+  "giveItem",
+  "attackCitizen",
+  "leaveCommunity",
+  "joinCommunity",
+]);
 
 /**
  * Former planner `LLM_MAP` entries that are **not** cognition GOALS.
@@ -64,7 +80,7 @@ export const INTERNAL_PLANNER_ACTIONS = {
   work_farm: {
     classification: "internal_planner" as const,
     action: "workFarmPlot",
-    note: "Farm plot work; not a cognition goal",
+    note: "Farm plot work; the model names it farm",
   },
   claim_home: {
     classification: "internal_planner" as const,
@@ -117,6 +133,11 @@ export const EXECUTOR_ACTIONS = new Set([
   "fishShore",
   "blocked",
   "returnToSettlement",
+  "sleepInBed",
+  "giveItem",
+  "attackCitizen",
+  "leaveCommunity",
+  "joinCommunity",
 ]);
 
 export function isDeferredGoal(goal: string): boolean {

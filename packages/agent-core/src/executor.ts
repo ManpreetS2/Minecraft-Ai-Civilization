@@ -18,6 +18,7 @@ import {
 } from "@civ/shared";
 import {
   attack,
+  attackHostile,
   collectItem,
   collectResource,
   getClearOfDanger,
@@ -46,6 +47,15 @@ import {
 } from "@civ/skills";
 import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
 import {
+  attackNamedCitizen,
+  giveItem,
+  joinCommunity,
+  leaveCommunity,
+  sleepInBed,
+  workChosenFarm,
+} from "./chosen-actions.js";
+import {
+  CHOICE_ONLY_ACTIONS,
   deferredCapabilityResult,
   enforceModelOriginatedPlan,
   isAllowlistedExecutorAction,
@@ -62,7 +72,11 @@ import { cellClaimKey } from "./claims.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { spaceIdenticalFailures } from "./repeat-failure-wait.js";
-import { BASIC_SHELTER_ID, PLANKS as WOOD_PLANKS } from "@civ/minecraft-knowledge";
+import {
+  BASIC_SHELTER_ID,
+  minecraftKnowledge,
+  PLANKS as WOOD_PLANKS,
+} from "@civ/minecraft-knowledge";
 import { catalogHomeById } from "./available-homes.js";
 import { chooseShelterSite } from "./shelter-site.js";
 import { claimScopedHome, observedHomeCandidates, scopedHome } from "./scoped-home.js";
@@ -143,19 +157,55 @@ export async function executePlan(
   );
 
   let result: ActionResult;
-  switch (plan.action) {
-    case "eatFood":
-      result = await eatFood(ctx);
+  const action =
+    CHOICE_ONLY_ACTIONS.has(plan.action) && plan.source !== "llm" ? "notChosen" : plan.action;
+  switch (action) {
+    case "notChosen":
+      result = fail("ACCESS_DENIED", "Only the citizen's own choice may do this", 0, false);
       break;
+    case "sleepInBed":
+      result = await sleepInBed(ctx, store, {
+        sleepAtHome: () => executeScopedHomeUse(ctx, "sleep", store),
+        place: (run) => withScopedGather(ctx, store, run),
+      });
+      break;
+    case "giveItem":
+      result = await giveItem(ctx, store, plan.targetName, plan.item, plan.count ?? 1);
+      break;
+    case "attackCitizen":
+      result = await attackNamedCitizen(ctx, store, plan.targetName);
+      break;
+    case "leaveCommunity":
+      result = leaveCommunity(ctx, store);
+      break;
+    case "joinCommunity":
+      result = joinCommunity(ctx, store, plan.targetName);
+      break;
+    case "eatFood": {
+      result = await eatFood(ctx);
+      const eaten = result.success ? (result.data as { consumed?: boolean }) : undefined;
+      if (plan.source === "llm" && eaten?.consumed === false)
+        result = fail("VERIFY_FAILED", "Nothing was observed to be eaten", 0, true);
+      break;
+    }
     case "flee": {
       const hostile = ctx.body.nearbyEntities(12).find((e) => e.hostile);
       const from = hostile?.position ?? ctx.body.position() ?? { x: 0, y: 64, z: 0 };
       result = await flee(ctx, from, 18);
       break;
     }
-    case "attack":
-      result = await attack(ctx);
+    case "attack": {
+      if (plan.source !== "llm") {
+        result = await attack(ctx);
+        break;
+      }
+      // A chosen defence is a fight with the nearest hostile mob, not one swing at it.
+      const hostile = ctx.body.nearbyEntities(8).find((e) => e.hostile);
+      result = hostile
+        ? await attackHostile(ctx, [hostile.name.toLowerCase()], { stopAtHealth: 6 })
+        : fail("ENTITY_NOT_FOUND", "No hostile target nearby", 0, true);
       break;
+    }
     case "depositItems": {
       if (plan.task === "deposit_personal" || plan.task === "deposit_household") {
         result = await executeHomeStorage(
@@ -302,7 +352,11 @@ export async function executePlan(
     case "returnHome":
     case "waitInsideHome":
     case "sleep":
-      result = await executeScopedHomeUse(ctx, plan.action, store);
+      result = await executeScopedHomeUse(
+        ctx,
+        plan.action as "returnHome" | "waitInsideHome" | "sleep",
+        store,
+      );
       break;
     case "travelTowardHousing":
       result = store.hasCommunities()
@@ -343,13 +397,24 @@ export async function executePlan(
         ? await withScopedGather(ctx, store, gatherFood)
         : await gatherFood(ctx);
       break;
-    case "craftItem":
+    case "craftItem": {
+      // A named item means one more of it (or the count asked), whatever is already held.
+      const named = plan.item && minecraftKnowledge().normalizeItemName(plan.item);
+      const total = named
+        ? ctx.bot.inventory
+            .items()
+            .filter((item) => item.name === named)
+            .reduce((sum, item) => sum + item.count, plan.count ?? 1)
+        : 1;
       result = store.hasCommunities()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
-            executeScopedCraft(scopedCtx, plan, store, events),
+            executeScopedCraft(scopedCtx, plan, store, events, named, total),
           )
-        : await bootstrapTools(ctx);
+        : named
+          ? await obtainItem(ctx, named, total)
+          : await bootstrapTools(ctx);
       break;
+    }
     case "obtainItem":
       if (!plan.item || !Number.isSafeInteger(plan.count ?? 1) || (plan.count ?? 1) < 1) {
         result = fail("INVALID_ARGUMENT", "Obtain requires an item and positive count", 0, false);
@@ -361,15 +426,27 @@ export async function executePlan(
           : await obtainItem(ctx, plan.item, plan.count ?? 1);
       }
       break;
-    case "workFarmPlot":
-      result = store.hasCommunities()
-        ? await withMembershipAbort(ctx, store, (scopedCtx) =>
-            executeScopedFarm(scopedCtx, plan, store),
-          )
-        : plan.target
-          ? await workFarmPlot(ctx, { origin: plan.target, size: 3, maxHarvest: plan.count })
-          : fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false);
+    case "workFarmPlot": {
+      const work = (farmPlan: PlannedTask) =>
+        store.hasCommunities()
+          ? withMembershipAbort(ctx, store, (scopedCtx) =>
+              executeScopedFarm(scopedCtx, farmPlan, store),
+            )
+          : farmPlan.target
+            ? workFarmPlot(ctx, {
+                origin: farmPlan.target,
+                size: 3,
+                maxHarvest: farmPlan.count,
+              })
+            : Promise.resolve(
+                fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false),
+              );
+      result =
+        plan.source === "llm" && !plan.target
+          ? await workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }))
+          : await work(plan);
       break;
+    }
     case "fishShore":
       result = store.hasCommunities()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
@@ -437,7 +514,7 @@ export async function executePlan(
 
   await spaceIdenticalFailures(
     ctx.bot,
-    JSON.stringify([plan.action, plan.task, plan.item, plan.target]),
+    JSON.stringify([plan.action, plan.task, plan.item, plan.target, plan.targetName]),
     result,
     ctx.signal,
   );

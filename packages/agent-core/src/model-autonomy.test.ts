@@ -195,6 +195,16 @@ describe("a model citizen's choice is kept until it completes, fails or is repla
     expect(actions()).toEqual(["flee", "flee", "mineBlock"]);
   });
 
+  it("executes a chosen attack on a named citizen in a community world", async () => {
+    const w = world();
+    w.store.upsertCommunity("north", "North", { actor: "orchestrator-config", reason: "test" });
+    w.atlas.pendingLlm = { ...choose("attack_citizen"), targetCitizenId: "Maya" };
+    await w.tick();
+    expect(executed).toEqual([
+      expect.objectContaining({ action: "attackCitizen", targetName: "Maya", source: "llm" }),
+    ]);
+  });
+
   it("leaves a heuristic-only citizen to the planner as before", async () => {
     const w = world({}, "heuristic");
     await w.tick();

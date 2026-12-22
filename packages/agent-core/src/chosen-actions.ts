@@ -1,0 +1,289 @@
+/**
+ * Actions only a citizen's own decision can start. Each does what was chosen, or says why the world did not allow it.
+ */
+import { fail, ok, type ActionResult, type CitizenRecord, type Vec3 } from "@civ/shared";
+import { minecraftKnowledge } from "@civ/minecraft-knowledge";
+import {
+  attackCitizen,
+  countItem,
+  evaluateFarmPreconditions,
+  findTillablePlot,
+  inspectFarm,
+  moveTo,
+  placeBlock,
+  plotCells,
+  sleep,
+  tossItem,
+  type SkillContext,
+} from "@civ/skills";
+import { Vec3 as Vec3Class } from "vec3";
+import { joinByChoice, leaveByChoice } from "./community-config.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import { scopedHome } from "./scoped-home-binding.js";
+import type { CivilizationStore } from "./store.js";
+
+const SIGHT = 32;
+const PICKUP_WAIT_MS = 4_000;
+const OWN_BED_REACH = 96;
+
+type Perceived = { record: CitizenRecord; username: string; position: Vec3 };
+
+/** Another living citizen this one can perceive right now. An unknown name and an unseen citizen read the same. */
+function perceive(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+): Perceived | undefined {
+  const wanted = name?.trim().toLowerCase();
+  if (!wanted) return undefined;
+  const record = store
+    .getCitizens()
+    .find((citizen) =>
+      [citizen.id, citizen.name, citizen.minecraftUsername].some(
+        (value) => value.toLowerCase() === wanted,
+      ),
+    );
+  if (!record || record.id === ctx.citizenId || record.status === "dead") return undefined;
+  const seen = ctx.body
+    .nearbyPlayers(SIGHT)
+    .find((player) => player.username.toLowerCase() === record.minecraftUsername.toLowerCase());
+  return seen?.position ? { record, username: seen.username, position: seen.position } : undefined;
+}
+
+const notSeen = (name: string | undefined) =>
+  fail("ENTITY_NOT_FOUND", `You cannot see a citizen called ${name ?? "(no name)"}`, 0, true);
+
+export async function attackNamedCitizen(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+): Promise<ActionResult> {
+  const target = perceive(ctx, store, name);
+  return target ? attackCitizen(ctx, target.username) : notSeen(name);
+}
+
+/** Walk to a citizen and throw it the named item. Only the server saying that it picked it up counts. */
+export async function giveItem(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+  itemName: string | undefined,
+  count: number,
+): Promise<ActionResult> {
+  const item = itemName ? minecraftKnowledge().normalizeItemName(itemName) : "";
+  if (!item) return fail("INVALID_ARGUMENT", "No item was named", 0, false);
+  if (countItem(ctx, item) < count)
+    return fail("ITEM_NOT_FOUND", `You do not hold ${count} ${item}`, 0, false);
+  const first = perceive(ctx, store, name);
+  if (!first) return notSeen(name);
+  const walked = await moveTo(ctx, first.position, 2);
+  const target = perceive(ctx, store, name);
+  if (!target) return notSeen(name);
+  const here = ctx.body.position();
+  if (
+    !here ||
+    Math.hypot(here.x - target.position.x, here.y - target.position.y, here.z - target.position.z) >
+      4
+  )
+    return fail(
+      "TARGET_UNREACHABLE",
+      walked.success ? `${target.username} moved away` : walked.error,
+      0,
+      true,
+    );
+  if (ctx.signal?.aborted) return fail("CANCELLED", "Giving cancelled", 0, false);
+
+  const bot = ctx.bot;
+  const recipient = bot.players[target.username]?.entity;
+  const earlier = new Set(Object.keys(bot.entities).map(Number));
+  let received = false;
+  let done = () => {};
+  const collected = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  const onCollect = (
+    collector: { id: number },
+    drop: { id: number; getDroppedItem?: () => { name?: string } | null },
+  ) => {
+    if (collector.id !== recipient?.id || earlier.has(drop.id)) return;
+    if (drop.getDroppedItem?.()?.name !== item) return;
+    received = true;
+    done();
+  };
+  bot.on("playerCollect", onCollect);
+  const timer = setTimeout(done, PICKUP_WAIT_MS);
+  try {
+    const { x, y, z } = target.position;
+    const thrown = await tossItem(ctx, item, count, "TRANSFER", { x, y: y + 1.6, z });
+    if (!thrown.success) return thrown;
+    await collected;
+  } finally {
+    clearTimeout(timer);
+    bot.removeListener("playerCollect", onCollect);
+  }
+  return received
+    ? ok({ item, count, to: target.username }, 0)
+    : fail(
+        "TRANSFER_INCOMPLETE",
+        `${count} ${item} was thrown, but ${target.username} was not seen to pick it up`,
+        0,
+        false,
+      );
+}
+
+export function leaveCommunity(ctx: SkillContext, store: CivilizationStore): ActionResult {
+  const left = ctx.citizenId ? leaveByChoice(store, ctx.citizenId) : undefined;
+  return left ? ok({ left }, 0) : fail("INVALID_ARGUMENT", "You belong to no community", 0, false);
+}
+
+/** Join the community of a citizen in sight. */
+export function joinCommunity(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+): ActionResult {
+  const directory = store.getCommunityDirectory();
+  if (!ctx.citizenId) return fail("ACCESS_DENIED", "No authenticated citizen", 0, false);
+  if (directory.communityOf(ctx.citizenId))
+    return fail("CLAIM_CONFLICT", "Leave your community before joining another", 0, false);
+  const target = perceive(ctx, store, name);
+  if (!target) return notSeen(name);
+  const community = directory.communityOf(target.record.id);
+  if (!community)
+    return fail("INVALID_ARGUMENT", `${target.username} belongs to no community`, 0, false);
+  joinByChoice(store, ctx.citizenId, community);
+  return ok({ joined: community }, 0);
+}
+
+/** Sleep in the citizen's home bed, a bed it placed or was given, or one it holds and can legally put down. */
+export async function sleepInBed(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  run: {
+    sleepAtHome: () => Promise<ActionResult>;
+    place: (work: (scoped: SkillContext) => Promise<ActionResult>) => Promise<ActionResult>;
+  },
+): Promise<ActionResult> {
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  if (!ctx.citizenId || !dimension)
+    return fail("ACCESS_DENIED", "Sleeping requires a known citizen and dimension", 0, false);
+  const citizenId = ctx.citizenId;
+  const communities = store.hasCommunities();
+  const home = communities
+    ? scopedHome(store, citizenId, ctx.bot.game.dimension)
+    : store.getCitizenHome(citizenId);
+  if (home?.status === "active") return run.sleepAtHome();
+
+  const facts = minecraftKnowledge().sleepFacts({
+    timeOfDay: ctx.bot.time.timeOfDay,
+    thundering: Boolean((ctx.bot as { thunderState?: number }).thunderState),
+    bedPresent: true,
+  });
+  if (!facts.validSleepTime) return fail("NOT_SLEEP_TIME", facts.reasons.join(" "), 0, true);
+  if (communities && !store.getCommunityDirectory().communityOf(citizenId))
+    return fail("ACCESS_DENIED", "You have no home, and no community to place a bed in", 0, false);
+  const physical = communities ? communityPhysicalState(store).forCitizen(citizenId) : undefined;
+  const mayUse = (cell: Vec3) => {
+    const owner = store.bedClaimOwner(cell);
+    if (owner && owner !== citizenId) return false;
+    if (!physical) return true;
+    const key = physicalBlockKey(dimension, cell);
+    return physical.accessibleAssets().some((asset) => asset.kind === "bed" && asset.key === key);
+  };
+  const sleepAt = (cell: Vec3) => sleep({ ...ctx, authorizeBed: mayUse }, cell);
+  const blockName = (cell: Vec3) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z))?.name;
+
+  const here = ctx.body.position();
+  if (!here) return fail("NOT_CONNECTED", "Not spawned", 0, true);
+  const away = (cell: Vec3) => Math.hypot(cell.x - here.x, cell.y - here.y, cell.z - here.z);
+  const own = (physical?.accessibleAssets() ?? [])
+    .filter((asset) => asset.kind === "bed" && mayUse(asset.position))
+    .map((asset) => asset.position)
+    .filter((cell) => away(cell) <= OWN_BED_REACH)
+    .filter((cell) => blockName(cell)?.endsWith("_bed") ?? true)
+    .sort((a, b) => away(a) - away(b))[0];
+  if (own) return sleepAt(own);
+
+  const bed = ctx.bot.inventory.items().find((item) => item.name.endsWith("_bed"))?.name;
+  if (!bed) return fail("BED_MISSING", "You have no bed of your own and hold none", 0, false);
+  let refused: ActionResult = fail("PLACE_FAILED", "No free cell for a bed nearby", 0, true);
+  const base = { x: Math.floor(here.x), y: Math.floor(here.y), z: Math.floor(here.z) };
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [2, 0],
+    [-2, 0],
+    [0, 2],
+    [0, -2],
+  ] as const) {
+    if (ctx.signal?.aborted) return fail("CANCELLED", "Sleep cancelled", 0, false);
+    const cell = { x: base.x + dx, y: base.y, z: base.z + dz };
+    if (!["air", "cave_air"].includes(blockName(cell) ?? "")) continue;
+    const placed = await run.place((scoped) =>
+      placeBlock(scoped, bed, cell, { purpose: "sleeping_berth", item: bed }),
+    );
+    if (!placed.success) {
+      refused = placed;
+      continue;
+    }
+    // A bed fills two cells: both are the citizen's.
+    for (const [sx, sz] of [
+      [0, 0],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const part = { x: cell.x + sx, y: cell.y, z: cell.z + sz };
+      if (blockName(part) === bed) physical?.registerAsset("bed", dimension, part);
+    }
+    return sleepAt(cell);
+  }
+  return refused;
+}
+
+/**
+ * Farm a plot found next to water, when the citizen knows none. The plot becomes the citizen's only if it has the
+ * tools to work it, nobody else owns any of it, and work actually changed it.
+ */
+export async function workChosenFarm(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  work: (origin: Vec3) => Promise<ActionResult>,
+): Promise<ActionResult> {
+  const found = await findTillablePlot(ctx);
+  if (!found.success) return found;
+  const { origin } = found.data;
+  const gate = evaluateFarmPreconditions(inspectFarm(ctx.bot, origin, 3), {
+    hoe: ctx.bot.inventory.items().some((item) => item.name.endsWith("_hoe")),
+    seeds: countItem(ctx, "wheat_seeds"),
+  });
+  if (!gate.ok) return fail(gate.code, gate.error, 0, false);
+  if (!store.hasCommunities()) return work(origin);
+
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  if (!ctx.citizenId || !dimension || !store.getCommunityDirectory().communityOf(ctx.citizenId))
+    return fail("ACCESS_DENIED", "Farming requires community membership", 0, false);
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const cells = plotCells(origin, 3);
+  const mine = new Set(physical.accessibleAssets().map((asset) => asset.key));
+  const taken = store.db.prepare("SELECT 1 FROM physical_assets WHERE resource_key=?");
+  const someoneElses = cells
+    .flatMap((cell) => [cell, { ...cell, y: cell.y + 1 }])
+    .some((cell) => {
+      const key = physicalBlockKey(dimension, cell);
+      return !mine.has(key) && Boolean(taken.get(key));
+    });
+  if (someoneElses)
+    return fail("ACCESS_DENIED", "The nearby plot belongs to someone else", 0, false);
+  const added = cells.filter((cell) => physical.registerAsset("farm", dimension, cell));
+  const result = await work(origin);
+  const tilled = cells.some(
+    (cell) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z))?.name === "farmland",
+  );
+  if (!result.success && !tilled)
+    for (const cell of added) physical.abandonAsset(physicalBlockKey(dimension, cell));
+  return result;
+}

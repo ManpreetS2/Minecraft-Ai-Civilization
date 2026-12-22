@@ -5,7 +5,7 @@ import {
   isAllowedClaudeModel,
 } from "../cloud-prices.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
-import { GOALS } from "../goals.js";
+import { MODEL_GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
@@ -122,14 +122,31 @@ export type ClaudeMessagesConfig = {
 export const CLAUDE_DECISION_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["goal", "priority", "reason", "targetCitizenId", "communication"],
+  required: [
+    "goal",
+    "priority",
+    "reason",
+    "targetCitizenId",
+    "targetResource",
+    "targetCount",
+    "communication",
+  ],
   properties: {
-    goal: { type: "string", enum: [...GOALS] },
+    goal: { type: "string", enum: [...MODEL_GOALS] },
     priority: { type: "number", description: "From 0 to 1." },
     reason: { type: "string", description: "One short sentence, at most 280 characters." },
     targetCitizenId: {
       anyOf: [{ type: "string" }, { type: "null" }],
-      description: "Citizen this goal targets, or null if none.",
+      description:
+        "Citizen this goal targets (for join_community, a member of that community), or null.",
+    },
+    targetResource: {
+      anyOf: [{ type: "string" }, { type: "null" }],
+      description: "Item or block name this goal uses, or null if none.",
+    },
+    targetCount: {
+      anyOf: [{ type: "integer" }, { type: "null" }],
+      description: "How many of that item, or null.",
     },
     communication: {
       anyOf: [

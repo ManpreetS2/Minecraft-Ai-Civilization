@@ -115,6 +115,7 @@ export {
   GOALS as COGNITION_GOALS,
   GOAL_ALIASES,
   GOAL_SET,
+  MODEL_GOALS,
   type Goal as CognitionGoal,
 } from "./goals.js";
 
@@ -134,6 +135,13 @@ export const GOALS = [
   "rest",
   "explore",
   "defend",
+  "eat",
+  "sleep",
+  "give_item",
+  "farm",
+  "attack_citizen",
+  "leave_community",
+  "join_community",
 ] as const satisfies readonly CognitionGoal[];
 
 export type Goal = (typeof GOALS)[number];
