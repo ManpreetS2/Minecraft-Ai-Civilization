@@ -37,10 +37,21 @@ export function applyCommunityConfig(
   config: Pick<AppConfig, "COMMUNITIES_JSON">,
   at = new Date().toISOString(),
 ): CommunitySeedResult {
+  // All or nothing: a half-applied edit would look unchanged at the next start.
+  return store.db.transaction(() => seedCommunities(store, config, at))();
+}
+
+function seedCommunities(
+  store: CivilizationStore,
+  config: Pick<AppConfig, "COMMUNITIES_JSON">,
+  at: string,
+): CommunitySeedResult {
   const entries: CommunityConfigEntry[] = parseCommunityConfig(config.COMMUNITIES_JSON);
   const directory = store.getCommunityDirectory();
   const lists = new Map(entries.map((entry) => [entry.id, new Set(entry.memberIds)]));
-  const overridden = editedSinceLastSeed(store, entries);
+  // No configuration at all is not an edit; an emptied list is.
+  const configured = Boolean(config.COMMUNITIES_JSON?.trim());
+  const overridden = configured ? editedSinceLastSeed(store, entries) : new Set<string>();
   for (const entry of entries) {
     for (const memberId of entry.memberIds) {
       if (store.membershipChosenByCitizen(memberId)) continue;
@@ -64,12 +75,16 @@ export function applyCommunityConfig(
   // The owner's newer word first: the choice no longer holds, and the citizen goes where the file now says.
   for (const citizenId of overridden) {
     const current = store.getCommunityDirectory().communityOf(citizenId);
-    if (current === undefined || lists.get(current)?.has(citizenId)) continue;
+    if (current === undefined) continue;
+    if (lists.get(current)?.has(citizenId)) {
+      store.confirmCommunityMember(current, citizenId, OVERRIDE_AUDIT, at);
+      continue;
+    }
     if (store.removeCommunityMember(current, citizenId, OVERRIDE_AUDIT, at)) membersRemoved += 1;
   }
   // A community dropped from the file is remembered as listing nobody, so naming someone there again counts.
   for (const id of recordedCommunities(store)) {
-    if (entries.length && !lists.has(id)) recordListed(store, id, []);
+    if (configured && !lists.has(id)) forgetListed(store, id, overridden);
   }
   for (const entry of entries) {
     store.upsertCommunity(entry.id, entry.name, AUDIT, at);
@@ -111,13 +126,21 @@ function editedSinceLastSeed(
   entries: readonly CommunityConfigEntry[],
 ): Set<string> {
   const edited = new Set<string>();
-  // No configuration at all is not an edit that removes everyone.
-  if (!entries.length) return edited;
   const before = new Map(
     recordedCommunities(store).map((id) => [id, new Set(configuredMembers(store, id).listed)]),
   );
   const listedNow = new Set(entries.flatMap((entry) => entry.memberIds));
+  const current = new Set(entries.map((entry) => entry.id));
+  const dropped = [...before].filter(([id, listed]) => !current.has(id) && listed.size > 0);
   for (const entry of entries) {
+    // A new id with exactly the members of one that went away is a rename, not a new listing.
+    const renamed =
+      !before.has(entry.id) &&
+      dropped.some(
+        ([, listed]) =>
+          listed.size === entry.memberIds.length && entry.memberIds.every((id) => listed.has(id)),
+      );
+    if (renamed) continue;
     for (const id of entry.memberIds) if (!before.get(entry.id)?.has(id)) edited.add(id);
   }
   for (const listed of before.values()) {
@@ -142,6 +165,27 @@ function configuredMembers(store: CivilizationStore, communityId: string): Confi
   return row ? (JSON.parse(row.value) as ConfiguredMembers) : { listed: [], revoked: [] };
 }
 
+/** A community gone from the file lists nobody. Only those the edit actually took out are barred from it. */
+function forgetListed(
+  store: CivilizationStore,
+  communityId: string,
+  overridden: ReadonlySet<string>,
+): void {
+  const before = configuredMembers(store, communityId);
+  const out = before.listed.filter((id) => overridden.has(id));
+  saveConfigured(store, communityId, { listed: [], revoked: [...before.revoked, ...out] });
+}
+
+function saveConfigured(
+  store: CivilizationStore,
+  communityId: string,
+  value: ConfiguredMembers,
+): void {
+  store.db
+    .prepare("INSERT OR REPLACE INTO sim_meta(key, value) VALUES (?, ?)")
+    .run(`configured_members:${communityId}`, JSON.stringify(value));
+}
+
 /** Remember what the owner listed, so that taking a name out is seen as a removal. Returns the removed names. */
 function recordListed(
   store: CivilizationStore,
@@ -151,12 +195,7 @@ function recordListed(
   const before = configuredMembers(store, communityId);
   const revoked = new Set([...before.revoked, ...before.listed]);
   for (const id of listed) revoked.delete(id);
-  store.db
-    .prepare("INSERT OR REPLACE INTO sim_meta(key, value) VALUES (?, ?)")
-    .run(
-      `configured_members:${communityId}`,
-      JSON.stringify({ listed: [...listed], revoked: [...revoked] } satisfies ConfiguredMembers),
-    );
+  saveConfigured(store, communityId, { listed: [...listed], revoked: [...revoked] });
   return revoked;
 }
 

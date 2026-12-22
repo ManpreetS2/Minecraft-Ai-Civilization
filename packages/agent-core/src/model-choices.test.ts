@@ -630,6 +630,52 @@ describe("an edit to the configuration wins over an earlier choice", () => {
     expect(w.communityOf()).toBe("south");
   });
 
+  it("does not treat a renamed community as newly listing those who left it", async () => {
+    const w = await afterLeaving();
+    w.store.removeCommunityMember("north", "citizen_nia", {
+      actor: "citizen-choice",
+      reason: "test setup",
+    });
+    const renamed = {
+      COMMUNITIES_JSON: usual.COMMUNITIES_JSON.replace('"id":"north"', '"id":"arctic"'),
+    };
+    applyCommunityConfig(w.store, renamed);
+    expect(w.communityOf()).toBeUndefined();
+    expect(w.communityOf("citizen_nia")).toBeUndefined();
+  });
+
+  it("records the owner's word when the citizen is already where the edit lists it", async () => {
+    const w = await afterLeaving();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    const revision = w.store.membershipRevision("citizen_atlas");
+    applyCommunityConfig(w.store, file(["citizen_nia"], ["citizen_maya", "citizen_atlas"]));
+    expect(w.communityOf()).toBe("south");
+    expect(w.store.membershipChosenByCitizen("citizen_atlas")).toBe(false);
+    // Nothing moved, so work and homes tied to the membership stay valid.
+    expect(w.store.membershipRevision("citizen_atlas")).toBe(revision);
+  });
+
+  it("still lets members of a dropped community be invited back", async () => {
+    const w = await afterLeaving();
+    applyCommunityConfig(w.store, file(null, ["citizen_maya"]));
+    w.store.removeCommunityMember("north", "citizen_nia", {
+      actor: "citizen-choice",
+      reason: "test setup",
+    });
+    w.store.addCommunityMember("north", "citizen_maya_friend", audit);
+    inviteByChoice(w.store, "citizen_maya_friend", "citizen_nia");
+    expect(joinByChoice(w.store, "citizen_nia", "citizen_maya_friend")).toBe("north");
+  });
+
+  it("treats an emptied list as taking everyone out", async () => {
+    const w = await afterLeaving();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    applyCommunityConfig(w.store, { COMMUNITIES_JSON: "[]" });
+    expect(w.communityOf()).toBeUndefined();
+  });
+
   it.each([
     ["from its list", file(["citizen_nia"], ["citizen_maya"])],
     ["with its whole community", file(null, ["citizen_maya"])],

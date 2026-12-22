@@ -945,11 +945,25 @@ export class CivilizationStore {
     return row.revision;
   }
 
+  /**
+   * The owner's configuration now agrees with where the citizen already is. Nothing moves and the membership revision
+   * stays, but the membership is no longer the citizen's choice. Orchestrator-config path only.
+   */
+  confirmCommunityMember(
+    communityId: string,
+    citizenId: string,
+    audit: CommunityAudit,
+    at = new Date().toISOString(),
+  ): void {
+    assertCommunityAudit(audit);
+    this.auditCommunity(audit, "confirm_member", communityId, citizenId, at);
+  }
+
   /** True when the citizen's latest membership change was its own choice, which configuration must not undo. */
   membershipChosenByCitizen(citizenId: string): boolean {
     const row = this.db
       .prepare(
-        `SELECT actor FROM community_audit WHERE citizen_id = ? AND action IN ('add_member','remove_member') ORDER BY seq DESC LIMIT 1`,
+        `SELECT actor FROM community_audit WHERE citizen_id = ? AND action IN ('add_member','remove_member','confirm_member') ORDER BY seq DESC LIMIT 1`,
       )
       .get(citizenId) as { actor: string } | undefined;
     return row?.actor === "citizen-choice";
