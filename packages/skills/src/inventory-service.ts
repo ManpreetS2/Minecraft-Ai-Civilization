@@ -735,31 +735,46 @@ export async function depositItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
+  let close: (() => void) | undefined;
   try {
     const chest = await ctx.bot.openContainer(block);
+    let open = true;
+    // Every way out closes the window: a left-open chest blocks later crafting and storage.
+    close = () => {
+      if (!open) return;
+      open = false;
+      chest.close();
+    };
     const afterOpen = containerAccessFailure(ctx, found.data.position, started);
     if (afterOpen) {
-      chest.close();
+      close();
       return afterOpen;
     }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = ctx.bot.inventory.items().find((item) => item.name === name);
     if (!stack) {
-      chest.close();
+      close();
       return fail("ITEM_NOT_FOUND", `No ${name} in inventory`, Date.now() - started, true);
     }
     const beforeDeposit = containerAccessFailure(ctx, found.data.position, started);
     if (beforeDeposit) {
-      chest.close();
+      close();
       return beforeDeposit;
     }
-    await chest.deposit(stack.type, null, Math.min(want, stack.count));
+    // A transfer can fail after moving part of the items: count what moved before judging it.
+    let moveError: unknown;
+    try {
+      await chest.deposit(stack.type, null, Math.min(want, stack.count));
+    } catch (error) {
+      moveError = error;
+    }
     const containerAfter = containerCounts(chest)[name] ?? 0;
-    chest.close();
+    close();
     const citizenAfter = await waitForCount(ctx, name, (value) => value < citizenBefore);
     const depositedCitizen = citizenBefore - citizenAfter;
     const depositedContainer = containerAfter - containerBefore;
     if (depositedCitizen <= 0 || depositedContainer <= 0) {
+      if (moveError) throw moveError;
       return fail(
         "DEPOSIT_FAILED",
         `Deposit of ${name} did not move items (citizen ${citizenBefore}->${citizenAfter}, chest ${containerBefore}->${containerAfter})`,
@@ -791,6 +806,8 @@ export async function depositItem(
       Date.now() - started,
       true,
     );
+  } finally {
+    close?.();
   }
 }
 
@@ -827,31 +844,46 @@ export async function withdrawItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
+  let close: (() => void) | undefined;
   try {
     const chest = await ctx.bot.openContainer(block);
+    let open = true;
+    // Every way out closes the window: a left-open chest blocks later crafting and storage.
+    close = () => {
+      if (!open) return;
+      open = false;
+      chest.close();
+    };
     const afterOpen = containerAccessFailure(ctx, found.data.position, started);
     if (afterOpen) {
-      chest.close();
+      close();
       return afterOpen;
     }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = chest.containerItems().find((item) => item.name === name);
     if (!stack) {
-      chest.close();
+      close();
       return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true);
     }
     const beforeWithdraw = containerAccessFailure(ctx, found.data.position, started);
     if (beforeWithdraw) {
-      chest.close();
+      close();
       return beforeWithdraw;
     }
-    await chest.withdraw(stack.type, null, Math.min(count, stack.count));
+    // A transfer can fail after moving part of the items: count what moved before judging it.
+    let moveError: unknown;
+    try {
+      await chest.withdraw(stack.type, null, Math.min(count, stack.count));
+    } catch (error) {
+      moveError = error;
+    }
     const containerAfter = containerCounts(chest)[name] ?? 0;
-    chest.close();
+    close();
     const citizenAfter = await waitForCount(ctx, name, (value) => value > citizenBefore);
     const gained = citizenAfter - citizenBefore;
     const removed = containerBefore - containerAfter;
     if (gained <= 0 || removed <= 0) {
+      if (moveError) throw moveError;
       return fail(
         "VERIFY_FAILED",
         `Withdraw of ${name} did not move items`,
@@ -868,6 +900,8 @@ export async function withdrawItem(
       Date.now() - started,
       true,
     );
+  } finally {
+    close?.();
   }
 }
 
