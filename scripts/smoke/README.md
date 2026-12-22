@@ -22,6 +22,12 @@ It takes about 6 minutes when it stalls and up to 35 minutes when it builds. The
 `$WORK/fixture-events.jsonl`: `step` rows (one per action), `result` (built or not) and `verify_blocks`
 (blocks matching the blueprint). The `[diag terrain|path|craft ...]` lines are in `fixture-stdout.log`.
 
+For a one-page summary (blocks placed, failures grouped by reason, time in each step):
+
+```bash
+npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
+```
+
 ## Known quirks
 
 - The setup step runs `locate biome minecraft:forest` then `spreadplayers <x> <z> 3 8 false @a`. The last argument is
