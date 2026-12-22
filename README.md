@@ -115,7 +115,7 @@ A consumer ChatGPT/Claude subscription does **not** include the project's paid m
 
 This public repository is for exploration and development, **not a one-command reproduction of the approved 2v2 experiment**. Minecraft worlds, runtime SQLite databases, Paper JARs, credentials and private engineering work are not included.
 
-**Prerequisites for offline source checks:** Git, Node.js **22+**, pnpm.
+**Prerequisites for offline source checks:** Git, Node.js **22.14+**, pnpm.
 
 ```bash
 git clone https://github.com/ManpreetS2/Minecraft-Ai-Civilization.git
