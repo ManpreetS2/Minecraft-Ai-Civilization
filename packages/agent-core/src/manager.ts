@@ -34,7 +34,11 @@ import {
   type PlannedTask,
 } from "./planner.js";
 import { DAMAGE_REASON, INTERRUPTED_BY_THREAT, watchThreats } from "./threat-watch.js";
-import { FAILURE_BACKOFF_STREAK } from "./failure-backoff.js";
+import {
+  FAILURE_BACKOFF_STREAK,
+  HUNGER_REFLEX_BACKOFF_MS,
+  HUNGER_REFLEX_TASKS,
+} from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
@@ -79,6 +83,8 @@ type RuntimeCitizen = {
   lastChatAt: number;
   lastPlan?: PlannedTask;
   lastOutcome?: LastOutcome;
+  /** When each failed hunger reflex may run again. */
+  reflexRetryAt?: Map<string, number>;
   pendingLlm?: HighLevelDecision;
   chosen?: Choice;
 };
@@ -765,6 +771,9 @@ export class AgentManager {
         citizenName: citizen.record.name,
         health: observation.health,
         hunger: observation.food,
+        community: this.store.hasCommunities()
+          ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
+          : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
@@ -885,6 +894,11 @@ export class AgentManager {
       llmTargetCount: llmDecision?.targetCount,
       modelDriven,
       lastOutcome: citizen.lastOutcome,
+      backedOffReflexes: new Set(
+        [...(citizen.reflexRetryAt ?? [])]
+          .filter(([, at]) => at > Date.now())
+          .map(([name]) => name),
+      ),
       home: (() => {
         const home = this.store.getCitizenHome(citizen.record.id);
         return home
@@ -980,6 +994,7 @@ export class AgentManager {
             task: plan.task,
             success: false,
             code: "UNSUPPORTED_ACTION",
+            summary: `Task ${plan.task} failed: ${citizen.record.reason}`,
             error: citizen.record.reason,
             visibility: { class: "actor_private" },
           },
@@ -1039,6 +1054,12 @@ export class AgentManager {
             "a nearby threat or damage stopped the action",
           );
         }
+        if (plan.source === "reflex" && HUNGER_REFLEX_TASKS.has(plan.task)) {
+          const retryAt = (citizen.reflexRetryAt ??= new Map());
+          if (physicalWorkComplete(result)) retryAt.delete(plan.task);
+          else if (result.success || !isStoppedCode(result.code))
+            retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
+        }
         if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
         citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
         this.reportWrite(
@@ -1047,29 +1068,32 @@ export class AgentManager {
             persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
           ),
         );
+        // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
-          this.emitIfLive(
-            createEvent(
-              result.success ? "TaskCompleted" : "TaskFailed",
-              {
-                task: plan.task,
-                visibility: { class: "actor_private" },
-                success: result.success,
-                persisted: result.success ? persistConfirmed(result) : false,
-                code: result.success ? undefined : result.code,
-                error: result.success ? undefined : result.error,
-              },
-              citizen.record.id,
-            ),
+          // The event's summary is the memory's text: that is what lets the provenance guard accept it.
+          const memory = completionMemoryForTask(plan.task, result);
+          const event = createEvent(
+            result.success ? "TaskCompleted" : "TaskFailed",
+            {
+              task: plan.task,
+              summary: memory,
+              visibility: { class: "actor_private" },
+              success: result.success,
+              persisted: result.success ? persistConfirmed(result) : false,
+              code: result.success ? undefined : result.code,
+              error: result.success ? undefined : result.error,
+            },
+            citizen.record.id,
           );
-        }
-        const memory = completionMemoryForTask(plan.task, result);
-        if (memory) {
-          const completedClaim =
-            memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
-          this.persistMemory(
-            createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
-          );
+          this.emitIfLive(event);
+          if (memory) {
+            const completedClaim =
+              memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
+            this.persistMemory(
+              createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+              { sourceEventId: event.id },
+            );
+          }
         }
         this.maybeSocial(citizen, result.success);
       })
@@ -1104,7 +1128,8 @@ export class AgentManager {
       citizen.chosen = undefined;
       this.recordDisplacement(citizen.record.id, plan.goal, "drop", reason);
     };
-    if (!result.success && !isStoppedCode(result.code)) {
+    // Daylight is not an interruption: trying again at once cannot help, so the citizen chooses anew.
+    if (!result.success && (!isStoppedCode(result.code) || result.code === "NOT_SLEEP_TIME")) {
       citizen.chosen = undefined;
     } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
       drop("damage kept interrupting it");
@@ -1211,15 +1236,21 @@ export class AgentManager {
     if (!decision.shouldSpeak || !decision.message) return;
     citizen.lastChatAt = Date.now();
     void citizen.body.chat(decision.message);
-    this.emitIfLive(
-      createEvent(
-        "ConversationOccurred",
-        { message: decision.message, other: other.record.name, cause },
-        citizen.record.id,
-      ),
+    const spoken = createEvent(
+      "ConversationOccurred",
+      {
+        message: decision.message,
+        other: other.record.name,
+        cause,
+        // Only the speaker may read it back, as its own line.
+        visibility: { class: "actor_private" },
+      },
+      citizen.record.id,
     );
+    this.emitIfLive(spoken);
     this.persistMemory(
       createMemory(citizen.record.id, "social", decision.message, 0.5, other.record.id),
+      { sourceEventId: spoken.id },
     );
   }
 

@@ -85,6 +85,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     prompt.personalityContext ?? "",
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
+    prompt.community ? `Your community: ${prompt.community}` : "",
     `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,

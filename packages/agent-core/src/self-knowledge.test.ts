@@ -1,0 +1,232 @@
+/**
+ * Rehearsal findings: what a citizen knows about its own actions and itself, and reflexes or choices that must not spin.
+ * Real tick and SQLite; the body, the physical executor and the model are fakes.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MinecraftBody } from "@civ/minecraft-adapter";
+import { type CognitionPrompt, type HighLevelDecision } from "@civ/cognition";
+import { fail, loadConfig, ok, type ActionResult, type BodyObservation } from "@civ/shared";
+import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
+import { AgentManager } from "./manager.js";
+import type { PlannedTask } from "./planner.js";
+import { CivilizationStore } from "./store.js";
+
+const executed: PlannedTask[] = [];
+let nextResult: (ctx: { signal?: AbortSignal }) => ActionResult | Promise<ActionResult> = () =>
+  ok({}, 0);
+
+vi.mock("./executor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./executor.js")>()),
+  bodyContext: () => ({}),
+  executePlan: async (ctx: { signal?: AbortSignal }, plan: PlannedTask) => {
+    executed.push(plan);
+    return nextResult(ctx);
+  },
+}));
+
+function observation(over: Partial<BodyObservation> = {}): BodyObservation {
+  return {
+    username: "Atlas",
+    connected: true,
+    spawned: true,
+    health: 20,
+    food: 20,
+    inventory: [],
+    players: [],
+    nearby: [],
+    ...over,
+  };
+}
+
+const choose = (goal: HighLevelDecision["goal"]): HighLevelDecision => ({
+  goal,
+  priority: 0.5,
+  reason: `chose ${goal}`,
+});
+
+const stores: CivilizationStore[] = [];
+beforeEach(() => {
+  executed.length = 0;
+  nextResult = () => ok({}, 0);
+});
+afterEach(() => {
+  for (const store of stores.splice(0)) if (store.isOpen()) store.close();
+});
+
+function world(
+  env: Record<string, string> = {},
+  providerName = "fake-model",
+  reply: (prompt: CognitionPrompt) => Promise<HighLevelDecision> = async () => choose("explore"),
+) {
+  const store = new CivilizationStore(":memory:");
+  stores.push(store);
+  const prompts: CognitionPrompt[] = [];
+  const manager = new AgentManager(
+    loadConfig({
+      DEMO_PROFILE: "none",
+      LLM_PROVIDER: "none",
+      LLM_ENABLED: "true",
+      LLM_COOLDOWN_MS: "3600000",
+      ...env,
+    }),
+    store,
+    {
+      name: providerName,
+      decide: async (prompt) => {
+        prompts.push(prompt);
+        return reply(prompt);
+      },
+    },
+  );
+  let seen = observation();
+  const bot = { health: 20 };
+  const chat = vi.fn(async () => ok({}, 0));
+  const add = (id: string, name: string) => {
+    const record = {
+      id,
+      name,
+      minecraftUsername: name,
+      createdAt: new Date().toISOString(),
+      status: "online" as const,
+      occupation: "lumberjack",
+    };
+    store.upsertCitizen(record);
+    const citizen = {
+      record,
+      body: {
+        connected: true,
+        isDeceased: () => false,
+        observe: () => seen,
+        position: () => ({ x: 0, y: 64, z: 0 }),
+        nearbyPlayers: () => [],
+        nearbyEntities: () => [],
+        getBot: () => bot,
+        chat,
+      } as unknown as MinecraftBody,
+      busy: false,
+      lastLlmAt: Date.now(),
+      lastChatAt: 0,
+    } as ReturnType<AgentManager["list"]>[number];
+    (manager as unknown as { citizens: Map<string, unknown> }).citizens.set(id, citizen);
+    return citizen;
+  };
+  const atlas = add("citizen_atlas", "Atlas");
+  const tick = async (citizen = atlas) => {
+    await manager["tickCitizen"](citizen, store.getSettlement(), []);
+    await vi.waitFor(() => expect(manager.pendingOps()).toBe(0));
+  };
+  const displaced = () =>
+    manager.events.getRecent(100).filter((event) => event.type === "ModelChoiceDisplaced");
+  return {
+    store,
+    manager,
+    atlas,
+    add,
+    tick,
+    displaced,
+    prompts,
+    chat,
+    bot,
+    see: (over: Partial<BodyObservation>) => (seen = observation(over)),
+  };
+}
+
+const actions = () => executed.map((plan) => plan.action);
+
+const community = {
+  COMMUNITIES_JSON: JSON.stringify([
+    { id: "north", memberIds: ["citizen_atlas"] },
+    { id: "south", memberIds: ["citizen_maya"] },
+  ]),
+};
+
+const ask = async (w: ReturnType<typeof world>, citizen = w.atlas) => {
+  citizen.lastLlmAt = 0;
+  await w.tick(citizen);
+  return w.prompts.at(-1)!;
+};
+
+describe("a citizen remembers what it did", () => {
+  it.each([
+    ["a success", () => ok({}, 0), "gather_wood", "Completed gather_wood"],
+    [
+      "a failure",
+      () => fail("MISSING_TOOL", "no pickaxe", 0, false),
+      "mine_stone",
+      "Task mine_stone failed: no pickaxe",
+    ],
+  ] as const)("recalls %s as its own memory only", async (_name, result, goal, memory) => {
+    const w = world(community);
+    const maya = w.add("citizen_maya", "Maya");
+    nextResult = result;
+    w.atlas.pendingLlm = choose(goal);
+    await w.tick();
+    expect(w.store.getMemories("citizen_atlas").map((m) => m.content)).toEqual([memory]);
+    expect((await ask(w)).memories).toContain(memory);
+    expect((await ask(w, maya)).memories).not.toContain(memory);
+    expect(w.prompts.at(-1)!.bulletin).not.toContain(goal);
+  });
+});
+
+describe("a citizen is told facts about itself", () => {
+  it("names its own community, or says it has none", async () => {
+    const w = world(community);
+    expect((await ask(w)).community).toBe("north");
+    const theo = w.add("citizen_theo", "Theo");
+    expect((await ask(w, theo)).community).toBe("none");
+  });
+
+  it("says nothing about community where there are none", async () => {
+    expect((await ask(world())).community).toBeUndefined();
+  });
+
+  it("puts the action and the reason of its own failure in its bulletin", async () => {
+    const w = world(community);
+    nextResult = () => fail("MISSING_TOOL", "no pickaxe", 0, false);
+    w.atlas.pendingLlm = choose("mine_stone");
+    await w.tick();
+    expect((await ask(w)).bulletin).toContain("Task mine_stone failed: no pickaxe");
+  });
+});
+
+describe("a failed hunger reflex waits before it tries again", () => {
+  it.each(["ACCESS_DENIED", "FOOD_NOT_FOUND", "TIMEOUT"] as const)(
+    "after %s, even when another action ran in between",
+    async (code) => {
+      const w = world();
+      w.see({ food: 6 });
+      nextResult = () => fail(code, "no food for you", 0, true);
+      await w.tick();
+      await w.tick();
+      expect(actions()).toEqual(["gatherFood"]);
+      nextResult = () => ok({}, 0);
+      w.atlas.pendingLlm = choose("explore");
+      w.see({ food: 20 });
+      await w.tick();
+      w.atlas.pendingLlm = choose("rest");
+      w.see({ food: 6 });
+      await w.tick();
+      w.atlas.chosen = undefined;
+      await w.tick();
+      expect(actions()).toEqual(["gatherFood", "wander"]);
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now + HUNGER_REFLEX_BACKOFF_MS + 1);
+      await w.tick();
+      clock.mockRestore();
+      expect(actions()).toEqual(["gatherFood", "wander", "gatherFood"]);
+    },
+  );
+});
+
+describe("sleep chosen in daytime", () => {
+  it("ends with that failure instead of being tried again", async () => {
+    const w = world();
+    nextResult = () => fail("NOT_SLEEP_TIME", "It is day", 0, true);
+    w.atlas.pendingLlm = choose("sleep");
+    await w.tick();
+    await w.tick();
+    await w.tick();
+    expect(actions()).toEqual(["sleepInBed"]);
+    expect(w.atlas.chosen).toBeUndefined();
+  });
+});

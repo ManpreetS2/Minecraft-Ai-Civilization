@@ -101,6 +101,12 @@ describe("demo file", () => {
     await close(prepared);
   });
 
+  it("records every launch under the demo's run id, so a restart stays one run", async () => {
+    const prepared = prepareDemo(offline());
+    expect(prepared.config.SIM_RUN_ID).toBe(parseDemoConfig(example).runId);
+    await close(prepared);
+  });
+
   it.each<[string, (raw: Raw) => void, RegExp]>([
     ["three citizens", (r) => void r.citizens.pop(), /citizens/],
     ["one community", (r) => void r.communities.pop(), /communities/],

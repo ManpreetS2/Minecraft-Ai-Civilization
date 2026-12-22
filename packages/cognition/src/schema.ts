@@ -58,6 +58,8 @@ export type CognitionPrompt = {
   citizenName: string;
   health?: number;
   hunger?: number;
+  /** The citizen's own community id, or "none". Absent where there are no communities. */
+  community?: string;
   occupation?: string;
   inventory: string[];
   settlementNeeds: string[];

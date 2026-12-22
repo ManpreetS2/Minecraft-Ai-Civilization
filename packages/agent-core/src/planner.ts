@@ -115,6 +115,8 @@ export type PlannerInput = {
   /** Active structure project owned by this citizen — resumes without human injection. */
   constructionProject?: BuildStructureProject;
   lastOutcome?: LastOutcome;
+  /** Hunger reflex tasks that failed recently and are still waiting. */
+  backedOffReflexes?: ReadonlySet<string>;
   /** Already-claimed home. Planner never assigns houses by roster; selection stays UNVERIFIED. */
   home?: {
     homeId: string;
@@ -566,7 +568,8 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
   const stored = Object.entries(settlement.storageContents ?? {}).some(
     ([name, qty]) => FOOD_ITEM_NAMES.has(name) && Number(qty) > 0,
   );
-  if (stored) {
+  const waiting = (name: string) => input.backedOffReflexes?.has(name) ?? false;
+  if (stored && !waiting("withdraw_food")) {
     return task(
       "survive",
       "withdraw_food",
@@ -577,7 +580,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
     );
   }
   // Day 2: hunger reflex re-issued gatherFood ~362× after FOOD_NOT_FOUND. Bound the loop.
-  if (shouldBackoffFoodSearch(input.lastOutcome)) {
+  if (shouldBackoffFoodSearch(input.lastOutcome) || waiting("acquire_food")) {
     const hasRod = obs.inventory.some((item) => item.name === "fishing_rod");
     const knownShore = nearestReachableSite(obs.position, input.knownSites ?? [], "shore");
     const shore = input.visibleShores?.[0]?.stand ?? knownShore?.stand ?? knownShore?.origin;
@@ -592,7 +595,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
         farmReachable: Boolean(farm),
       })
     ) {
-      if (animals) {
+      if (animals && !waiting("acquire_food")) {
         return task(
           "survive",
           "acquire_food",
@@ -603,7 +606,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
           "gatherer",
         );
       }
-      if (canFish) {
+      if (canFish && !waiting("fish_shore")) {
         const planned = task(
           "survive",
           "fish_shore",
@@ -616,7 +619,7 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
         planned.target = shore;
         return planned;
       }
-      if (farm) {
+      if (farm && !waiting("work_farm")) {
         const planned = task(
           "survive",
           "work_farm",
@@ -630,6 +633,8 @@ function hungerWithoutFood(input: PlannerInput): PlannedTask | undefined {
         return planned;
       }
     }
+    // Nothing left to try for now: the reflex stands aside.
+    if (waiting("acquire_food")) return undefined;
     return task(
       "idle",
       "observe",
