@@ -5,7 +5,7 @@ It issues the goals itself (observe, gather wood, craft a crafting table, build 
 evidence of autonomous decisions. It starts and stops its own Paper process; `AUTO_START_PAPER` is untouched.
 
 After the build it runs steps 3 to 6 of `docs/SMOKE-7-PLAN.md` (crafting side by side, food, sleep, one death and
-respawn). Read the `smoke_step` rows. Console commands set those steps up (cow, hunger, peaceful, beds, night, kill).
+respawn). Read the `smoke_step` rows. Console commands set those steps up (day, peaceful, cow, hunger, floor and beds, teleport, night, kill).
 
 ## Rules
 

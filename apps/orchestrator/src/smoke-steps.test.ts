@@ -14,6 +14,8 @@ function setup(
     noNightSkip?: boolean;
     noRespawn?: boolean;
     stop?: () => string | undefined;
+    frozen?: string;
+    diesDuring?: string;
   } = {},
 ) {
   let clock = 0;
@@ -28,6 +30,11 @@ function setup(
     ]),
   );
   let inFlight = 0;
+  let died = 0;
+  const x = new Map([
+    ["Atlas", 0],
+    ["Bravo", 5],
+  ]);
   let mostAtOnce = 0;
   const citizen = (name: string): SmokeCitizen => {
     const own = state.get(name)!;
@@ -35,6 +42,8 @@ function setup(
       name,
       run: async (label, _goal, task, action): Promise<StepResult> => {
         ran.push(`${name} ${action}`);
+        if (options.diesDuring === action) died = 1;
+        if (action === "wander" && options.frozen !== name) x.set(name, x.get(name)! + 8);
         if (options.fail === action) return { success: false, code: "NOPE" };
         if (action === "mineBlock") own.inv.oak_log = (own.inv.oak_log ?? 0) + 1;
         if (action === "obtainItem") {
@@ -73,10 +82,16 @@ function setup(
       if (line.startsWith("effect clear")) reply = "Removed every effect from Atlas";
       if (line.startsWith("difficulty")) reply = "The difficulty has been set to Peaceful";
       if (line.includes("setblock")) reply = "Changed the block at 4, 64, -2";
-      if (line.startsWith("time set")) {
+      if (line.startsWith("time set day")) reply = "Set the time to 1000";
+      if (line === "time set 13000") {
         time = 13_000;
         reply = "Set the time to 13000";
       }
+      if (line.includes(" fill ")) reply = "Successfully filled 25 block(s)";
+      if (line.includes(" tp ")) reply = "Teleported Atlas to 1.5, 64.0, 1.5";
+      const asked = /^data get entity (\w+) Pos$/.exec(line)?.[1];
+      if (asked)
+        reply = `${asked} has the following entity data: [${x.get(asked)}.5d, 64.0d, 0.5d]`;
       if (line.startsWith("kill")) {
         if (!options.noRespawn) state.get("Bravo")!.respawns += 1;
         reply = "Killed Bravo";
@@ -90,6 +105,8 @@ function setup(
     now: () => clock,
     deadline: 45 * 60_000,
     stopReason: options.stop ?? (() => undefined),
+    unplannedDeaths: () => died,
+    expectDeath: () => undefined,
   };
   const run = () => runLaterSteps(deps, [citizen("Atlas"), citizen("Bravo")]);
   return { run, commands, ran, rows, mostAtOnce: () => mostAtOnce, deps };
@@ -105,8 +122,10 @@ describe("smoke test 7 later steps", () => {
     expect(t.rows).toHaveLength(4);
     expect(t.mostAtOnce()).toBe(2);
     expect(t.commands.filter((c) => c.includes("setblock"))).toHaveLength(4);
-    expect(t.commands.every((c) => !c.includes("setblock") || c.includes("at Atlas"))).toBe(true);
-    expect(t.commands.at(-1)).toBe("kill Bravo");
+    // Both are moved beside their beds before night falls, so they lie down together.
+    const night = t.commands.indexOf("time set 13000");
+    expect(t.commands.slice(0, night).filter((c) => c.includes(" tp "))).toHaveLength(2);
+    expect(t.commands).toContain("kill Bravo");
   });
 
   it.each([
@@ -133,6 +152,17 @@ describe("smoke test 7 later steps", () => {
     const outcomes = await t.run();
     expect(outcomes[1]!.status).toBe("failed");
     expect(t.ran).not.toContain("Atlas gatherFood");
+  });
+
+  it("does not pass the last step for a body the server never sees move", async () => {
+    const outcomes = await setup({ frozen: "Atlas" }).run();
+    expect(outcomes[3]).toMatchObject({ status: "failed" });
+    expect(outcomes[3]!.detail).toMatch(/no movement from Atlas/);
+  });
+
+  it("does not pass a step in which a citizen died", async () => {
+    const outcomes = await setup({ diesDuring: "gatherFood" }).run();
+    expect(statuses(outcomes)).toEqual(["passed", "failed", "passed", "passed"]);
   });
 
   it("reaches nothing after a reason to stop", async () => {

@@ -14,7 +14,9 @@ A fresh database. The script issues the goals, so this shows the body works, not
 
 Steps 3 to 6 run after the build, from `apps/orchestrator/src/smoke-steps.ts` (tested offline, never on a server). Each
 logs a `smoke_step` row: passed, failed or not reached. The fixture helps them with console commands: it summons the cow,
-makes Atlas hungry, sets the difficulty to peaceful, places two beds, sets the time to night and kills Bravo.
+sets day and peaceful
+before each step, makes Atlas hungry, lays a floor with two beds and teleports both citizens beside them, sets the time to
+night and kills Bravo.
 
 ## What it should show, in order (stop the list at 45 minutes)
 
@@ -31,7 +33,7 @@ makes Atlas hungry, sets the difficulty to peaceful, places two beds, sets the t
 - Deaths: cause, where the cause came from, what was lost, time to respawn, respawn requests sent.
 - The server console: kick, `moved wrongly`, `moved too quickly`, and any error line.
 - Time to open the database and to connect each body.
-- At the end: blueprint check, both inventories, and the server's block at each crafting table and bed.
+- At the end: blueprint check, both inventories, and the bed positions.
 
 ## Stop at once if
 

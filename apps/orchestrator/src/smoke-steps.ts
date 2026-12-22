@@ -38,8 +38,12 @@ export type SmokeDeps = {
   now(): number;
   /** No step starts after this time. */
   deadline: number;
-  /** A reason to stop the whole run, such as an unexpected death or a lost body. */
+  /** A reason to stop the whole run, such as a second death or a lost body. */
   stopReason(): string | undefined;
+  /** Deaths so far that no step asked for. */
+  unplannedDeaths(): number;
+  /** The next death of this citizen is part of the test. */
+  expectDeath(name: string): void;
 };
 
 export type StepOutcome = {
@@ -66,6 +70,16 @@ async function until(deps: SmokeDeps, ms: number, done: () => boolean): Promise<
   const end = deps.now() + ms;
   while (!done() && deps.now() < end) await deps.wait(1_000);
   return done();
+}
+
+/** Daylight and no hostile mobs, so a night or a mob cannot waste the later steps. */
+async function calm(deps: SmokeDeps): Promise<void> {
+  await must(deps, "time set day", /Set the time to/i);
+  await must(
+    deps,
+    "difficulty peaceful",
+    /difficulty has been set to Peaceful|already set to Peaceful/i,
+  );
 }
 
 async function craftSideBySide(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<string> {
@@ -96,11 +110,11 @@ async function craftSideBySide(deps: SmokeDeps, citizens: SmokeCitizen[]): Promi
 
 async function food(deps: SmokeDeps, [eater]: SmokeCitizen[]): Promise<string> {
   const who = eater!;
-  // Fixture help, not the citizen's own find: a cow is put next to it.
-  await must(deps, `execute at ${who.name} run summon minecraft:cow ~4 ~ ~`, /Summoned new Cow/i);
-  await deps.wait(2_000);
   let gathered: StepResult | undefined;
   for (let i = 0; i < FOOD_TRIES && !gathered?.success; i++) {
+    // Fixture help, not the citizen's own find: a cow is put next to it.
+    await must(deps, `execute at ${who.name} run summon minecraft:cow ~3 ~ ~`, /Summoned new Cow/i);
+    await deps.wait(2_000);
     gathered = await who.run(`food#${i + 1}`, "gather_food", "gather_food", "gatherFood");
   }
   if (!gathered?.success) throw new Error(`no food gathered (${gathered?.code ?? "no code"})`);
@@ -111,31 +125,45 @@ async function food(deps: SmokeDeps, [eater]: SmokeCitizen[]): Promise<string> {
   if (!hungry) throw new Error(`never became hungry (food ${who.food()})`);
   const before = who.food();
   const eaten = await who.run("eat", "eat", "eat_food", "eatFood");
-  if (!eaten.success || who.food() <= before) {
+  if (!eaten.success || !(await until(deps, 5_000, () => who.food() > before))) {
     throw new Error(`did not eat (${eaten.code ?? "food level unchanged"})`);
   }
   return `got food and ate it (food ${before} to ${who.food()})`;
 }
 
-/** Both beds are placed from the same citizen's spot, so they cannot overlap. */
-async function bedFor(deps: SmokeDeps, anchor: SmokeCitizen, dz: number): Promise<BedSpot> {
+/**
+ * A cleared floor away from the shelter, two beds on it and each citizen next to its own, so both can lie
+ * down together: the night is skipped only if they are in bed at the same time.
+ */
+async function prepareBeds(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<BedSpot[]> {
+  const anchor = citizens[0]!.name;
+  const at = (rest: string) => `execute at ${anchor} run ${rest}`;
+  const filled = /Successfully filled|No blocks were filled/i;
+  await must(deps, at("fill ~9 ~-1 ~-1 ~13 ~-1 ~3 minecraft:stone"), filled);
+  await must(deps, at("fill ~9 ~ ~-1 ~13 ~2 ~3 minecraft:air"), filled);
   const changed = /Changed the block at (-?\d+), (-?\d+), (-?\d+)/i;
-  const place = (dx: number, part: string) =>
-    must(
-      deps,
-      `execute at ${anchor.name} run setblock ~${dx} ~ ~${dz} minecraft:red_bed[part=${part},facing=east]`,
-      changed,
-    );
-  const foot = await place(2, "foot");
-  await place(3, "head");
-  return { x: Number(foot[1]), y: Number(foot[2]), z: Number(foot[3]) };
+  const beds: BedSpot[] = [];
+  for (const i of citizens.keys()) {
+    const place = (dx: number, part: string) =>
+      must(
+        deps,
+        at(`setblock ~${dx} ~ ~${i * 2} minecraft:red_bed[part=${part},facing=east]`),
+        changed,
+      );
+    const foot = await place(11, "foot");
+    await place(12, "head");
+    beds.push({ x: Number(foot[1]), y: Number(foot[2]), z: Number(foot[3]) });
+  }
+  // The anchor moves last: every position is counted from where it stood.
+  for (const [i, citizen] of [...citizens.entries()].reverse()) {
+    await must(deps, at(`tp ${citizen.name} ~10 ~ ~${i * 2}`), /Teleported/i);
+  }
+  await deps.wait(2_000);
+  return beds;
 }
 
 async function sleepTonight(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<string> {
-  // Peaceful removes hostile mobs, which would refuse the bed.
-  await must(deps, "difficulty peaceful", /difficulty has been set to Peaceful/i);
-  const beds: BedSpot[] = [];
-  for (const i of citizens.keys()) beds.push(await bedFor(deps, citizens[0]!, i * 2));
+  const beds = await prepareBeds(deps, citizens);
   await must(deps, "time set 13000", /Set the time to 13000/i);
   await deps.wait(2_000);
   const results = await Promise.all(citizens.map((citizen, i) => citizen.sleep(beds[i]!)));
@@ -151,23 +179,41 @@ async function sleepTonight(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<
   return `both slept, the night was skipped (time ${time}) and both got up`;
 }
 
+/** Where the server says a player is. */
+async function serverPosition(deps: SmokeDeps, name: string): Promise<[number, number, number]> {
+  const found = await must(
+    deps,
+    `data get entity ${name} Pos`,
+    new RegExp(
+      `${name} has the following entity data: \\[(-?[\\d.]+)d, (-?[\\d.]+)d, (-?[\\d.]+)d`,
+    ),
+  );
+  return [Number(found[1]), Number(found[2]), Number(found[3])];
+}
+
+/** The citizen walks, and the server must have seen it move. */
+async function stillActs(deps: SmokeDeps, citizen: SmokeCitizen): Promise<void> {
+  const from = await serverPosition(deps, citizen.name);
+  for (let i = 0; i < 3; i++) {
+    await citizen.run(`after death ${citizen.name}#${i + 1}`, "explore", "wander", "wander");
+    const to = await serverPosition(deps, citizen.name);
+    if (Math.hypot(to[0] - from[0], to[2] - from[2]) >= 2) return;
+  }
+  throw new Error(`the server saw no movement from ${citizen.name}`);
+}
+
 async function deathAndRespawn(deps: SmokeDeps, [worker, victim]: SmokeCitizen[]): Promise<string> {
   const dies = victim!;
   const before = dies.respawns();
+  deps.expectDeath(dies.name);
   await must(deps, `kill ${dies.name}`, /Killed/i);
   if (!(await until(deps, 60_000, () => dies.respawns() > before))) {
     throw new Error(`${dies.name} did not respawn within 60 s`);
   }
-  for (const citizen of [worker!, dies]) {
-    const seen = await citizen.run(
-      `after death ${citizen.name}`,
-      "explore",
-      "observe",
-      "observeNearby",
-    );
-    if (!seen.success) throw new Error(`${citizen.name} cannot act (${seen.code ?? "failed"})`);
-  }
-  return `${dies.name} respawned and both citizens still act`;
+  await deps.wait(3_000);
+  await stillActs(deps, worker!);
+  await stillActs(deps, dies);
+  return `${dies.name} respawned and the server saw both citizens move`;
 }
 
 /** Run the steps in order. One failing does not hide the others. */
@@ -190,7 +236,15 @@ export async function runLaterSteps(
       outcome = { step, status: "not_reached", detail: stop };
     } else {
       try {
-        outcome = { step, status: "passed", detail: await action(deps, citizens) };
+        const died = deps.unplannedDeaths();
+        await calm(deps);
+        const detail = await action(deps, citizens);
+        // Passing means nobody was lost on the way.
+        const lost =
+          deps.unplannedDeaths() > died ? "a citizen died during this step" : deps.stopReason();
+        outcome = lost
+          ? { step, status: "failed", detail: lost }
+          : { step, status: "passed", detail };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         outcome = { step, status: "failed", detail };
