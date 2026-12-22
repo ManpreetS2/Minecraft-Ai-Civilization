@@ -47,6 +47,9 @@ importers:
       '@civ/agent-core':
         specifier: workspace:*
         version: link:../../packages/agent-core
+      '@civ/cognition':
+        specifier: workspace:*
+        version: link:../../packages/cognition
       '@civ/minecraft-adapter':
         specifier: workspace:*
         version: link:../../packages/minecraft-adapter
@@ -59,6 +62,9 @@ importers:
       ws:
         specifier: ^8.23.4
         version: 8.23.4
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/ws':
         specifier: ^8.18.2

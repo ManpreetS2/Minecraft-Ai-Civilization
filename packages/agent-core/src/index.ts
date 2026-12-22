@@ -34,3 +34,4 @@ export {
   deferredCapabilityResult,
 } from "./goal-dispatch.js";
 export { OperationTracker, type DrainResult } from "./lifecycle.js";
+export { applyCommunityConfig } from "./community-config.js";

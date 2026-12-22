@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @civ/orchestrator dev",
+    "demo:start": "pnpm --filter @civ/orchestrator demo",
     "atlas": "pnpm --filter @civ/orchestrator atlas",
     "sim:start": "pnpm --filter @civ/orchestrator start",
     "build": "pnpm -r --if-present build",

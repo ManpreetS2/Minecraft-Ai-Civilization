@@ -37,7 +37,11 @@ import {
   scopeSettlementForCitizen,
 } from "./community-comms.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
-import { lastOutcomeFrom, persistCitizenLastOutcome } from "./task-recovery.js";
+import {
+  lastOutcomeFrom,
+  loadCitizenLastOutcome,
+  persistCitizenLastOutcome,
+} from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
 import { scopedStorageCandidate } from "./workstations.js";
@@ -93,6 +97,10 @@ export type AgentManagerHooks = {
   /** Override drain timeout (tests). */
   drainTimeoutMs?: number;
   cognitionRouter?: CitizenCognitionRouter;
+  /** Who to start, in place of the default citizens. */
+  roster?: ReadonlyArray<{ id: string; name: string }>;
+  /** Fail start() before the first tick unless every citizen of the roster spawned. */
+  requireAllSpawned?: boolean;
 };
 
 export class AgentManager {
@@ -275,7 +283,7 @@ export class AgentManager {
     if (this.running) return;
     this.running = true;
     this.starting = true;
-    const wanted = DEFAULT_CITIZENS.slice(0, count);
+    const wanted = this.hooks.roster ?? DEFAULT_CITIZENS.slice(0, count);
     if (this.store.isOpen()) {
       this.events.emit(createEvent("SimulationStarted", { citizens: wanted.map((c) => c.name) }));
     }
@@ -308,6 +316,7 @@ export class AgentManager {
           record,
           body,
           busy: false,
+          lastOutcome: loadCitizenLastOutcome(this.store, identity.id),
           lastLlmAt: Date.now(),
           lastChatAt: 0,
         });
@@ -331,6 +340,13 @@ export class AgentManager {
       if (!this.shouldContinueStartup()) {
         this.running = false;
         return;
+      }
+
+      if (this.hooks.requireAllSpawned) {
+        const missing = wanted.filter((w) => !this.citizens.get(w.id)?.body.connected);
+        if (missing.length > 0) {
+          throw new Error(`Citizens did not spawn: ${missing.map((w) => w.name).join(", ")}`);
+        }
       }
 
       this.tickTimer = setInterval(() => {
