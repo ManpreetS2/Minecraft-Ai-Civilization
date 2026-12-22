@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EventBus, type BodyObservation, type SettlementState } from "@civ/shared";
+import { EventBus, fail, ok, type BodyObservation, type SettlementState } from "@civ/shared";
 import type { SkillContext } from "@civ/skills";
 import { executePlan } from "./executor.js";
 import { planCitizen, type LastOutcome, type PlannedTask } from "./planner.js";
-import { IDENTICAL_FAILURE_GAP_MS } from "./repeat-failure-wait.js";
+import { IDENTICAL_FAILURE_GAP_MS, spaceIdenticalFailures } from "./repeat-failure-wait.js";
 import { CivilizationStore } from "./store.js";
 import { lastOutcomeFrom } from "./task-recovery.js";
 
@@ -62,6 +62,16 @@ describe("identical action failures", () => {
     expect((await timed(ctx, blocked("no planks"))).ms).toBeLessThan(200);
   }, 10_000);
 
+  it("forgets the failure once the action succeeds", async () => {
+    const body = {};
+    const failed = fail("NO_RECIPE", "no recipe", 0, true);
+    await spaceIdenticalFailures(body, "craft", failed);
+    await spaceIdenticalFailures(body, "craft", ok({}, 0));
+    const started = Date.now();
+    await spaceIdenticalFailures(body, "craft", failed);
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
   it("leaves the result and the citizen's next choice unchanged", async () => {
     const plan = blocked("no planks");
     const settlement: SettlementState = {
@@ -99,7 +109,9 @@ describe("identical action failures", () => {
     // Held up: the same citizen twice in a row. Not held up: a fresh body each time.
     const ctx = context();
     const first = (await timed(ctx, plan)).result;
-    const held = (await timed(ctx, plan)).result;
+    const slowed = await timed(ctx, plan);
+    expect(slowed.ms).toBeGreaterThanOrEqual(IDENTICAL_FAILURE_GAP_MS - 50);
+    const held = slowed.result;
     const free = (await timed(context(), plan)).result;
     expect(held).toEqual(free);
     const after = lastOutcomeFrom(plan, first);
