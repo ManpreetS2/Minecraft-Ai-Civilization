@@ -97,6 +97,18 @@ describe("wood below a ledge", () => {
     expect(fx.stats.digs).toEqual([]);
   });
 
+  it("tries the same trees again once the citizen is down there", async () => {
+    const { fx, refused, gather } = ledge({ height: 5, low: grove });
+    await gather();
+    Object.assign(fx.bot.entity.position, { x: 6.5, y: 64, z: 0.5 });
+    // Down here the walk succeeds: nothing is refused, so any new refusal would be a bug.
+    setNavigationBackend(fx.nav);
+    const result = await gather();
+    expect(result.success).toBe(true);
+    expect(fx.count("oak_log")).toBe(1);
+    expect(refused).toHaveLength(1);
+  });
+
   it("still gathers from a tree on the ledge", async () => {
     const { fx, refused, gather } = ledge({ height: 5, low: grove, high: [{ x: -15, z: 0 }] });
     const result = await gather();

@@ -23,6 +23,12 @@ import { lookAtPosition } from "./look.js";
 import { groundUnderLog, walkableGround } from "./ledge.js";
 import { equipForBlock } from "./tools.js";
 
+/**
+ * Logs each body skipped because they stand behind a drop (#115). This is not a timed blacklist:
+ * every gather checks the route again, so they return once the citizen can walk to them.
+ */
+const behindDrop = new WeakMap<object, Set<string>>();
+
 export async function collectResource(
   ctx: SkillContext,
   names: string[],
@@ -44,6 +50,15 @@ export async function collectResource(
     const from = JSON.stringify(ctx.bot.entity?.position.floored?.() ?? ctx.bot.entity?.position);
     if (route?.from !== from) route = { from, reaches: walkableGround(ctx) };
     return route.reaches;
+  };
+  const heldBack = behindDrop.get(ctx.body) ?? new Set<string>();
+  behindDrop.set(ctx.body, heldBack);
+  const stillBehindDrop = (position: Vec3): boolean => {
+    const id = `${position.x},${position.y},${position.z}`;
+    if (!heldBack.has(id)) return false;
+    if (!walkableFromHere()(position)) return true;
+    heldBack.delete(id);
+    return false;
   };
   let lastApproachFailure: { code: ErrorCode; error: string } | undefined;
 
@@ -75,7 +90,8 @@ export async function collectResource(
       ...findBlockCandidates(ctx, names, maxDistance),
     ].filter(
       (candidate) =>
-        !skipped.has(`${candidate.position.x},${candidate.position.y},${candidate.position.z}`),
+        !skipped.has(`${candidate.position.x},${candidate.position.y},${candidate.position.z}`) &&
+        !stillBehindDrop(candidate.position),
     );
     if (candidates.length === 0) break;
     const best = pickBestResourceTarget(ctx.bot, candidates, {
@@ -171,13 +187,15 @@ export async function collectResource(
       const belowLedge = walkable !== false && !walkable(best.position);
       if (!approach.success && (reach > 4.5 || approach.code === "VERIFY_FAILED" || belowLedge)) {
         if (belowLedge) {
+          skipped.add(key);
+          heldBack.add(`${best.position.x},${best.position.y},${best.position.z}`);
           for (const other of candidates) {
             const { x, z } = other.position;
             if (Math.hypot(x - best.position.x, z - best.position.z) > SAME_GROVE_RADIUS) continue;
             if (ledgeDrop(ctx, other.position, other.name) <= SAFE_FALL_MAX_DROP) continue;
             if (walkable && walkable(other.position)) continue;
             skipped.add(`${x},${other.position.y},${z}`);
-            ctx.body.unreachable.markEscalating(other.position, 25_000);
+            heldBack.add(`${x},${other.position.y},${z}`);
           }
           lastApproachFailure = {
             code: approach.code,
