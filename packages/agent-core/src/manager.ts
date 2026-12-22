@@ -677,6 +677,7 @@ export class AgentManager {
       citizen.llmBusy = true;
       const epoch = citizen.llmEpoch ?? 0;
       let providerName = "unassigned";
+      this.recorder.decisionStarted(citizen.record.id);
       const decisionWork = Promise.resolve()
         .then(() => {
           const cognition = this.cognitionFor(citizen.record.id);
@@ -699,6 +700,7 @@ export class AgentManager {
             );
             return;
           }
+          this.recorder.decisionEnded(citizen.record.id, decision.goal);
           const acknowledged = new Set(contextPack?.acknowledge() ?? []);
           citizen.pendingLlm = decision;
           citizen.pendingScope = currentScope;
@@ -724,6 +726,7 @@ export class AgentManager {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
           const message = error instanceof Error ? error.message : String(error);
+          this.recorder.decisionEnded(citizen.record.id);
           this.persistLlmCall({
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,

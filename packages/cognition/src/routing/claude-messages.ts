@@ -259,6 +259,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     const settlement: Settlement = { unverifiedHoldUsd: 0 };
     const deadlineMs = startedMs + timeoutMs;
 
+    let everSent = false;
     try {
       for (let attempt = 1; ; attempt += 1) {
         let attemptSent = false;
@@ -286,6 +287,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           // A 4xx means the request was refused. Anything else sent may have been billed without reporting usage.
           const rejected = status !== undefined && status >= 400 && status < 500;
           const sent = attemptSent && !isNotSent(error);
+          everSent ||= sent || settlement.billedStatus !== undefined;
           if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
@@ -300,6 +302,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
             }
             this.push(prompt, startedAt, startedMs, settlement, {
               ok: false,
+              notSent: everSent ? undefined : true,
               failureReason: message,
               httpStatus: status,
             });
@@ -433,7 +436,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     settlement: Settlement,
     outcome: Pick<
       CloudDecisionRecord,
-      "ok" | "acceptedGoal" | "requestId" | "failureReason" | "httpStatus"
+      "ok" | "notSent" | "acceptedGoal" | "requestId" | "failureReason" | "httpStatus"
     >,
   ): void {
     this.ledger.push({
@@ -465,6 +468,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       startedAt: at,
       completedAt: at,
       ok: false,
+      notSent: true,
       failureReason,
     });
   }

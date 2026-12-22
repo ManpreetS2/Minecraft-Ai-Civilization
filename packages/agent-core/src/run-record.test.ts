@@ -1,11 +1,23 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { offlineRegistry, OFFLINE_2V2_ASSIGNMENTS } from "@civ/cognition/routing";
+import {
+  offlineRegistry,
+  OFFLINE_2V2_ASSIGNMENTS,
+  type CitizenAssignment,
+} from "@civ/cognition/routing";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
-import { createEvent, loadConfig, ok, type BodyObservation, type SimEvent } from "@civ/shared";
+import {
+  createEvent,
+  loadConfig,
+  ok,
+  workspaceRoot,
+  type BodyObservation,
+  type SimEvent,
+} from "@civ/shared";
 import { AgentManager } from "./manager.js";
 import { runReport } from "./run-report.js";
 import { CivilizationStore } from "./store.js";
@@ -67,7 +79,10 @@ function fakeBody(name: string, state: { x: number; age?: number }) {
 }
 
 /** Two communities of one GPT and one Claude citizen, on the real registry with scripted replies. */
-function world(extraEnv: Record<string, string> = {}) {
+function world(
+  extraEnv: Record<string, string> = {},
+  assignments: readonly CitizenAssignment[] = OFFLINE_2V2_ASSIGNMENTS,
+) {
   const path = dbPath();
   const config = loadConfig({
     DATABASE_PATH: path,
@@ -79,7 +94,7 @@ function world(extraEnv: Record<string, string> = {}) {
     COMMUNITIES_JSON: JSON.stringify(COMMUNITIES),
     ...extraEnv,
   });
-  const fixture = offlineRegistry({ script: () => ({}) });
+  const fixture = offlineRegistry({ script: () => ({}), assignments });
   const store = new CivilizationStore(path);
   const manager = new AgentManager(config, store, { cognitionRouter: fixture.registry });
   cleanups.push(async () => {
@@ -348,4 +363,137 @@ describe("observer output", () => {
     ])
       expect(sent).not.toContain(hidden);
   });
+});
+
+const section = (report: string, heading: string) =>
+  report.split(`## ${heading}`)[1]!.split("\n## ")[0]!;
+
+describe("the report does not overstate", () => {
+  it("separates model answers from fallbacks, failures and local refusals", async () => {
+    // A one-token input limit makes the local budget refuse before anything is sent.
+    const assignments = OFFLINE_2V2_ASSIGNMENTS.map((a) => {
+      if (a.citizenId === "gpt-a")
+        return { ...a, maxInputTokens: 1, fallback: { kind: "heuristic" as const } };
+      if (a.citizenId === "claude-b") return { ...a, maxInputTokens: 1 };
+      return a;
+    });
+    const w = world({}, assignments);
+    w.begin();
+    for (const id of ["gpt-a", "claude-b", "gpt-b"]) await w.tick(id);
+    const report = runReport(w.path);
+
+    const fallback = section(report, "GPT-A");
+    expect(fallback).toContain("Decisions by the model: none recorded");
+    expect(fallback).toMatch(/Answers from a fallback or heuristic, not a model: 1 \(/);
+    expect(fallback).toContain("Model calls: none sent");
+    expect(fallback).toContain("Refused before sending (local limits): 1");
+    expect(fallback).not.toMatch(/Model calls:.*failed|got no answer/);
+
+    const refused = section(report, "Claude-B");
+    expect(refused).toContain("Refused before sending (local limits): 1");
+    expect(refused).not.toMatch(/gpt|claude-\S+ failed|no answer/);
+    expect(refused).toContain("Tokens: not measured (no call was sent)");
+
+    const real = section(report, "GPT-B");
+    expect(real).toMatch(/Decisions by the model: 1 \(/);
+    expect(real).not.toContain("fallback or heuristic, not a model");
+    expect(real).not.toContain("Refused before sending");
+  });
+
+  it("records Ollama calls and says their cost is not measured", async () => {
+    const path = dbPath();
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        message: { content: JSON.stringify({ goal: "explore", priority: 1, reason: "look" }) },
+        prompt_eval_count: 50,
+        eval_count: 7,
+      }),
+    );
+    const config = loadConfig({
+      DATABASE_PATH: path,
+      LLM_ENABLED: "true",
+      LLM_PROVIDER: "ollama",
+      SIM_CITIZEN_COUNT: "0",
+    });
+    const manager = new AgentManager(config);
+    cleanups.push(() => manager.stop());
+    manager["recorder"].begin([{ id: ATLAS, name: "Atlas" }], () => []);
+    manager["recorder"].decisionStarted(ATLAS);
+    await manager["cognition"].decide({
+      citizenName: "Atlas",
+      inventory: [],
+      settlementNeeds: [],
+      memories: [],
+      nearbyCitizens: [],
+    });
+    manager["recorder"].decisionEnded(ATLAS, "explore");
+    const report = runReport(path);
+    expect(report).toContain("Decisions by the model: 1 (explore 1)");
+    expect(report).toContain("Model calls: 1 (qwen3.5:9b ok 1)");
+    expect(report).toContain("Tokens: 50 in, 7 out");
+    expect(report).toContain("Cost: not measured (no call had a price)");
+  });
+
+  it("lists only physical actions as physical", () => {
+    const w = world();
+    w.begin();
+    for (const event of [
+      at("ActionCompleted", { action: "mineBlock" }, "gpt-a"),
+      at("ActionCompleted", { action: "observeNearby" }, "gpt-a"),
+      at("ActionCompleted", { action: "claimHome" }, "gpt-a"),
+      at("ActionFailed", { action: "communicate", code: "NO_LISTENER" }, "gpt-a"),
+      at("ActionFailed", { action: "deferCapability", code: "DEFERRED" }, "gpt-a"),
+      at("ActionFailed", { action: "blocked", code: "BLOCKED" }, "gpt-a"),
+    ])
+      w.manager.events.emit(event);
+    const mine = section(runReport(w.path), "GPT-A");
+    expect(mine).toContain("Physical actions succeeded: 1 (mineBlock 1)");
+    expect(mine).toContain("Physical actions failed, by code: none recorded");
+    expect(mine).toContain(
+      "Not physical, left out above: blocked 1, claimHome 1, communicate 1, deferCapability 1, observeNearby 1",
+    );
+  });
+
+  it("says the git state is unknown and how many calls had no price", () => {
+    const w = world();
+    w.begin();
+    const call = {
+      citizenId: "gpt-a",
+      citizenName: "GPT-A",
+      provider: "openai",
+      model: "gpt-4o-mini",
+      trigger: "routine_deliberation",
+      startedAt: new Date().toISOString(),
+      latencyMs: 5,
+    };
+    w.recorder.modelCall({
+      ...call,
+      id: "priced",
+      ok: true,
+      inputTokens: 10,
+      outputTokens: 2,
+      estimatedCostUsd: 0.5,
+    });
+    w.recorder.modelCall({ ...call, id: "unpriced", ok: false });
+    w.store.db.exec(`UPDATE run_segments SET manifest = json_set(manifest, '$.gitDirty', NULL)`);
+    const report = runReport(w.path);
+    expect(report).toContain("(uncommitted changes: unknown)");
+    expect(report).toContain("Cost: $0.500000 estimated from list prices (1 call(s) had no price)");
+  });
+
+  it("answers a missing or wrong database path with one sentence", () => {
+    const notADatabase = dbPath();
+    writeFileSync(notADatabase, "this is not a database, only text ".repeat(20));
+    for (const path of [dbPath(), notADatabase]) {
+      const result = spawnSync(
+        process.execPath,
+        ["--import", "tsx", "apps/orchestrator/src/run-report.ts", path],
+        { cwd: workspaceRoot(), encoding: "utf8" },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr.trim().split("\n")).toHaveLength(1);
+      expect(result.stderr).toContain(`Cannot read a run from ${path}`);
+    }
+  }, 30_000);
 });

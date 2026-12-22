@@ -135,7 +135,15 @@ export function ensureRunTables(store: CivilizationStore): void {
       output_tokens INTEGER,
       estimated_cost_usd REAL,
       unverified_hold_usd REAL,
-      latency_ms INTEGER
+      latency_ms INTEGER,
+      not_sent INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS decisions (
+      segment_id INTEGER NOT NULL,
+      citizen_id TEXT NOT NULL,
+      timestamp TEXT NOT NULL,
+      goal TEXT,
+      answered_by TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS tick_samples (
       segment_id INTEGER NOT NULL,
@@ -158,6 +166,8 @@ export class RunRecorder {
   private names = new Map<string, string>();
   private timers: Array<ReturnType<typeof setInterval>> = [];
   private unsubscribe?: () => void;
+  /** Model calls made during each citizen's decision that is still open. */
+  private readonly open = new Map<string, CloudDecisionRecord[]>();
 
   constructor(
     private readonly store: CivilizationStore,
@@ -218,15 +228,36 @@ export class RunRecorder {
     };
   }
 
+  decisionStarted(citizenId: string): void {
+    this.open.set(citizenId, []);
+  }
+
+  /** `goal` is the answer, or undefined when there was none. A model answered only if one of its calls succeeded. */
+  decisionEnded(citizenId: string, goal?: string): void {
+    const calls = this.open.get(citizenId) ?? [];
+    this.open.delete(citizenId);
+    if (this.segment === undefined) return;
+    let answeredBy = "none";
+    if (goal !== undefined) answeredBy = calls.some((c) => c.ok) ? "model" : "not_model";
+    else if (calls.length && calls.every((c) => c.notSent)) answeredBy = "refused";
+    this.write("decision", () => {
+      this.store.db
+        .prepare(`INSERT INTO decisions VALUES (?, ?, ?, ?, ?)`)
+        .run(this.segment, citizenId, new Date().toISOString(), goal ?? null, answeredBy);
+    });
+  }
+
   modelCall(call: CloudDecisionRecord): void {
     if (this.segment === undefined) return;
+    const citizenId = call.citizenId ?? this.names.get(call.citizenName);
+    if (citizenId) this.open.get(citizenId)?.push(call);
     this.write("model call", () => {
       this.store.db
-        .prepare(`INSERT INTO model_calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .prepare(`INSERT INTO model_calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(
           call.id,
           this.segment,
-          call.citizenId ?? this.names.get(call.citizenName) ?? null,
+          citizenId ?? null,
           call.completedAt ?? call.startedAt,
           call.provider,
           call.model,
@@ -236,6 +267,7 @@ export class RunRecorder {
           call.estimatedCostUsd ?? null,
           call.unverifiedHoldUsd ?? null,
           call.latencyMs ?? null,
+          call.notSent ? 1 : 0,
         );
     });
   }

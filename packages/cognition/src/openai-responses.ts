@@ -212,6 +212,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
 
     let lastStatus: number | undefined;
     let attempt = 0;
+    let everSent = false;
     const settlement: RequestSettlement = { unverifiedHoldUsd: 0 };
 
     try {
@@ -223,6 +224,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             throw new Error("OpenAI request cancelled");
           }
           attemptSent = true;
+          everSent = true;
           const response = await this.requestOnce(requestBody, controller.signal);
           // The provider accepted the call, so it is billable whatever its output turns out to be.
           settlement.billedStatus = response.status;
@@ -292,6 +294,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
               estimatedCostUsd: settlement.estimatedCostUsd,
               unverifiedHoldUsd: settlement.unverifiedHoldUsd || undefined,
               ok: false,
+              notSent: everSent ? undefined : true,
               failureReason: message,
               rejectedGoal: undefined,
               httpStatus: lastStatus ?? settlement.billedStatus,
@@ -446,6 +449,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       startedAt: partial.startedAt,
       completedAt: new Date().toISOString(),
       ok: false,
+      notSent: true,
       failureReason: partial.failureReason,
       httpStatus: partial.httpStatus,
     });

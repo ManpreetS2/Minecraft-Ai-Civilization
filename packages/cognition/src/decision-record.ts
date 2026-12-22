@@ -16,6 +16,8 @@ export type CloudDecisionRecord = {
   /** Conservative hold for attempts that reported no usage. Not confirmed billing. */
   unverifiedHoldUsd?: number;
   ok: boolean;
+  /** Refused here (a limit or gate), so nothing reached the provider. */
+  notSent?: boolean;
   failureReason?: string;
   acceptedGoal?: string;
   rejectedGoal?: string;

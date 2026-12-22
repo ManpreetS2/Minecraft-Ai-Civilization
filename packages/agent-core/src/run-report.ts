@@ -30,27 +30,41 @@ function duration(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-function usage(calls: Row[]): string[] {
+function usage(all: Row[]): string[] {
+  const calls = all.filter((c) => !c.not_sent);
+  const refused = all.length - calls.length;
   const known = calls.filter((c) => c.input_tokens !== null && c.output_tokens !== null);
   const priced = calls.filter((c) => c.estimated_cost_usd !== null);
   const sum = (rows: Row[], key: string) => rows.reduce((t, r) => t + Number(r[key] ?? 0), 0);
   const unknown = calls.length - known.length;
+  const unpriced = calls.length - priced.length;
   const held = sum(calls, "unverified_hold_usd");
-  const why = calls.length ? "no call reported usage" : "no model call was recorded";
+  const nothing = refused ? "no call was sent" : "no model call was recorded";
   return [
     known.length
       ? `Tokens: ${sum(known, "input_tokens")} in, ${sum(known, "output_tokens")} out` +
         (unknown ? ` (${unknown} more call(s) reported no usage)` : "")
-      : `Tokens: not measured (${why})`,
+      : `Tokens: not measured (${calls.length ? "no call reported usage" : nothing})`,
     (priced.length
-      ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices`
-      : `Cost: not measured (${why})`) +
+      ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices` +
+        (unpriced ? ` (${unpriced} call(s) had no price)` : "")
+      : `Cost: not measured (${calls.length ? "no call had a price" : nothing})`) +
       (held ? `; plus $${held.toFixed(6)} held for calls whose billing is unknown` : ""),
     calls.length
       ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
-      : "Model calls: none recorded",
+      : `Model calls: ${refused ? "none sent" : "none recorded"}`,
+    ...(refused ? [`Refused before sending (local limits): ${refused}`] : []),
   ];
 }
+
+/** Actions that change nothing in the world: looking, talking, bookkeeping, or nothing attempted. */
+const NOT_PHYSICAL = new Set([
+  "observeNearby",
+  "communicate",
+  "claimHome",
+  "deferCapability",
+  "blocked",
+]);
 
 function ticks(samples: Map<number, Row[]>): string {
   let gameTicks = 0;
@@ -146,23 +160,23 @@ function report(db: Database.Database): string {
   );
   const manifest = segments.at(-1)!.manifest;
 
-  const inRun = (table: "events" | "llm_calls"): Row[] => {
+  const inRun = (): Row[] => {
     const query = db.prepare(
-      `SELECT * FROM ${table} WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp`,
+      `SELECT * FROM events WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp`,
     );
     return segments.flatMap((s) => query.all(s.from, s.to) as Row[]);
   };
-  const ofSegments = (table: "model_calls" | "tick_samples" | "distance_samples") => {
+  const ofSegments = (table: "model_calls" | "decisions" | "tick_samples" | "distance_samples") => {
     const query = db.prepare(`SELECT * FROM ${table} WHERE segment_id = ? ORDER BY timestamp`);
     return new Map(segments.map((s) => [s.id, query.all(s.id) as Row[]]));
   };
 
-  const events: Event[] = inRun("events").map((row) => ({
+  const events: Event[] = inRun().map((row) => ({
     type: str(row.type),
     citizen: str(row.citizen_id),
     payload: JSON.parse(str(row.payload)) as Row,
   }));
-  const decisions = inRun("llm_calls");
+  const decisions = [...ofSegments("decisions").values()].flat();
   const calls = [...ofSegments("model_calls").values()].flat();
   const samples = ofSegments("tick_samples");
   const distances = [...ofSegments("distance_samples").values()].flat();
@@ -187,7 +201,12 @@ function report(db: Database.Database): string {
     "",
     `Started: ${segments[0]!.from}`,
     `Duration: ${duration(total)}${unclean ? ` (at least: ${unclean} start(s) have no clean stop recorded)` : ""}`,
-    `Code: ${manifest.gitSha}${manifest.gitDirty ? " with uncommitted changes" : ""}`,
+    `Code: ${manifest.gitSha}` +
+      (manifest.gitDirty === null
+        ? " (uncommitted changes: unknown)"
+        : manifest.gitDirty
+          ? " with uncommitted changes"
+          : ""),
     `World seed (operator-supplied): ${manifest.worldSeed ?? "not supplied"}`,
     ticks(samples),
     ...usage(calls),
@@ -205,9 +224,16 @@ function report(db: Database.Database): string {
   for (const citizen of manifest.citizens) {
     const mine = events.filter((e) => e.citizen === citizen.id);
     const made = decisions.filter((d) => d.citizen_id === citizen.id);
-    const accepted = made.filter((d) => d.ok);
+    const answered = (by: string) => made.filter((d) => d.answered_by === by);
+    const goals = (by: string) => answered(by).map((d) => str(d.goal) || "no goal");
+    const acted = mine.filter(
+      (e) =>
+        (e.type === "ActionCompleted" || e.type === "ActionFailed") &&
+        typeof e.payload.action === "string",
+    );
     const actions = (type: string) =>
-      mine.filter((e) => e.type === type && typeof e.payload.action === "string");
+      acted.filter((e) => e.type === type && !NOT_PHYSICAL.has(str(e.payload.action)));
+    const others = acted.map((e) => str(e.payload.action)).filter((a) => NOT_PHYSICAL.has(a));
     const deaths = mine.filter((e) => e.type === "CitizenDied" || e.type === "CitizenBodyDied");
     const spoke = mine.filter((e) => e.type === "ConversationOccurred");
     // Lines with cause joint_work are written by the runtime, not chosen by the citizen.
@@ -220,13 +246,25 @@ function report(db: Database.Database): string {
       "",
       `## ${citizen.name}${citizen.community ? ` (${citizen.community})` : ""}`,
       `Model: ${citizen.provider} ${citizen.model}, ${citizen.authentication}`,
-      `Decisions by the model: ${accepted.length ? counted(accepted.map((d) => str(d.goal) || "no goal")) : "none recorded"}` +
-        (made.length > accepted.length
-          ? `; ${made.length - accepted.length} failed request(s)`
-          : ""),
-      `Tasks started, by who chose them: ${counted(mine.filter((e) => e.type === "TaskStarted").map((e) => str(e.payload.source) || "unknown"))}`,
+      `Decisions by the model: ${goals("model").length ? counted(goals("model")) : "none recorded"}` +
+        (answered("none").length ? `; ${answered("none").length} request(s) got no answer` : ""),
+      ...(goals("not_model").length
+        ? [
+            `Answers from a fallback or heuristic, not a model: ${counted(goals("not_model"))}; any calls the fallback made are not measured`,
+          ]
+        : []),
+      `Tasks started, by who chose them: ${counted(
+        mine
+          .filter((e) => e.type === "TaskStarted")
+          .map((e) => {
+            const source = str(e.payload.source) || "unknown";
+            // The planner marks every provider answer "llm", including a fallback's.
+            return source === "llm" ? "decision (model or fallback)" : source;
+          }),
+      )}`,
       `Physical actions succeeded: ${counted(actions("ActionCompleted").map((e) => str(e.payload.action)))}`,
       `Physical actions failed, by code: ${counted(actions("ActionFailed").map((e) => str(e.payload.code) || "UNKNOWN"))}`,
+      ...(others.length ? [`Not physical, left out above: ${tally(others)}`] : []),
       `Deaths: ${deaths.length ? `${deaths.length} (${tally(deaths.map((e) => str(e.payload.cause) || "cause unknown"))})` : "none observed"}`,
       `Conversations started: ${
         chosen.length
