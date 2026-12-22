@@ -1,0 +1,111 @@
+/** A neighbour's crafting table must not stop a citizen from using, or making, its own. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EventBus, loadConfig } from "@civ/shared";
+import { communityPhysicalState } from "./community-physical-state.js";
+import { executePlan } from "./executor.js";
+import type { PlannedTask } from "./planner.js";
+import { OfflinePhysicalWorld } from "./testing/physical-world.js";
+
+const worlds: OfflinePhysicalWorld[] = [];
+afterEach(async () => {
+  for (const world of worlds.splice(0)) await world.close();
+  vi.restoreAllMocks();
+});
+
+const pickaxe: PlannedTask = {
+  goal: "craft_tools",
+  task: "craft_tools",
+  action: "obtainItem",
+  item: "wooden_pickaxe",
+  source: "planner",
+  reason: "tools",
+  priority: 1,
+};
+
+function setup() {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const config = loadConfig({
+    DEMO_PROFILE: "none",
+    HUMAN_DIRECTIVES_ENABLED: "false",
+    COMMUNITIES_JSON: JSON.stringify([
+      { id: "north", memberIds: ["gpt-a", "gpt-b"] },
+      { id: "south", memberIds: ["claude-a", "claude-b"] },
+    ]),
+  });
+  const w = new OfflinePhysicalWorld({ config, count: 4 });
+  worlds.push(w);
+  const fx = w.bodies.get("gpt-a")!;
+  fx.ctx.citizenId = "gpt-a";
+  const slots = fx.bot.inventory.slots as unknown[];
+  for (const [index, name, count] of [
+    [20, "oak_planks", 12],
+    [21, "stick", 4],
+  ] as const) {
+    const id = fx.bot.registry.itemsByName[name]!.id;
+    const stack = { name, type: id, count, slot: index, metadata: null };
+    (fx.items as unknown[]).push(stack);
+    slots[index] = stack;
+  }
+  const opened: string[] = [];
+  const activate = fx.bot.activateBlock.bind(fx.bot);
+  fx.bot.activateBlock = (block: Parameters<typeof activate>[0]) => {
+    const p = (block as unknown as { position: { x: number; y: number; z: number } }).position;
+    opened.push(`${p.x},${p.y},${p.z}`);
+    return activate(block);
+  };
+  /** A crafting table in the world, owned by `owner`. */
+  const table = (owner: string, x: number, z: number) => {
+    w.world.blocks.set(`${x},64,${z}`, "crafting_table");
+    expect(
+      communityPhysicalState(w.store)
+        .forCitizen(owner)
+        .registerAsset("crafting_table", "overworld", { x, y: 64, z }),
+    ).toBe(true);
+    return `${x},64,${z}`;
+  };
+  const tables = () => [...w.world.blocks.values()].filter((n) => n === "crafting_table").length;
+  const craft = () => executePlan(fx.ctx, pickaxe, w.store, new EventBus());
+  return { w, fx, opened, table, tables, craft };
+}
+
+describe("crafting beside a neighbour's table", () => {
+  it.each(["gpt-b", "claude-a"])(
+    "uses its own table, not %s's nearer one",
+    async (owner) => {
+      const t = setup();
+      const theirs = t.table(owner, 1, 0);
+      const mine = t.table("gpt-a", 4, 0);
+      const result = await t.craft();
+      expect(result.success, JSON.stringify(result)).toBe(true);
+      expect(t.fx.count("wooden_pickaxe")).toBe(1);
+      expect(t.opened).toContain(mine);
+      expect(t.opened).not.toContain(theirs);
+    },
+    30_000,
+  );
+
+  it("makes its own beside someone else's and crafts on the next try", async () => {
+    const t = setup();
+    const theirs = t.table("gpt-b", 1, 0);
+    await t.craft();
+    const assets = communityPhysicalState(t.w.store).forCitizen("gpt-a").accessibleAssets();
+    expect(assets.map((asset) => asset.kind)).toEqual(["crafting_table"]);
+    expect(t.tables()).toBe(2);
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(t.fx.count("wooden_pickaxe")).toBe(1);
+    // The second try used the table it had made, and made no third one.
+    expect(t.tables()).toBe(2);
+    expect(t.opened).not.toContain(theirs);
+    expect(t.w.world.blocks.get(theirs)).toBe("crafting_table");
+  }, 30_000);
+
+  it("makes another when its own is too far to use", async () => {
+    const t = setup();
+    t.table("gpt-a", 60, 0);
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(t.fx.count("wooden_pickaxe")).toBe(1);
+    expect(t.tables()).toBe(2);
+  }, 30_000);
+});

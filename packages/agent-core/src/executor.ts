@@ -49,7 +49,7 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { knownChest, knownCraftingTable } from "./workstations.js";
+import { knownChest } from "./workstations.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
@@ -1352,26 +1352,22 @@ async function executeScopedCraft(
   ) {
     return ok({ item: target, count: amount }, 0);
   }
-  if (target !== "crafting_table") {
-    let authorized = knownCraftingTable(ctx, store);
-    if (!authorized) {
-      const created = await executeScopedCraft(
-        ctx,
-        { ...plan, task: "craft_table" },
-        store,
-        events,
-      );
-      if (!created.success) return created;
-      authorized = knownCraftingTable(ctx, store);
-    }
+  // A table this citizen may use, within reach. A neighbour's nearer one must not hide it.
+  const usableTable = async () =>
+    (
+      await findBlock(
+        scopedContext,
+        ["crafting_table"],
+        24,
+        (position) => !scopedContext.authorizeCraftingTable?.(position),
+      )
+    ).success;
+  if (target !== "crafting_table" && !(await usableTable())) {
+    const created = await executeScopedCraft(ctx, { ...plan, task: "craft_table" }, store, events);
+    if (!created.success) return created;
+    // On the call that makes a table, the nearest one must still be usable, as before.
     const nearby = await findBlock(ctx, ["crafting_table"], 24);
-    if (
-      !authorized ||
-      !nearby.success ||
-      nearby.data.position.x !== authorized.x ||
-      nearby.data.position.y !== authorized.y ||
-      nearby.data.position.z !== authorized.z
-    ) {
+    if (!nearby.success || !scopedContext.authorizeCraftingTable?.(nearby.data.position)) {
       return fail("ACCESS_DENIED", "The available crafting table is not authorized", 0, false);
     }
   }
@@ -1379,7 +1375,7 @@ async function executeScopedCraft(
     obtainItem(gatherContext, target, amount),
   );
   if (!obtained.success || target !== "crafting_table") return obtained;
-  if (knownCraftingTable(ctx, store)) return obtained;
+  if (await usableTable()) return obtained;
   const dimension = ctx.bot.game?.dimension;
   if (typeof dimension !== "string" || !dimension.trim())
     return fail("ACCESS_DENIED", "Workstation placement requires a known dimension", 0, false);

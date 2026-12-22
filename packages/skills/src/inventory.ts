@@ -649,7 +649,13 @@ export async function craftItem(
   if (craftingTable && craftingTable.name !== "crafting_table") craftingTable = null;
 
   if (needsTable && (!craftingTable || craftingTable.name !== "crafting_table")) {
-    const found = await findBlock(ctx, ["crafting_table"], 24);
+    let found = await findBlock(ctx, ["crafting_table"], 24);
+    const allowed = ctx.authorizeCraftingTable;
+    // Someone else's table may be nearer than one this citizen may use.
+    if (found.success && allowed && !allowed(found.data.position)) {
+      const own = await findBlock(ctx, ["crafting_table"], 24, (position) => !allowed(position));
+      if (own.success) found = own;
+    }
     if (!found.success) {
       return fail(
         "NEED_WORKSTATION",
