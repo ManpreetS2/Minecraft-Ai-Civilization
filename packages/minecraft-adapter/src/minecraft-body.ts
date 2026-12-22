@@ -32,7 +32,9 @@ import {
   type ConnectionTelemetry,
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
+import { Vec3 as Vec3Class } from "vec3";
 import { loadPathfinder } from "./pathing.js";
+import { classifyHazardName } from "./hazard-nav.js";
 import {
   declaredRootCommands,
   sanitizeWhisperText,
@@ -56,6 +58,29 @@ export type BodyEvents = {
   death: [];
   chat: [username: string, message: string];
 };
+
+/** Waits before each resend of a respawn request that brought nothing. */
+const RESPAWN_RETRY_MS = [5_000, 10_000, 20_000];
+/** A death message older than this belongs to something else. */
+const DEATH_NOTICE_MS = 5_000;
+
+type DeathCause = { cause: string; causeSource: "server" | "surroundings" | "unknown" };
+
+/** The server's word first, then a danger seen around the body; otherwise unknown. Never guessed. */
+function deathCause(bot: Bot, said: string | undefined): DeathCause {
+  if (said) return { cause: said, causeSource: "server" };
+  const here = bot.entity?.position;
+  if (here && typeof bot.blockAt === "function") {
+    for (const dy of [0, -1]) {
+      const at = new Vec3Class(Math.floor(here.x), Math.floor(here.y) + dy, Math.floor(here.z));
+      const kind = classifyHazardName(bot.blockAt(at)?.name);
+      if (kind === "lava" || kind === "fire" || kind === "magma") {
+        return { cause: kind, causeSource: "surroundings" };
+      }
+    }
+  }
+  return { cause: "unknown", causeSource: "unknown" };
+}
 
 const FREE_RESPAWNS = 2;
 /** Long enough that the capped delay cannot reset the count. */
@@ -125,6 +150,7 @@ export class MinecraftBody extends EventEmitter {
   private connectingPromise: Promise<ActionResult<{ username: string }>> | null = null;
   private awaitingRespawn = false;
   private recentDeaths: number[] = [];
+  private death?: DeathCause & { at: number; respawnRequests: number };
   private respawnTimer?: ReturnType<typeof setTimeout>;
   private reconnecting = false;
   private telemetry: ConnectionTelemetry = emptyTelemetry();
@@ -625,15 +651,28 @@ export class MinecraftBody extends EventEmitter {
 
     // False until this connection has had a living body.
     let alive = false;
+    /** The server's death message key, when it sent one just before the death. */
+    let notice: { key: string; at: number } | undefined;
+    bot._client?.on("death_combat_event", (packet: { message?: unknown } | undefined) => {
+      const key = JSON.stringify(packet?.message ?? "").match(/death\.[A-Za-z0-9_.]+/)?.[0];
+      if (key) notice = { key, at: Date.now() };
+    });
+    const causeOfDeath = () => {
+      const fresh = notice && Date.now() - notice.at < DEATH_NOTICE_MS ? notice.key : undefined;
+      notice = undefined;
+      return deathCause(bot, fresh);
+    };
     bot.on("death", () => {
       if (this.deceased) return;
       this.stopPathfinding();
       if (!this.allowRespawn) {
+        const cause = causeOfDeath();
         this.markDeceased();
         this.events?.emit(
           createEvent(
             "CitizenDied",
             {
+              ...cause,
               username: this.username,
               position: this.position(),
               terminal: true,
@@ -659,6 +698,8 @@ export class MinecraftBody extends EventEmitter {
       // Read before anything else runs: the server empties the inventory on respawn.
       const position = this.position();
       const inventory = this.carried();
+      const cause = causeOfDeath();
+      this.death = { ...cause, at: Date.now(), respawnRequests: 0 };
       this.emit("death");
       this.events?.emit(
         createEvent(
@@ -666,6 +707,7 @@ export class MinecraftBody extends EventEmitter {
           // The citizen's own experience: it may read this, and nobody else.
           withEventVisibility(
             {
+              ...cause,
               username: this.username,
               position,
               terminal: false,
@@ -692,12 +734,27 @@ export class MinecraftBody extends EventEmitter {
       } catch {
         // pathfinder plugin may already be loaded
       }
+      clearTimeout(this.respawnTimer);
       if (this.awaitingRespawn) {
         this.awaitingRespawn = false;
+        const death = this.death;
+        this.death = undefined;
         this.events?.emit(
           createEvent(
             "CitizenRespawned",
-            { username: this.username, position: this.position(), terminal: false },
+            {
+              username: this.username,
+              position: this.position(),
+              terminal: false,
+              ...(death
+                ? {
+                    cause: death.cause,
+                    causeSource: death.causeSource,
+                    deadForMs: Date.now() - death.at,
+                    respawnRequests: death.respawnRequests,
+                  }
+                : {}),
+            },
             this.citizenId,
           ),
         );
@@ -826,15 +883,36 @@ export class MinecraftBody extends EventEmitter {
     this.recentDeaths = this.recentDeaths.filter((at) => now - at < QUICK_DEATH_WINDOW_MS);
     const repeats = this.recentDeaths.length - FREE_RESPAWNS;
     const delay = repeats <= 0 ? 0 : Math.min(30_000, 5_000 * 2 ** (repeats - 1));
-    const send = () => {
-      try {
-        bot.respawn();
-      } catch {
-        // respawn packet may fail if already respawning
-      }
-    };
-    if (!delay) return send();
-    this.respawnTimer = setTimeout(send, delay);
+    if (!delay) return this.requestRespawn(bot, 0);
+    this.respawnTimer = setTimeout(() => this.requestRespawn(bot, 0), delay);
+    this.respawnTimer.unref?.();
+  }
+
+  /** The request can be lost: send it again a few times, then stop and say so. */
+  private requestRespawn(bot: Bot, attempt: number): void {
+    try {
+      bot.respawn();
+    } catch {
+      // respawn packet may fail if already respawning
+    }
+    if (this.death) this.death.respawnRequests += 1;
+    this.respawnTimer = setTimeout(
+      () => {
+        if (attempt < RESPAWN_RETRY_MS.length) return this.requestRespawn(bot, attempt + 1);
+        this.events?.emit(
+          createEvent(
+            "ErrorOccurred",
+            {
+              username: this.username,
+              code: "RESPAWN_FAILED",
+              error: `No respawn after ${attempt + 1} requests; reconnect to try again`,
+            },
+            this.citizenId,
+          ),
+        );
+      },
+      RESPAWN_RETRY_MS[attempt] ?? RESPAWN_RETRY_MS.at(-1),
+    );
     this.respawnTimer.unref?.();
   }
 

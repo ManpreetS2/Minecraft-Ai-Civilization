@@ -45,7 +45,7 @@ function setup(allowRespawn = true, alive = true) {
     bot.emit("spawn");
   };
   const count = (type: string) => seen.filter((event) => event.type === type).length;
-  return { bot, body, dieAndComeBack, count };
+  return { bot, body, dieAndComeBack, count, seen };
 }
 
 describe("respawning", () => {
@@ -131,5 +131,87 @@ describe("respawning", () => {
     });
     await body.connect().catch(() => undefined);
     expect(create.mock.calls[0]?.[0]).toMatchObject({ respawn: false });
+  });
+});
+
+/** The server's own death message, in the shape minecraft-data gives for 1.21.11. */
+const deathPacket = (key: string) => ({
+  playerId: 7,
+  message: { type: "compound", value: { translate: { type: "string", value: key } } },
+});
+
+describe("cause of death", () => {
+  const cause = (t: ReturnType<typeof setup>) => {
+    const died = t.seen.find((event) => event.type === "CitizenBodyDied")!;
+    return [died.payload.cause, died.payload.causeSource];
+  };
+
+  it("is what the server said", () => {
+    const t = setup();
+    t.bot._client.emit("death_combat_event", deathPacket("death.attack.mob"));
+    t.bot.emit("death");
+    expect(cause(t)).toEqual(["death.attack.mob", "server"]);
+  });
+
+  it("falls back to the danger around the body", () => {
+    const t = setup();
+    Object.assign(t.bot, { blockAt: () => ({ name: "lava" }) });
+    t.bot.emit("death");
+    expect(cause(t)).toEqual(["lava", "surroundings"]);
+  });
+
+  it("is unknown when nothing shows it", () => {
+    const t = setup();
+    t.bot.emit("death");
+    expect(cause(t)).toEqual(["unknown", "unknown"]);
+  });
+
+  it("does not reuse an old death message", async () => {
+    const t = setup();
+    t.bot._client.emit("death_combat_event", deathPacket("death.fell.accident.generic"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    t.bot.emit("death");
+    expect(cause(t)).toEqual(["unknown", "unknown"]);
+  });
+
+  it("is logged with a permanent death too", () => {
+    const t = setup(false);
+    t.bot._client.emit("death_combat_event", deathPacket("death.attack.lava"));
+    t.bot.emit("death");
+    const died = t.seen.find((event) => event.type === "CitizenDied")!;
+    expect(died.payload.cause).toBe("death.attack.lava");
+  });
+});
+
+describe("a lost respawn request", () => {
+  it("is sent again a few times, then given up and logged once", async () => {
+    const t = setup();
+    t.bot.emit("death");
+    for (const [index, wait] of [5_000, 10_000, 20_000].entries()) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(t.bot.respawn).toHaveBeenCalledTimes(1 + index);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.bot.respawn).toHaveBeenCalledTimes(2 + index);
+    }
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(t.bot.respawn).toHaveBeenCalledTimes(4);
+    const gaveUp = t.seen.filter((event) => event.payload.code === "RESPAWN_FAILED");
+    expect(gaveUp).toHaveLength(1);
+  });
+
+  it("is not repeated once the citizen is back, and the recovery is logged", async () => {
+    const t = setup();
+    t.bot._client.emit("death_combat_event", deathPacket("death.attack.drown"));
+    t.bot.emit("death");
+    await vi.advanceTimersByTimeAsync(5_000);
+    t.bot.emit("spawn");
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(t.bot.respawn).toHaveBeenCalledTimes(2);
+    const back = t.seen.find((event) => event.type === "CitizenRespawned")!;
+    expect(back.payload).toMatchObject({
+      cause: "death.attack.drown",
+      respawnRequests: 2,
+      deadForMs: 5_000,
+    });
   });
 });
