@@ -216,6 +216,17 @@ export function evaluateFunctionalPlacement(args: {
         reason: "Doors require a real doorway or building opening.",
       };
     }
+    // Say what is in the way; "freestanding" is only right for an empty cell.
+    const inTheWay = [args.getBlock(x, y, z), args.getBlock(x, y + 1, z)].find(
+      (cell) => !isReplaceableCell(cell),
+    );
+    if (inTheWay) {
+      return {
+        ok: false,
+        code: "PURPOSELESS_PLACEMENT",
+        reason: `Cannot place ${item}; ${inTheWay.name} already occupies the doorway.`,
+      };
+    }
     if (!isDoorwayOpening(args.getBlock, x, y, z)) {
       return {
         ok: false,
