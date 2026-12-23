@@ -460,6 +460,7 @@ export class AgentManager {
         }
       }
 
+      this.recorder.recordStart();
       this.tickTimer = setInterval(() => {
         void this.tick();
       }, this.config.SIM_TICK_MS);

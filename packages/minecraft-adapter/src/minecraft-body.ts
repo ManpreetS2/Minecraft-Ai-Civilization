@@ -472,7 +472,7 @@ export class MinecraftBody extends EventEmitter {
   }
 
   /** Everything on the body: the pack plus what is worn. */
-  private carried(): InventoryItem[] {
+  carried(): InventoryItem[] {
     const stacked = new Map(this.inventory().map((item) => [item.name, item.count]));
     for (const slot of WORN_SLOTS) {
       const item = this.bot?.inventory?.slots?.[slot];

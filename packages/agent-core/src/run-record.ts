@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import Database from "better-sqlite3";
 import type { CloudDecisionRecord } from "@civ/cognition";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
 import { distance, workspaceRoot, type AppConfig, type CitizenRecord } from "@civ/shared";
@@ -32,6 +33,20 @@ export type RunManifest = {
   worldSeed: string | null;
   config: Record<string, unknown>;
   citizens: Array<{ id: string; name: string; community: string | null } & ModelDescription>;
+};
+
+/** One citizen as it stood before anyone's first decision. Null is "could not be read", never "none". */
+export type CitizenStart = {
+  position: { x: number; y: number; z: number } | null;
+  dimension: string | null;
+  biome: string | null;
+  health: number | null;
+  food: number | null;
+  /** The pack plus what is worn. */
+  carrying: Array<{ name: string; count: number }> | null;
+  gameMode: string | null;
+  difficulty: string | null;
+  timeOfDay: number | null;
 };
 
 /** An allowlist, so a setting added later (perhaps a secret) stays out until someone adds it here. */
@@ -157,7 +172,57 @@ export function ensureRunTables(store: CivilizationStore): void {
       citizen_b TEXT NOT NULL,
       distance REAL NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS citizen_starts (
+      segment_id INTEGER NOT NULL,
+      citizen_id TEXT NOT NULL,
+      timestamp TEXT NOT NULL,
+      state TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS operator_notes (
+      run_id TEXT NOT NULL,
+      timestamp TEXT NOT NULL,
+      note TEXT NOT NULL
+    );
   `);
+}
+
+function citizenStart(body: MinecraftBody): CitizenStart {
+  const bot = body.getBot();
+  const at = bot?.entity?.position;
+  return {
+    position: at ? { x: at.x, y: at.y, z: at.z } : null,
+    dimension: bot?.game?.dimension ?? null,
+    biome: (at && bot.blockAt(at)?.biome?.name) || null,
+    health: bot?.health ?? null,
+    food: bot?.food ?? null,
+    carrying: bot?.inventory ? body.carried() : null,
+    gameMode: bot?.game?.gameMode ?? null,
+    difficulty: bot?.game?.difficulty ?? null,
+    timeOfDay: bot?.time?.timeOfDay ?? null,
+  };
+}
+
+/**
+ * Adds what the operator says they did to the latest run in this database, which may still be going. For the report
+ * only: like everything here, no citizen ever sees it. Returns the run's id.
+ */
+export function addOperatorNote(databasePath: string, note: string): string {
+  const text = note.replace(/\s+/g, " ").trim();
+  if (!text) throw new Error("the note is empty");
+  const db = new Database(databasePath, { fileMustExist: true });
+  try {
+    const run = db.prepare(`SELECT run_id FROM run_segments ORDER BY id DESC LIMIT 1`).get() as
+      { run_id: string } | undefined;
+    if (!run) throw new Error("no run has been recorded in this database");
+    db.prepare(`INSERT INTO operator_notes VALUES (?, ?, ?)`).run(
+      run.run_id,
+      new Date().toISOString(),
+      text,
+    );
+    return run.run_id;
+  } finally {
+    db.close();
+  }
 }
 
 export class RunRecorder {
@@ -200,6 +265,19 @@ export class RunRecorder {
       setInterval(() => this.logStatus(), STATUS_INTERVAL_MS),
     ];
     for (const timer of this.timers) timer.unref?.();
+  }
+
+  /** Call once the citizens are in the world and before any of them acts. */
+  recordStart(): void {
+    if (this.segment === undefined) return;
+    const timestamp = new Date().toISOString();
+    for (const { record, body } of this.present()) {
+      this.write(`start of ${record.name}`, () => {
+        this.store.db
+          .prepare(`INSERT INTO citizen_starts VALUES (?, ?, ?, ?)`)
+          .run(this.segment, record.id, timestamp, JSON.stringify(citizenStart(body)));
+      });
+    }
   }
 
   private manifest(citizens: ReadonlyArray<{ id: string; name: string }>): RunManifest {

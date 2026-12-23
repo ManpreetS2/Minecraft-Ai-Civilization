@@ -34,5 +34,6 @@ export {
   deferredCapabilityResult,
 } from "./goal-dispatch.js";
 export { runReport } from "./run-report.js";
+export { addOperatorNote } from "./run-record.js";
 export { OperationTracker, type DrainResult } from "./lifecycle.js";
 export { applyCommunityConfig } from "./community-config.js";
