@@ -1,0 +1,58 @@
+{
+  "runId": "trial-1v1-1",
+  "runMinutes": 20,
+  "decisionCooldownSeconds": 60,
+  "paidRequests": null,
+  "spend": {
+    "maxConcurrency": 2,
+    "maxRequestsPerRun": 80,
+    "spendAllowanceUsd": 2
+  },
+  "communities": [
+    {
+      "id": "community-a",
+      "memberIds": ["citizen_atlas"]
+    },
+    {
+      "id": "community-b",
+      "memberIds": ["citizen_theo"]
+    }
+  ],
+  "citizens": [
+    {
+      "citizenId": "citizen_atlas",
+      "citizenName": "Atlas",
+      "family": "gpt",
+      "model": "gpt-4.1-mini",
+      "credential": {
+        "env": "DEMO_KEY_ATLAS"
+      },
+      "timeoutMs": 30000,
+      "maxInputTokens": 16000,
+      "maxOutputTokens": 256,
+      "maxRetries": 1,
+      "limits": {
+        "maxRequests": 40,
+        "spendAllowanceUsd": 1
+      }
+    },
+    {
+      "citizenId": "citizen_theo",
+      "citizenName": "Theo",
+      "family": "claude",
+      "model": "claude-haiku-5-5",
+      "credential": {
+        "env": "DEMO_KEY_THEO"
+      },
+      "timeoutMs": 30000,
+      "maxInputTokens": 16000,
+      "maxOutputTokens": 2048,
+      "maxRetries": 1,
+      "effort": "low",
+      "limits": {
+        "maxRequests": 40,
+        "spendAllowanceUsd": 1
+      }
+    }
+  ]
+}

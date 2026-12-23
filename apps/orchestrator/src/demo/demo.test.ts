@@ -14,6 +14,7 @@ import { prepareDemo, type PrepareOptions } from "./prepare.js";
 import { runDemo } from "./run-demo.js";
 
 const example = readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8");
+const trial = readFileSync(resolveFromRoot("demo/demo-1v1.example.json"), "utf8");
 const env = {
   DEMO_KEY_ATLAS: "synthetic-gpt-1",
   DEMO_KEY_MAYA: "synthetic-gpt-2",
@@ -28,8 +29,8 @@ type Raw = {
   citizens: Array<Record<string, unknown>>;
 };
 
-function edited(edit: (raw: Raw) => void): string {
-  const raw = JSON.parse(example) as Raw;
+function edited(edit: (raw: Raw) => void, from = example): string {
+  const raw = JSON.parse(from) as Raw;
   edit(raw);
   return JSON.stringify(raw);
 }
@@ -115,6 +116,7 @@ describe("demo file", () => {
       (r) => void r.communities[0]!.memberIds.push("citizen_theo"),
       /memberIds/,
     ],
+    ["uneven communities", (r) => void r.communities[0]!.memberIds.pop(), /two each/],
     [
       "a citizen in both",
       (r) => (r.communities[1]!.memberIds = ["citizen_atlas", "citizen_ava"]),
@@ -127,6 +129,40 @@ describe("demo file", () => {
   ])("refuses %s", (_name, edit, message) => {
     expect(() => parseDemoConfig(edited(edit))).toThrow(message);
   });
+});
+
+describe("1v1 technical trial", () => {
+  it("accepts the committed example: one GPT, one Claude, one per community, paid off", async () => {
+    const demo = parseDemoConfig(trial);
+    expect(demo.citizens.map((c) => c.family)).toEqual(["gpt", "claude"]);
+    expect(demo.communities.map((c) => c.memberIds.length)).toEqual([1, 1]);
+    expect(demo.paidRequests).toBeNull();
+    expect(() => prepareDemo(offline({ demo, fetchImpl: undefined }))).toThrow(/are OFF/);
+    const prepared = prepareDemo(offline({ demo }));
+    expect(prepared.config.SIM_CITIZEN_COUNT).toBe(2);
+    await close(prepared);
+  });
+
+  it.each<[string, (raw: Raw) => void, RegExp]>([
+    [
+      "two of one family",
+      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-4.1-mini" }),
+      /exactly 1 gpt/,
+    ],
+    ["both in one community", (r) => (r.communities[1]!.memberIds = ["citizen_atlas"]), /one each/],
+    ["a pair in one community", (r) => void r.communities[0]!.memberIds.push("x"), /one each/],
+  ])("refuses %s", (_name, edit, message) => {
+    expect(() => parseDemoConfig(edited(edit, trial))).toThrow(message);
+  });
+
+  it("spawns the two citizens, each with its own model, and stops after the run length", async () => {
+    const { world, proc, lines, running } = launch(undefined, trial);
+    await running;
+    expect(world.made).toEqual(["Atlas", "Theo"]);
+    expect(await proc.exited).toBe(0);
+    expect(world.connected.size).toBe(0);
+    expect(lines.join("\n")).toMatch(/Atlas=gpt-\S+ Theo=claude-[\s\S]*run length reached/);
+  }, 20_000);
 });
 
 describe("launch refusals", () => {
@@ -310,7 +346,7 @@ class FakeProcess extends EventEmitter implements ProcessLike {
   }
 }
 
-function launch(failing?: string) {
+function launch(failing?: string, from = example) {
   const world = bodies(failing);
   const proc = new FakeProcess();
   const lines: string[] = [];
@@ -321,7 +357,7 @@ function launch(failing?: string) {
   const running = runDemo({
     ...offline({
       // 0.6 seconds of run.
-      demo: parseDemoConfig(edited((r) => (r.runMinutes = 0.01))),
+      demo: parseDemoConfig(edited((r) => (r.runMinutes = 0.01), from)),
       bodyFactory: world.bodyFactory,
     }),
     proc,

@@ -30,9 +30,14 @@ const demoSchema = z
       })
       .strict(),
     communities: z
-      .array(z.object({ id: z.string().min(1), memberIds: z.array(z.string()).length(2) }).strict())
+      .array(
+        z.object({ id: z.string().min(1), memberIds: z.array(z.string()).min(1).max(2) }).strict(),
+      )
       .length(2),
-    citizens: z.array(z.unknown()).length(4),
+    /** Four for the public 2v2 demo, two for the 1v1 technical trial that comes first. */
+    citizens: z
+      .array(z.unknown())
+      .refine((c) => c.length === 2 || c.length === 4, "needs 4 citizens (2v2) or 2 (1v1)"),
   })
   .strict();
 
@@ -44,11 +49,13 @@ export function parseDemoConfig(json: string): DemoConfig {
   const raw = demoSchema.parse(JSON.parse(json));
   const citizens = parseCitizenAssignments(JSON.stringify(raw.citizens));
   const problems: string[] = [];
+  const count = citizens.length;
+  const each = count / 2;
 
   const ids = citizens.map((c) => c.citizenId);
-  if (new Set(ids).size !== 4) problems.push("the four citizenId values must be different");
-  if (new Set(citizens.map((c) => c.citizenName.toLowerCase())).size !== 4)
-    problems.push("the four citizenName values must be different (ignoring case)");
+  if (new Set(ids).size !== count) problems.push("the citizenId values must be different");
+  if (new Set(citizens.map((c) => c.citizenName.toLowerCase())).size !== count)
+    problems.push("the citizenName values must be different (ignoring case)");
   for (const citizen of citizens) {
     const name = citizen.citizenName;
     if (!/^[A-Za-z0-9_]{3,16}$/.test(name))
@@ -61,14 +68,20 @@ export function parseDemoConfig(json: string): DemoConfig {
       problems.push(`${name}: the demo allows no fallback`);
   }
   for (const family of ["gpt", "claude"] as const) {
-    if (citizens.filter((c) => c.family === family).length !== 2)
-      problems.push(`the demo needs exactly 2 ${family} citizens`);
+    if (citizens.filter((c) => c.family === family).length !== each)
+      problems.push(`a run of ${count} citizens needs exactly ${each} ${family}`);
   }
   if (raw.communities[0]!.id === raw.communities[1]!.id)
     problems.push("the two communities need different ids");
   const members = raw.communities.flatMap((c) => c.memberIds);
-  if (new Set(members).size !== 4 || !members.every((m) => ids.includes(m)))
-    problems.push("the two communities must hold the four citizens, two each, none twice");
+  if (
+    raw.communities.some((c) => c.memberIds.length !== each) ||
+    new Set(members).size !== count ||
+    !members.every((m) => ids.includes(m))
+  )
+    problems.push(
+      `the two communities must hold the ${count} citizens, ${each === 1 ? "one" : "two"} each, none twice`,
+    );
 
   if (problems.length > 0) throw new Error(problems.join("\n"));
   return { ...raw, citizens };

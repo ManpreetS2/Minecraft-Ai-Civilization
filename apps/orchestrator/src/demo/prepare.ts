@@ -58,7 +58,7 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
     DEMO_PROFILE: "none",
     DEMO_RUN_MINUTES: String(Math.ceil(demo.runMinutes)),
     SIM_RUN_ID: demo.runId,
-    SIM_CITIZEN_COUNT: "4",
+    SIM_CITIZEN_COUNT: String(demo.citizens.length),
     SIM_PERMADEATH_ENABLED: "false",
     SIM_ASSIGN_WORK_ROLES: "false",
     HUMAN_DIRECTIVES_ENABLED: "false",
@@ -203,7 +203,7 @@ function assertMayResume(
       `run '${demo.runId}' was started with different citizens (${prior.roster}); choose a new runId`,
     );
   }
-  if (!prior.endsAt) return; // never got as far as four spawned citizens
+  if (!prior.endsAt) return; // never got as far as every citizen spawning
   if (now.getTime() >= Date.parse(prior.endsAt)) {
     throw new Error(`run '${demo.runId}' has already ended; choose a new runId for a new run`);
   }

@@ -14,7 +14,7 @@ export type PlaceOptions = {
 };
 
 /**
- * Connects the four citizens and does nothing else, so the operator can move and clear them from the
+ * Connects the citizens and does nothing else, so the operator can move and clear them from the
  * Paper console. No planner, no models, no database: they stand where they are put until Ctrl+C.
  */
 export async function placeCitizens(options: PlaceOptions): Promise<void> {
@@ -49,6 +49,8 @@ export async function placeCitizens(options: PlaceOptions): Promise<void> {
     await handle.shutdown("placement failure", EXIT_FAILURE);
     return;
   }
-  logger.log("Placement mode: all four citizens are connected and idle. No model is called.");
+  logger.log(
+    `Placement mode: all ${bodies.length} citizens are connected and idle. No model is called.`,
+  );
   logger.log("Type the console commands from docs/DEMO-RUNBOOK.md, then press Ctrl+C.");
 }
