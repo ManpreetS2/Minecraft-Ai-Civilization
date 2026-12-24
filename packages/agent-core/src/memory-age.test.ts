@@ -60,6 +60,11 @@ describe("how long ago a memory happened", () => {
     expect(rememberedText({ content: "x", createdAt: before(1) }, NOW)).toBe("x (1 minute ago)");
   });
 
+  it("cuts a very long one, and still says how long ago it was", () => {
+    const text = rememberedText({ content: "y".repeat(5_000), createdAt: before(1) }, NOW);
+    expect(text).toBe(`${"y".repeat(300)}… (1 minute ago)`);
+  });
+
   it("counts the time the program was stopped", () => {
     const dir = mkdtempSync(join(tmpdir(), "civ-memory-age-"));
     const path = join(dir, "world.sqlite");

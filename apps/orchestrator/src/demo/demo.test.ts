@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
-import { fail, ok, resolveFromRoot } from "@civ/shared";
+import { boundCloudAttemptCostUsd } from "@civ/cognition";
+import { BLOCK_GROUPS, fail, ok, resolveFromRoot } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
 import { placeCitizens } from "./place.js";
@@ -193,6 +194,75 @@ describe("solo run", () => {
     );
     expect(() => parseDemoConfig(grouped)).toThrow(/solo citizen has no communities/);
   });
+
+  it.each(["claude", "gpt"] as const)(
+    "sends a full %s request that fits the input limit, the 40 requests and the $0.25",
+    async (family) => {
+      const demo = parseDemoConfig(
+        edited((r) => {
+          if (family === "gpt")
+            Object.assign(r.citizens[0]!, { family, model: "gpt-6-luna", effort: undefined });
+        }, solo),
+      );
+      const claude = createScriptedClaudeTransport(() => ({}));
+      const openai = createScriptedOpenAiFetch(() => ({}));
+      const prepared = prepareDemo(
+        offline({
+          demo,
+          env: family === "claude" ? soloEnv : env,
+          claudeTransports: () => () => claude,
+          fetchImpl: openai.fetchImpl,
+        }),
+      );
+      const seen = (prefix: string) =>
+        Array.from({ length: 50 }, (_, i) => ({
+          name: `${prefix}${i}_${"x".repeat(32)}`,
+          distance: 20,
+          direction: "north-east, higher up",
+        }));
+      // Everything at the most it can be: memories at the cut in memory-age.ts, a bulletin of 12 lines.
+      await prepared.registry.providerFor("citizen_atlas").decide({
+        citizenName: "Atlas",
+        health: 20,
+        hunger: 20,
+        inventory: Array.from(
+          { length: 40 },
+          (_, i) => `waxed_weathered_cut_copper_stairs${i} x64`,
+        ),
+        settlementNeeds: [],
+        memories: Array.from({ length: 16 }, () => "m".repeat(350)),
+        nearbyCitizens: [],
+        surroundings: {
+          range: 32,
+          timeOfDay: 1_000,
+          weather: "clear",
+          unlit: "unknown",
+          hostiles: seen("h"),
+          animals: seen("a"),
+          otherCreatures: seen("o"),
+          citizens: seen("c"),
+          blocks: BLOCK_GROUPS.flatMap((group) => seen("b").map((s) => ({ ...s, group }))),
+        },
+        lastChosenActionOutcome: { task: "build_shelter", action: "buildShelter", success: true },
+        bulletin: Array.from({ length: 12 }, () => `- ${"b".repeat(140)}`).join("\n"),
+      });
+      const sent =
+        family === "claude" ? JSON.stringify(claude.calls[0]) : (openai.calls[0]?.body ?? "");
+      expect(sent).toContain("What you see now");
+      expect(sent).not.toMatch(/communit|non-member|NEED_|\bgroups?\b/i);
+      const citizen = demo.citizens[0]!;
+      const most = boundCloudAttemptCostUsd({
+        model: citizen.model,
+        // The admission rule refuses anything above this, counting a token for every byte.
+        inputTokens: citizen.maxInputTokens,
+        outputTokens: citizen.maxOutputTokens,
+      });
+      expect(Buffer.byteLength(sent)).toBeLessThan(citizen.maxInputTokens);
+      expect(demo.spend.maxRequestsPerRun).toBe(40);
+      expect(40 * most).toBeLessThan(demo.spend.spendAllowanceUsd);
+      await close(prepared);
+    },
+  );
 
   it("asks its model without mentioning a community or giving it settlement targets", async () => {
     const asked: string[] = [];

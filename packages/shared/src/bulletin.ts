@@ -107,7 +107,10 @@ export function summarizeBulletinEvent(event: SimEvent): string {
           ? event.payload.announcement
           : typeof event.payload.goal === "string"
             ? String(event.payload.goal)
-            : "";
+            : // A finished task with nothing to add still says which task, or it reads as the last one chosen.
+              event.type === "TaskCompleted" && typeof event.payload.task === "string"
+              ? event.payload.task
+              : "";
   // SEC-001: speech is untrusted text; it must not be able to start a forged bulletin line or reorder what follows it.
   const clip = note ? `: ${sanitizePromptText(note).slice(0, 80)}` : "";
   return `${event.type}${actor}${clip}`;

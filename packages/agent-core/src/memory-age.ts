@@ -13,14 +13,21 @@ export function ageText(at: string | undefined, now: number): string | undefined
       : `${Math.floor(minutes / 60)} hours ago`;
 }
 
+/** Failure texts come from many places and have no limit of their own; one must not fill the model's request. */
+const MAX_CONTENT = 300;
+
 /** A memory as the citizen is told it: how long ago it happened, and for a repeat how often. */
 export function rememberedText(
   memory: { content: string; times?: number; createdAt?: string },
   now: number,
 ): string {
   const ago = ageText(memory.createdAt, now);
+  const content =
+    memory.content.length > MAX_CONTENT
+      ? `${memory.content.slice(0, MAX_CONTENT)}…`
+      : memory.content;
   if (!memory.times || memory.times < 2) {
-    return ago ? `${memory.content} (${ago})` : memory.content;
+    return ago ? `${content} (${ago})` : content;
   }
-  return `${memory.content} (${memory.times} times${ago ? `, most recently ${ago}` : ""})`;
+  return `${content} (${memory.times} times${ago ? `, most recently ${ago}` : ""})`;
 }
