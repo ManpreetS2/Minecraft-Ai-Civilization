@@ -56,12 +56,21 @@ body copes, not how a model behaves.
 | Deaths and respawns                                   | 4 and 4                                            |
 | Run report against what happened                      | matched, including across the restart              |
 | Longest run of the same failure                       | 2                                                  |
-| Shelters completed                                    | **none**: see below                                |
+| Shelters completed                                    | **none** in this random run: see below             |
 
 Never succeeded in this run: gathering wood, crafting, giving, depositing, farming, sleeping, joining, inviting,
 attacking, defending, contributing. Most often the random choice made no sense (no name given, no food held, daytime,
-no invitation). Three of the four left their group early, and a citizen with no group cannot gather or build. A shelter
-in a run with sensible choices is covered by the tests above, not by this rehearsal.
+no invitation). Three of the four left their group early, and a citizen with no group cannot gather or build.
+
+To see whether the demo itself can produce a shelter, a separate 6-minute check on the same path let the stand-in pick
+only `build_shelter` (`REHEARSAL_EXCLUDE` with every other goal). All four citizens finished one from an empty inventory,
+one of them after dying partway; the run report said two complete per community. All were done before the first night and
+before the restart. It shows the builder works when chosen, not that a model will choose it, and it is not a rehearsal
+result.
+
+That check left about 1 second between decisions. Slower decisions finished fewer shelters. With 20 seconds between
+decisions, two of the four citizens finished one. With 60 seconds, the demo's pace, no shelter project was seen in about
+4 minutes; that run was incomplete.
 
 ## Not proven without a live run
 

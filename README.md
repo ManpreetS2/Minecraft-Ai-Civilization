@@ -11,7 +11,7 @@ Minecraft AI Civilization is an independent research and engineering project bui
 
 **No scripted mayor. No forced rivalry. No invented survival outcomes.**
 
-> **Project status · November 1, 2026:** The first-public-demo design is locked, but the demo **has not been run or verified**. The repository contains a research prototype with older single-settlement development flows; later multi-agent code and security improvements remain in isolated engineering work. Offline and historical single-bot tests are **not proof of a working 2v2 civilization**.
+> **Project status · December 23, 2026:** The four-citizen demo can be started with one command and has been rehearsed **offline only**, with pretend bodies, a pretend world and pretend models. It **has not been run** on a Minecraft server or with a real model, so nothing here is proof of a working 2v2 civilization. Short scripted tests with one or two citizens have run on a local Paper server and [exposed real faults](https://github.com/ManpreetS2/Minecraft-Ai-Civilization/issues/81). What works, what is partly there and what is unproven: [first demo status](docs/FIRST-DEMO-STATUS.md).
 >
 > **Source of truth:** [Project charter and active first-demo specification](project.md). Older five-citizen starter-village plans are preserved for design history but **do not govern the next demo**.
 
@@ -62,7 +62,7 @@ The system is designed to keep **independent decision-making** separate from phy
                     SQLite + event audit
 ```
 
-This is a **target separation of responsibilities**, not a claim that every arrow is integrated and production-tested today.
+These parts are connected and tested offline. **The four-citizen system has not been proven in a live run yet.**
 
 ### The rules that matter
 
@@ -86,17 +86,19 @@ A **September 19, 2026 local engineering checkpoint** documented the following i
 | Home navigation  | Travel to an assigned home, use of an already-open doorway, designated bed and personal chest       | Does not prove universal navigation or autonomous house selection |
 | Natural mining   | Mined a naturally generated exposed coal ore and deposited the coal in an approved chest            | A wooden pickaxe was supplied; not a full from-zero mining run    |
 
-Other development branches contain offline planner, executor, cancellation, crafting, persistence and simulated agent-isolation tests. These are useful engineering evidence but **do not replace a continuous live 1v1 or 2v2 run**.
+Everything newer (four routed citizens, two communities, private memory, community shelters, run reports) has offline tests and an offline rehearsal. These are useful engineering evidence but **do not replace a continuous live 1v1 or 2v2 run**.
 
 ### Remaining release gates
 
-1. Independently verify cross-community information boundaries, legitimate speech and memory provenance, including historical SQLite recovery.
-2. Make physical settlement state, homes, workstations and resource access genuinely community-scoped without invisible ownership rules.
-3. Establish reliable from-zero food, crafting, shelter, movement and recovery under the chosen Minecraft protocol.
+1. Independently verify cross-community information boundaries, legitimate speech and memory provenance, including historical SQLite recovery. The proof so far is offline only.
+2. Show on a real Paper server that citizens can move, gather, craft, build, eat, sleep and respawn.
+3. Try the start-site steps in the [demo runbook](docs/DEMO-RUNBOOK.md) on the Windows machine.
 4. Verify independent live GPT/Claude model sessions with explicit, bounded API spending.
 5. Run and instrument the **1v1** technical gate, then the **2v2 / 60-minute** demo with no rescue.
 
-**Runtime selection:** Paper 1.21.6 build #48 is a selected experimental target for parity evaluation; the currently published older setup describes 1.21.11. **No upgrade is declared complete** until compatibility, game-rule, bot and skill tests are reproduced. The external `yc-software/minecraft-agent-harness` remains an evaluation candidate, **not** an adopted dependency.
+Each needs the owner's go-ahead for that run.
+
+**Runtime selection:** the code and the [server guide](server/README.md) use Paper **1.21.11**. The external `yc-software/minecraft-agent-harness` remains an evaluation candidate, **not** an adopted dependency.
 
 ## Technology
 
@@ -113,7 +115,7 @@ A consumer ChatGPT/Claude subscription does **not** include the project's paid m
 
 ## Getting started with the published prototype
 
-This public repository is for exploration and development, **not a one-command reproduction of the approved 2v2 experiment**. Minecraft worlds, runtime SQLite databases, Paper JARs, credentials and private engineering work are not included.
+This public repository is for exploration and development. Minecraft worlds, runtime SQLite databases, Paper JARs and credentials are not included.
 
 **Prerequisites for offline source checks:** Git, Node.js **22.14+**, pnpm.
 
@@ -125,7 +127,9 @@ pnpm test
 pnpm typecheck
 ```
 
-For historical local Paper/Atlas setup, consult [server/README.md](server/README.md) and the example environment file. These guides document a legacy development path; do **not** assume its default citizen count, Minecraft version or starting world matches the planned 2v2 trial. Do not start real provider calls or alter an existing Minecraft world as part of ordinary offline validation.
+To prepare the four-citizen demo, follow the [demo runbook](docs/DEMO-RUNBOOK.md). `start-demo.bat` starts it on Windows; it refuses to run until paid requests are approved for that one run. It has not been tried against a real server.
+
+For the older single-citizen Paper setup, see [server/README.md](server/README.md) and the example environment file. Do not start real provider calls or alter an existing Minecraft world as part of ordinary offline validation.
 
 The development server uses local-only offline Minecraft authentication for test bots. **Never expose that setup or the observer dashboard publicly.** Do not commit `.env` files, API keys, worlds, database snapshots or personal access tokens.
 
@@ -133,7 +137,7 @@ The development server uses local-only offline Minecraft authentication for test
 
 | Stage                  | Direction                                                                                                                                      |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Now**                | Prove privacy, autonomous survival, execution and persistence through safe offline tests                                                       |
+| **Now**                | Offline tests and rehearsal pass; next is proof on a real local server                                                                         |
 | **Technical gate**     | 1 GPT citizen vs 1 Claude citizen in a real shared world                                                                                       |
 | **Public demo**        | 2 vs 2, 60 continuous real-world minutes, no scripted outcomes or rescue                                                                       |
 | **Research follow-up** | Repeated experiments, varied terrain/traits, longer duration, 3v3                                                                              |
