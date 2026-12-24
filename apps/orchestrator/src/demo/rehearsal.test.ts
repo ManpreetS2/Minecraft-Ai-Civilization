@@ -8,12 +8,15 @@
  *
  * REHEARSAL_TICKS (default 120), REHEARSAL_PACE_MS (tick length, 500), REHEARSAL_COOLDOWN_S (decision cooldown, 1),
  * REHEARSAL_SEED (1), REHEARSAL_OUT (a new temp folder). The demo itself: 2400 ticks, 1500 ms, 60 s.
+ * REHEARSAL_CLOCK=fast jumps from one timer to the next, and REHEARSAL_DAYS (2) is how many days the ticks spread
+ * over. Several days: 4000 ticks, 1500 ms, 60 s, 5 days, fast, takes about two minutes.
  *
  * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
  *
  * The pretend land has what those choices need (trees, grass, ponds, stone, bushes, animals), walking takes as long as
  * in the game. Nothing is given to a citizen. Zombies come at night from 24 blocks away and burn by day; blocks and
- * closed doors stop them, and they cannot hit through a wall. REHEARSAL_ZOMBIES=always|none is a diagnostic.
+ * closed doors stop them, and they cannot hit through a wall. A citizen asleep in a bed skips to the morning, and comes
+ * back to life there. REHEARSAL_ZOMBIES=always|none is a diagnostic.
  *
  * REHEARSAL_CHOOSER=sensible replaces the random picks with a fixed order of needs, read only from the prompt and the
  * goals offered, so that a run gets through a whole day. It says nothing about what a model would choose, and must
@@ -92,6 +95,7 @@ type Fixture = {
 type World = {
   blocks: Map<string, string>;
   dropped: unknown[];
+  chests: Map<string, Record<string, number>>;
   entities: Record<string, unknown>;
   nextEntityId: number;
 };
@@ -164,10 +168,41 @@ class FakeProcess extends EventEmitter implements ProcessLike {
 const bump = (map: Record<string, number>, key: string, by = 1) => {
   map[key] = (map[key] ?? 0) + by;
 };
+/**
+ * REHEARSAL_CLOCK=fast: time jumps from one timer to the next instead of passing, so a whole Minecraft day (20
+ * minutes) takes seconds. Real file work still gets its turns of the event loop in between.
+ */
+const FAST = process.env.REHEARSAL_CLOCK === "fast";
+const startFastClock = () => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  let running = true;
+  const ended = (async () => {
+    while (running) {
+      for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
+      vi.advanceTimersToNextTimer();
+    }
+  })();
+  return async () => {
+    running = false;
+    await ended;
+    vi.useRealTimers();
+  };
+};
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** What the sensible stand-in remembers between its own prompts. */
-type Mind = { sheltered?: boolean; last?: string; again?: number };
+type Mind = {
+  /** It has read that its shelter is finished. */
+  sheltered?: boolean;
+  /** It has read that it slept, so it has a bed somewhere. */
+  bed?: boolean;
+  /** Choices since it last read that farm work was done; undefined before the first time. */
+  sinceFarm?: number;
+  last?: string;
+  again?: number;
+};
 
 /**
  * REHEARSAL_CHOOSER=sensible: the first thing on a fixed list of needs that this prompt gives reason for, among the
@@ -180,29 +215,53 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
       .find((text) => text.startsWith(start))
       ?.slice(start.length) ?? "";
   const holds = (name: RegExp) => name.test(line("Inventory: "));
+  /** How many of the items whose whole name matches are held. */
+  const held = (name: RegExp) =>
+    [...line("Inventory: ").matchAll(/([a-z_]+) x(\d+)/g)]
+      .filter(([, item]) => name.test(item!))
+      .reduce((sum, [, , count]) => sum + Number(count), 0);
   const sees = (name: RegExp) => name.test(line("- Blocks: "));
   const hunger = Number(/Hunger: (\d+)/.exec(prompt)?.[1] ?? 20);
   const night = line("- Time of day: ").includes("night");
   const receipt = line("Your last chosen action receipt: ");
   if (/^build_shelter .*— completed/.test(receipt) || prompt.includes("Completed build_shelter"))
     mind.sheltered = true;
-  const food = holds(/bread|apple|berries|beef|porkchop|mutton|chicken|carrot|potato/);
+  if (/^sleep .*— completed/.test(receipt)) mind.bed = true;
+  if (/^work_farm .*— completed/.test(receipt)) mind.sinceFarm = 0;
+  else if (mind.sinceFarm !== undefined) mind.sinceFarm += 1;
+  const meals =
+    /^(bread|apple|sweet_berries|beef|porkchop|mutton|chicken|carrot|potato|cooked_\w+)$/;
+  const food = held(meals);
   const mob = Number(/^\w+ (\d+) block/.exec(line("- Hostile mobs: "))?.[1] ?? 99);
+  const wool = ["white", "black", "brown", "gray", "light_gray"].find(
+    (colour) => held(new RegExp(`^${colour}_wool$`)) >= 3,
+  );
+  const bed = mind.bed || holds(/_bed/) || sees(/_bed/);
   const needs: Array<[wanted: boolean, goal: string, item?: string]> = [
     [mob < 12 && holds(/_sword|_axe/), "defend"],
-    [hunger <= 14 && food, "eat"],
-    [hunger <= 14 || !food, "gather_food"],
-    [night && (holds(/_bed/) || sees(/_bed/)), "sleep"],
+    [hunger <= 14 && food > 0, "eat"],
+    [hunger <= 14 || food === 0, "gather_food"],
+    [night && bed, "sleep"],
     [!mind.sheltered, "build_shelter"],
     [!holds(/_pickaxe/), "craft_tools"],
-    [holds(/_wool x([3-9]|\d\d)/) && !holds(/_bed/) && !sees(/_bed/), "craft_tools", "white_bed"],
+    [!bed && wool !== undefined, "craft_tools", `${wool}_bed`],
+    [!bed && !night && line("- Animals: ").includes("sheep"), "craft_tools", "white_bed"],
     [!holds(/_sword/), "craft_tools", "wooden_sword"],
     [!holds(/_hoe/), "craft_tools", "wooden_hoe"],
-    [holds(/_hoe/) && sees(/water|farmland|wheat/), "farm"],
-    [holds(/_log x\d\d|cobblestone x\d\d/) && sees(/chest/), "deposit"],
-    [holds(/_pickaxe/) && !holds(/cobblestone x\d\d/), "mine_stone"],
-    [!holds(/_log x\d\d/), "gather_wood"],
-    [true, "explore"],
+    [held(/^wheat$/) >= 3, "craft_tools", "bread"],
+    // Once a plot is planted it is looked at again now and then.
+    [!night && holds(/_hoe/) && (mind.sinceFarm ?? 0) >= 3, "farm"],
+    [
+      !night && holds(/_hoe/) && mind.sinceFarm === undefined && sees(/water|farmland|wheat/),
+      "farm",
+    ],
+    [mind.sheltered === true && held(/^cobblestone$/) >= 16, "deposit", "cobblestone"],
+    [mind.sheltered === true && held(/^oak_log$/) >= 16, "deposit", "oak_log"],
+    [mind.sheltered === true && held(/^birch_log$/) >= 16, "deposit", "birch_log"],
+    [food < 8, "gather_food"],
+    [holds(/_pickaxe/) && held(/^cobblestone$/) < 16, "mine_stone"],
+    [held(/_log$/) < 16, "gather_wood"],
+    [!night, "explore"],
   ];
   // What has just failed is left alone for one choice, and so is what has been chosen five times running.
   const failed = receipt.includes("did not complete") && !receipt.includes("INTERRUPTED");
@@ -224,7 +283,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const COOLDOWN = Number(process.env.REHEARSAL_COOLDOWN_S ?? 1);
   const SEED = Number(process.env.REHEARSAL_SEED ?? 1);
   const DURATION = TICKS * PACE;
-  const DAYS = SCRIPT?.days ?? 2;
+  const DAYS = SCRIPT?.days ?? Number(process.env.REHEARSAL_DAYS ?? 2);
   const ZOMBIES = process.env.REHEARSAL_ZOMBIES ?? "night";
   const CHOOSER = process.env.REHEARSAL_CHOOSER ?? "random";
 
@@ -273,9 +332,19 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         combatDeaths: 0,
         zombies: 0,
         zombieHits: 0,
+        /** Nights slept through, which end at once, as they do for a citizen alone on a server. */
+        nightsSlept: 0,
+        nights: 0,
+        planted: 0,
+        ripeHarvested: 0,
+        crafted: {} as Record<string, number>,
+        eaten: {} as Record<string, number>,
+        inChests: {} as Record<string, number>,
+        respawns: 0,
         attacksOnCitizens: {} as Record<string, number>,
         itemsReceived: {} as Record<string, number>,
       };
+      const stopFastClock = FAST ? startFastClock() : undefined;
       const start = Date.now();
       const elapsed = () => Date.now() - start;
       let entityId = 10_000;
@@ -381,8 +450,19 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         bot.inventory.slots[stack.slot] = null;
         if (bot.heldItem === stack) bot.heldItem = null;
       };
-      const spawnPoint = (id: string) =>
-        Object.assign(fx.get(id)!.bot.entity.position, { x: START_X[id]! + 0.5, y: 64, z: 0.5 });
+      /** The bed each citizen last slept in. */
+      const homes = new Map<string, Pos>();
+      const spawnPoint = (id: string) => {
+        const { bot } = fx.get(id)!;
+        const bed = homes.get(id);
+        const stands = bed && world.blocks.get(`${bed.x},${bed.y},${bed.z}`)?.endsWith("_bed");
+        return Object.assign(
+          bot.entity.position,
+          stands
+            ? { x: bed.x + 0.5, y: 64, z: bed.z + 1.5 }
+            : { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
+        );
+      };
       const dead = new Set<string>();
       const die = (id: string, how: "injected" | "combat") => {
         const { bot, items } = fx.get(id)!;
@@ -524,6 +604,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       };
 
       // Wheat ripens in about 1.4 days, as it does on wet soil.
+      /** Ticks of night that sleeping has skipped. Crops do not grow in them, as in the game. */
+      let skipped = 0;
+      const timeOfDayNow = () =>
+        SCRIPT?.timeOfDay ?? Math.floor(1000 + worldTicks() + skipped) % 24_000;
       const worldTicks = () => (elapsed() / DURATION) * DAYS * 24_000;
       const planted = new Map<string, number>();
       const wheatAge = ({ x, y, z }: Pos) =>
@@ -559,6 +643,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const findBlocks = bot.findBlocks.bind(bot);
         const activate = bot.activateBlock.bind(bot);
         const dig = bot["dig"] as (target: Block) => Promise<void>;
+        const consume = bot["consume"] as () => Promise<void>;
+        const craft = bot["craft"] as (...args: unknown[]) => Promise<void>;
         Object.assign(bot, EventEmitter.prototype, {
           blockAt,
           _client: new EventEmitter(),
@@ -572,11 +658,28 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               dead.delete(id);
               bot.health = 20;
               bot.food = 20;
+              truth.respawns += 1;
               spawnPoint(id);
               bot.emit("spawn");
             }, PACE);
           },
           clearControlStates: () => undefined,
+          consume: async () => {
+            const eaten = bot.heldItem?.name;
+            await consume.call(bot);
+            if (eaten) bump(truth.eaten, eaten);
+          },
+          craft: async (
+            recipe: { result: { id: number; count: number } },
+            crafts: number,
+            table: unknown,
+          ) => {
+            await craft.call(bot, recipe, crafts, table);
+            const made = Object.values(bot.registry.itemsByName).find(
+              (item) => item.id === recipe.result.id,
+            );
+            bump(truth.crafted, made!.name, crafts * recipe.result.count);
+          },
           setControlState: () => undefined,
           getControlState: () => false,
           loadPlugin: () => undefined,
@@ -597,7 +700,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             // Vanilla: one short grass in eight gives a seed; wheat gives its seed back, and grain when ripe.
             if (name === "short_grass" && random() < 1 / 8) dropItem("wheat_seeds", 1, at);
             if (name === "wheat") dropItem("wheat_seeds", ripe ? 2 : 1, at);
-            if (ripe) dropItem("wheat", 1, at);
+            if (ripe) {
+              dropItem("wheat", 1, at);
+              truth.ripeHarvested += 1;
+            }
             for (const drop of fixture.dropped.slice(before)) drop.position.y = 64.25;
           },
           // Matching by predicate, which real Mineflayer allows and the fixture did not.
@@ -625,17 +731,31 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               return void block(x, y, z, "farmland");
             if (held?.name === "wheat_seeds" && here === "farmland") {
               take(id, held, 1);
+              truth.planted += 1;
               planted.set(`${x},${y + 1},${z}`, worldTicks());
               return void block(x, y + 1, z, "wheat");
             }
             return activate(target);
           },
-          sleep: async () => {
+          sleep: async (bed: Block) => {
+            const near = [...mobs.values()].some(
+              (m) => m.type === "hostile" && m.position.distanceTo(bot.entity.position) <= 8,
+            );
+            if (near) throw new Error("There are monsters nearby");
             bot.isSleeping = true;
+            // A bed sets the place a citizen comes back to.
+            homes.set(id, bed.position);
+            // A hundred ticks in bed, and with everybody asleep it is morning.
             setTimeout(() => {
+              if (!bot.isSleeping) return;
+              if (IDS.every((other) => fx.get(other)!.bot.isSleeping)) {
+                truth.nightsSlept += 1;
+                skipped += 24_000 - timeOfDayNow();
+                bot.time.timeOfDay = timeOfDayNow();
+              }
               bot.isSleeping = false;
               bot.emit("wake");
-            }, PACE);
+            }, 5_000);
           },
           wake: async () => {
             bot.isSleeping = false;
@@ -719,14 +839,15 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         at: Pos,
         aim: { x: number; z: number },
         { signal, timeoutMs = 20_000 }: { signal?: AbortSignal; timeoutMs?: number },
+        speed = 4.3,
       ) => {
         let last = Date.now();
         const until = last + timeoutMs;
         while (!signal?.aborted && last < until) {
           const gap = Math.hypot(aim.x - at.x, aim.z - at.z);
           if (gap < 2.01) return true;
-          await sleep(Math.min(50, Math.max(1, ((gap - 2) / 4.3) * 1000)));
-          const step = Math.min(gap - 2, ((Date.now() - last) / 1000) * 4.3);
+          await sleep(Math.min(50, Math.max(1, ((gap - 2) / speed) * 1000)));
+          const step = Math.min(gap - 2, ((Date.now() - last) / 1000) * speed);
           last = Date.now();
           if (signal?.aborted) break;
           at.x += (step * (aim.x - at.x)) / gap;
@@ -758,15 +879,24 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               const at = mine.bot.entity.position;
               const aim = args[0] as { position?: Pos; x?: number; z?: number };
               const target = aim?.position ?? (typeof aim?.x === "number" ? aim : undefined);
-              if (target) {
-                const away = key === "escapeFrom" ? -1 : 1;
-                const length = Math.hypot(target.x! - at.x, target.z! - at.z) || 1;
-                const step = key === "escapeFrom" ? 14 : Math.max(0, length - 2);
-                at.x += (away * step * (target.x! - at.x)) / length;
-                at.z += (away * step * (target.z! - at.z)) / length;
-              }
-              return Promise.resolve(
-                ok({ position: { x: at.x, y: at.y, z: at.z }, distance: 1 }, 1),
+              const done = () => ok({ position: { x: at.x, y: at.y, z: at.z }, distance: 1 }, 1);
+              if (!target) return Promise.resolve(done());
+              const options = (args.find(
+                (arg) => arg && typeof arg === "object" && ("signal" in arg || "timeoutMs" in arg),
+              ) ?? {}) as { signal?: AbortSignal; timeoutMs?: number };
+              const length = Math.hypot(target.x! - at.x, target.z! - at.z) || 1;
+              // Away for 14 blocks (`walk` stops 2 short), or to the target; running, 5.6 blocks a second.
+              const part = key === "escapeFrom" ? -16 / length : 1;
+              const goal = {
+                x: at.x + part * (target.x! - at.x),
+                z: at.z + part * (target.z! - at.z),
+              };
+              return walk(at, goal, options, 5.6).then((arrived) =>
+                arrived
+                  ? done()
+                  : options.signal?.aborted
+                    ? fail("CANCELLED", "Walk cancelled", 1, false)
+                    : fail("TIMEOUT", "Walk not finished in time", 1, true),
               );
             }
             if (key === "stop" || key === "probeReachability")
@@ -802,10 +932,17 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       };
       const goals: Record<
         string,
-        { chosen: number; started: number; ok: number; fail: number; codes: Record<string, number> }
+        {
+          offered: number;
+          chosen: number;
+          started: number;
+          ok: number;
+          fail: number;
+          codes: Record<string, number>;
+        }
       > = {};
       const goal = (name: string) =>
-        (goals[name] ??= { chosen: 0, started: 0, ok: 0, fail: 0, codes: {} });
+        (goals[name] ??= { offered: 0, chosen: 0, started: 0, ok: 0, fail: 0, codes: {} });
       const eventCounts: Record<string, number> = {};
       const perCitizen = Object.fromEntries(
         IDS.map((id) => [
@@ -992,7 +1129,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       // ---- models ----
       // Across the restart at 0.6, so the report of the resumed launch has failed calls to count too.
       const failFrom = DURATION * 0.45;
-      const failTo = DURATION * 0.7;
+      const failTo = Math.min(DURATION * 0.7, failFrom + 900_000);
       const standIn = Object.fromEntries(
         IDS.map((id) => [
           id,
@@ -1035,7 +1172,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
         const enumerated = (schema as { properties: { goal: { enum: string[] } } }).properties.goal
           .enum;
-        for (const name of enumerated) offered.add(name);
+        for (const name of enumerated) {
+          offered.add(name);
+          goal(name).offered += 1;
+        }
         const scripted = current(id);
         if (scripted) scripted.offered = enumerated.includes(scripted.goal);
         if (SCRIPT) {
@@ -1270,6 +1410,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
       // ---- the world's own clock ----
       let tick = 0;
+      let wasNight = false;
       const busy = new Map<string, { since: number; what: string }>();
       const injections = (
         [
@@ -1286,9 +1427,9 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           tick += 1;
           layOutLand();
           const t = elapsed();
-          // Two day-night cycles in a run.
-          const timeOfDay =
-            SCRIPT?.timeOfDay ?? Math.floor(1000 + (t / DURATION) * DAYS * 24_000) % 24_000;
+          const timeOfDay = timeOfDayNow();
+          if (timeOfDay >= 13_188 && !wasNight) truth.nights += 1;
+          wasNight = timeOfDay >= 13_188;
           for (const bot of bots()) {
             bot.time.timeOfDay = timeOfDay;
             bot.time.age = Math.floor(t / 50);
@@ -1316,8 +1457,15 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           if (tick % 20 === 10 && dark && ZOMBIES !== "none" && (!SCRIPT || SCRIPT.zombies)) {
             const near = fx.get(pick(IDS))!.bot.entity.position;
             truth.zombies += 1;
-            // Not closer than 24 blocks.
-            addMob("zombie", "hostile", near.x + 24, near.z, 60_000);
+            // Not closer than 24 blocks, and from any side: from one side only, a fleeing citizen is driven for miles.
+            const side = random() * Math.PI * 2;
+            addMob(
+              "zombie",
+              "hostile",
+              near.x + 24 * Math.cos(side),
+              near.z + 24 * Math.sin(side),
+              60_000,
+            );
           }
           for (const mob of [...mobs.values()]) {
             if (mob.type !== "hostile") continue;
@@ -1530,6 +1678,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             ];
           }),
         );
+        for (const contents of world.chests.values())
+          for (const [name, held] of Object.entries(contents)) bump(truth.inChests, name, held);
         const summary = {
           settings: {
             TICKS,
@@ -1580,6 +1730,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         clearInterval(clock);
         process.off("unhandledRejection", onRejection);
         await manager?.stop();
+        await stopFastClock?.();
         setNavigationBackend(createNavigationBackend("pathfinder"));
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
