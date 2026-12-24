@@ -732,7 +732,9 @@ export class AgentManager {
     if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
     const chosen = citizen.chosen;
     const llmDecision = modelDriven ? chosen?.decision : fresh;
-    if (fresh?.communication && scoped && this.ops.canAcceptWork()) {
+    // A model is told what happened to it and may speak, with or without communities.
+    const informed = scoped || modelDriven;
+    if (fresh?.communication && informed && this.ops.canAcceptWork()) {
       performCommunicationIntent({
         store: this.store,
         speakerId: citizen.record.id,
@@ -777,17 +779,18 @@ export class AgentManager {
       const memories = memoryRead.ok
         ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5)
         : [];
-      const contextPack = scoped
+      const contextPack = informed
         ? buildCitizenContextPack({
             store: this.store,
             config: this.config,
             citizenId: citizen.record.id,
             deferDelivery: true,
+            bulletinOnly: !scoped,
           })
         : undefined;
       // One clock reading, so every age in this prompt is measured from the same moment.
       const rememberedAt = Date.now();
-      const persistentFacts = scoped
+      const persistentFacts = informed
         ? persistentFactsForCognition(this.store, citizen.record.id, rememberedAt)
         : [];
       const prompt = {

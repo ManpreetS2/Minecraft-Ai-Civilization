@@ -60,12 +60,19 @@ export function buildCitizenContextPack(options: {
   events?: SimEvent[];
   /** Manager requests acknowledgement only after a validated cognition answer. */
   deferDelivery?: boolean;
+  /** What happened, and nothing about who the citizen is or should want: no personality, no shared objective. */
+  bulletinOnly?: boolean;
 }): CitizenContextPack {
   const { store, config, citizenId } = options;
-  const demo = isThreeCitizenDemo(config) ? validateThreeCitizenDemo(config) : undefined;
+  const demo =
+    !options.bulletinOnly && isThreeCitizenDemo(config)
+      ? validateThreeCitizenDemo(config)
+      : undefined;
   const sharedObjective = demo?.ok ? demo.profile.sharedObjective : undefined;
   const seed = config.DEMO_PERSONALITY_SEED;
-  const personality = ensureCitizenPersonality(store, citizenId, seed);
+  const personality = options.bulletinOnly
+    ? undefined
+    : ensureCitizenPersonality(store, citizenId, seed);
   const personalityContext = personality
     ? formatPersonalityTendencies(personality.traits)
     : undefined;
