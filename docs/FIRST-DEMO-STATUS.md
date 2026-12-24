@@ -5,13 +5,15 @@ The first demo in `project.md`: two GPT and two Claude citizens, two groups, 60 
 **Everything below is offline only.** No Minecraft server and no real model has run any of it. "Works offline" means a
 test or the rehearsal shows it with pretend bodies, a pretend world and pretend models.
 
-It describes the code with pull requests #153 to #159 merged. Paths are under `packages/` unless they start with `apps/`.
+It describes the code with pull requests #153 to #159 merged, plus #170 and #180, which are not merged
+yet. Paths are under `packages/` unless they start with `apps/`.
 
 ## Running it
 
 | The demo needs                                      | Status        | Proof                                                                                         |
 | --------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------- |
 | One command for four citizens, two groups           | works offline | `apps/orchestrator/src/demo/demo.test.ts`; `start-demo.bat` never run on Windows              |
+| One citizen alone, no group                         | works offline | `demo.test.ts`, `demo/demo-solo.example.json`; no rehearsal                                   |
 | One GPT against one Claude first (the 1v1 trial)    | works offline | `demo/demo-1v1.example.json`, `demo.test.ts`                                                  |
 | GPT and Claude, one model per citizen               | works offline | `agent-core/src/manager-citizen-routing.test.ts`                                              |
 | A live Claude connection                            | partly        | `cognition/src/routing/claude-sdk-transport.contract.test.ts`; never sent to the real service |
@@ -42,26 +44,49 @@ It describes the code with pull requests #153 to #159 merged. Paths are under `p
 
 ## Rehearsal: 60 minutes, offline
 
-`apps/orchestrator/src/demo/rehearsal.test.ts`, skipped unless `REHEARSAL=1`. The real demo path, one restart, four
-injected deaths, one citizen's model failing for a while. The stand-in picks at random among all goals: it shows the
-body copes, not how a model behaves.
+`apps/orchestrator/src/demo/rehearsal.test.ts`, skipped unless `REHEARSAL=1`. The real demo path, four citizens, one
+restart, four injected deaths, one citizen's model failing for a while. **The "model" is a stand-in that picks a goal at
+random, the world and bodies are pretend, and no server or real model was used.** It shows whether the software copes,
+not how a model behaves or whether anything works in Minecraft.
+
+Run on December 24, 2026 (UTC) at commit `0f7de14` (#180 and #170 merged together), with `REHEARSAL_SEED=1`,
+`REHEARSAL_TICKS=2400`, `REHEARSAL_PACE_MS=1500`, `REHEARSAL_COOLDOWN_S=60` and no excluded goals. A seed repeats the
+picks, not the timing. One run, on a machine shared with other work.
 
 | Checked                                               | Result                                             |
 | ----------------------------------------------------- | -------------------------------------------------- |
-| Length, tick rate (pretend server)                    | 60 minutes, mean 20.0 TPS                          |
-| Private memory or messages reaching the wrong citizen | none                                               |
-| Crashes, unhandled errors, stuck citizens             | none                                               |
+| Test                                                  | passed; both launches exited 0                     |
+| Length, tick rate (pretend server)                    | 60 minutes, mean 20.0 TPS, lowest sample 18.0      |
+| Private memory or messages reaching the wrong citizen | none found                                         |
+| Crashes, unhandled errors                             | none                                               |
 | Goals offered and chosen at least once                | 18 of 18                                           |
-| Decisions, actions                                    | 218 decisions; 1,151 actions succeeded, 244 failed |
-| Deaths and respawns                                   | 4 and 4                                            |
-| Run report against what happened                      | matched, including across the restart              |
-| Longest run of the same failure                       | 2                                                  |
-| Shelters completed                                    | **none** in this random run: see below             |
+| Decisions, actions                                    | 218 decisions; 1,079 actions succeeded, 203 failed |
+| Failed model calls (on purpose, one citizen)          | 14; the run went on                                |
+| Deaths and respawns                                   | 4 and 4, all injected                              |
+| Run report against what happened                      | decisions, actions, deaths and tokens matched      |
+| Longest run of the same failure                       | 3 (gathering wood)                                 |
+| Shelters completed                                    | **none**; no shelter project was started           |
 
-Never succeeded in this run: gathering wood, crafting, giving, depositing, farming, sleeping, joining, inviting,
-attacking, defending, contributing. Most often the random choice made no sense (no name given, no food held, daytime,
-no invitation). Three of the four left their group early, and at the time of this run a citizen with no group could not gather or
-build. It can now; the rehearsal has not been repeated since.
+**Group rule.** All four citizens left their group at random, after about 5, 9, 10 and 32 minutes. Afterwards one of
+them (Theo) went on to mine stone (32 tasks), gather wood (14), craft, place its own crafting tables and complete
+material steps for a shelter. No gathering, mining, crafting or building was refused for lack of a group. The other three
+had few successes outside exploring and fleeing: probably because explore had carried them far from the pretend
+world's only trees and stone, or because the random choice made no sense.
+
+Never succeeded: collecting food, farming, sleeping, giving, depositing, joining, inviting, attacking, defending,
+contributing. The reported reasons were no food source found, no water nearby, not night or no bed, no item or name
+given, no chest, no invitation, no target and no project. This does not show that any of these work or are broken.
+`rest` starts no task.
+
+Also seen: a citizen with no group is still offered `leave_community`, `invite_citizen` and `contribute_to_project`,
+which then fail. A reflex displaced 50 of the choices.
+
+**No solo rehearsal.** The harness is fixed at four citizens in two groups. A lone citizen is covered only by the short
+launcher tests in `apps/orchestrator/src/demo/demo.test.ts` (3 passed).
+
+### Shelter check, older code
+
+This check was run before #170 and #180 and has not been repeated.
 
 To see whether the demo itself can produce a shelter, a separate 6-minute check on the same path let the stand-in pick
 only `build_shelter` (`REHEARSAL_EXCLUDE` with every other goal). All four citizens finished one from an empty inventory,
