@@ -109,3 +109,17 @@ describe("craftItem abort", () => {
     expect(items).toEqual([{ name: "oak_log", count: 4 }]);
   });
 });
+
+describe("obtainItem on something that is neither crafted nor dug", () => {
+  it("says so, and what can drop it, instead of reporting a failed search", async () => {
+    const seeds = await obtainItem(ctxWith([]), "wheat_seeds");
+    expect(seeds).toMatchObject({
+      success: false,
+      code: "BLOCK_NOT_FOUND",
+      error:
+        "wheat_seeds cannot be crafted from what you hold, and it is not a block that can be dug up. Breaking short_grass or tall_grass can drop it.",
+    });
+    const string = await obtainItem(ctxWith([]), "string");
+    expect(string.success ? "" : string.error).toMatch(/^string .* dug up\.$/);
+  });
+});

@@ -3,6 +3,7 @@ import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import type { SkillContext } from "./context.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { collectResource } from "./collect.js";
+import { BLOCK_DROP_ITEMS } from "./drop-mapping.js";
 import { craftItem, inventoryCount } from "./inventory.js";
 import { lookAtPosition } from "./look.js";
 import { findBlock } from "./observe.js";
@@ -88,6 +89,17 @@ function isGatherable(item: string): boolean {
     item === "iron_ore" ||
     item === "wheat"
   );
+}
+
+/** Why an item cannot be mined for, when it is no block: looking for one would only report that none was found. */
+function notABlock(item: string): string | undefined {
+  if (collectBlocks(item).some((block) => minecraftKnowledge().getBlock(block))) return undefined;
+  const sources = Object.keys(BLOCK_DROP_ITEMS).filter((block) =>
+    BLOCK_DROP_ITEMS[block]!.includes(item),
+  );
+  return `${item} cannot be crafted from what you hold, and it is not a block that can be dug up.${
+    sources.length > 0 ? ` Breaking ${sources.join(" or ")} can drop it.` : ""
+  }`;
 }
 
 export async function obtainItem(
@@ -212,6 +224,9 @@ export async function obtainItem(
       );
     }
     if (step.kind === "gather") {
+      const notDug = notABlock(step.item);
+      if (notDug)
+        return fail("BLOCK_NOT_FOUND", notDug, Date.now() - started, false, { item: name });
       const collected = await collectResource(
         ctx,
         collectBlocks(step.item),

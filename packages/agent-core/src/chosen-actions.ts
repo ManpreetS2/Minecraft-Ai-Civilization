@@ -13,7 +13,13 @@ import {
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import {
   attackCitizen,
+  attackHostile,
+  chestStandsAlone,
+  botWorldGetter,
+  inWater,
+  isAttackAllowed,
   countItem,
+  keepForStorage,
   evaluateFarmPreconditions,
   findTillablePlot,
   hasLineOfSight,
@@ -24,6 +30,7 @@ import {
   sleep,
   tossItem,
   watchThrownItem,
+  worldGetterFromBot,
   type SkillContext,
 } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
@@ -40,6 +47,19 @@ import { scopedHome } from "./scoped-home-binding.js";
 import type { CivilizationStore } from "./store.js";
 
 const SIGHT = 32;
+/** As far as attackHostile goes after a mob. */
+const HOSTILE_REACH = 24;
+/** Cells to put something down in, nearest first. */
+const BESIDE = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [2, 0],
+  [-2, 0],
+  [0, 2],
+  [0, -2],
+] as const;
 const PICKUP_WAIT_MS = 4_000;
 const OWN_BED_REACH = 96;
 
@@ -315,16 +335,7 @@ export async function sleepInBed(
   if (!bed) return fail("BED_MISSING", "You have no bed of your own and hold none", 0, false);
   let refused: ActionResult = fail("PLACE_FAILED", "No free cell for a bed nearby", 0, true);
   const base = { x: Math.floor(here.x), y: Math.floor(here.y), z: Math.floor(here.z) };
-  for (const [dx, dz] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [2, 0],
-    [-2, 0],
-    [0, 2],
-    [0, -2],
-  ] as const) {
+  for (const [dx, dz] of BESIDE) {
     if (ctx.signal?.aborted) return fail("CANCELLED", "Sleep cancelled", 0, false);
     const cell = { x: base.x + dx, y: base.y, z: base.z + dz };
     if (!["air", "cave_air"].includes(blockName(cell) ?? "")) continue;
@@ -351,6 +362,81 @@ export async function sleepInBed(
     return sleepAt(cell);
   }
   return refused;
+}
+
+export const holdsChestAndGoods = (ctx: SkillContext): boolean =>
+  countItem(ctx, "chest") > 0 &&
+  ctx.bot.inventory.items().some((item) => item.name !== "chest" && keepForStorage(item.name));
+
+/** Put the held chest down beside the citizen, where the placement rules allow one. */
+export async function placeHeldChest(ctx: SkillContext): Promise<ActionResult> {
+  const here = ctx.body.position();
+  if (!here) return fail("NOT_CONNECTED", "Not spawned", 0, true);
+  let refused: ActionResult = fail("PLACE_FAILED", "No free cell for a chest nearby", 0, true);
+  const fits = (cell: Vec3) => chestStandsAlone(worldGetterFromBot(ctx.bot), cell);
+  // Asked again right before it is put down: another chest may have appeared during the walk.
+  const scoped = {
+    ...ctx,
+    authorizePlacement: (cell: Vec3) => fits(cell) && (ctx.authorizePlacement?.(cell) ?? true),
+  };
+  for (const [dx, dz] of BESIDE) {
+    if (ctx.signal?.aborted) return fail("CANCELLED", "Deposit cancelled", 0, false);
+    const cell = { x: Math.floor(here.x) + dx, y: Math.floor(here.y), z: Math.floor(here.z) + dz };
+    const name = ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z))?.name;
+    if (!["air", "cave_air"].includes(name ?? "")) continue;
+    if (!fits(cell)) continue;
+    const placed = await placeBlock(scoped, "chest", cell, {
+      purpose: "household_storage",
+      item: "chest",
+    });
+    if (placed.success) return placed;
+    refused = placed;
+  }
+  return refused;
+}
+
+/** Fight the nearest hostile mob a citizen may fight: one close by, or one further off, in sight and not in water. */
+export async function defendAgainstHostile(ctx: SkillContext): Promise<ActionResult> {
+  const within = (reach: number) =>
+    ctx.body
+      .nearbyEntities(reach)
+      .filter((entity) => entity.hostile)
+      .sort((a, b) => a.distance - b.distance);
+  const mayFight = (entity: { name: string }) => isAttackAllowed(entity.name, "hostile");
+  const beside = within(8);
+  const close = beside.find(mayFight);
+  if (close) return attackHostile(ctx, [close.name.toLowerCase()], { stopAtHealth: 6 });
+  const here = ctx.body.position();
+  const getBlock = botWorldGetter(ctx.bot);
+  const seen = within(HOSTILE_REACH).find(
+    (entity) =>
+      mayFight(entity) &&
+      here &&
+      // Walking that far into water after a mob is how a citizen drowns.
+      !inWater(
+        {
+          x: Math.floor(entity.position.x),
+          y: Math.floor(entity.position.y),
+          z: Math.floor(entity.position.z),
+        },
+        getBlock,
+      ) &&
+      hasLineOfSight(
+        { ...here, y: here.y + 1.6 },
+        { ...entity.position, y: entity.position.y + 1 },
+        (cell) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)) ?? undefined,
+        HOSTILE_REACH * 2,
+      ),
+  );
+  if (seen)
+    return attackHostile(ctx, [seen.name.toLowerCase()], {
+      stopAtHealth: 6,
+      entityId: seen.id,
+      stayDry: true,
+    });
+  // Only a mob that is never fought, such as a creeper, is close: attackHostile says so.
+  if (beside[0]) return attackHostile(ctx, [beside[0].name.toLowerCase()], { stopAtHealth: 6 });
+  return fail("ENTITY_NOT_FOUND", "No hostile mob close by, or in sight on dry land", 0, true);
 }
 
 /**

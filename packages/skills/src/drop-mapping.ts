@@ -27,6 +27,8 @@ export const BLOCK_DROP_ITEMS: Readonly<Record<string, readonly string[]>> = {
   nether_quartz_ore: ["quartz"],
   nether_gold_ore: ["gold_nugget"],
   grass_block: ["dirt"],
+  short_grass: ["wheat_seeds"],
+  tall_grass: ["wheat_seeds"],
   gravel: ["gravel", "flint"],
 };
 

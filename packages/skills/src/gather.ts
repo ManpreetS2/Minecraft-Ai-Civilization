@@ -27,8 +27,14 @@ export function botWorldGetter(bot: SkillContext["bot"]) {
 /** Leave the water at or below this oxygen level (a few breaths above the reflex's critical 4). */
 export const OXYGEN_LEAVE_WATER_AT = 6;
 
+/** Water plants fill their cell with water. */
+export const UNDERWATER_PLANTS = new Set(["kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
+
 export function inWater(pos: Vec3, getBlock: (pos: Vec3) => { name: string } | undefined): boolean {
-  return isWaterName(getBlock(pos)?.name) || isWaterName(getBlock({ ...pos, y: pos.y + 1 })?.name);
+  return [pos, { ...pos, y: pos.y + 1 }].some((cell) => {
+    const name = getBlock(cell)?.name;
+    return isWaterName(name) || UNDERWATER_PLANTS.has(name ?? "");
+  });
 }
 
 /** True when the citizen's feet or head are in liquid. */
@@ -242,6 +248,9 @@ export async function collectItem(
   return result;
 }
 
+/** Minecraft's 500 ms pickup delay, and a little for the server's answer. */
+const FRESH_DROP_MS = 700;
+
 async function pickUpNearbyItems(
   ctx: SkillContext,
   itemName: string | undefined,
@@ -288,8 +297,18 @@ async function pickUpNearbyItems(
     const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 1.2);
     if (move.success) reached += 1;
   }
+  // A fresh drop cannot be picked up for its first 500 ms, so standing on it is not yet proof that it gives nothing.
+  const total = () => bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  const arrived = Date.now();
   await new Promise((resolve) => setTimeout(resolve, 250));
-  const after = bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  while (
+    reached > 0 &&
+    total() <= before &&
+    !ctx.signal?.aborted &&
+    Date.now() - arrived < FRESH_DROP_MS
+  )
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  const after = total();
   const collected = Math.max(0, after - before);
   if (ctx.signal?.aborted && collected === 0) {
     return fail("CANCELLED", "Pickup cancelled for this citizen", Date.now() - started, false, {

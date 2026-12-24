@@ -1054,7 +1054,8 @@ export async function withdrawItems(
   );
 }
 
-function keepForStorage(name: string): boolean {
+/** Whether a deposit of everything puts this item away. */
+export function keepForStorage(name: string): boolean {
   if (name.endsWith("_sword") || name.endsWith("_helmet") || name.endsWith("_chestplate"))
     return false;
   if (name === "crafting_table") return false;

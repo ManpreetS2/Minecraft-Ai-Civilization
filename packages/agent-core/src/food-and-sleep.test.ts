@@ -288,6 +288,7 @@ describe("cooking", () => {
 /** A bed, and a bot that reports waking the way Mineflayer does. */
 function bedWorld() {
   const bot = Object.assign(new EventEmitter(), {
+    game: { dimension: "overworld" },
     time: { timeOfDay: 14_000 },
     isRaining: false,
     isSleeping: false,
