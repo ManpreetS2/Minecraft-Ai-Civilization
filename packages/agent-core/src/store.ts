@@ -165,7 +165,9 @@ CREATE TABLE IF NOT EXISTS llm_calls (
   ok INTEGER NOT NULL,
   goal TEXT,
   reason TEXT,
-  error TEXT
+  error TEXT,
+  system_prompt TEXT,
+  prompt TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sim_meta (
@@ -229,6 +231,9 @@ function parseDirectiveRow(json: string): HumanDirective | undefined {
     return undefined;
   }
 }
+
+/** `error` of a request whose answer never came, or came too late to be used. */
+const NO_ANSWER_USED = "sent; no answer was used";
 
 export class CivilizationStore {
   readonly db: Database.Database;
@@ -349,6 +354,12 @@ export class CivilizationStore {
       this.db.exec(`ALTER TABLE settlement ADD COLUMN storage_contents_json TEXT`);
     if (!names.has("personality_json"))
       this.db.exec(`ALTER TABLE citizens ADD COLUMN personality_json TEXT`);
+    const llmCols = this.db.prepare(`PRAGMA table_info(llm_calls)`).all() as Array<{
+      name: string;
+    }>;
+    for (const column of ["system_prompt", "prompt"])
+      if (!llmCols.some((col) => col.name === column))
+        this.db.exec(`ALTER TABLE llm_calls ADD COLUMN ${column} TEXT`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     this.db.exec(
       `CREATE TABLE IF NOT EXISTS human_directives (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL)`,
@@ -2008,7 +2019,31 @@ export class CivilizationStore {
     run();
   }
 
+  /** Observer record, made as the request leaves so a crash cannot lose it. logLlmCall adds the result. */
+  logLlmPrompt(entry: { id: string; citizenId?: string; system: string; user: string }): void {
+    this.db
+      .prepare(
+        `INSERT INTO llm_calls (id, citizen_id, timestamp, latency_ms, ok, error, system_prompt, prompt)
+         VALUES (?, ?, ?, 0, 0, ?, ?, ?)`,
+      )
+      .run(
+        entry.id,
+        entry.citizenId ?? null,
+        new Date().toISOString(),
+        NO_ANSWER_USED,
+        entry.system,
+        entry.user,
+      );
+  }
+
+  /** The request was refused before it left. */
+  removeLlmPrompt(id: string): void {
+    this.db.prepare(`DELETE FROM llm_calls WHERE id = ? AND error = ?`).run(id, NO_ANSWER_USED);
+  }
+
   logLlmCall(entry: {
+    /** From logLlmPrompt, when a request was sent. */
+    id?: string;
     citizenId?: string;
     latencyMs: number;
     ok: boolean;
@@ -2019,10 +2054,12 @@ export class CivilizationStore {
     this.db
       .prepare(
         `INSERT INTO llm_calls (id, citizen_id, timestamp, latency_ms, ok, goal, reason, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET timestamp = excluded.timestamp, latency_ms = excluded.latency_ms,
+           ok = excluded.ok, goal = excluded.goal, reason = excluded.reason, error = excluded.error`,
       )
       .run(
-        crypto.randomUUID(),
+        entry.id ?? crypto.randomUUID(),
         entry.citizenId ?? null,
         new Date().toISOString(),
         entry.latencyMs,
@@ -2033,10 +2070,14 @@ export class CivilizationStore {
       );
   }
 
+  /** For the dashboard: finished calls, without the prompts. */
   recentLlmCalls(limit = 50): Array<Record<string, unknown>> {
     return this.db
-      .prepare(`SELECT * FROM llm_calls ORDER BY timestamp DESC LIMIT ?`)
-      .all(limit) as Array<Record<string, unknown>>;
+      .prepare(
+        `SELECT id, citizen_id, timestamp, latency_ms, ok, goal, reason, error FROM llm_calls
+         WHERE error IS NOT ? ORDER BY timestamp DESC LIMIT ?`,
+      )
+      .all(NO_ANSWER_USED, limit) as Array<Record<string, unknown>>;
   }
 }
 

@@ -1,7 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CloudBudgetGate } from "../cloud-budget.js";
-import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
+import {
+  CloudDecisionLedger,
+  type CloudDecisionRecord,
+  type PromptObserver,
+} from "../decision-record.js";
 import { hasCloudModelPrice, isAllowedClaudeModel, isAllowedOpenAiModel } from "../cloud-prices.js";
 import { HeuristicProvider } from "../heuristic.js";
 import { OllamaProvider } from "../ollama.js";
@@ -327,6 +331,7 @@ export class CitizenProviderRegistry {
   private readonly gate: CloudBudgetGate;
   private readonly evidence: DecisionEvidence[] = [];
   private readonly modelCallListeners = new Set<(record: CloudDecisionRecord) => void>();
+  private readonly promptObservers = new Set<PromptObserver>();
   private seq = 0;
 
   constructor(private readonly options: CitizenRegistryOptions) {
@@ -451,6 +456,15 @@ export class CitizenProviderRegistry {
       };
       const budget = new CitizenBudgetView(this.gate, assignment.limits ?? {}, account, persist);
       const apiKey = options.resolveSecret(assignment.credential)!;
+      const { citizenId } = assignment;
+      const prompts: PromptObserver = {
+        sending: (prompt) => {
+          for (const observer of this.promptObservers) observer.sending({ ...prompt, citizenId });
+        },
+        notSent: (prompt) => {
+          for (const observer of this.promptObservers) observer.notSent({ ...prompt, citizenId });
+        },
+      };
       const session = new CitizenCognitionSession(
         assignment,
         sessionId,
@@ -460,12 +474,15 @@ export class CitizenProviderRegistry {
           budget,
           options,
           usePaidGate,
-          new CloudDecisionLedger(200, (entry) => {
-            for (const listener of this.modelCallListeners)
-              listener({ ...entry, citizenId: assignment.citizenId });
-          }),
+          new CloudDecisionLedger(
+            200,
+            (entry) => {
+              for (const listener of this.modelCallListeners) listener({ ...entry, citizenId });
+            },
+            prompts,
+          ),
         ),
-        buildFallback(assignment),
+        buildFallback(assignment, new CloudDecisionLedger(200, undefined, prompts)),
         {
           correlationId: ids,
           now,
@@ -501,6 +518,12 @@ export class CitizenProviderRegistry {
   onModelCall(listener: (record: CloudDecisionRecord) => void): () => void {
     this.modelCallListeners.add(listener);
     return () => this.modelCallListeners.delete(listener);
+  }
+
+  /** Observer only: the exact words of each request. */
+  onPrompt(observer: PromptObserver): () => void {
+    this.promptObservers.add(observer);
+    return () => this.promptObservers.delete(observer);
   }
 
   /** For the run manifest. Names the credential's environment variable, never its value. */
@@ -618,9 +641,13 @@ function gatedFetch(gate: PaidRequestGate, fetchImpl: FetchLike | undefined): Fe
   };
 }
 
-function buildFallback(assignment: CitizenAssignment): CognitionProvider | undefined {
+function buildFallback(
+  assignment: CitizenAssignment,
+  ledger: CloudDecisionLedger,
+): CognitionProvider | undefined {
   const fallback = assignment.fallback ?? { kind: "none" as const };
   if (fallback.kind === "heuristic") return new HeuristicProvider();
-  if (fallback.kind === "loopback-ollama") return new OllamaProvider(fallback.host, fallback.model);
+  if (fallback.kind === "loopback-ollama")
+    return new OllamaProvider(fallback.host, fallback.model, ledger);
   return undefined;
 }

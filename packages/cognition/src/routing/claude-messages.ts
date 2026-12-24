@@ -277,6 +277,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       throw new CloudAdmissionError(admission.reason, admission.code);
     }
 
+    const id = crypto.randomUUID();
     const startedAt = new Date().toISOString();
     const startedMs = Date.now();
     const controller = new AbortController();
@@ -291,6 +292,17 @@ export class ClaudeMessagesProvider implements CognitionProvider {
         let attemptSent = false;
         try {
           if (controller.signal.aborted || this.closed) throw new Error("Claude request cancelled");
+          if (attempt === 1) {
+            this.ledger.sending(
+              {
+                id,
+                citizenName: prompt.citizenName,
+                system: request.system,
+                user: request.messages[0]!.content,
+              },
+              [this.config.apiKey],
+            );
+          }
           attemptSent = true;
           const response = await this.sendOnce(
             request,
@@ -301,7 +313,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           settlement.billedStatus = 200;
           this.settleBilledResponse(admission.reservationId, response, settlement);
           const decision = this.parseDecision(response);
-          this.push(prompt, startedAt, startedMs, settlement, {
+          this.push(id, prompt, startedAt, startedMs, settlement, {
             ok: true,
             acceptedGoal: decision.goal,
             requestId: typeof response.id === "string" ? response.id : undefined,
@@ -317,6 +329,8 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
+          if (attempt === 1 && isNotSent(error))
+            this.ledger.notSent({ id, citizenName: prompt.citizenName });
           const waitMs = this.retryWaitMs(status, retryAfterOf(error), attempt, deadlineMs);
           if (
             waitMs === undefined ||
@@ -326,7 +340,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
             if (settlement.billedStatus === undefined) {
               this.config.budget.reconcile(admission.reservationId, undefined, true);
             }
-            this.push(prompt, startedAt, startedMs, settlement, {
+            this.push(id, prompt, startedAt, startedMs, settlement, {
               ok: false,
               notSent: everSent ? undefined : true,
               failureReason: message,
@@ -456,6 +470,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
   }
 
   private push(
+    id: string,
     prompt: CognitionPrompt,
     startedAt: string,
     startedMs: number,
@@ -466,7 +481,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     >,
   ): void {
     this.ledger.push({
-      id: crypto.randomUUID(),
+      id,
       citizenName: prompt.citizenName,
       provider: this.name,
       model: this.config.model,

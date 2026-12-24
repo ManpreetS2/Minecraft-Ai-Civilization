@@ -230,6 +230,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       throw new CloudAdmissionError(admission.reason, admission.code);
     }
 
+    const id = crypto.randomUUID();
     const startedAt = new Date().toISOString();
     const startedMs = Date.now();
     const controller = new AbortController();
@@ -250,6 +251,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           if (controller.signal.aborted || this.closed) {
             throw new Error("OpenAI request cancelled");
           }
+          if (attempt === 1) this.recordPrompt(id, prompt, requestBody);
           attemptSent = true;
           everSent = true;
           const response = await this.requestOnce(requestBody, controller.signal);
@@ -265,7 +267,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           const requestId = typeof payload.id === "string" ? payload.id : undefined;
           const latencyMs = Date.now() - startedMs;
           this.ledger.push({
-            id: crypto.randomUUID(),
+            id,
             citizenName: prompt.citizenName,
             provider: this.name,
             model: this.config.model,
@@ -292,6 +294,8 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
+          if (attempt === 1 && error instanceof PaidRequestRefusedError)
+            this.ledger.notSent({ id, citizenName: prompt.citizenName });
           const waitMs = this.retryWaitMs(error as OpenAiHttpError, attempt, deadlineMs);
           // Check cancellation first so a retry that will never be sent is not charged to the request budget.
           const cancelledDuringRetryableFailure =
@@ -309,7 +313,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
               this.config.budget.reconcile(admission.reservationId, undefined, true);
             }
             this.ledger.push({
-              id: crypto.randomUUID(),
+              id,
               citizenName: prompt.citizenName,
               provider: this.name,
               model: this.config.model,
@@ -360,6 +364,18 @@ export class OpenAiResponsesProvider implements CognitionProvider {
         : backoff / 2 + (jitter * backoff) / 2;
     // Waiting past the deadline would spend the retry on a request that is then cancelled.
     return Date.now() + waitMs >= deadlineMs ? undefined : waitMs;
+  }
+
+  /** Read back from the body itself, so what is recorded is what is sent. */
+  private recordPrompt(id: string, prompt: CognitionPrompt, requestBody: string): void {
+    const { input } = JSON.parse(requestBody) as {
+      input: [{ content: string }, { content: string }];
+    };
+    const [system, user] = input;
+    this.ledger.sending(
+      { id, citizenName: prompt.citizenName, system: system.content, user: user.content },
+      [this.config.apiKey],
+    );
   }
 
   private buildRequestBody(prompt: CognitionPrompt): string {

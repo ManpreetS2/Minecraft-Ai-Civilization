@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import Database from "better-sqlite3";
-import type { CloudDecisionRecord } from "@civ/cognition";
+import type { CloudDecisionRecord, PromptObserver } from "@civ/cognition";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
 import { distance, workspaceRoot, type AppConfig, type CitizenRecord } from "@civ/shared";
 import { seedCommunitiesOnce } from "./community-config.js";
@@ -18,6 +18,7 @@ export type ModelDescription = { provider: string; model: string; authentication
 
 export type ModelCallSource = {
   onModelCall?(listener: (record: CloudDecisionRecord) => void): () => void;
+  onPrompt?(observer: PromptObserver): () => void;
   describe?(citizenId: string): ModelDescription;
 };
 
@@ -231,6 +232,9 @@ export class RunRecorder {
   private names = new Map<string, string>();
   private timers: Array<ReturnType<typeof setInterval>> = [];
   private unsubscribe?: () => void;
+  private unsubscribePrompts?: () => void;
+  /** The last request sent for each citizen's open decision. */
+  private readonly requests = new Map<string, string>();
   /** Model calls made during each citizen's decision that is still open. */
   private readonly open = new Map<string, CloudDecisionRecord[]>();
 
@@ -260,6 +264,7 @@ export class RunRecorder {
       console.log(`[run] ${manifest.runId} at ${manifest.gitSha}`);
     });
     this.unsubscribe ??= this.models?.onModelCall?.((call) => this.modelCall(call));
+    this.unsubscribePrompts ??= this.models?.onPrompt?.(this.prompts);
     this.timers = [
       setInterval(() => this.sample(), SAMPLE_INTERVAL_MS),
       setInterval(() => this.logStatus(), STATUS_INTERVAL_MS),
@@ -306,7 +311,27 @@ export class RunRecorder {
     };
   }
 
+  /** Saves the words of each request in llm_calls. Read by the owner only. */
+  readonly prompts: PromptObserver = {
+    sending: ({ id, citizenId, citizenName, system, user }) => {
+      const citizen = citizenId ?? this.names.get(citizenName);
+      if (citizen) this.requests.set(citizen, id);
+      this.write("prompt", () => this.store.logLlmPrompt({ id, citizenId: citizen, system, user }));
+    },
+    notSent: ({ id, citizenId, citizenName }) => {
+      const citizen = citizenId ?? this.names.get(citizenName);
+      if (citizen) this.requests.delete(citizen);
+      this.write("unsent prompt", () => this.store.removeLlmPrompt(id));
+    },
+  };
+
+  /** The llm_calls row holding this decision's prompt, or undefined when nothing was sent. */
+  lastRequest(citizenId: string): string | undefined {
+    return this.requests.get(citizenId);
+  }
+
   decisionStarted(citizenId: string): void {
+    this.requests.delete(citizenId);
     this.open.set(citizenId, []);
   }
 
@@ -402,6 +427,8 @@ export class RunRecorder {
     this.stopTimers();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.unsubscribePrompts?.();
+    this.unsubscribePrompts = undefined;
     const segment = this.segment;
     if (segment === undefined) return;
     this.write("run end", () => {

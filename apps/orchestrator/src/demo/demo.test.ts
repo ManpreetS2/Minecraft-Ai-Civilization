@@ -459,6 +459,33 @@ describe("paid runs across a relaunch", () => {
     await close(prepared);
   });
 
+  it.each([
+    ["gpt", "citizen_atlas", "Atlas"],
+    ["claude", "citizen_theo", "Theo"],
+  ])(
+    "saves what %s was sent, not what the gate refused, and never the approval",
+    async (family, id, name) => {
+      const { options } = paid(1);
+      options.demo.paidRequests!.ownerApprovalReference = "OWNER-APPROVAL-MARKER";
+      options.paidApproval = options.demo.runId;
+      if (family === "claude")
+        options.claudeTransports = (gate) =>
+          liveClaudeTransportFactory(gate, async () => new Response("{}", { status: 400 }));
+      const prepared = prepareDemo(options);
+      const recorder = prepared.manager["recorder"];
+      recorder.begin([{ id, name }], () => []);
+      await decide(prepared, id, name).catch(() => undefined);
+      await expect(decide(prepared, id, name)).rejects.toThrow(/used up/);
+      const rows = prepared.manager.store.db.prepare("SELECT * FROM llm_calls").all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ citizen_id: id, prompt: expect.stringContaining(name) });
+      const text = JSON.stringify(rows);
+      for (const secret of ["OWNER-APPROVAL-MARKER", options.demo.runId, ...Object.values(env)])
+        expect(text).not.toContain(secret);
+      await close(prepared);
+    },
+  );
+
   it("refuses other citizens under the same runId, which would forget their spending", async () => {
     const options = offline();
     await close(prepareDemo(options));
