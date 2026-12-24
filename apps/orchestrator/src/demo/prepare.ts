@@ -10,6 +10,7 @@ import type { AgentManagerHooks } from "@civ/agent-core";
 import {
   CitizenProviderRegistry,
   type CitizenRegistryOptions,
+  type CitizenSessionStore,
   createJsonFileCitizenSessionStore,
   PAID_RUN_APPROVAL_ENV,
   PaidRequestGate,
@@ -58,11 +59,12 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
   return loadConfig({
     ...env,
     DATABASE_PATH: join(runDir, "civilization.sqlite"),
-    COMMUNITIES_JSON: JSON.stringify(demo.communities),
+    COMMUNITIES_JSON: demo.communities.length > 0 ? JSON.stringify(demo.communities) : undefined,
     DEMO_PROFILE: "none",
     DEMO_RUN_MINUTES: String(Math.ceil(demo.runMinutes)),
     SIM_RUN_ID: demo.runId,
     SIM_CITIZEN_COUNT: String(demo.citizens.length),
+    SIM_PRIVATE_OWNERSHIP: String(demo.citizens.length === 1),
     SIM_PERMADEATH_ENABLED: "false",
     SIM_ASSIGN_WORK_ROLES: "false",
     HUMAN_DIRECTIVES_ENABLED: "false",
@@ -114,7 +116,8 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
     store = new CivilizationStore(config.DATABASE_PATH);
     const sessionsPath = join(runDir, "sessions.json");
     const prior = readRunRecord(store);
-    assertMayResume(prior, demo, now(), existsSync(sessionsPath));
+    const sessions = createJsonFileCitizenSessionStore(sessionsPath);
+    assertMayResume(prior, demo, now(), existsSync(sessionsPath), sessions);
     const registry = new CitizenProviderRegistry({
       runId: demo.runId,
       assignments: demo.citizens,
@@ -124,7 +127,7 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
       paidRequestGate: gate,
       fetchImpl: options.fetchImpl,
       claudeTransportFor,
-      store: createJsonFileCitizenSessionStore(sessionsPath),
+      store: sessions,
       now,
     });
     // The registry has just restored the count of earlier launches.
@@ -181,8 +184,16 @@ function assertMayResume(
   demo: DemoConfig,
   now: Date,
   hasSessions: boolean,
+  sessions: CitizenSessionStore,
 ): void {
-  if (!prior) return;
+  if (!prior) {
+    // A session file without its matching run metadata is not evidence of a fresh spending allowance.
+    if (hasSessions)
+      throw new Error(
+        `run '${demo.runId}' has sessions.json but no run metadata, so its spending is unknown; choose a new runId`,
+      );
+    return;
+  }
   if (prior.runId !== demo.runId) {
     throw new Error(`this database belongs to run '${prior.runId}', not '${demo.runId}'`);
   }
@@ -191,13 +202,28 @@ function assertMayResume(
       `run '${demo.runId}' was started with different citizens (${prior.roster}); choose a new runId`,
     );
   }
-  if (!prior.endsAt) return; // never got as far as every citizen spawning
-  if (now.getTime() >= Date.parse(prior.endsAt)) {
+  if (prior.endsAt && now.getTime() >= Date.parse(prior.endsAt)) {
     throw new Error(`run '${demo.runId}' has already ended; choose a new runId for a new run`);
   }
   if (!hasSessions) {
     throw new Error(
       `run '${demo.runId}' has no sessions.json, so its spending is unknown; choose a new runId`,
     );
+  }
+  // The registry initializes missing or foreign-run records as fresh accounts. On a demo relaunch,
+  // that would forgive previously paid requests or dollars, even when sessions.json is valid JSON.
+  for (const citizen of demo.citizens) {
+    const record = sessions.load(citizen.citizenId);
+    if (
+      !record ||
+      record.schemaVersion !== 1 ||
+      record.runId !== demo.runId ||
+      record.citizenId !== citizen.citizenId ||
+      record.citizenName !== citizen.citizenName
+    ) {
+      throw new Error(
+        `run '${demo.runId}' has missing or mismatched session accounting for '${citizen.citizenId}', so its spending is unknown; choose a new runId`,
+      );
+    }
   }
 }

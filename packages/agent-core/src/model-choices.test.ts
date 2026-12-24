@@ -6,7 +6,13 @@ import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import { MODEL_GOALS } from "@civ/cognition";
-import { EventBus, type ActionResult, type SettlementState } from "@civ/shared";
+import {
+  buildCitizenBulletin,
+  EventBus,
+  type ActionResult,
+  type SettlementState,
+  type SimEvent,
+} from "@civ/shared";
 import { attackHostile, obtainItem, type SkillContext } from "@civ/skills";
 import { applyCommunityConfig, inviteByChoice, joinByChoice } from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
@@ -49,7 +55,8 @@ const config = {
   ]),
 };
 
-function world() {
+/** With `alone` there are no communities, and the run asked for private ownership. */
+function world(alone = false) {
   const store = new CivilizationStore(":memory:");
   stores.push(store);
   for (const [id, name] of [
@@ -63,7 +70,8 @@ function world() {
       createdAt: new Date().toISOString(),
       status: "online",
     });
-  applyCommunityConfig(store, config);
+  if (alone) store.enablePrivateOwnership();
+  else applyCommunityConfig(store, config);
 
   const blocks = new Map<string, string>();
   const key = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
@@ -277,21 +285,87 @@ describe("eat", () => {
 });
 
 describe("give_item", () => {
-  it("succeeds only when the named citizen is seen to pick the item up", async () => {
-    const w = world();
-    w.give("bread", 2);
-    w.bot.tossStack.mockImplementation(async (stack: { count: number }) => {
+  type World = ReturnType<typeof world>;
+  /** Shows the thrown stack leaving Atlas's hand, then `then` once the server would let it be picked up. */
+  const throwing = (w: World, then: (drop: object) => void) =>
+    w.bot.tossStack.mockImplementation(async (stack: { name?: string; count: number }) => {
+      const contents = { name: stack.name, count: stack.count };
       stack.count = 0;
-      setTimeout(() =>
-        w.bot.emit("playerCollect", w.maya, {
-          id: 9,
-          getDroppedItem: () => ({ name: "bread" }),
-        }),
-      );
+      const drop = {
+        id: 9,
+        position: new Vec3(0, 65.32, 0),
+        getDroppedItem: () => contents,
+      };
+      w.bot.emit("entitySpawn", drop);
+      w.bot.emit("itemDrop", drop);
+      setTimeout(() => then(drop), 5);
     });
+  const taken = (w: World, by: { id: number }) => (drop: object) => {
+    w.bot.emit("playerCollect", by, drop);
+    w.bot.emit("entityGone", drop);
+  };
+  const gifts = (w: World) => {
+    const seen: SimEvent[] = [];
+    w.events.on((event) => {
+      w.store.appendEvent(event);
+      if (event.type === "ItemTransferCompleted") seen.push(event);
+    });
+    return seen;
+  };
+  const bulletin = (w: World, reader: string) =>
+    buildCitizenBulletin({
+      readerCitizenId: reader,
+      events: w.store.listEventsAscending(50),
+      alreadyDeliveredIds: new Set(),
+      directory: w.store.getCommunityDirectory(),
+    }).text;
+
+  it("records one gift, for the two who took part only, when the named citizen took all of it", async () => {
+    const w = world();
+    const recorded = gifts(w);
+    w.give("bread", 2);
+    throwing(w, taken(w, w.maya));
     const result = await w.run("give_item", { targetName: "maya", item: "bread", count: 2 });
     expect(result).toMatchObject({ success: true, data: { item: "bread", count: 2 } });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      citizenId: "citizen_atlas",
+      payload: { item: "bread", count: 2, giver: "citizen_atlas", receiver: "citizen_maya" },
+    });
+    for (const id of ["citizen_atlas", "citizen_maya"])
+      expect(bulletin(w, id)).toContain("gave 2 bread to Maya");
+    expect(bulletin(w, "citizen_nia")).not.toContain("bread");
+    // Nothing is left to give, so trying again records nothing more.
+    await w.run("give_item", { targetName: "maya", item: "bread", count: 2 });
+    expect(recorded).toHaveLength(1);
   });
+
+  it("records no gift when someone else took it or the server handed it back", async () => {
+    for (const spoil of ["other", "refused"]) {
+      const w = world();
+      const recorded = gifts(w);
+      w.give("bread", 2);
+      throwing(w, (drop) => {
+        if (spoil === "refused") w.items[0]!.count = 2;
+        taken(w, spoil === "other" ? { id: 3 } : w.maya)(drop);
+      });
+      const result = await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+      expect(code(result), spoil).toBe("TRANSFER_INCOMPLETE");
+      expect(recorded, spoil).toEqual([]);
+    }
+  });
+
+  it("does not take another bread the citizen picked up for the one that was thrown", async () => {
+    const w = world();
+    const recorded = gifts(w);
+    w.give("bread", 2);
+    throwing(w, () =>
+      taken(w, w.maya)({ id: 10, getDroppedItem: () => ({ name: "bread", count: 2 }) }),
+    );
+    const result = await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+    expect(code(result)).toBe("TRANSFER_INCOMPLETE");
+    expect(recorded).toEqual([]);
+  }, 10_000);
 
   it("reports a throw nobody picked up as a failure", async () => {
     const w = world();
@@ -363,7 +437,9 @@ describe("leave_community and join_community", () => {
     expect(code(await w.run("leave_community"))).toBe("ok");
     expect(w.communityOf()).toBeUndefined();
     expect(code(await w.run("leave_community"))).toBe("INVALID_ARGUMENT");
-    expect(() => communityPhysicalState(w.store).forCitizen("citizen_atlas")).toThrow();
+    // Its own table stayed with the community. Maya's personal permission to use her chest was never its community's.
+    const kept = communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets();
+    expect(kept.map((asset) => asset.kind)).toEqual(["chest"]);
     applyCommunityConfig(w.store, config);
     expect(w.communityOf()).toBeUndefined();
 
@@ -729,6 +805,63 @@ describe("an attack stays on the body that was chosen", () => {
   });
 });
 
+describe("a citizen in a run without communities", () => {
+  const own = (w: ReturnType<typeof world>, id = "citizen_atlas") =>
+    communityPhysicalState(w.store).forCitizen(id);
+  const kinds = (w: ReturnType<typeof world>) =>
+    own(w)
+      .accessibleAssets()
+      .map((asset) => asset.kind);
+  const plot = (w: ReturnType<typeof world>, soil: string) => {
+    for (let x = 1; x <= 3; x += 1)
+      for (let z = 1; z <= 3; z += 1) w.blocks.set(`${x},63,${z}`, soil);
+    w.blocks.set("4,63,2", "water");
+    w.give("wooden_hoe", 1);
+    w.give("wheat_seeds", 9);
+  };
+
+  it("sleeps again in the bed it placed", async () => {
+    const w = world(true);
+    for (let x = -3; x <= 3; x += 1)
+      for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(kinds(w)).toEqual(["bed", "bed"]);
+    expect(w.store.hasCommunities()).toBe(false);
+  });
+
+  it("uses no bed it did not place, whether another's or nobody's", async () => {
+    const w = world(true);
+    w.blocks.set("3,64,0", "red_bed");
+    w.blocks.set("0,64,3", "blue_bed");
+    own(w, "citizen_maya").registerAsset("bed", "overworld", { x: 0, y: 64, z: 3 });
+    expect(code(await w.run("sleep"))).toBe("BED_MISSING");
+    expect(w.bot.sleep).not.toHaveBeenCalled();
+  });
+
+  it("owns the plot it works", async () => {
+    const w = world(true);
+    plot(w, "farmland");
+    await w.run("farm");
+    expect(kinds(w)).toEqual(Array(9).fill("farm"));
+  });
+
+  it("does not farm a plot another citizen owns", async () => {
+    const w = world(true);
+    plot(w, "dirt");
+    own(w, "citizen_maya").registerAsset("farm", "overworld", { x: 2, y: 63, z: 2 });
+    expect(code(await w.run("farm"))).toBe("ACCESS_DENIED");
+    expect(kinds(w)).toEqual([]);
+  });
+
+  it("still has no community to use", async () => {
+    const w = world(true);
+    for (const goal of ["leave_community", "invite_citizen", "contribute_to_project"])
+      expect((await w.run(goal, { targetName: "Maya" })).success, goal).toBe(false);
+  });
+});
+
 describe("what is not the citizen's", () => {
   it("does not claim a bed beside the one it placed", async () => {
     const w = world();
@@ -761,13 +894,40 @@ describe("what is not the citizen's", () => {
     );
   });
 
-  it("leaves a non-member unable to gather, mine, craft, farm or build", async () => {
+  it("lets a citizen that left its community still farm, sleep and eat with its own things", async () => {
+    const w = world();
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .registerAsset("chest", "overworld", { x: 30, y: 64, z: 30 });
+    await w.run("leave_community");
+    const alone = () => communityPhysicalState(w.store).forCitizen("citizen_atlas");
+    // What it placed as a member stays behind.
+    expect(alone().accessibleAssets()).toEqual([]);
+
+    for (let x = -3; x <= 3; x += 1)
+      for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(
+      alone()
+        .accessibleAssets()
+        .map((asset) => asset.kind),
+    ).toContain("bed");
+    // A former neighbour's things are as closed to it as before.
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_maya")
+      .registerAsset("chest", "overworld", { x: 5, y: 64, z: 5 });
+    expect(
+      alone()
+        .accessibleAssets()
+        .some((asset) => asset.kind === "chest"),
+    ).toBe(false);
+    expect((await w.run("contribute_to_project")).success).toBe(false);
+  });
+
+  it("refuses none of the solo skills for lack of a community after leaving", async () => {
     const w = world();
     await w.run("leave_community");
-    w.give("bread", 1);
-    w.bot.consume.mockImplementation(async () => {
-      w.bot.food = 15;
-    });
     for (const goal of [
       "gather_wood",
       "gather_food",
@@ -775,10 +935,7 @@ describe("what is not the citizen's", () => {
       "craft_tools",
       "farm",
       "build_shelter",
-      "contribute_to_project",
-    ]) {
-      expect((await w.run(goal)).success, goal).toBe(false);
-    }
-    expect(code(await w.run("eat"))).toBe("ok");
+    ])
+      expect(code(await w.run(goal)), goal).not.toBe("ACCESS_DENIED");
   });
 });

@@ -40,7 +40,7 @@ copy demo\demo.example.json demo\demo.json
 
 - `runId`: a new one for every run. Its database, spend accounting and lock are in
   `data\demo\<runId>\`. Starting the same `runId` again **resumes** that run until its original end
-  time; after that it is refused.
+  time; after that it is refused. Unfinished runs on a removed model cannot resume; choose a new runId.
 - `citizens`: the user name, model, key variable and spend limit of each citizen.
 - `spend`: the ceiling for the whole run, which a restart does not reset.
 - `paidRequests`: `null` means off, and nothing starts. To spend money:
@@ -71,6 +71,36 @@ PowerShell, `.\start-demo.bat demo/demo-1v1.json`), and use `trial-1v1-1` wherev
 
 Its citizens are Atlas (site A) and Theo (site B); skip Maya and Ava below. It runs 20 minutes, with at
 most 80 requests and $2. Those three limits were our choice; `project.md` gives no numbers. Its `runId` is `trial-1v1-1`.
+
+**A solo run.** One citizen (Atlas, Claude), no community, 20 minutes, at most 40 requests and $0.25.
+
+First, the free placement check. It calls no model, needs no key and costs nothing:
+
+1. Finish section 0, and section 1 up to starting Paper. In the Paper window, wait for the line that starts with `Done`.
+2. In a second Command Prompt, in the project folder:
+
+   ```bat
+   pnpm install
+   copy demo\demo-solo.example.json demo\demo-solo.json
+   ```
+
+3. Leave `"paidRequests": null` in `demo\demo-solo.json`. Placement does not need it, and nothing can be spent.
+4. Connect Atlas. Always give the solo file name; without it, the four-citizen file is used:
+
+   ```bat
+   pnpm demo:place demo/demo-solo.json
+   ```
+
+5. It worked when it prints `Placement mode: all 1 citizens are connected and idle. No model is called.` Atlas
+   stands still. In the Paper window, `data get entity Atlas Pos` shows where.
+6. Press Ctrl+C in the second window. That ends the check.
+
+If it prints `Atlas did not spawn: Disconnected before spawn: keepalive-timeout`, Paper is usually not ready yet.
+Wait for its `Done` line, then repeat step 4.
+
+For the real, paid run later, use `demo/demo-solo.json` in the 1v1 commands above, with `solo-1` as the run id. Only
+Atlas exists, so skip every command for site B and the other citizens. To use GPT, change `family` and `model`,
+remove `effort`, and use an OpenAI key.
 
 Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
 Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.

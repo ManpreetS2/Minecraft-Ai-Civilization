@@ -155,6 +155,14 @@ const _BLOCK_REACH = 4.5;
 export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) {
   const knowledge = minecraftKnowledge();
   const data = knowledge.data;
+  /** Parts of the same data that the knowledge package does not type. */
+  const states = data as unknown as {
+    blocksByStateId: Record<number, { name: string; boundingBox: string; minStateId: number }>;
+    blocksByName: Record<string, { defaultState: number } | undefined>;
+    entitiesByName: Record<string, { category?: string } | undefined>;
+    biomes: Record<number, unknown>;
+    biomesByName: Record<string, { id: number }>;
+  };
   const recipesTable = (data.recipes ?? {}) as Record<string, EnumRecipe[]>;
 
   const shared = options.sharedWorld ?? createSharedCraftWorld();
@@ -304,6 +312,21 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       itemsByName: data.itemsByName as Record<string, { id: number; name: string }>,
       items: data.items as Record<string, { id: number; name: string }>,
       recipes: data.recipes as Record<string, unknown> | undefined,
+      blocksByStateId: states.blocksByStateId,
+      entitiesByName: states.entitiesByName,
+      biomes: states.biomes,
+    },
+    // Every column is loaded here; a missing one is what an unloaded chunk looks like.
+    world: {
+      getColumn: (cx: number, cz: number) => ({
+        getBlockStateId: ({ x, y, z }: { x: number; y: number; z: number }) =>
+          states.blocksByName[blockNameAt(cx * 16 + x, y, cz * 16 + z)]?.defaultState ?? 0,
+        // Open sky everywhere; no lamps.
+        skyLightSections: [{}],
+        getSkyLight: () => 15,
+        getBlockLight: () => 0,
+      }),
+      getBiome: () => states.biomesByName["plains"]!.id,
     },
     inventory: {
       items: () => items,
@@ -386,11 +409,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       shared.chests.set(at, contents);
       return {
         containerItems: () =>
-          Object.entries(contents).map(([name, held]) => ({ name, count: held })),
+          Object.entries(contents)
+            .filter(([, held]) => held > 0)
+            .map(([name, held]) => ({ name, count: held, type: data.itemsByName[name]!.id })),
         async deposit(type: number, _metadata: null, amount: number) {
           const name = data.items[type]!.name;
           if (!removeItem(type, amount)) throw new Error("missing item");
           contents[name] = (contents[name] ?? 0) + amount;
+        },
+        async withdraw(type: number, _metadata: null, amount: number) {
+          const name = data.items[type]!.name;
+          if ((contents[name] ?? 0) < amount) throw new Error("missing item");
+          contents[name]! -= amount;
+          addItem(name, amount);
         },
         close() {},
       };

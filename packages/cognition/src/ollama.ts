@@ -1,6 +1,7 @@
 import { sanitizePromptText } from "@civ/shared";
 import type { CloudDecisionLedger } from "./decision-record.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
+import { formatSurroundings } from "./surroundings.js";
 import { extractJson, validateDecision } from "./schema.js";
 
 export class OllamaProvider implements CognitionProvider {
@@ -78,6 +79,36 @@ export class OllamaProvider implements CognitionProvider {
 /** Room for 5 retrieved memories, 8 persistent facts and a few human suggestions, so one group cannot displace another. */
 const MAX_PROMPT_MEMORIES = 16;
 
+/** Keep the existing executor receipt compact; do not expose raw errors, unresolved sites or other private state. */
+function formatActionOutcome(outcome: CognitionPrompt["lastChosenActionOutcome"]): string {
+  if (!outcome) return "";
+  const label = (value: string) => sanitizePromptText(value).slice(0, 80);
+  const status = !outcome.success
+    ? "did not complete"
+    : outcome.unfinished
+      ? "in progress, not finished yet"
+      : "completed";
+  const code = !outcome.success && outcome.code ? `; code: ${label(outcome.code)}` : "";
+  const collected =
+    typeof outcome.collected === "number" &&
+    Number.isSafeInteger(outcome.collected) &&
+    outcome.collected >= 0
+      ? `; reported collected count: ${outcome.collected}`
+      : "";
+  return `${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
+}
+
+const MAX_PROMPT_ITEMS = 12;
+
+/** The first item types held, and how many more there are. */
+function formatInventory(inventory: string[]): string {
+  const more = inventory.length - MAX_PROMPT_ITEMS;
+  return (
+    inventory.slice(0, MAX_PROMPT_ITEMS).join(", ") +
+    (more > 0 ? ` (and ${more} more item ${more === 1 ? "type" : "types"} not listed)` : "")
+  );
+}
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
@@ -86,9 +117,17 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
-    `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
+    `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
-    `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
+    prompt.surroundings
+      ? formatSurroundings(prompt.surroundings)
+      : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
+    prompt.lastChosenActionOutcome
+      ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
+      : "",
+    prompt.lastAutomaticActionOutcome
+      ? `Automatic actions (not chosen by you) since ${prompt.lastChosenActionOutcome ? "your last chosen action" : "receipt recording began"}: ${prompt.lastAutomaticActionOutcome.count}; latest [${prompt.lastAutomaticActionOutcome.source}]: ${formatActionOutcome(prompt.lastAutomaticActionOutcome)}`
+      : "",
     prompt.bulletin ?? "",
     `Relevant memories: ${prompt.memories.slice(0, MAX_PROMPT_MEMORIES).map(sanitizePromptText).join(" | ") || "none"}`,
     prompt.gameFacts?.length

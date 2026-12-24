@@ -14,6 +14,7 @@ import {
   type PersonalityRecord,
   type SimEvent,
 } from "@civ/shared";
+import { rememberedText } from "./memory-age.js";
 import { seedCommunitiesOnce } from "./community-config.js";
 import type { CivilizationStore } from "./store.js";
 
@@ -59,12 +60,19 @@ export function buildCitizenContextPack(options: {
   events?: SimEvent[];
   /** Manager requests acknowledgement only after a validated cognition answer. */
   deferDelivery?: boolean;
+  /** What happened, and nothing about who the citizen is or should want: no personality, no shared objective. */
+  bulletinOnly?: boolean;
 }): CitizenContextPack {
   const { store, config, citizenId } = options;
-  const demo = isThreeCitizenDemo(config) ? validateThreeCitizenDemo(config) : undefined;
+  const demo =
+    !options.bulletinOnly && isThreeCitizenDemo(config)
+      ? validateThreeCitizenDemo(config)
+      : undefined;
   const sharedObjective = demo?.ok ? demo.profile.sharedObjective : undefined;
   const seed = config.DEMO_PERSONALITY_SEED;
-  const personality = ensureCitizenPersonality(store, citizenId, seed);
+  const personality = options.bulletinOnly
+    ? undefined
+    : ensureCitizenPersonality(store, citizenId, seed);
   const personalityContext = personality
     ? formatPersonalityTendencies(personality.traits)
     : undefined;
@@ -205,7 +213,11 @@ const COGNITION_FACT_SCAN = 200;
  *  - Heard speech has its own budget and cannot crowd observed facts out of the prompt.
  *  - Suspicions are not passed on as facts.
  */
-export function persistentFactsForCognition(store: CivilizationStore, citizenId: string): string[] {
+export function persistentFactsForCognition(
+  store: CivilizationStore,
+  citizenId: string,
+  now = Date.now(),
+): string[] {
   const directory = store.getCommunityDirectory();
   const observed: string[] = [];
   const heard: string[] = [];
@@ -223,8 +235,15 @@ export function persistentFactsForCognition(store: CivilizationStore, citizenId:
     }
     // Source authorization proves readership, not arbitrary text attached to that source key.
     // Reconstruct from evidence; keep the original row unchanged for observer review.
-    const content =
-      source?.type === "ConversationOccurred" ? summarizeBulletinEvent(source) : fact.content;
+    // The age is that of the event. When a fact was stored is not when it happened, so without one there is none.
+    const content = rememberedText(
+      {
+        content:
+          source?.type === "ConversationOccurred" ? summarizeBulletinEvent(source) : fact.content,
+        createdAt: source?.timestamp,
+      },
+      now,
+    );
     if (fact.kind === "reported_speech" || source?.type === "ConversationOccurred") {
       if (fact.kind === "suspicion") continue;
       if (heard.length < COGNITION_HEARD_FACTS)

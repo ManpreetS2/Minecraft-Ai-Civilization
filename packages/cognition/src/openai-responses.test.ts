@@ -3,7 +3,13 @@ import { loadConfig } from "@civ/shared";
 import { CloudBudgetGate } from "./cloud-budget.js";
 import { createCognition } from "./index.js";
 import { resolveCognitionConfig } from "./config.js";
-import { estimateCloudCostUsd } from "./cloud-prices.js";
+import {
+  boundCloudAttemptCostUsd,
+  estimateCloudCostUsd,
+  hasCloudModelPrice,
+  isAllowedOpenAiModel,
+  OPENAI_ALLOWED_MODELS,
+} from "./cloud-prices.js";
 import {
   OpenAiResponsesProvider,
   assertOpenAiConfig,
@@ -50,7 +56,7 @@ function provider(
     });
   return new OpenAiResponsesProvider({
     apiKey: "sk-test-not-real",
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
     baseUrl: "https://api.openai.com/v1",
     timeoutMs: 5_000,
     maxOutputTokens: 128,
@@ -125,7 +131,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(() =>
       assertOpenAiConfig({
         apiKey: "",
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
         baseUrl: "https://api.openai.com/v1",
       }),
     ).toThrow(/OPENAI_API_KEY/);
@@ -212,7 +218,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(rec?.inputTokens).toBe(120);
     expect(rec?.outputTokens).toBe(40);
     expect(rec?.estimatedCostUsd).toBe(
-      estimateCloudCostUsd({ model: "gpt-4o-mini", inputTokens: 120, outputTokens: 40 }),
+      estimateCloudCostUsd({ model: "gpt-6-luna", inputTokens: 120, outputTokens: 40 }),
     );
   });
 
@@ -313,7 +319,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
         LLM_ENABLED: "true",
         CLOUD_LLM_ENABLED: "true",
         OPENAI_API_KEY: "sk-test",
-        OPENAI_MODEL: "gpt-4o-mini",
+        OPENAI_MODEL: "gpt-6-luna",
       }),
       { fetchImpl: fetchImpl as unknown as typeof fetch },
     );
@@ -352,5 +358,65 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
         baseUrl: "https://api.openai.com/v1",
       }),
     ).toThrow(/Unsupported OpenAI model/);
+  });
+});
+
+// Listed by OpenAI for shutdown on 2027-01-14.
+const RETIRING = [
+  "gpt-4o-mini",
+  "gpt-4o-mini-2024-07-18",
+  "gpt-4o",
+  "gpt-4o-2024-08-06",
+  "gpt-4.1-mini",
+  "gpt-4.1",
+];
+
+describe("gpt-6-luna replaces the retiring GPT models", () => {
+  const luna = { model: "gpt-6-luna" };
+
+  it("is the only allowed model, so the retiring ones are refused", () => {
+    expect(OPENAI_ALLOWED_MODELS).toEqual(["gpt-6-luna"]);
+    for (const model of RETIRING) {
+      expect(isAllowedOpenAiModel(model)).toBe(false);
+      expect(hasCloudModelPrice(model)).toBe(false);
+    }
+  });
+
+  it("is the default model", () => {
+    expect(loadConfig({}).OPENAI_MODEL).toBe("gpt-6-luna");
+  });
+
+  it("is priced no lower than a regional cache write and regional output", () => {
+    const usage = { model: "gpt-6-luna", inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    expect(estimateCloudCostUsd(usage)).toBeGreaterThanOrEqual((0.125 + 0.5) * 1.1);
+    expect(boundCloudAttemptCostUsd(usage)).toBeGreaterThanOrEqual(estimateCloudCostUsd(usage));
+  });
+
+  async function sentBody(model: string) {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, okResponse()));
+    await provider(fetchImpl, { model }).decide(prompt);
+    return JSON.parse(
+      String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+  }
+
+  it("asks for no reasoning, no cache writes, the standard tier and a bounded structured reply", async () => {
+    const body = await sentBody("gpt-6-luna");
+    expect(body).toMatchObject({
+      model: "gpt-6-luna",
+      reasoning: { effort: "none" },
+      prompt_cache_options: { mode: "explicit" },
+      service_tier: "default",
+      max_output_tokens: 128,
+      text: { format: { type: "json_schema", strict: true } },
+    });
+    expect(JSON.stringify(body)).not.toContain("prompt_cache_breakpoint");
+    expect(body).not.toHaveProperty("temperature");
+  });
+
+  it("refuses an input limit that could reach long-context prices", () => {
+    const unsent = vi.fn();
+    expect(() => provider(unsent, { ...luna, maxInputTokens: 272_000 })).not.toThrow();
+    expect(() => provider(unsent, { ...luna, maxInputTokens: 272_001 })).toThrow(/272000/);
   });
 });

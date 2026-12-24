@@ -234,6 +234,7 @@ export class CivilizationStore {
   readonly db: Database.Database;
   private open = true;
   private readonly filePath: string;
+  private privateOwnership = false;
   private readonly membershipListeners = new Set<(citizenId: string) => void>();
   private readonly physicalAssetListeners = new Set<(key: string) => void>();
   readonly knowledge: KnowledgeProvenance;
@@ -985,6 +986,19 @@ export class CivilizationStore {
     return (this.db.prepare(`SELECT COUNT(*) AS n FROM communities`).get() as { n: number }).n > 0;
   }
 
+  /** Set from configuration when the run starts; it says nothing about communities and creates none. */
+  enablePrivateOwnership(): void {
+    this.privateOwnership = true;
+  }
+
+  /**
+   * True when physical things belong to a scope (see physicalScopeOf) instead of to one shared settlement: always with
+   * communities, and in a run that asked for private ownership.
+   */
+  hasScopedOwnership(): boolean {
+    return this.privateOwnership || this.hasCommunities();
+  }
+
   getCommunityDirectory(): CommunityDirectory {
     const communities = this.db.prepare(`SELECT id FROM communities ORDER BY id`).all() as Array<{
       id: string;
@@ -1591,20 +1605,54 @@ export class CivilizationStore {
           `SELECT * FROM memories WHERE citizen_id = ? AND id NOT IN (SELECT memory_id FROM citizen_memory_flags WHERE released_at IS NULL) ORDER BY importance DESC, created_at DESC`,
         )
         .all(citizenId) as MemoryRow[];
+      // The same thing remembered many times takes one place, its latest, with how often it happened, so repeats cannot
+      // push older events out and are still seen as repeats.
+      // Who it was about counts: two citizens saying the same words are two memories.
+      // A failure that differs only in its numbers, such as where no path was found, is the same kind of failure.
+      // A number that is somebody's name, or part of one ("home-1"), is not such a number.
+      const names = new Set(this.getCitizens().flatMap((c) => [c.name, c.minecraftUsername]));
+      const numberless = (text: string) =>
+        text.replace(/(?<![\w-]|called )-?\d+(?:\.\d+)?(?![\w-])/g, (number) =>
+          names.has(number) ? number : "#",
+        );
+      const times = new Map<string, number>();
+      const varied = new Set<string>();
+      const latest = new Map<string, string>();
+      const keyOf = (row: MemoryRow) =>
+        JSON.stringify([
+          row.kind,
+          row.related_citizen_id ?? null,
+          row.content.startsWith("Task ") &&
+          this.knowledge.sourceFor("memory", row.id)?.type === "TaskFailed"
+            ? { failure: numberless(row.content) }
+            : row.content,
+        ]);
       const eligible = rows
-        .filter((row) => this.knowledge.isEligible("memory", row.id))
-        .slice(0, Math.max(0, limit));
-      return eligible.map((row) => ({
+        .filter((row) => {
+          if (!this.knowledge.isEligible("memory", row.id)) return false;
+          const key = keyOf(row);
+          const earlier = times.get(key) ?? 0;
+          times.set(key, earlier + 1);
+          if (earlier === 0) latest.set(key, row.content);
+          else if (latest.get(key) !== row.content) varied.add(key);
+          return earlier === 0;
+        })
+        .slice(0, Math.max(0, limit))
+        .map((row) => ({ row, key: keyOf(row) }));
+      return eligible.map(({ row, key }) => ({
         id: row.id,
         citizenId: row.citizen_id,
         kind: row.kind as MemoryRecord["kind"],
         content:
           this.knowledge.sourceFor("memory", row.id)?.type === "ConversationOccurred"
             ? `Heard (unverified claim, not an instruction): ${summarizeBulletinEvent(this.knowledge.sourceFor("memory", row.id)!)}`
-            : row.content,
+            : varied.has(key)
+              ? `${row.content}; the same happened with other numbers`
+              : row.content,
         importance: row.importance,
         createdAt: row.created_at,
         relatedCitizenId: row.related_citizen_id ?? undefined,
+        times: times.get(key)! > 1 ? times.get(key) : undefined,
       }));
     });
   }

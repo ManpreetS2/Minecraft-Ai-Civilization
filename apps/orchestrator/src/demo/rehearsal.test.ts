@@ -9,6 +9,8 @@
  * REHEARSAL_TICKS (default 120), REHEARSAL_PACE_MS (tick length, 500), REHEARSAL_COOLDOWN_S (decision cooldown, 1),
  * REHEARSAL_SEED (1), REHEARSAL_OUT (a new temp folder). The demo itself: 2400 ticks, 1500 ms, 60 s.
  *
+ * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
+ *
  * REHEARSAL_EXCLUDE (comma-separated goals, default none) is a diagnostic only: it removes goals from what the
  * stand-in picks, to reach code that random play rarely reaches. A run using it is not a rehearsal result.
  */
@@ -87,25 +89,24 @@ type Fixtures = {
   createMineflayerCraftFixture(options: unknown): Fixture;
 };
 
-const env = {
-  DEMO_KEY_ATLAS: "synthetic-gpt-1",
-  DEMO_KEY_MAYA: "synthetic-gpt-2",
-  DEMO_KEY_THEO: "sk-ant-api03-synthetic-1",
-  DEMO_KEY_AVA: "sk-ant-api03-synthetic-2",
+const FILE = resolveFromRoot(process.env.REHEARSAL_DEMO ?? "demo/demo.example.json");
+const EXAMPLE = JSON.parse(readFileSync(FILE, "utf8")) as {
+  communities: Array<{ id: string; memberIds: string[] }>;
+  citizens: Array<{
+    citizenId: string;
+    citizenName: string;
+    family: string;
+    credential: { env: string };
+  }>;
 };
-const BY_KEY: Record<string, string> = {
-  "synthetic-gpt-1": "citizen_atlas",
-  "synthetic-gpt-2": "citizen_maya",
-  "sk-ant-api03-synthetic-1": "citizen_theo",
-  "sk-ant-api03-synthetic-2": "citizen_ava",
-};
-const NAMES: Record<string, string> = {
-  citizen_atlas: "Atlas",
-  citizen_maya: "Maya",
-  citizen_theo: "Theo",
-  citizen_ava: "Ava",
-};
+const keyOf = (c: (typeof EXAMPLE.citizens)[number]) =>
+  `${c.family === "claude" ? "sk-ant-api03-" : ""}synthetic-${c.citizenId}`;
+const env = Object.fromEntries(EXAMPLE.citizens.map((c) => [c.credential.env, keyOf(c)]));
+const BY_KEY = Object.fromEntries(EXAMPLE.citizens.map((c) => [keyOf(c), c.citizenId]));
+const NAMES = Object.fromEntries(EXAMPLE.citizens.map((c) => [c.citizenId, c.citizenName]));
 const IDS = Object.keys(NAMES);
+/** Whose model calls fail for a while. */
+const FAILING = NAMES["citizen_theo"] ? "citizen_theo" : IDS[0]!;
 const START_X: Record<string, number> = {
   citizen_atlas: 0,
   citizen_maya: 6,
@@ -136,7 +137,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const DURATION = TICKS * PACE;
 
   it(
-    "runs four citizens through the demo launcher",
+    `runs ${IDS.length} through the demo launcher`,
     async () => {
       const out = process.env.REHEARSAL_OUT ?? mkdtempSync(join(tmpdir(), "civ-rehearsal-"));
       mkdirSync(out, { recursive: true });
@@ -442,13 +443,17 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         take(from, stack, moved);
         const drop = {
           id: world.nextEntityId++,
+          position: { x: origin.x, y: origin.y + 1.32, z: origin.z },
           getDroppedItem: () => ({ name, count: moved }),
         };
+        broadcast("entitySpawn", drop);
+        broadcast("itemDrop", drop);
         if (!to) return;
         setTimeout(() => {
           give(to, name, moved);
           bump(truth.itemsReceived, to, moved);
           broadcast("playerCollect", fx.get(to)!.bot.entity, drop);
+          broadcast("entityGone", drop);
         }, 100);
       };
       IDS.forEach(wireBot);
@@ -512,12 +517,9 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       // ---- what happened ----
       let manager: AgentManager | undefined;
       let segment = 0;
-      const community: Record<string, string | undefined> = {
-        citizen_atlas: "community-a",
-        citizen_maya: "community-a",
-        citizen_theo: "community-b",
-        citizen_ava: "community-b",
-      };
+      const community: Record<string, string | undefined> = Object.fromEntries(
+        IDS.map((id) => [id, EXAMPLE.communities.find((c) => c.memberIds.includes(id))?.id]),
+      );
       const membersOf = (communityId: string) => {
         const directory = manager!["store"].getCommunityDirectory();
         return IDS.filter((id) => directory.communityOf(id) === communityId);
@@ -694,12 +696,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             ownSecretSeen: 0,
             promptsWithOthersSpeech: 0,
             maxPromptChars: 0,
+            maxRequestBytes: 0,
           },
         ]),
       );
       const offered = new Set<string>();
       const excluded = (process.env.REHEARSAL_EXCLUDE ?? "").split(",").filter(Boolean);
       let samplePrompt = "";
+      let sampleRequest: unknown;
       let messages = 0;
       const reply = (id: string, prompt: string, schema: unknown) => {
         const s = standIn[id]!;
@@ -735,10 +739,16 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const lines = prompt.match(/^\s*(\d+)[.)\]]/gm)?.length ?? 0;
         let communication: unknown = null;
         if (random() < 0.25) {
+          const speech = (schema as { properties: { communication: Record<string, unknown> } })
+            .properties.communication;
+          // Claude nests the object inside anyOf; OpenAI does not.
+          const kinds = (
+            ((speech["anyOf"] as unknown[] | undefined)?.[0] ?? speech) as {
+              properties: { kind: { enum: string[] } };
+            }
+          ).properties.kind.enum;
           const kind = pick(
-            lines && names.length
-              ? (["say", "announce_to_community", "share_bulletin_line"] as const)
-              : (["say", "announce_to_community"] as const),
+            kinds.filter((k) => k !== "share_bulletin_line" || (lines && names.length)),
           );
           bump(s.communications, kind);
           const message = `M~${kind === "say" ? "say" : kind === "announce_to_community" ? "ann" : "share"}~${id}~${++messages}~`;
@@ -775,8 +785,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         count(id, "modelCalls");
         return { input_tokens: input, output_tokens: output };
       };
-      const failing = (id: string) =>
-        id === "citizen_theo" && elapsed() >= failFrom && elapsed() < failTo;
+      const failing = (id: string) => id === FAILING && elapsed() >= failFrom && elapsed() < failTo;
       const json = (status: number, body: unknown) =>
         new Response(JSON.stringify(body), {
           status,
@@ -788,6 +797,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const id = BY_KEY[key]!;
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         const s = standIn[id]!;
+        s.maxRequestBytes = Math.max(s.maxRequestBytes, Buffer.byteLength(String(init.body)));
+        sampleRequest = body;
         s.attempts += 1;
         if (failing(id)) {
           s.failedOnPurpose += 1;
@@ -833,7 +844,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       vi.stubGlobal("fetch", network);
 
       // ---- demo file and launch ----
-      const raw = JSON.parse(readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8")) as {
+      const raw = JSON.parse(readFileSync(FILE, "utf8")) as {
         runId: string;
         runMinutes: number;
         decisionCooldownSeconds: number;
@@ -917,12 +928,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       // ---- the world's own clock ----
       let tick = 0;
       const busy = new Map<string, { since: number; what: string }>();
-      const injections = [
-        [0.12, "citizen_atlas"],
-        [0.32, "citizen_ava"],
-        [0.55, "citizen_maya"],
-        [0.8, "citizen_theo"],
-      ] as Array<[number, string]>;
+      const injections = (
+        [
+          [0.12, "citizen_atlas"],
+          [0.32, "citizen_ava"],
+          [0.55, "citizen_maya"],
+          [0.8, "citizen_theo"],
+        ] as Array<[number, string]>
+      ).filter(([, id]) => IDS.includes(id));
       let secretsPlanted = false;
       const shelterSnapshots: string[] = [];
       const clock = setInterval(() => {
@@ -1117,6 +1130,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const report = runReport(database);
         writeFileSync(join(out, "run-report.txt"), report);
         writeFileSync(join(out, "sample-prompt.txt"), samplePrompt);
+        writeFileSync(join(out, "sample-request.json"), JSON.stringify(sampleRequest, null, 2));
 
         // ---- report against what happened ----
         const sections = report.split(/^## /m);

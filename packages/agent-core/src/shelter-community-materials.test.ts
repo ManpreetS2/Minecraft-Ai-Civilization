@@ -1,6 +1,7 @@
 /** A community citizen who chooses to build a shelter must be able to get the materials for it. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "@civ/shared";
+import { leaveByChoice } from "./community-config.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
 
@@ -77,6 +78,32 @@ describe("community shelter from an empty inventory", () => {
     },
     120_000,
   );
+
+  it("completes one after leaving its community, gathering and crafting everything alone", async () => {
+    const { w, fx, tick } = setup("oak");
+    expect(leaveByChoice(w.store, "gpt-a")).toBe("north");
+    const status = () => {
+      const saved = communityPhysicalState(w.store).forCitizen("gpt-a").loadConstructionProject();
+      return saved ? (JSON.parse(saved) as { status: string }).status : undefined;
+    };
+    const receipt = () =>
+      w.manager.list().find((c) => c.record.id === "gpt-a")!.lastOutcome?.promptReceipts
+        ?.lastChosenActionOutcome;
+    let steps = 0;
+    for (let t = 0; t < 240 && status() !== "COMPLETED"; t++) {
+      await tick();
+      if (status() === "COMPLETED" || !receipt()?.success) continue;
+      steps++;
+      // Gathering, crafting and placing are steps: none may be told as a completed shelter.
+      expect(receipt()).toMatchObject({ task: "build_shelter", unfinished: true });
+    }
+    expect(status()).toBe("COMPLETED");
+    expect(steps).toBeGreaterThan(5);
+    expect(receipt()).toMatchObject({ task: "build_shelter", success: true });
+    expect(receipt()?.unfinished).toBeUndefined();
+    expect(fx.stats.digs.filter((name) => name === "oak_log").length).toBeGreaterThanOrEqual(10);
+    expect(w.store.getCommunityDirectory().communityOf("gpt-a")).toBeUndefined();
+  }, 120_000);
 
   it("does not record a shelter whose door it cannot close", async () => {
     const { w, fx, project, tick } = setup("oak");

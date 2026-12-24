@@ -1,3 +1,4 @@
+import type { Surroundings } from "@civ/shared";
 import { z } from "zod";
 import { GOALS, type Goal } from "./goals.js";
 import { normalizeDecisionInput } from "./normalize.js";
@@ -54,6 +55,16 @@ export const CognitionDecisionSchema = z.object({
 
 export type CognitionDecision = z.infer<typeof CognitionDecisionSchema>;
 
+export type ActionOutcomeReceipt = {
+  task: string;
+  action: string;
+  success: boolean;
+  /** The action worked, but its task is not done yet. */
+  unfinished?: boolean;
+  code?: string;
+  collected?: number;
+};
+
 export type CognitionPrompt = {
   citizenName: string;
   health?: number;
@@ -64,7 +75,17 @@ export type CognitionPrompt = {
   inventory: string[];
   settlementNeeds: string[];
   memories: string[];
+  /** Names of the citizens in sight. */
   nearbyCitizens: string[];
+  /** What the citizen can see right now; replaces the bare list of names in the text. */
+  surroundings?: Surroundings;
+  /** Latest executed model choice; never overwritten by an automatic action. */
+  lastChosenActionOutcome?: ActionOutcomeReceipt;
+  /** Latest non-model action, plus the number since the chosen receipt (or since recording began). */
+  lastAutomaticActionOutcome?: ActionOutcomeReceipt & {
+    source: "reflex" | "planner" | "human directive";
+    count: number;
+  };
   gameFacts?: string[];
   /** Neutral personality tendency text (optional; never imperative commands). */
   personalityContext?: string;

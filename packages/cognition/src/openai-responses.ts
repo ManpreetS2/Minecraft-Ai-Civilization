@@ -1,4 +1,4 @@
-import { MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
+import { decisionSchemaFor, MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
 import { CloudAdmissionError, type CloudBudget, type CloudUsageReport } from "./cloud-budget.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "./decision-record.js";
 import {
@@ -38,6 +38,19 @@ export type OpenAiResponsesConfig = {
 };
 
 export const DEFAULT_CLOUD_MAX_INPUT_TOKENS = 16_000;
+
+/** Above this many input tokens gpt-6-luna bills the whole request at long-context rates, which are not modeled. */
+const GPT_6_LUNA_SHORT_CONTEXT_TOKENS = 272_000;
+
+/**
+ * gpt-6-luna reasons at `medium` unless told otherwise, and reasoning tokens are billed as output and use up
+ * max_output_tokens before any decision is written. It also writes a prompt cache by default, at a higher rate
+ * than plain input; explicit mode with no breakpoints writes none. Keyed by model so a later one does not inherit
+ * settings that were never checked against it.
+ */
+const MODEL_REQUEST_SETTINGS: Record<string, object> = {
+  "gpt-6-luna": { reasoning: { effort: "none" }, prompt_cache_options: { mode: "explicit" } },
+};
 
 const OFFICIAL_OPENAI_HOST = "api.openai.com";
 
@@ -356,6 +369,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       // Without this, a project default of flex or priority could change the price of a request the bound assumed.
       service_tier: STANDARD_SERVICE_TIER,
       max_output_tokens: this.config.maxOutputTokens,
+      ...MODEL_REQUEST_SETTINGS[this.config.model],
       input: [
         {
           role: "system",
@@ -371,7 +385,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           type: "json_schema",
           name: "high_level_decision",
           strict: true,
-          schema: OPENAI_DECISION_SCHEMA,
+          schema: decisionSchemaFor(OPENAI_DECISION_SCHEMA, prompt),
         },
       },
     });
@@ -538,6 +552,14 @@ function assertRequestBounds(config: OpenAiResponsesConfig): void {
     (!Number.isSafeInteger(config.maxInputTokens) || config.maxInputTokens < 1)
   ) {
     throw new RangeError("maxInputTokens must be a positive integer");
+  }
+  if (
+    config.model === "gpt-6-luna" &&
+    (config.maxInputTokens ?? DEFAULT_CLOUD_MAX_INPUT_TOKENS) > GPT_6_LUNA_SHORT_CONTEXT_TOKENS
+  ) {
+    throw new RangeError(
+      `maxInputTokens for gpt-6-luna must be at most ${GPT_6_LUNA_SHORT_CONTEXT_TOKENS}; longer prompts cost more than the price table`,
+    );
   }
 }
 

@@ -151,7 +151,7 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
 
   it("AT-26 validateConfig rejects bad configs synchronously and registers nothing", () => {
     const h = makeRegistry();
-    const wrongModel = id === "gpt" ? "claude-sonnet-4-5" : "gpt-4o-mini";
+    const wrongModel = id === "gpt" ? "claude-sonnet-4-5" : "gpt-6-luna";
     const limits = cfg({ provider: id }).limits;
     const bad: Array<[string, Partial<SessionConfig>]> = [
       ["unknown model", { model: "nope" }],
@@ -199,7 +199,7 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
     const adapter = make();
     expect(Object.isFrozen(adapter.allowedModels)).toBe(true);
     expect(adapter.allowedModels).toEqual(
-      id === "gpt" ? ["gpt-4o-mini", "gpt-4.1-mini"] : ["claude-sonnet-4-5", "claude-haiku-4-5"],
+      id === "gpt" ? ["gpt-6-luna", "gpt-6.1-terra"] : ["claude-sonnet-4-5", "claude-haiku-4-5"],
     );
     expect(() => (adapter.allowedModels as string[]).push("x")).toThrow();
   });

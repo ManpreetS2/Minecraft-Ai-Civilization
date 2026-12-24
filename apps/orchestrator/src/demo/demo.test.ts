@@ -1,12 +1,13 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
-import { fail, ok, resolveFromRoot } from "@civ/shared";
+import { boundCloudAttemptCostUsd } from "@civ/cognition";
+import { BLOCK_GROUPS, fail, ok, resolveFromRoot, VIEW_PARTS } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
 import { placeCitizens } from "./place.js";
@@ -15,6 +16,7 @@ import { runDemo } from "./run-demo.js";
 
 const example = readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8");
 const trial = readFileSync(resolveFromRoot("demo/demo-1v1.example.json"), "utf8");
+const solo = readFileSync(resolveFromRoot("demo/demo-solo.example.json"), "utf8");
 const env = {
   DEMO_KEY_ATLAS: "synthetic-gpt-1",
   DEMO_KEY_MAYA: "synthetic-gpt-2",
@@ -24,6 +26,7 @@ const env = {
 
 type Raw = {
   runMinutes: number;
+  decisionCooldownSeconds?: number;
   spend?: unknown;
   communities: Array<{ id: string; memberIds: string[] }>;
   citizens: Array<Record<string, unknown>>;
@@ -110,7 +113,7 @@ describe("demo file", () => {
 
   it.each<[string, (raw: Raw) => void, RegExp]>([
     ["three citizens", (r) => void r.citizens.pop(), /citizens/],
-    ["one community", (r) => void r.communities.pop(), /communities/],
+    ["one community", (r) => void r.communities.pop(), /two communities/],
     [
       "a community of three",
       (r) => void r.communities[0]!.memberIds.push("citizen_theo"),
@@ -146,7 +149,7 @@ describe("1v1 technical trial", () => {
   it.each<[string, (raw: Raw) => void, RegExp]>([
     [
       "two of one family",
-      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-4.1-mini" }),
+      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-6-luna" }),
       /exactly 1 gpt/,
     ],
     ["both in one community", (r) => (r.communities[1]!.memberIds = ["citizen_atlas"]), /one each/],
@@ -162,6 +165,147 @@ describe("1v1 technical trial", () => {
     expect(await proc.exited).toBe(0);
     expect(world.connected.size).toBe(0);
     expect(lines.join("\n")).toMatch(/Atlas=gpt-\S+ Theo=claude-[\s\S]*run length reached/);
+  }, 20_000);
+});
+
+describe("solo run", () => {
+  const soloEnv = { ...env, DEMO_KEY_ATLAS: "sk-ant-api03-synthetic-solo" };
+
+  it("accepts the committed example: one citizen, no community, paid off", async () => {
+    const demo = parseDemoConfig(solo);
+    expect(demo.citizens).toHaveLength(1);
+    expect(demo.paidRequests).toBeNull();
+    const own = offline({ demo, env: { ...soloEnv, COMMUNITIES_JSON: "[]" } });
+    const prepared = prepareDemo(own);
+    expect(prepared.config.COMMUNITIES_JSON).toBeUndefined();
+    expect(prepared.manager.store.hasScopedOwnership()).toBe(true);
+    expect(prepared.manager.store.hasCommunities()).toBe(false);
+    await close(prepared);
+  });
+
+  it("accepts a GPT citizen too, and refuses a community", () => {
+    const gpt = edited((r) => {
+      Object.assign(r.citizens[0]!, { family: "gpt", model: "gpt-6-luna", effort: undefined });
+    }, solo);
+    expect(parseDemoConfig(gpt).citizens[0]!.family).toBe("gpt");
+    const grouped = edited(
+      (r) => void r.communities.push({ id: "a", memberIds: ["citizen_atlas"] }),
+      solo,
+    );
+    expect(() => parseDemoConfig(grouped)).toThrow(/solo citizen has no communities/);
+  });
+
+  it.each(["claude", "gpt"] as const)(
+    "sends a full %s request that fits the input limit, the 40 requests and the $0.25",
+    async (family) => {
+      const demo = parseDemoConfig(
+        edited((r) => {
+          if (family === "gpt")
+            Object.assign(r.citizens[0]!, { family, model: "gpt-6-luna", effort: undefined });
+        }, solo),
+      );
+      const claude = createScriptedClaudeTransport(() => ({}));
+      const openai = createScriptedOpenAiFetch(() => ({}));
+      const prepared = prepareDemo(
+        offline({
+          demo,
+          env: family === "claude" ? soloEnv : env,
+          claudeTransports: () => () => claude,
+          fetchImpl: openai.fetchImpl,
+        }),
+      );
+      const seen = (prefix: string) =>
+        Array.from({ length: 50 }, (_, i) => ({
+          name: `${prefix}${i}_${"x".repeat(32)}`,
+          distance: 20,
+          direction: "north-east, higher up",
+        }));
+      // Everything at the most it can be: memories at the cut in memory-age.ts, a bulletin of 12 lines.
+      await prepared.registry.providerFor("citizen_atlas").decide({
+        citizenName: "Atlas",
+        health: 20,
+        hunger: 20,
+        inventory: Array.from(
+          { length: 40 },
+          (_, i) => `waxed_weathered_cut_copper_stairs${i} x64`,
+        ),
+        settlementNeeds: [],
+        memories: Array.from({ length: 16 }, () => "m".repeat(350)),
+        nearbyCitizens: [],
+        surroundings: {
+          range: 32,
+          timeOfDay: 1_000,
+          weather: "clear",
+          unlit: "unknown",
+          incomplete: [...VIEW_PARTS],
+          hostiles: seen("h"),
+          animals: seen("a"),
+          otherCreatures: seen("o"),
+          citizens: seen("c"),
+          blocks: BLOCK_GROUPS.flatMap((group) => seen("b").map((s) => ({ ...s, group }))),
+        },
+        lastChosenActionOutcome: { task: "build_shelter", action: "buildShelter", success: true },
+        bulletin: Array.from({ length: 12 }, () => `- ${"b".repeat(140)}`).join("\n"),
+      });
+      const sent =
+        family === "claude" ? JSON.stringify(claude.calls[0]) : (openai.calls[0]?.body ?? "");
+      expect(sent).toContain("What you see now");
+      expect(sent).not.toMatch(/communit|non-member|NEED_|\bgroups?\b/i);
+      const citizen = demo.citizens[0]!;
+      const most = boundCloudAttemptCostUsd({
+        model: citizen.model,
+        // The admission rule refuses anything above this, counting a token for every byte.
+        inputTokens: citizen.maxInputTokens,
+        outputTokens: citizen.maxOutputTokens,
+      });
+      expect(Buffer.byteLength(sent)).toBeLessThan(citizen.maxInputTokens);
+      expect(demo.spend.maxRequestsPerRun).toBe(40);
+      expect(40 * most).toBeLessThan(demo.spend.spendAllowanceUsd);
+      await close(prepared);
+    },
+  );
+
+  it("asks its model without mentioning a community or giving it settlement targets", async () => {
+    const asked: string[] = [];
+    const quick = edited((r) => {
+      r.runMinutes = 0.1;
+      r.decisionCooldownSeconds = 1;
+    }, solo);
+    const present = (options: MinecraftBodyOptions) => {
+      const body = bodies().bodyFactory(options);
+      const seen = body.observe();
+      return Object.assign(body, {
+        observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+        lookAround: () => ({
+          range: 32,
+          incomplete: [],
+          hostiles: [],
+          animals: [],
+          otherCreatures: [],
+          citizens: [],
+          blocks: [],
+        }),
+      });
+    };
+    const { proc, running } = launch(undefined, solo, {
+      demo: parseDemoConfig(quick),
+      env: soloEnv,
+      bodyFactory: present,
+      claudeTransports: () => () =>
+        createScriptedClaudeTransport((call) => {
+          asked.push(JSON.stringify(call));
+          return { hang: true };
+        }),
+    });
+    await running;
+    expect(await proc.exited).toBe(0);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const prompt of asked) {
+      expect(prompt).toContain("Citizen: Atlas");
+      expect(prompt).toContain("Settlement needs: none");
+      expect(prompt).toContain("What you see now");
+      expect(prompt).not.toMatch(/community|non-member|NEED_|\bgroups?\b/);
+    }
   }, 20_000);
 });
 
@@ -255,6 +399,42 @@ describe("paid runs across a relaunch", () => {
     return { openai, options };
   };
 
+  it.each(["empty", "missing citizen", "foreign run", "wrong citizen"] as const)(
+    "refuses %s session accounting before a relaunch can reset spending",
+    async (kind) => {
+      const { openai, options } = paid(2);
+      const first = prepareDemo(options);
+      await decide(first, "citizen_atlas", "Atlas");
+      await close(first);
+
+      const path = join(dataDir, "rehearsal-1", "sessions.json");
+      let records = JSON.parse(readFileSync(path, "utf8")) as Record<
+        string,
+        { runId: string; citizenId: string }
+      >;
+      if (kind === "empty") records = {};
+      else if (kind === "missing citizen") delete records.citizen_atlas;
+      else if (kind === "foreign run") records.citizen_atlas!.runId = "other-run";
+      else records.citizen_atlas!.citizenId = "citizen_maya";
+      const corrupted = JSON.stringify(records);
+      writeFileSync(path, corrupted);
+
+      expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+      expect(openai.calls).toHaveLength(1);
+      expect(readFileSync(path, "utf8")).toBe(corrupted);
+    },
+  );
+
+  it("refuses orphaned session accounting without matching run metadata", () => {
+    const { openai, options } = paid(2);
+    const dir = join(dataDir, "rehearsal-1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sessions.json"), "{}");
+
+    expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+    expect(openai.calls).toHaveLength(0);
+  });
+
   it("keeps the approval's request count, and refuses to launch once it is used up", async () => {
     const { openai, options } = paid(2);
     const first = prepareDemo(options);
@@ -346,7 +526,7 @@ class FakeProcess extends EventEmitter implements ProcessLike {
   }
 }
 
-function launch(failing?: string, from = example) {
+function launch(failing?: string, from = example, over: Partial<PrepareOptions> = {}) {
   const world = bodies(failing);
   const proc = new FakeProcess();
   const lines: string[] = [];
@@ -359,6 +539,7 @@ function launch(failing?: string, from = example) {
       // 0.6 seconds of run.
       demo: parseDemoConfig(edited((r) => (r.runMinutes = 0.01), from)),
       bodyFactory: world.bodyFactory,
+      ...over,
     }),
     proc,
     logger,

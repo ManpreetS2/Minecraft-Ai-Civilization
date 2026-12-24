@@ -11,6 +11,7 @@ import {
   mergeUnresolved,
   persistCitizenLastOutcome,
   physicalWorkComplete,
+  recordActionReceipts,
   RETRYABLE_FAILURE_LIMIT,
   shouldBackoffToObserve,
   suppressedActions,
@@ -155,6 +156,48 @@ describe("independent citizens", () => {
     cancelCitizenWork(atlas);
     expect(atlas.abort.signal.aborted).toBe(true);
     expect(maya.abort.signal.aborted).toBe(false);
+  });
+
+  it("keeps unfinished work unfinished across a restart", () => {
+    const store = new CivilizationStore(":memory:");
+    const build = plan({ task: "build_shelter", action: "buildShelter", source: "llm" });
+    const outcome = lastOutcomeFrom(build, ok({ collected: 1 }, 0));
+    outcome.promptReceipts = recordActionReceipts(undefined, outcome, build, true, true);
+    persistCitizenLastOutcome(store, "citizen_atlas", outcome);
+    expect(
+      loadCitizenLastOutcome(store, "citizen_atlas")?.promptReceipts?.lastChosenActionOutcome,
+    ).toMatchObject({ success: true, unfinished: true, collected: 1 });
+    store.close();
+  });
+
+  it("persists separate receipts and the overall outcome", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "civ-receipts-")), "test.sqlite");
+    const store = new CivilizationStore(path);
+    const chosenPlan = plan({ task: "mine_stone", action: "mineBlock", source: "llm" });
+    const chosen = lastOutcomeFrom(chosenPlan, fail("MISSING_TOOL", "no pickaxe", 0, false));
+    chosen.promptReceipts = recordActionReceipts(undefined, chosen, chosenPlan, true);
+    const reflexPlan = plan({ task: "flee_danger", action: "flee", source: "reflex" });
+    const reflex = lastOutcomeFrom(reflexPlan, ok({}, 0), chosen);
+    reflex.promptReceipts = recordActionReceipts(chosen.promptReceipts, reflex, reflexPlan, true);
+    persistCitizenLastOutcome(store, "citizen_atlas", reflex);
+    persistCitizenLastOutcome(store, "citizen_maya", chosen);
+    // A genuinely old result has no source and must not be guessed to have been chosen.
+    persistCitizenLastOutcome(store, "legacy", lastOutcomeFrom(reflexPlan, ok({}, 0)));
+    store.close();
+    const restored = new CivilizationStore(path);
+    const atlas = loadCitizenLastOutcome(restored, "citizen_atlas");
+    expect(atlas?.task).toBe("flee_danger");
+    expect(atlas?.promptReceipts?.lastChosenActionOutcome?.code).toBe("MISSING_TOOL");
+    expect(atlas?.promptReceipts?.lastAutomaticActionOutcome).toMatchObject({
+      task: "flee_danger",
+      source: "reflex",
+      count: 1,
+    });
+    expect(
+      loadCitizenLastOutcome(restored, "citizen_maya")?.promptReceipts?.lastAutomaticActionOutcome,
+    ).toBeUndefined();
+    expect(loadCitizenLastOutcome(restored, "legacy")?.promptReceipts).toBeUndefined();
+    restored.close();
   });
 
   it("persists last outcomes separately across a store reopen", () => {

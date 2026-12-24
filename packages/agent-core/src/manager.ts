@@ -16,6 +16,7 @@ import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
 import {
   createEvent,
+  fail,
   DEFAULT_CITIZENS,
   EventBus,
   formatSimEvent,
@@ -56,6 +57,7 @@ import {
   loadCitizenLastOutcome,
   persistCitizenLastOutcome,
   physicalWorkComplete,
+  recordActionReceipts,
 } from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
@@ -69,6 +71,7 @@ export type CitizenCognitionRouter = ModelCallSource & {
 };
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
+import { rememberedText } from "./memory-age.js";
 import { RunRecorder, type ModelCallSource } from "./run-record.js";
 
 type RuntimeCitizen = {
@@ -188,6 +191,7 @@ export class AgentManager {
   ) {
     this.config = config;
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
+    if (config.SIM_PRIVATE_OWNERSHIP) this.store.enablePrivateOwnership();
     this.hooks =
       cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
     this.recorder = new RunRecorder(this.store, config, this.hooks.cognitionRouter);
@@ -730,7 +734,9 @@ export class AgentManager {
     if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
     const chosen = citizen.chosen;
     const llmDecision = modelDriven ? chosen?.decision : fresh;
-    if (fresh?.communication && scoped && this.ops.canAcceptWork()) {
+    // A model is told what happened to it and may speak, with or without communities.
+    const informed = scoped || modelDriven;
+    if (fresh?.communication && informed && this.ops.canAcceptWork()) {
       performCommunicationIntent({
         store: this.store,
         speakerId: citizen.record.id,
@@ -775,17 +781,21 @@ export class AgentManager {
       const memories = memoryRead.ok
         ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5)
         : [];
-      const contextPack = scoped
+      const contextPack = informed
         ? buildCitizenContextPack({
             store: this.store,
             config: this.config,
             citizenId: citizen.record.id,
             deferDelivery: true,
+            bulletinOnly: !scoped,
           })
         : undefined;
-      const persistentFacts = scoped
-        ? persistentFactsForCognition(this.store, citizen.record.id)
+      // One clock reading, so every age in this prompt is measured from the same moment.
+      const rememberedAt = Date.now();
+      const persistentFacts = informed
+        ? persistentFactsForCognition(this.store, citizen.record.id, rememberedAt)
         : [];
+      const surroundings = citizen.body.lookAround();
       const prompt = {
         citizenName: citizen.record.name,
         health: observation.health,
@@ -796,13 +806,16 @@ export class AgentManager {
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
-        settlementNeeds: settlement.needs,
+        // Without communities these are targets for a five-person settlement, which would be an assigned objective.
+        settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [
-          ...memories.map((m) => m.content),
+          ...memories.map((m) => rememberedText(m, rememberedAt)),
           ...persistentFacts,
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
-        nearbyCitizens: observation.players.map((p) => p.username),
+        nearbyCitizens: surroundings?.citizens.map((seen) => seen.name) ?? [],
+        surroundings,
+        ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
         ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
       };
@@ -932,14 +945,14 @@ export class AgentManager {
           : undefined;
       })(),
       availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
-      knownSites: scoped
+      knownSites: this.store.hasScopedOwnership()
         ? [
             ...scopedFarmSites(this.store, citizen.record.id, observation.dimension),
             ...scopedFishingSites(this.store, citizen.record.id, observation.dimension),
             ...scopedMiningSites(this.store, citizen.record.id, observation.dimension),
           ]
         : undefined,
-      authorizedStorage: scoped
+      authorizedStorage: this.store.hasScopedOwnership()
         ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension)
         : undefined,
     });
@@ -1057,6 +1070,25 @@ export class AgentManager {
       : watchThreats(citizen.body, citizen.abort, (reason) => {
           damaged = reason.startsWith(DAMAGE_REASON);
         });
+    let outcomeRecorded = false;
+    const recordOutcome = (result: ActionResult) => {
+      outcomeRecorded = true;
+      const previousOutcome = citizen.lastOutcome;
+      citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
+      citizen.lastOutcome.promptReceipts = recordActionReceipts(
+        previousOutcome?.promptReceipts,
+        citizen.lastOutcome,
+        plan,
+        modelDriven,
+        unfinishedStep(plan.task, result),
+      );
+      this.reportWrite(
+        "lastOutcome",
+        this.store.safeWrite("lastOutcome", () =>
+          persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
+        ),
+      );
+    };
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((rawResult) => {
         const result =
@@ -1080,13 +1112,7 @@ export class AgentManager {
             retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
         }
         if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
-        citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
-        this.reportWrite(
-          "lastOutcome",
-          this.store.safeWrite("lastOutcome", () =>
-            persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
-          ),
-        );
+        recordOutcome(result);
         // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
           // The event's summary is the memory's text: that is what lets the provenance guard accept it.
@@ -1096,7 +1122,10 @@ export class AgentManager {
             {
               task: plan.task,
               summary: memory,
-              visibility: { class: "actor_private" },
+              // A step is not a finished task: the citizen must not read "TaskCompleted" for it in its bulletin.
+              visibility: {
+                class: unfinishedStep(plan.task, result) ? "observer_only" : "actor_private",
+              },
               success: result.success,
               persisted: result.success ? persistConfirmed(result) : false,
               code: result.success ? undefined : result.code,
@@ -1106,10 +1135,15 @@ export class AgentManager {
           );
           this.emitIfLive(event);
           if (memory) {
-            const completedClaim =
-              memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
             this.persistMemory(
-              createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+              // Success and failure weigh the same: the store reads by weight first, so heavier failures would push
+              // successes out. A finished shelter weighs more, so days of routine do not bury it.
+              createMemory(
+                citizen.record.id,
+                "episodic",
+                memory,
+                memory === "Completed build_shelter" ? 0.6 : 0.4,
+              ),
               { sourceEventId: event.id },
             );
           }
@@ -1120,6 +1154,15 @@ export class AgentManager {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
         endChoice();
+        // Or the citizen would go on reading the receipt of the attempt before. An action that did return keeps its own.
+        if (!outcomeRecorded) {
+          const code = watch?.tripped
+            ? INTERRUPTED_BY_THREAT
+            : ctx.signal?.aborted
+              ? "CANCELLED"
+              : "UNKNOWN";
+          recordOutcome(fail(code, String(error), lastTaskMs));
+        }
         this.emitIfLive(
           createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id),
         );
@@ -1472,6 +1515,13 @@ function emptySnapshot(): DashboardSnapshot {
 
 const ONGOING_TASKS = new Set(["gather_wood", "gather_food", "mine_stone", "explore"]);
 const BUILD_TASKS = new Set(["build_shelter", "contribute_to_project"]);
+
+/** A step that worked while its task is not done: a build says when it is complete, other tasks say when they are not. */
+function unfinishedStep(task: string, result: ActionResult): boolean {
+  if (!result.success) return false;
+  const data = result.data as { complete?: unknown; unfinished?: unknown } | undefined;
+  return BUILD_TASKS.has(task) ? data?.complete !== true : data?.unfinished === true;
+}
 
 /** Whether the attempt changed anything. A build step with no `complete` field is a placed block or its supplies. */
 function madeProgress(result: ActionResult): boolean {

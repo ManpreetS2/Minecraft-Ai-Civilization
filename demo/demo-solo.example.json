@@ -1,0 +1,32 @@
+{
+  "runId": "solo-1",
+  "runMinutes": 20,
+  "decisionCooldownSeconds": 60,
+  "paidRequests": null,
+  "spend": {
+    "maxConcurrency": 1,
+    "maxRequestsPerRun": 40,
+    "spendAllowanceUsd": 0.25
+  },
+  "communities": [],
+  "citizens": [
+    {
+      "citizenId": "citizen_atlas",
+      "citizenName": "Atlas",
+      "family": "claude",
+      "model": "claude-haiku-5-5",
+      "credential": {
+        "env": "DEMO_KEY_ATLAS"
+      },
+      "timeoutMs": 30000,
+      "maxInputTokens": 16000,
+      "maxOutputTokens": 2048,
+      "maxRetries": 1,
+      "effort": "low",
+      "limits": {
+        "maxRequests": 40,
+        "spendAllowanceUsd": 0.25
+      }
+    }
+  ]
+}

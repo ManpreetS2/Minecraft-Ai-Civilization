@@ -5,6 +5,7 @@ export {
   VALID_USERNAME,
   WHISPER_COMMAND,
 } from "./server-commands.js";
+export { lookAround, SIGHT_RANGE } from "./surroundings.js";
 export { patchMineflayerCrafting } from "./craft-patch.js";
 export { BodyLock, DuplicateBodyError, pidAlive } from "./body-lock.js";
 export {

@@ -20,6 +20,14 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /**
+   * Without communities, record who placed each bed, chest, table, plot and shelter, and let only that citizen use them.
+   * The demo launcher sets it for a solo run. With communities ownership is always recorded.
+   */
+  SIM_PRIVATE_OWNERSHIP: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   SIM_ASSIGN_WORK_ROLES: z
     .enum(["true", "false"])
     .default("false")
@@ -70,7 +78,7 @@ const envSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   OPENAI_API_KEY: z.string().optional().default(""),
-  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
+  OPENAI_MODEL: z.string().default("gpt-6-luna"),
   OPENAI_BASE_URL: z.string().default("https://api.openai.com/v1"),
   /** Exact host[:port] required before the API key may be sent to a non-OpenAI HTTPS endpoint. */
   OPENAI_CUSTOM_ENDPOINT_HOST: z.string().default(""),

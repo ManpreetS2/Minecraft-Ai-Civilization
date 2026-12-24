@@ -286,7 +286,7 @@ export function assertChestAccess(
   dimension?: string,
 ): ActionResult<{ position: Vec3; access: StorageAccess }> {
   const cell = floorCell(position);
-  if (store.hasCommunities()) {
+  if (store.hasScopedOwnership()) {
     const denied = () =>
       fail(
         "ACCESS_DENIED",
@@ -295,13 +295,7 @@ export function assertChestAccess(
         false,
         { position: cell },
       );
-    if (
-      !citizenId ||
-      !store.getCitizen(citizenId) ||
-      !store.getCommunityDirectory().communityOf(citizenId) ||
-      isTestFixtureChest(cell)
-    )
-      return denied();
+    if (!citizenId || !store.getCitizen(citizenId) || isTestFixtureChest(cell)) return denied();
     if (purpose === "communal") {
       // Legacy callers have no dimension. Refuse rather than assuming these coordinates refer to the overworld.
       if (typeof dimension !== "string" || !dimension.replace(/^minecraft:/, "").trim())

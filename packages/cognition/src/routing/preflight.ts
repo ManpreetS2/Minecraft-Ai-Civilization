@@ -97,7 +97,8 @@ export function preflightCitizenAssignments(args: {
     return { citizenId, family, model, credentialPresent };
   });
   if (!args.allowPaidRequests) problems.push("paid requests are disabled");
-  if (citizens.length > 0 && !(families.has("gpt") && families.has("claude"))) {
+  // One citizen is a solo run; anything larger compares the two families.
+  if (citizens.length > 1 && !(families.has("gpt") && families.has("claude"))) {
     problems.push("the experiment needs at least one GPT and one Claude citizen");
   }
   return {
