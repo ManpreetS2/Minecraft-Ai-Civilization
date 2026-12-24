@@ -155,3 +155,19 @@ describe("stepping onto a drop in a neighbouring cell", () => {
     expect(await step({}, { x: -2, y: 64, z: 0 })).toEqual(stay);
   });
 });
+
+it("ends a step at once when the game stops ticking, as after a disconnect", async () => {
+  const { bot } = body({}, 0.95);
+  const held: Record<string, boolean> = {};
+  const wait = vi.fn(async () => {
+    throw new Error("Timeout waiting for 1 ticks after 5050ms");
+  });
+  Object.assign(bot, {
+    waitForTicks: wait,
+    setControlState: (key: string, on: boolean) => (held[key] = on),
+  });
+  const result = await stepToStandingCell(bot, { x: -1, y: 64, z: 0 });
+  expect(wait).toHaveBeenCalledTimes(1);
+  expect(result.moved).toBe(false);
+  expect(held.forward).toBe(false);
+});

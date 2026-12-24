@@ -250,6 +250,8 @@ export async function collectItem(
 
 /** Minecraft's 500 ms pickup delay, and a little for the server's answer. */
 const FRESH_DROP_MS = 700;
+/** A step takes under half a second; much longer means the game stopped answering. */
+const STEP_TOO_LONG_MS = 2_000;
 
 async function pickUpNearbyItems(
   ctx: SkillContext,
@@ -317,7 +319,9 @@ async function pickUpNearbyItems(
     if (ctx.signal?.aborted) break;
     const cell = floorCell(entity.position);
     if (inWater(cell, getBlock)) continue;
+    const stepStarted = Date.now();
     const stepped = await navigationBackend().stepIntoCell?.(bot, cell, { signal: ctx.signal });
+    if (Date.now() - stepStarted > STEP_TOO_LONG_MS) break;
     if (stepped) await new Promise((resolve) => setTimeout(resolve, 250));
   }
   const after = total();

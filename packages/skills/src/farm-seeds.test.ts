@@ -118,6 +118,19 @@ describe("a drop a little beyond reach", () => {
     expect(await collectItem(fx.ctx, undefined, 8)).toMatchObject({ success: true });
     expect(fx.count("porkchop")).toBe(2);
   });
+
+  it("is left alone, like the rest, once one step takes far too long", async () => {
+    const fx = beyond();
+    const second = { ...(fx.bot.entities as unknown as Record<string, object>)[900]!, id: 901 };
+    (fx.bot.entities as unknown as Record<string, unknown>)[901] = second;
+    const stepIntoCell = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2_100));
+      return false;
+    });
+    setNavigationBackend({ ...fx.nav, stepIntoCell });
+    expect((await collectItem(fx.ctx, undefined, 8)).success).toBe(false);
+    expect(stepIntoCell).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("inspectFarm", () => {
