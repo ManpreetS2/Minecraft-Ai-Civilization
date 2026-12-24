@@ -71,6 +71,7 @@ function fakeBody(name: string, state: { x: number; age?: number }) {
       nearby: [],
     }),
     nearbyPlayers: () => [],
+    lookAround: () => undefined,
     reconnectAttempts: () => 0,
     whisperTo: (to: readonly string[]) => ok({ sent: [...to] }, 0),
     chat: async (message: string) => ok({ message }, 0),

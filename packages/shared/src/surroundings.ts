@@ -1,0 +1,36 @@
+/** One thing a citizen can see right now, placed relative to where it stands. */
+export type Sighting = { name: string; distance: number; direction: string };
+
+export const BLOCK_GROUPS = [
+  "trees",
+  "water",
+  "lava and fire",
+  "ores",
+  "stone",
+  "crops and food plants",
+  "containers",
+  "beds",
+  "workstations",
+  "light sources",
+  "building blocks",
+] as const;
+export type BlockGroup = (typeof BLOCK_GROUPS)[number];
+
+/**
+ * What one citizen can see from its own eyes at one moment. Every list is nearest first and holds only what was seen,
+ * so something missing means "not seen from here", never "not there".
+ */
+export type Surroundings = {
+  /** Blocks and creatures farther than this are not looked for. */
+  range: number;
+  /** World clock, 0 to 23999. Absent when it is unknown or this dimension has no day. */
+  timeOfDay?: number;
+  /** Absent when no open sky is in sight. */
+  weather?: "clear" | "rain" | "snow" | "overcast" | "wet" | "thunderstorm";
+  hostiles: Sighting[];
+  animals: Sighting[];
+  otherCreatures: Sighting[];
+  citizens: Sighting[];
+  /** The nearest seen block of each kind. */
+  blocks: Array<Sighting & { group: BlockGroup }>;
+};
