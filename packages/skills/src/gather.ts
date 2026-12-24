@@ -27,8 +27,14 @@ export function botWorldGetter(bot: SkillContext["bot"]) {
 /** Leave the water at or below this oxygen level (a few breaths above the reflex's critical 4). */
 export const OXYGEN_LEAVE_WATER_AT = 6;
 
+/** Water plants fill their cell with water. */
+export const UNDERWATER_PLANTS = new Set(["kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
+
 export function inWater(pos: Vec3, getBlock: (pos: Vec3) => { name: string } | undefined): boolean {
-  return isWaterName(getBlock(pos)?.name) || isWaterName(getBlock({ ...pos, y: pos.y + 1 })?.name);
+  return [pos, { ...pos, y: pos.y + 1 }].some((cell) => {
+    const name = getBlock(cell)?.name;
+    return isWaterName(name) || UNDERWATER_PLANTS.has(name ?? "");
+  });
 }
 
 /** True when the citizen's feet or head are in liquid. */
