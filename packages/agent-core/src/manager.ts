@@ -70,6 +70,7 @@ export type CitizenCognitionRouter = ModelCallSource & {
 };
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
+import { rememberedText } from "./memory-age.js";
 import { RunRecorder, type ModelCallSource } from "./run-record.js";
 
 type RuntimeCitizen = {
@@ -134,22 +135,6 @@ export type AgentManagerHooks = {
   /** Fail start() before the first tick unless every citizen of the roster spawned. */
   requireAllSpawned?: boolean;
 };
-
-/** A memory as the citizen is told it. What happened once is told as it was; a repeat says how often and how recently. */
-export function rememberedText(
-  memory: { content: string; times?: number; createdAt: string },
-  now: number,
-): string {
-  if (!memory.times || memory.times < 2) return memory.content;
-  const minutes = Math.max(0, Math.floor((now - Date.parse(memory.createdAt)) / 60_000));
-  const ago =
-    minutes < 1
-      ? "less than a minute ago"
-      : minutes < 120
-        ? `${minutes} minute${minutes === 1 ? "" : "s"} ago`
-        : `${Math.floor(minutes / 60)} hours ago`;
-  return `${memory.content} (${memory.times} times, most recently ${ago})`;
-}
 
 export class AgentManager {
   readonly events = new EventBus(400);
@@ -800,8 +785,10 @@ export class AgentManager {
             deferDelivery: true,
           })
         : undefined;
+      // One clock reading, so every age in this prompt is measured from the same moment.
+      const rememberedAt = Date.now();
       const persistentFacts = scoped
-        ? persistentFactsForCognition(this.store, citizen.record.id)
+        ? persistentFactsForCognition(this.store, citizen.record.id, rememberedAt)
         : [];
       const prompt = {
         citizenName: citizen.record.name,
@@ -816,7 +803,7 @@ export class AgentManager {
         // Without communities these are targets for a five-person settlement, which would be an assigned objective.
         settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [
-          ...memories.map((m) => rememberedText(m, Date.now())),
+          ...memories.map((m) => rememberedText(m, rememberedAt)),
           ...persistentFacts,
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
