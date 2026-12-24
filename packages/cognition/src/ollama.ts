@@ -78,6 +78,21 @@ export class OllamaProvider implements CognitionProvider {
 /** Room for 5 retrieved memories, 8 persistent facts and a few human suggestions, so one group cannot displace another. */
 const MAX_PROMPT_MEMORIES = 16;
 
+/** Keep the existing executor receipt compact; do not expose raw errors, unresolved sites or other private state. */
+function formatLastActionOutcome(outcome: CognitionPrompt["lastActionOutcome"]): string {
+  if (!outcome) return "";
+  const label = (value: string) => sanitizePromptText(value).slice(0, 80);
+  const status = outcome.success ? "completed" : "did not complete";
+  const code = !outcome.success && outcome.code ? `; code: ${label(outcome.code)}` : "";
+  const collected =
+    typeof outcome.collected === "number" &&
+    Number.isSafeInteger(outcome.collected) &&
+    outcome.collected >= 0
+      ? `; reported collected count: ${outcome.collected}`
+      : "";
+  return `Your last action receipt: ${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
+}
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
@@ -89,6 +104,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
+    formatLastActionOutcome(prompt.lastActionOutcome),
     prompt.bulletin ?? "",
     `Relevant memories: ${prompt.memories.slice(0, MAX_PROMPT_MEMORIES).map(sanitizePromptText).join(" | ") || "none"}`,
     prompt.gameFacts?.length
