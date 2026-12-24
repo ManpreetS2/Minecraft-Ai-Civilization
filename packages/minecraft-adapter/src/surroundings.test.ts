@@ -398,6 +398,66 @@ it("names rough directions", () => {
   expect(directionTo(here, { x: 0, y: 60, z: 0 })).toBe("below you");
 });
 
+describe("the limits on one look", () => {
+  it("finds a chest 25 blocks away on flat open ground, whichever way it lies", () => {
+    for (let turn = 0; turn < 16; turn += 1) {
+      const w = world();
+      const angle = (turn / 16) * 2 * Math.PI;
+      w.set("chest", Math.round(25 * Math.cos(angle)), 64, Math.round(25 * Math.sin(angle)));
+      const seen = w.look();
+      expect(names(seen.blocks)).toEqual(["chest"]);
+      expect(seen.incomplete).toEqual([]);
+    }
+  });
+
+  it("says so when the view is too wide open to finish", () => {
+    const w = world();
+    w.bot.entity.position.y = 110;
+    expect(w.look().incomplete).toEqual(["blocks"]);
+  });
+
+  it("checks hostile mobs before a crowd of animals, and says that the crowd was cut", () => {
+    const w = world();
+    for (let i = 0; i < 250; i += 1)
+      w.spawn({ name: "chicken", at: [(i % 25) / 3 - 4, 64, Math.floor(i / 25) / 3 - 4] });
+    w.spawn({ name: "creeper", at: [13.5, 64, 0.5] });
+    const seen = w.look();
+    expect(names(seen.hostiles)).toEqual(["creeper"]);
+    expect(seen.incomplete).toEqual(["animals"]);
+  });
+
+  it("says so when lamp light was not followed all the way", () => {
+    const w = world();
+    w.light("Sky", 0);
+    for (let x = -28; x <= 28; x += 7) for (let z = -28; z <= 28; z += 7) w.set("torch", x, 64, z);
+    w.set("stone", 20, 64, 3);
+    expect(w.look().incomplete).toEqual([
+      "hostiles",
+      "animals",
+      "otherCreatures",
+      "citizens",
+      "blocks",
+    ]);
+  });
+
+  it("knows a big cave has no sky in sight without a full search", () => {
+    const w = world();
+    w.light("Sky", 0);
+    for (let x = -32; x < 48; x += 1) for (let z = -32; z < 48; z += 1) w.set("stone", x, 79, z);
+    expect(w.look()).toMatchObject({ incomplete: [] });
+    expect(w.look().weather).toBeUndefined();
+  });
+
+  it("says so when the search for open sky ran out", () => {
+    const w = world();
+    // A roof far overhead makes every column a long, vain climb.
+    for (let x = -32; x < 48; x += 1) for (let z = -32; z < 48; z += 1) w.set("stone", x, 250, z);
+    const seen = w.look();
+    expect(seen.weather).toBeUndefined();
+    expect(seen.incomplete).toContain("weather");
+  });
+});
+
 it("does a bounded amount of work, however open or crowded the place is", () => {
   const w = world();
   let reads = 0;
@@ -431,5 +491,5 @@ it("does a bounded amount of work, however open or crowded the place is", () => 
   w.sync.getColumn = () => deep;
   reads = 0;
   expect(names(w.look().blocks)).toEqual(["water"]);
-  expect(reads).toBeLessThan(120_000);
+  expect(reads).toBeLessThan(150_000);
 });

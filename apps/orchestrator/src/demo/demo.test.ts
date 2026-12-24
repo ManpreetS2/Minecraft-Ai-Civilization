@@ -205,6 +205,7 @@ describe("solo run", () => {
         observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
         lookAround: () => ({
           range: 32,
+          incomplete: [],
           hostiles: [],
           animals: [],
           otherCreatures: [],

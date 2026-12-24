@@ -16,6 +16,16 @@ export const BLOCK_GROUPS = [
 ] as const;
 export type BlockGroup = (typeof BLOCK_GROUPS)[number];
 
+export const VIEW_PARTS = [
+  "weather",
+  "hostiles",
+  "animals",
+  "otherCreatures",
+  "citizens",
+  "blocks",
+] as const;
+export type ViewPart = (typeof VIEW_PARTS)[number];
+
 /**
  * What one citizen can see from its own eyes at one moment. Every list is nearest first and holds only what was seen,
  * so something missing means "not seen from here", never "not there".
@@ -29,6 +39,8 @@ export type Surroundings = {
   unlit?: "dark" | "unknown";
   /** Absent when no open sky is in sight. */
   weather?: "clear" | "rain" | "snow" | "overcast" | "wet" | "thunderstorm";
+  /** Parts of this view that a work limit cut short: something missing there may still be in plain sight. */
+  incomplete: ViewPart[];
   hostiles: Sighting[];
   animals: Sighting[];
   otherCreatures: Sighting[];
