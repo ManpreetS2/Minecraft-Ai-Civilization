@@ -55,6 +55,18 @@ export function isTransportReset(error: unknown): boolean {
   );
 }
 
+/** Why the connection was lost, from the error itself. */
+export function connectionLossReason(error: unknown): string {
+  if (isKeepaliveTimeout(error)) return "keepalive-timeout";
+  const code = (error as { code?: unknown } | undefined)?.code;
+  const message = error instanceof Error ? error.message : String(error);
+  // "localhost" can fail with an AggregateError, which has a code and no message.
+  const text = `${typeof code === "string" ? code : ""} ${message}`.trim();
+  if (/ECONNREFUSED/i.test(text)) return "connection-refused";
+  if (/ECONNRESET/i.test(text)) return "transport-reset";
+  return `connection-lost: ${text}`;
+}
+
 export type KeepalivePolicy = "swallow_shutdown" | "fail_active_task" | "propagate";
 
 /**

@@ -40,4 +40,4 @@ npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
   `SETUP_FAILED` row, and the run continues at spawn. The corrected command has not been run on a server yet.
 - Without a torch in hand none is planned: a full build verifies as `match` 46 of 46, where the 46th cell is the upper
   half of the door. `builder` must say `scoped`; `legacy` means the run did not test what the demos use.
-- Run only one copy at a time; a second copy collides on `data/locks/atlas.lock` (`DUPLICATE_BODY`).
+- Run only one copy at a time; a second copy collides on `data/locks/atlas.body.lock` (`DUPLICATE_BODY`).
