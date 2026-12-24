@@ -266,6 +266,22 @@ describe("community physical state: supporting boundary, not live executor accep
     expect(a.claimBlock("overworld", own)).toBe(false);
   });
 
+  it("saves the state of a citizen with no community, also in a file from before that was allowed", () => {
+    const { s, a } = setup();
+    s.db.exec(`DROP TABLE community_physical_state;
+      CREATE TABLE community_physical_state (
+        community_id TEXT PRIMARY KEY REFERENCES communities(id), revision INTEGER NOT NULL,
+        state_json TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+    const alone = new CommunityPhysicalState(s).forCitizen("citizen_kai");
+    const snap = alone.read();
+    snap.state.wood = 7;
+    expect(alone.save(snap)).toBe(true);
+    // A later start keeps it.
+    migratePhysicalState(s.db);
+    expect(alone.read()).toMatchObject({ revision: 1, state: { wood: 7 } });
+    expect(a.read().state.wood).toBe(0);
+  });
+
   it("repeated migrations preserve originals and verified backup contents", () => {
     const path = file();
     const s = open(path);

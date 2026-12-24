@@ -190,4 +190,61 @@ describe("CivilizationStore", () => {
     expect(read.map((m) => m.times)).toEqual([undefined, undefined, undefined, 58, undefined]);
     store.close();
   });
+
+  it("gives failures that differ only in numbers one place, and different failures their own", () => {
+    const store = new CivilizationStore(":memory:");
+    let minute = 0;
+    const remember = (content: string, type: "TaskFailed" | "ConversationOccurred") => {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+      const event = createEvent(
+        type,
+        {
+          [type === "TaskFailed" ? "summary" : "message"]: content,
+          visibility: { class: "actor_private" },
+        },
+        "citizen_atlas",
+      );
+      event.timestamp = at;
+      store.appendEvent(event);
+      store.addMemory(
+        {
+          id: `m-${minute++}`,
+          citizenId: "citizen_atlas",
+          kind: "episodic",
+          content,
+          importance: 0.4,
+          createdAt: at,
+        },
+        { sourceEventId: event.id },
+      );
+    };
+    const wood = "Task gather_wood failed: ";
+    for (const text of [
+      `${wood}goal unreachable near 1 64 -3`,
+      `${wood}goal unreachable near -12 70 3.5`,
+      `${wood}goal unreachable near 5 64 3`,
+      // Another reason, another task, another item, a name with a digit: each is a different failure.
+      `${wood}stuck heading to 5 64 3`,
+      "Task mine_stone failed: goal unreachable near 5 64 3",
+      "Task craft_tools failed: Need 3 stick",
+      "Task craft_tools failed: Need 3 oak_planks",
+      "Task give_item failed: You cannot see a citizen called Bot1",
+      "Task give_item failed: You cannot see a citizen called Bot2",
+    ])
+      remember(text, "TaskFailed");
+    // What a citizen said is never merged with other words.
+    remember("Task x failed: 1", "ConversationOccurred");
+    remember("Task x failed: 2", "ConversationOccurred");
+    const read = store.getMemories("citizen_atlas").reverse();
+    expect(read.map((m) => [m.id, m.times])).toEqual([
+      ["m-2", 3],
+      ...[3, 4, 5, 6, 7, 8, 9, 10].map((n) => [`m-${n}`, undefined]),
+    ]);
+    // The latest is told as it was, without claiming that the same place failed three times.
+    expect(read[0]!.content).toBe(
+      `${wood}goal unreachable near 5 64 3; the same happened with other numbers`,
+    );
+    expect(read[1]!.content).toBe(`${wood}stuck heading to 5 64 3`);
+    store.close();
+  });
 });
