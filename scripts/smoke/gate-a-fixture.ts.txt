@@ -6,21 +6,29 @@ import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { loadConfig, EventBus } from "@civ/shared";
 import { MinecraftBody } from "@civ/minecraft-adapter";
-import { CivilizationStore, executePlan, starterHut, materialList } from "@civ/agent-core";
+import { executePlan } from "@civ/agent-core";
 import { bodyContext } from "../../../packages/agent-core/src/executor.js";
 import { SettlementRuntime } from "../../../packages/agent-core/src/settlement-runtime.js";
+import { checkOwnShelter, openSmokeStore, planSmokeChoice, smokeCitizenId } from "../../../packages/agent-core/src/testing/smoke-citizens.js";
 import { INTERRUPTED_BY_THREAT, watchThreats } from "../../../packages/agent-core/src/threat-watch.js";
-import { sleep as useBed } from "../../../packages/skills/src/world.js";
-import { runLaterSteps, type SmokeCitizen } from "./smoke-steps.js";
+import { resetNavDiagnostics } from "../../../packages/minecraft-adapter/src/nav-diagnostics.js";
+import { runLaterSteps, type SmokeCitizen, type StepOutcome, type StepResult } from "./smoke-steps.js";
 
 const S = process.env.SMOKE_DIR!;
 const LOG = `${S}/fixture-events.jsonl`;
 const t0 = Date.now();
 const out = (kind: string, data: unknown) => {
   const line = JSON.stringify({ t: Math.round((Date.now() - t0) / 1000), kind, data });
-  console.log(line);
+  process.stdout.write(`${line}\n`);
   appendFileSync(LOG, line + "\n");
 };
+// The [diag ...] lines issues #114 and #115 need also go into the events file, with their time.
+const print = console.log.bind(console);
+console.log = (...args: unknown[]) => {
+  print(...args);
+  if (typeof args[0] === "string" && args[0].startsWith("[diag ")) out("diag", { line: args[0] });
+};
+const NAMES = ["Atlas", "Bravo"] as const;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const inv = (b: MinecraftBody) => Object.fromEntries(b.observe().inventory.map((i) => [i.name, i.count]));
 
@@ -50,11 +58,13 @@ async function main(): Promise<void> {
     for (let i = 0; i < 180 && !ready; i++) await sleep(1000);
     out("paper_ready", { ready });
     if (!ready) throw new Error("Paper did not become ready in 180 s");
-    const config = loadConfig();
+    // What the solo demo sets (apps/orchestrator/src/demo/prepare.ts); the environment cannot change it here either.
+    const config = loadConfig({ ...process.env, COMMUNITIES_JSON: undefined, SIM_PERMADEATH_ENABLED: "false", SIM_PRIVATE_OWNERSHIP: "true" });
     const events = new EventBus(2000);
     // Deaths, respawns and lost connections, for the stop conditions.
     const planned = new Map<string, number>();
     const unplanned = new Map<string, number>();
+    const unplannedDeaths: string[] = [];
     let hazardDeath = "";
     let lostBody = "";
     const respawns = new Map<string, number>();
@@ -62,12 +72,14 @@ async function main(): Promise<void> {
       const tally = e.type === "CitizenRespawned" ? respawns : undefined;
       if (tally && e.citizenId) tally.set(e.citizenId, (tally.get(e.citizenId) ?? 0) + 1);
       if (e.type === "CitizenKicked" || e.type === "CitizenDisconnected") lostBody ||= `${e.type} ${e.citizenId}`;
-      if (e.type === "CitizenBodyDied" && e.citizenId) {
+      if ((e.type === "CitizenBodyDied" || e.type === "CitizenDied") && e.citizenId) {
+        const cause = String((e as { payload?: { cause?: unknown } }).payload?.cause ?? "unknown cause");
         const expected = planned.get(e.citizenId) ?? 0;
+        out("death", { citizen: e.citizenId, planned: expected > 0, cause });
         if (expected > 0) planned.set(e.citizenId, expected - 1);
         else {
           unplanned.set(e.citizenId, (unplanned.get(e.citizenId) ?? 0) + 1);
-          const cause = String((e as { payload?: { cause?: unknown } }).payload?.cause ?? "");
+          unplannedDeaths.push(`${e.citizenId} (${cause})`);
           if (/lava|drown|fall|fell|wall|fire|magma/i.test(cause)) hazardDeath = `${e.citizenId} died: ${cause}`;
         }
       }
@@ -76,12 +88,13 @@ async function main(): Promise<void> {
       if (!/Perception|Heartbeat|Observed/.test(e.type)) out("event", { type: e.type, citizen: (e as { citizenId?: string }).citizenId, payload: (e as { payload?: unknown }).payload });
     });
     const opening = Date.now();
-    const store = new CivilizationStore(config.DATABASE_PATH);
+    // Known citizens with private ownership, as in the solo demo: without it the old shared shelter code would run.
+    const store = openSmokeStore(config.DATABASE_PATH, NAMES);
     out("db_open", { ms: Date.now() - opening });
     const runtime = new SettlementRuntime();
     const bodies: MinecraftBody[] = [];
-    for (const name of ["Atlas", "Bravo"]) {
-      const body = new MinecraftBody({ username: name, config, reconnect: false, allowRespawn: !config.SIM_PERMADEATH_ENABLED, events, citizenId: `citizen_${name.toLowerCase()}` });
+    for (const name of NAMES) {
+      const body = new MinecraftBody({ username: name, config, reconnect: false, allowRespawn: !config.SIM_PERMADEATH_ENABLED, events, citizenId: smokeCitizenId(name) });
       const joining = Date.now();
       const c = await body.connect();
       out("connect", { name, ms: Date.now() - joining, success: c.success, code: (c as { code?: string }).code, error: (c as { error?: string }).error });
@@ -89,13 +102,18 @@ async function main(): Promise<void> {
       const o = body.observe();
       out("spawned", { name, position: o.position, health: o.health, food: o.food });
       bodies.push(body);
+      // #114: when something was picked up, to compare with the craft lines.
+      const bot = body.getBot();
+      bot?.on("playerCollect", (by, drop) => {
+        if (by === bot.entity) out("pickup", { name, item: drop.getDroppedItem?.()?.name, count: drop.getDroppedItem?.()?.count });
+      });
     }
     // FIXTURE SETUP (third run, #81): move both citizens to dry ground in a forest, using only server console
     // commands. spreadplayers never places a player on water or lava. No game code is changed.
     const setupFailures: string[] = [];
     const plain = () => conOut.replace(/\u001b\[[0-9;]*m/g, "");
     // Send one console command and wait for its confirmation; a rejection is printed loudly and recorded.
-    const command = async (line: string, confirmed: RegExp, seconds: number) => {
+    const command = async (line: string, confirmed: RegExp, seconds: number, note = false) => {
       const rejected = /Unknown or incomplete command|Incorrect argument|Expected (whitespace|float|double|integer|boolean)|<--\[HERE\]|Could not spread|No (player|entity) was found|Could not find a biome/i;
       conOut = "";
       java.stdin.write(`${line}\n`);
@@ -106,7 +124,8 @@ async function main(): Promise<void> {
       }
       const reply = plain().trim().slice(0, 500);
       out("setup_command", { command: line, accepted: !!match, rejected: rejected.test(plain()), console: reply });
-      if (!match) {
+      // A note only collects a figure: missing it fails nothing.
+      if (!match && !note) {
         setupFailures.push(line);
         console.error(`!!! SETUP COMMAND ${rejected.test(plain()) ? "REJECTED" : "NOT CONFIRMED"}: ${line}\n${reply}`);
       }
@@ -116,6 +135,8 @@ async function main(): Promise<void> {
       const bot = b.getBot();
       return bot?.entity ? bot.blockAt(bot.entity.position.offset(0, -1, 0))?.name : undefined;
     };
+    // #115: a failure can be rebuilt from the seed.
+    await command("seed", /Seed: \[?-?\d+/i, 10, true);
     const m = await command("locate biome minecraft:forest", /minecraft:forest is at \[(-?\d+), [^,]+, (-?\d+)\]/, 60);
     if (m) {
       // <targets> is ONE selector (names separated by spaces are rejected); only the two citizens are online.
@@ -134,122 +155,126 @@ async function main(): Promise<void> {
       const bot = (b as unknown as { bot?: { findBlocks: (o: unknown) => unknown[]; registry: { blocksByName: Record<string, { id: number }> } } }).bot;
       const water = bot?.registry.blocksByName.water?.id;
       const near = bot && water !== undefined ? bot.findBlocks({ matching: water, maxDistance: 12, count: 200 }).length : null;
-      out("setup_position", { name: ["Atlas", "Bravo"][i], position: b.observe().position, waterBlocksWithin12: near });
+      out("setup_position", { name: NAMES[i], position: b.observe().position, waterBlocksWithin12: near });
     }
-    const atlas = bodies[0]!;
-    const ctx = bodyContext(atlas, undefined, events, "citizen_atlas");
-    if (!ctx) throw new Error("no skill context");
+    const [atlas, bravo] = bodies as [MinecraftBody, MinecraftBody];
     const before = inv(atlas);
-    const hut = starterHut();
-    out("blueprint", { id: hut.id, blocks: hut.blocks.length, materials: materialList(hut) });
-    const plan = (goal: string, task: string, action: string, extra: Record<string, unknown> = {}) => ({
-      goal, task, action, source: "planner" as const, reason: "CONTROLLED FIXTURE: Gate A smoke", priority: 0.9, ...extra,
-    });
-    // Same per-action wiring as AgentManager (manager.ts ~837-852, #101): a fresh AbortController per action
-    // and watchThreats on every action except flee/attack; a tripped watch turns a failure into INTERRUPTED_BY_THREAT.
-    const run = async (label: string, p: ReturnType<typeof plan>) => {
+    const step = (outcome: StepOutcome) => out("smoke_step", outcome);
+    const wet = bodies.filter((b) => (standingOn(b) ?? "nothing") === "nothing" || standingOn(b) === "water").length;
+    step({ step: "1 connect and setup", status: setupFailures.length || wet ? "failed" : "passed",
+      detail: setupFailures.length ? `not confirmed: ${setupFailures.join("; ")}` : wet ? "a citizen has no dry ground under it" : "both on dry ground" });
+    // #114: server tick time and ping, about every 30 s, never while another console command waits for its answer.
+    let sampledAt = 0;
+    const sample = async () => {
+      if (Date.now() - sampledAt < 30_000) return;
+      sampledAt = Date.now();
+      out("ping", Object.fromEntries(bodies.map((b, i) => [NAMES[i], b.getBot()?.player?.ping])));
+      await command("mspt", /\d+\.\d+\/\d+\.\d+\/\d+\.\d+/, 5, true);
+    };
+    type Plan = ReturnType<typeof planSmokeChoice>;
+    // Same per-action wiring as AgentManager: a fresh AbortController per action and watchThreats on every action
+    // except flee and attack; a tripped watch turns a failure into INTERRUPTED_BY_THREAT.
+    const act = async (label: string, name: (typeof NAMES)[number], p: Plan): Promise<StepResult & { error?: string }> => {
+      const body = bodies[NAMES.indexOf(name)]!;
       const s = Date.now();
       const abort = new AbortController();
-      ctx.signal = abort.signal;
-      const watch = p.action === "flee" || p.action === "attack" ? undefined : watchThreats(atlas, abort);
-      const raw = await executePlan(ctx, p as never, store, events, runtime);
-      const r = watch?.tripped && !raw.success ? { ...raw, code: INTERRUPTED_BY_THREAT } : raw;
-      watch?.stop();
-      if (watch?.tripped) out("threat_interrupt", { label, tripped: true, near: atlas.nearbyEntities(16).filter((e) => e.hostile) });
-      out("step", { label, success: r.success, code: (r as { code?: string }).code, error: (r as { error?: string }).error,
-        data: (r as { data?: unknown }).data, ms: Date.now() - s, pos: atlas.observe().position, inv: inv(atlas) });
-      return r;
+      const ctx = bodyContext(body, abort.signal, events, smokeCitizenId(name));
+      if (!ctx) return { success: false, code: "NOT_CONNECTED" };
+      // Its ten lines per kind are meant for a whole run; here every action may write its own.
+      resetNavDiagnostics();
+      const was = { pos: { ...body.observe().position }, health: ctx.bot.health, inv: inv(body) };
+      const watch = p.action === "flee" || p.action === "attack" ? undefined : watchThreats(body, abort);
+      try {
+        const raw = await executePlan(ctx, p, store, events, runtime);
+        const r = watch?.tripped && !raw.success ? { ...raw, code: INTERRUPTED_BY_THREAT } : raw;
+        if (watch?.tripped) out("threat_interrupt", { label, near: body.nearbyEntities(16).filter((e) => e.hostile) });
+        out("step", { label, citizen: name, action: p.action, source: p.source, success: r.success, code: (r as { code?: string }).code,
+          error: (r as { error?: string }).error, data: (r as { data?: unknown }).data, ms: Date.now() - s,
+          pos: body.observe().position, health: ctx.bot.health, inv: inv(body), before: was });
+        return r as StepResult & { error?: string };
+      } finally {
+        watch?.stop();
+      }
+    };
+    const planFor = (name: (typeof NAMES)[number], goal?: string, item?: string) =>
+      planSmokeChoice(store, smokeCitizenId(name), bodies[NAMES.indexOf(name)]!.observe(), goal, item);
+    // The script stands in for the model's choice; everything after it is the demo's. Reflexes (flee, eat) come first,
+    // and never count as the chosen action.
+    const run = async (label: string, name: (typeof NAMES)[number], goal: string, item?: string) => {
+      for (let i = 0; i < 5; i++) {
+        const p = planFor(name, goal, item);
+        if (p.source === "llm") return act(label, name, p);
+        await act(`${p.task} before ${label}`, name, p);
+      }
+      return { success: false, code: INTERRUPTED_BY_THREAT, error: "safety reflexes kept coming first" };
+    };
+    const stopReason = () => {
+      if (hazardDeath) return hazardDeath;
+      const twice = [...unplanned].find(([, n]) => n >= 2);
+      if (twice) return `${twice[0]} died twice`;
+      if (lostBody) return lostBody;
+      if (sameFailureCount >= 20) return `the same action failed 20 times in a row: ${sameFailure}`;
+      return undefined;
     };
     // The building gets 30 minutes, the whole run 45.
     const deadline = Date.now() + 30 * 60_000;
     const runDeadline = t0 + 45 * 60_000;
     let sameFailure = "";
     let sameFailureCount = 0;
-    // 1. move a little (navigation), 2. gather wood, 3. craft, 4. build the starter shelter, re-issued until done or the deadline.
-    await run("observe", plan("explore", "observe", "observeNearby"));
-    for (let i = 0; i < 6 && Date.now() < deadline; i++) await run(`gather_wood#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
-    await run("craft crafting_table", plan("crafting_table", "obtain_item", "obtainItem", { item: "crafting_table", target: "crafting_table" }));
+    // Gather wood, then build the starter shelter, chosen again until it is done or the deadline. The builder gathers and
+    // crafts what it lacks. Bravo chose nothing, but keeps the reflex to flee, as any citizen in the demo does.
+    let building = true;
+    const guard = (async () => {
+      while (building) {
+        await sleep(1000);
+        if (!bravo.getBot()?.entity) continue;
+        const p = planFor("Bravo");
+        if (p.action === "flee") await act("flee Bravo", "Bravo", p);
+      }
+    })().catch((e) => out("guard_error", { error: String(e) }));
+    const mayBuild = () => Date.now() < deadline && !stopReason();
     let built = false;
-    // Each call does one step (place, craft or gather): 46 cells plus wood and recipes needs well over 40.
-    for (let i = 0; i < 250 && Date.now() < deadline && !built && sameFailureCount < 20; i++) {
-      const r = await run(`buildShelter#${i + 1}`, plan("build_shelter", "build_shelter", "buildShelter"));
-      const d = (r as { data?: { complete?: boolean } }).data;
-      built = r.success && !!d?.complete;
-      const failure = r.success ? "" : `${(r as { code?: string }).code} ${(r as { error?: string }).error}`;
+    for (let i = 0; i < 6 && mayBuild(); i++) await run(`gather_wood#${i + 1}`, "Atlas", "gather_wood");
+    // Each call does one step (place, craft or gather): 45 cells plus wood and recipes needs well over 40.
+    for (let i = 0; i < 250 && !built && mayBuild(); i++) {
+      const r = await run(`build_shelter#${i + 1}`, "Atlas", "build_shelter");
+      built = r.success && !!(r.data as { complete?: boolean } | undefined)?.complete;
+      const failure = r.success ? "" : `${r.code} ${r.error}`;
       sameFailureCount = failure && failure === sameFailure ? sameFailureCount + 1 : failure ? 1 : 0;
       sameFailure = failure;
-      if (!r.success && /MATERIAL|MISSING|INSUFFICIENT|NEED/i.test(String((r as { code?: string }).code ?? ""))) {
-        await run(`gather_wood(refill)#${i + 1}`, plan("gather_wood", "gather_wood", "mineBlock"));
-      }
-      // In production the lethal_mob reflex plans flee next; the fixture issues that same action once.
-      if ((r as { code?: string }).code === INTERRUPTED_BY_THREAT) await run(`flee#${i + 1}`, plan("seek_safety", "flee", "flee"));
+      await sample();
     }
-    const settlement = store.getSettlement();
-    out("result", { built, setupFailures, settlement, inventoryBefore: before, inventoryAfter: inv(atlas), minutes: (Date.now() - t0) / 60000 });
-    // Verify placed blocks against the blueprint at the recorded site.
-    const origin = settlement.origin ?? (runtime.project as { site?: { x: number; y: number; z: number } } | undefined)?.site;
-    if (origin) {
-      let match = 0;
-      let torchStandIn = 0;
-      const miss: string[] = [];
-      for (const b of hut.blocks) {
-        const p = { x: origin.x + b.dx, y: origin.y + b.dy, z: origin.z + b.dz };
-        const v = ctx.bot.entity.position.clone();
-        v.x = p.x;
-        v.y = p.y;
-        v.z = p.z;
-        const w = ctx.bot.blockAt(v);
-        if (w?.name === b.block || (b.block.endsWith("_door") && w?.name?.endsWith("_door")) || (b.block.endsWith("_planks") && w?.name?.endsWith("_planks"))) match++;
-        else if (b.block === "torch" && w?.name?.endsWith("_planks")) torchStandIn++; // no coal: plank stand-in
-        else if (miss.length < 15) miss.push(`${b.block}@${p.x},${p.y},${p.z}=${w?.name}`);
-      }
-      out("verify_blocks", { origin, expected: hut.blocks.length, match, torchStandIn, sampleMissing: miss });
-    } else out("verify_blocks", { origin: null, note: "no shelter origin recorded in the settlement" });
-    // Steps 3 to 6 (docs/SMOKE-7-PLAN.md). The logic is in smoke-steps.ts and is tested offline.
-    const actor = (b: MinecraftBody, name: string): SmokeCitizen => {
-      const id = `citizen_${name.toLowerCase()}`;
-      const own = () => {
-        const c = bodyContext(b, undefined, events, id);
-        if (!c) throw new Error(`no skill context for ${name}`);
-        return c;
-      };
-      return {
-        name,
-        run: async (label, goal, task, action, item) => {
-          const c = own();
-          const abort = new AbortController();
-          c.signal = abort.signal;
-          const watch = watchThreats(b, abort);
-          const s = Date.now();
-          try {
-            const r = await executePlan(c, plan(goal, task, action, item ? { item, target: item } : {}) as never, store, events, runtime);
-            out("step", { label, citizen: name, success: r.success, code: (r as { code?: string }).code, error: (r as { error?: string }).error,
-              data: (r as { data?: unknown }).data, ms: Date.now() - s, pos: b.observe().position, inv: inv(b) });
-            return r;
-          } finally {
-            watch.stop();
-          }
-        },
-        inventory: () => inv(b),
-        food: () => own().bot.food,
-        timeOfDay: () => own().bot.time.timeOfDay,
-        sleeping: () => own().bot.isSleeping,
-        sleep: async (bed) => {
-          const r = await useBed(own(), bed);
-          out("step", { label: `sleep ${name}`, citizen: name, success: r.success, code: (r as { code?: string }).code,
-            error: (r as { error?: string }).error, pos: b.observe().position });
-          return r;
-        },
-        respawns: () => respawns.get(id) ?? 0,
-      };
-    };
+    building = false;
+    await guard;
+    // Every block is compared with Atlas's own project, where the scoped builder keeps the site.
+    const check = checkOwnShelter(store, "citizen_atlas", (cell) => {
+      const bot = atlas.getBot();
+      return bot?.entity ? bot.blockAt(bot.entity.position.clone().set(cell.x, cell.y, cell.z))?.name : undefined;
+    });
+    out("result", { built, builder: check.builder, setupFailures, inventoryBefore: before, inventoryAfter: inv(atlas), minutes: (Date.now() - t0) / 60000 });
+    out("verify_blocks", check.origin ? check : { ...check, note: "no shelter site recorded in Atlas's own project" });
+    const verified = built && check.builder === "scoped" && check.expected > 0 && check.match === check.expected;
+    const lost = unplannedDeaths.length ? `; a citizen died: ${unplannedDeaths.join(", ")}` : "";
+    step({ step: "2 build the shelter", status: verified && !lost ? "passed" : "failed",
+      detail: `${check.builder} builder, ${check.match} of ${check.expected} cells match${built ? "" : `, not finished${stopReason() ? ` (${stopReason()})` : ""}`}${lost}` });
+    // Steps 3 to 7 (docs/SMOKE-7-PLAN.md). The logic is in smoke-steps.ts and is tested offline.
+    const actor = (b: MinecraftBody, name: (typeof NAMES)[number]): SmokeCitizen => ({
+      name,
+      run: async (label, goal, item) => run(label, name, goal, item),
+      inventory: () => inv(b),
+      food: () => b.getBot()?.food ?? 0,
+      health: () => b.getBot()?.health ?? 0,
+      timeOfDay: () => b.getBot()?.time.timeOfDay ?? 0,
+      sleeping: () => b.getBot()?.isSleeping ?? false,
+      respawns: () => respawns.get(smokeCitizenId(name)) ?? 0,
+    });
     await runLaterSteps(
       {
         command: (line, confirmed) => command(line, confirmed, 20),
         out,
-        unplannedDeaths: () => [...unplanned.values()].reduce((sum, n) => sum + n, 0),
+        unplannedDeaths: () => [...unplannedDeaths],
         expectDeath: (name) => {
-          const id = `citizen_${name.toLowerCase()}`;
+          const id = smokeCitizenId(name);
           planned.set(id, (planned.get(id) ?? 0) + 1);
         },
         wait: async (ms) => {
@@ -257,18 +282,11 @@ async function main(): Promise<void> {
         },
         now: Date.now,
         deadline: runDeadline,
-        stopReason: () => {
-          if (hazardDeath) return hazardDeath;
-          const twice = [...unplanned].find(([, n]) => n >= 2);
-          if (twice) return `${twice[0]} died twice`;
-          if (lostBody) return lostBody;
-          if (sameFailureCount >= 20) return `the same action failed 20 times in a row: ${sameFailure}`;
-          return undefined;
-        },
+        stopReason,
       },
-      [actor(bodies[0]!, "Atlas"), actor(bodies[1]!, "Bravo")],
+      [actor(atlas, "Atlas"), actor(bravo, "Bravo")],
     );
-    for (const [i, b] of bodies.entries()) out("final", { name: ["Atlas", "Bravo"][i], position: b.observe().position, inventory: inv(b) });
+    for (const [i, b] of bodies.entries()) out("final", { name: NAMES[i], position: b.observe().position, inventory: inv(b) });
     for (const b of bodies) await b.disconnect("fixture-end");
     store.close();
   } finally {

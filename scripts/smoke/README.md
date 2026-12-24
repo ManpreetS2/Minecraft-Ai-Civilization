@@ -1,11 +1,12 @@
 # Gate A smoke-test driver
 
-Controlled fixture for the house-building smoke test (shelter, 46 blocks) on a **throwaway local Paper server**.
-It issues the goals itself (observe, gather wood, craft a crafting table, build the shelter), so it is **not**
-evidence of autonomous decisions. It starts and stops its own Paper process; `AUTO_START_PAPER` is untouched.
+Controlled fixture for the house-building smoke test (shelter, 46 cells) on a **throwaway local Paper server**.
+It issues the goals itself (gather wood, build the shelter, and so on), so it is **not** evidence of autonomous
+decisions. Each goal then goes through the solo demo's own planner and executor. It starts and stops its own Paper
+process; `AUTO_START_PAPER` is untouched.
 
-After the build it runs steps 3 to 6 of `docs/SMOKE-7-PLAN.md` (crafting side by side, food, sleep, one death and
-respawn). Read the `smoke_step` rows. Console commands set those steps up (day, peaceful, cow, hunger, floor and beds, teleport, night, kill).
+After the build it runs steps 3 to 7 of `docs/SMOKE-7-PLAN.md` (crafting side by side, food, sleep, one zombie, one death
+and respawn). Read the `smoke_step` rows. Console commands set those steps up; the plan lists them.
 
 ## Rules
 
@@ -23,9 +24,9 @@ scripts/smoke/run-smoke.sh /path/to/paper.jar 25621 /tmp/smoke5   # Paper 1.21.1
 
 It takes about 6 minutes when it stalls and up to 45 minutes when it builds. Then read
 `$WORK/fixture-events.jsonl`: `step` rows (one per action), `result` (built or not) and `verify_blocks`
-(blocks matching the blueprint). The `[diag terrain|path|craft ...]` lines are in `fixture-stdout.log`.
+(the cells of the shelter in Atlas's own project, and which builder made it). The `[diag terrain|path|craft ...]` lines are in `fixture-stdout.log`.
 
-For a one-page summary (blocks placed, failures grouped by reason, time in each step):
+For a one-page summary (result of every step, unplanned deaths, blocks placed, evidence for #114 and #115, failures grouped by reason, time in each step):
 
 ```bash
 npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
@@ -37,6 +38,6 @@ npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
   a single selector: smoke test 5 passed two names and the server rejected it ("Incorrect argument"). Every setup
   command is logged as `setup_command`; a rejected or unconfirmed one also prints `!!! SETUP COMMAND ...` and a
   `SETUP_FAILED` row, and the run continues at spawn. The corrected command has not been run on a server yet.
-- Without coal there is no torch, so a plank goes in its cell: a full build verifies as `match` 45 and
-  `torchStandIn` 1 out of 46.
+- Without a torch in hand none is planned: a full build verifies as `match` 46 of 46, where the 46th cell is the upper
+  half of the door. `builder` must say `scoped`; `legacy` means the run did not test what the demos use.
 - Run only one copy at a time; a second copy collides on `data/locks/atlas.lock` (`DUPLICATE_BODY`).

@@ -69,6 +69,35 @@ describe("smoke report", () => {
     expect(report).toContain("no shelter site was recorded");
   });
 
+  it("shows every step's result, names an unplanned death and counts the evidence", () => {
+    const report = smokeReport(
+      log(
+        [5, "diag", { line: "[diag craft] item=oak_planks requested=1 before=0 t600=4" }],
+        [6, "diag", { line: "[diag craft] item=oak_door requested=1 before=0 t600=3" }],
+        [7, "diag", { line: "[diag craft stuck] window=inventory grid=[] cursor=oak_planksx2" }],
+        [
+          8,
+          "diag",
+          { line: "[diag path 1/10] cells=16 first=6.5,84,6.5 last=21.5,79,4.5 goal=25,80,6" },
+        ],
+        [
+          9,
+          "diag",
+          { line: "[diag path 2/10] cells=16 first=6.5,84,6.5 last=21.5,83,4.5 goal=25,84,6" },
+        ],
+        [20, "smoke_step", { step: "6 combat", status: "failed", detail: "a citizen died" }],
+        [21, "death", { citizen: "citizen_atlas", planned: false, cause: "zombie" }],
+        [30, "death", { citizen: "citizen_bravo", planned: true, cause: "kill" }],
+        [40, "result", { built: true }],
+      ),
+    );
+    expect(report).toContain("**FAILED: unplanned deaths: 1.** citizen_atlas at 21 s (zombie)");
+    expect(report).not.toContain("citizen_bravo");
+    expect(report).toContain("| 6 combat | failed | a citizen died |");
+    expect(report).toContain("#114: 1 hand crafts (20 wanted), 1 with items left behind");
+    expect(report).toContain("#115: 2 far trips, 1 of them at least 4 blocks down (10 wanted)");
+  });
+
   it("handles an empty log", () => {
     expect(smokeReport("")).toContain("Time: unknown. Steps: 0.");
   });
