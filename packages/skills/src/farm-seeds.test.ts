@@ -26,18 +26,21 @@ function meadow(grass: number, seedEvery: number, pickupDelayMs = 500) {
     await dig(block);
     broken += 1;
     if (!seedEvery || broken % seedEvery !== 0) return;
-    const id = 500 + broken;
-    const position = new Vec3(x + 0.5, 64.25, z + 0.5);
-    const item = { name: "wheat_seeds", count: 1 };
-    fx.dropped.push({ id, name: "item", position, item, since: Date.now() });
-    (fx.bot.entities as Record<string, unknown>)[id] = {
-      id,
-      name: "item",
-      type: "other",
-      objectType: "Item",
-      position,
-      getDroppedItem: () => item,
-    };
+    // The server shows a drop a few ticks after the dig.
+    setTimeout(() => {
+      const id = 500 + broken;
+      const position = new Vec3(x + 0.5, 64.25, z + 0.5);
+      const item = { name: "wheat_seeds", count: 1 };
+      fx.dropped.push({ id, name: "item", position, item, since: Date.now() });
+      (fx.bot.entities as Record<string, unknown>)[id] = {
+        id,
+        name: "item",
+        type: "other",
+        objectType: "Item",
+        position,
+        getDroppedItem: () => item,
+      };
+    }, 150);
   };
   return { fx, broken: () => broken };
 }
@@ -87,6 +90,7 @@ describe("a drop that cannot be picked up for its first 500 ms", () => {
   it("is waited for by a citizen standing on it", async () => {
     const { fx } = meadow(1, 1);
     await fx.bot.dig(fx.bot.blockAt(new Vec3(1, 64, 1)) as never);
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(await collectItem(fx.ctx, undefined, 8)).toMatchObject({ success: true });
     expect(fx.count("wheat_seeds")).toBe(1);
   });
