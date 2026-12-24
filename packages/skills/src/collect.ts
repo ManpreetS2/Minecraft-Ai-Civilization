@@ -37,7 +37,11 @@ export async function collectResource(
   amount = 1,
   maxDistance = 48,
   prefer?: Vec3,
-  opts: { dropWaitMs?: number } = {},
+  opts: {
+    dropWaitMs?: number;
+    /** Pass over a block this citizen may not take and try the next, instead of ending there. Never takes it. */
+    passOverUnauthorized?: boolean;
+  } = {},
 ): Promise<ActionResult<{ name: string; collected: number; position: Vec3 }>> {
   const started = Date.now();
   const knowledge = minecraftKnowledge();
@@ -45,6 +49,7 @@ export async function collectResource(
   let lastPos: Vec3 | undefined;
   let lastName = names[0] ?? "block";
   let mined = 0;
+  let passedOver = 0;
   const skipped = new Set<string>();
   // One route search per standing cell, made only when a walk to low wood fails.
   let route: { from: string; reaches: (log: Vec3) => boolean } | undefined;
@@ -98,7 +103,12 @@ export async function collectResource(
     const candidates = [
       ...(prefer ? [{ name: names[0] ?? "block", position: prefer }] : []),
       // Held logs are filtered out below, so ask for that many more.
-      ...findBlockCandidates(ctx, names, maxDistance, Math.min(200, 20 + heldBack.size)),
+      ...findBlockCandidates(
+        ctx,
+        names,
+        maxDistance,
+        Math.min(200, 20 + heldBack.size + passedOver),
+      ),
     ].filter(
       (candidate) =>
         !skipped.has(`${candidate.position.x},${candidate.position.y},${candidate.position.z}`) &&
@@ -122,6 +132,11 @@ export async function collectResource(
       );
     }
     if (ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock(best.position)) {
+      if (opts.passOverUnauthorized && !ctx.signal?.aborted) {
+        skipped.add(`${best.position.x},${best.position.y},${best.position.z}`);
+        passedOver += 1;
+        continue;
+      }
       return fail(
         "ACCESS_DENIED",
         "Gathering target is not authorized",

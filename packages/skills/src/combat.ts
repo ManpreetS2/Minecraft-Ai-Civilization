@@ -77,12 +77,13 @@ async function equipWeapon(ctx: SkillContext): Promise<string | undefined> {
   return held;
 }
 
-function findTarget(ctx: SkillContext, names: string[], maxDistance: number) {
+function findTarget(ctx: SkillContext, names: string[], maxDistance: number, entityId?: number) {
   const origin = ctx.bot.entity?.position;
   if (!origin) return undefined;
   const wanted = new Set(names.map(entityKey));
   const matches = Object.values(ctx.bot.entities).filter((entity) => {
     if (!entity.position || entity === ctx.bot.entity) return false;
+    if (entityId !== undefined && entity.id !== entityId) return false;
     if (classifyEntityPresence(ctx.bot.entities, entity) !== "PRESENT") return false;
     const key = entityKey(entity.name);
     if (wanted.size > 0 && !wanted.has(key)) return false;
@@ -95,7 +96,15 @@ function findTarget(ctx: SkillContext, names: string[], maxDistance: number) {
 export async function attackHostile(
   ctx: SkillContext,
   names: string[] = ["zombie", "skeleton", "spider", "husk", "stray", "drowned"],
-  options: { collect?: boolean; timeoutMs?: number; stopAtHealth?: number } = {},
+  options: {
+    collect?: boolean;
+    timeoutMs?: number;
+    stopAtHealth?: number;
+    /** Only this mob, not the nearest of its kind. */
+    entityId?: number;
+    /** Give up when the mob goes into water, instead of walking in after it. */
+    stayDry?: boolean;
+  } = {},
 ): Promise<
   ActionResult<{
     target: string;
@@ -111,7 +120,7 @@ export async function attackHostile(
   if (allowed.length === 0) {
     return fail("INVALID_ARGUMENT", "No permitted hostile types", Date.now() - started, false);
   }
-  const target = findTarget(ctx, allowed, 24);
+  const target = findTarget(ctx, allowed, 24, options.entityId);
   if (!target?.position) {
     return fail("ENTITY_NOT_FOUND", `No ${allowed.join("/")} nearby`, Date.now() - started, true);
   }
@@ -181,6 +190,10 @@ export async function attackHostile(
     const here = ctx.bot.entity?.position;
     const dist = here ? here.distanceTo(pos) : 99;
     if (dist > meleeRange) {
+      if (options.stayDry && inWater(floorCell(pos), botWorldGetter(ctx.bot))) {
+        ctx.body.clearTrackedEntity();
+        return fail("TARGET_UNREACHABLE", "The mob is in water", Date.now() - started, true);
+      }
       const moved = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, meleeRange);
       const afterMove = classifyEntityPresence(
         ctx.bot.entities,

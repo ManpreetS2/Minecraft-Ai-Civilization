@@ -108,6 +108,7 @@ function fakeBedtimeCtx(input: {
   const inventory = { bread: 3, cobblestone: 8 };
   const position = { ...input.position };
   const bot: {
+    game: { dimension: string };
     time: { timeOfDay: number };
     isRaining: boolean;
     isSleeping: boolean;
@@ -129,6 +130,7 @@ function fakeBedtimeCtx(input: {
     }) => Promise<void>;
     wake: () => Promise<void>;
   } = {
+    game: { dimension: "overworld" },
     time: { timeOfDay: input.timeOfDay },
     isRaining: false,
     isSleeping: false,

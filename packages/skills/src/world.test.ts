@@ -50,6 +50,7 @@ function fakeSleepCtx(over: { timeOfDay?: number; missingDesignated?: boolean } 
     blocks[cellKey(designated)] = { name: "red_bed", position: designated };
   }
   const bot = {
+    game: { dimension: "overworld" },
     time: { timeOfDay: over.timeOfDay ?? 14_000 },
     isRaining: false,
     isSleeping: false,

@@ -2,6 +2,8 @@ import { fail, ok, type ActionResult, type ErrorCode, type Vec3 } from "@civ/sha
 import { isWithinBlockReach, navigationBackend } from "@civ/minecraft-adapter";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
+import { collectResource } from "./collect.js";
+import { collectItem } from "./gather.js";
 import { digUnlessAborted } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
 import { pickupDroppedItem, countItem, equipItem } from "./inventory-service.js";
@@ -159,6 +161,9 @@ function isDesignatedChest(bot: SkillContext["bot"], pos: Vec3): boolean {
   return name === "chest" || name === "trapped_chest" || name === "barrel";
 }
 
+/** Minecraft's 500 ms before a fresh drop can be picked up, and a little for the server's answer. */
+const PICKUP_DELAY_MS = 700;
+
 async function collectFarmDrops(
   ctx: SkillContext,
   kind: CropKind,
@@ -241,6 +246,17 @@ function findHydratingWater(
       if (plotHydrated(soils, [water])) return water;
     }
   }
+  // Around the plot itself first: a plot is chosen from further off than the search around the citizen reaches.
+  // Water that hydrates every cell is within 4 of any one of them.
+  const soil = soils[0];
+  if (soil)
+    for (let dx = -4; dx <= 4; dx += 1)
+      for (let dz = -4; dz <= 4; dz += 1)
+        for (const dy of [0, 1]) {
+          const cell = { x: soil.x + dx, y: soil.y + dy, z: soil.z + dz };
+          if (bot.blockAt(vecAt(cell))?.name === "water" && plotHydrated(soils, [cell]))
+            return cell;
+        }
   if (typeof bot.findBlocks !== "function") return undefined;
   const found = bot.findBlocks({
     matching: (block) => Boolean(block && block.name === "water"),
@@ -549,6 +565,61 @@ export async function findTillablePlot(
   return ok(selected, Date.now() - started);
 }
 
+const SEED_GRASS = ["short_grass", "tall_grass"];
+/** Grass gives a seed one time in eight, so this many give none one time in eight. */
+const MAX_GRASS_BROKEN = 16;
+const SEEDS_WANTED = 2;
+
+/** Break nearby grass until it has given a couple of wheat seeds, the only way to a first crop without a village. */
+export async function gatherSeeds(
+  ctx: SkillContext,
+): Promise<ActionResult<{ collected: number; broken: number }>> {
+  const started = Date.now();
+  const before = countItem(ctx, "wheat_seeds");
+  const collected = () => countItem(ctx, "wheat_seeds") - before;
+  /** The last grass broken may have dropped a seed that could not be picked up yet. */
+  const lastSeeds = async () => {
+    if (broken > 0 && collected() === 0 && !ctx.signal?.aborted) {
+      await wait(PICKUP_DELAY_MS);
+      await collectItem(ctx, undefined, 8);
+    }
+    return collected() > 0;
+  };
+  let broken = 0;
+  while (broken < MAX_GRASS_BROKEN && collected() < SEEDS_WANTED) {
+    const one = await collectResource(ctx, SEED_GRASS, 1, 32, undefined, {
+      dropWaitMs: 300,
+      passOverUnauthorized: true,
+    });
+    // ITEM_NOT_FOUND is grass that broke and gave nothing, as most does.
+    if (one.success || one.code === "ITEM_NOT_FOUND") {
+      broken += 1;
+      continue;
+    }
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Looking for seeds cancelled", Date.now() - started, false);
+    if (await lastSeeds()) break;
+    return one.code === "BLOCK_NOT_FOUND"
+      ? fail(
+          "ITEM_NOT_FOUND",
+          broken > 0
+            ? `No seeds: ${broken} grass broken gave none, and no more grass is within reach`
+            : "No seeds, and no grass nearby that you may break for them",
+          Date.now() - started,
+          true,
+        )
+      : fail(one.code, one.error, Date.now() - started, one.retryable);
+  }
+  return (await lastSeeds())
+    ? ok({ collected: collected(), broken }, Date.now() - started)
+    : fail(
+        "ITEM_NOT_FOUND",
+        `No seeds: ${broken} grass broken gave none this time`,
+        Date.now() - started,
+        true,
+      );
+}
+
 export async function tillSoil(
   ctx: SkillContext,
   position: Vec3,
@@ -732,7 +803,15 @@ export async function harvestCropAt(
       true,
     );
   }
+  // The drops can be picked up only after a moment; replanting needs the seed among them.
+  const dropped = Date.now();
   await wait(400);
+  while (
+    countItem(ctx, spec.seed) <= beforeSeed &&
+    !ctx.signal?.aborted &&
+    Date.now() - dropped < PICKUP_DELAY_MS
+  )
+    await wait(50);
   // Yield is inventory *delta* only — existing wheat/seeds must not count as new harvest.
   // Measure before replant so seed consumption cannot conceal or inflate collected.
   const seedDelta = countItem(ctx, spec.seed) - beforeSeed;

@@ -18,7 +18,6 @@ import {
 } from "@civ/shared";
 import {
   attack,
-  attackHostile,
   collectItem,
   collectResource,
   getClearOfDanger,
@@ -31,6 +30,7 @@ import {
   equipItem,
   findBlock,
   fishAtShore,
+  gatherSeeds,
   flee,
   mineBlock,
   mineKnownOre,
@@ -49,12 +49,15 @@ import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js
 import { plankForLog } from "./recipes.js";
 import {
   attackNamedCitizen,
+  defendAgainstHostile,
   giveItem,
+  holdsChestAndGoods,
   inviteNamedCitizen,
   joinCommunity,
   leaveCommunity,
   sleepInBed,
   workChosenFarm,
+  placeHeldChest,
 } from "./chosen-actions.js";
 import {
   CHOICE_ONLY_ACTIONS,
@@ -221,10 +224,7 @@ export async function executePlan(
         break;
       }
       // A chosen defence is a fight with the nearest hostile mob, not one swing at it.
-      const hostile = ctx.body.nearbyEntities(8).find((e) => e.hostile);
-      result = hostile
-        ? await attackHostile(ctx, [hostile.name.toLowerCase()], { stopAtHealth: 6 })
-        : fail("ENTITY_NOT_FOUND", "No hostile target nearby", 0, true);
+      result = await defendAgainstHostile(ctx);
       break;
     }
     case "depositItems": {
@@ -244,7 +244,15 @@ export async function executePlan(
         result = await depositItems(ctx);
         break;
       }
-      const chest = knownChest(ctx, store);
+      let chest = knownChest(ctx, store);
+      if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
+        const placed = await withScopedGather(ctx, store, placeHeldChest);
+        if (!placed.success) {
+          result = placed;
+          break;
+        }
+        chest = knownChest(ctx, store);
+      }
       if (!chest) {
         result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
         break;
@@ -462,10 +470,19 @@ export async function executePlan(
             : Promise.resolve(
                 fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false),
               );
-      result =
+      const farm = () =>
         plan.source === "llm" && !plan.target
-          ? await workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }))
-          : await work(plan);
+          ? workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }))
+          : work(plan);
+      result = await farm();
+      // The plot and hoe are there and only seeds are missing: the citizen's own body gets them, as it gets wood for a
+      // shelter. Nothing else offered to it can.
+      if (plan.source === "llm" && !result.success && result.code === "ITEM_NOT_FOUND") {
+        const seeds = store.hasScopedOwnership()
+          ? await withScopedGather(ctx, store, gatherSeeds)
+          : await gatherSeeds(ctx);
+        result = seeds.success ? await farm() : seeds;
+      }
       break;
     }
     case "fishShore":

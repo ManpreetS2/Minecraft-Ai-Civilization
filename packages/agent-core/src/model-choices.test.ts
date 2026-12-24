@@ -13,7 +13,7 @@ import {
   type SettlementState,
   type SimEvent,
 } from "@civ/shared";
-import { attackHostile, obtainItem, type SkillContext } from "@civ/skills";
+import { attackHostile, gatherSeeds, obtainItem, type SkillContext } from "@civ/skills";
 import { applyCommunityConfig, inviteByChoice, joinByChoice } from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { executePlan } from "./executor.js";
@@ -40,6 +40,7 @@ vi.mock("@civ/skills", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@civ/skills")>()),
   obtainItem: vi.fn(async () => ({ success: true, data: {}, durationMs: 0 })),
   attackHostile: vi.fn(async () => ({ success: true, data: {}, durationMs: 0 })),
+  gatherSeeds: vi.fn(),
 }));
 
 const stores: CivilizationStore[] = [];
@@ -124,9 +125,9 @@ function world(alone = false) {
     }),
     placeBlock: async (reference: { position: Vec3 }, face: Vec3) => {
       const at = reference.position.plus(face);
-      const held = items.find((i) => i.name.endsWith("_bed"))!;
+      const held = items.find((i) => /_bed$|^chest$/.test(i.name))!;
       blocks.set(key(at), held.name);
-      blocks.set(key(at.offset(1, 0, 0)), held.name);
+      if (held.name !== "chest") blocks.set(key(at.offset(1, 0, 0)), held.name);
       held.count -= 1;
     },
     sleep: vi.fn(async () => {
@@ -554,6 +555,56 @@ describe("craft_tools and defend", () => {
     });
     expect(w.bot.attack).not.toHaveBeenCalled();
   });
+
+  it("leaves a mob further off alone when it is in water", async () => {
+    vi.mocked(attackHostile).mockClear();
+    const w = world();
+    w.ctx.body.nearbyEntities = ((reach: number) =>
+      [
+        { id: 7, name: "drowned", hostile: true, distance: 16, position: { x: 16, y: 64, z: 0 } },
+      ].filter((mob) => mob.distance <= reach)) as never;
+    w.blocks.set("16,64,0", "water");
+    expect(code(await w.run("defend"))).toBe("ENTITY_NOT_FOUND");
+    expect(vi.mocked(attackHostile)).not.toHaveBeenCalled();
+  });
+
+  it("fights the nearest mob that may be fought when a creeper is nearer", async () => {
+    vi.mocked(attackHostile).mockClear();
+    const w = world();
+    w.ctx.body.nearbyEntities = () =>
+      [
+        { id: 7, name: "creeper", hostile: true, distance: 3, position: { x: 3, y: 64, z: 0 } },
+        { id: 8, name: "zombie", hostile: true, distance: 5, position: { x: 5, y: 64, z: 0 } },
+      ] as never;
+    await w.run("defend");
+    expect(vi.mocked(attackHostile)).toHaveBeenCalledWith(expect.anything(), ["zombie"], {
+      stopAtHealth: 6,
+    });
+  });
+
+  it("goes for a hostile mob in sight further off, but not for one behind a wall", async () => {
+    vi.mocked(attackHostile).mockClear();
+    const w = world();
+    const mobs = [
+      { id: 7, name: "zombie", hostile: true, distance: 16, position: { x: 16, y: 64, z: 0 } },
+      { id: 8, name: "zombie", hostile: true, distance: 18, position: { x: 0, y: 64, z: 18 } },
+    ];
+    w.ctx.body.nearbyEntities = ((reach: number) =>
+      mobs.filter((mob) => mob.distance <= reach)) as never;
+    const wall = (x: number, z: number) => {
+      for (const y of [64, 65, 66]) w.blocks.set(`${x},${y},${z}`, "stone");
+    };
+    for (const z of [-1, 0, 1]) wall(8, z);
+    expect(code(await w.run("defend"))).toBe("ok");
+    expect(vi.mocked(attackHostile)).toHaveBeenCalledWith(expect.anything(), ["zombie"], {
+      stopAtHealth: 6,
+      entityId: 8,
+      stayDry: true,
+    });
+    for (const x of [-1, 0, 1]) wall(x, 8);
+    expect(code(await w.run("defend"))).toBe("ENTITY_NOT_FOUND");
+    expect(vi.mocked(attackHostile)).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("an invitation to a community", () => {
@@ -836,6 +887,98 @@ describe("a citizen in a run without communities", () => {
     w.give("red_bed", 1);
     expect(code(await w.run("sleep"))).toBe("ok");
     expect(kinds(w)).toEqual(["bed", "bed"]);
+  });
+
+  it("looks for seeds when only seeds are missing, then farms, or says there were none", async () => {
+    const w = world(true);
+    plot(w, "farmland");
+    const seeds = w.items.find((item) => item.name === "wheat_seeds")!;
+    seeds.count = 0;
+    vi.mocked(gatherSeeds).mockResolvedValueOnce({
+      success: false,
+      code: "ITEM_NOT_FOUND",
+      error: "No seeds, and no grass nearby to get them from",
+      durationMs: 0,
+      retryable: true,
+    });
+    expect(await w.run("farm")).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/no grass nearby/),
+    });
+    vi.mocked(gatherSeeds).mockImplementationOnce(async () => {
+      seeds.count = 2;
+      return { success: true, data: { collected: 2, broken: 5 }, durationMs: 0 };
+    });
+    await w.run("farm");
+    expect(gatherSeeds).toHaveBeenCalledTimes(2);
+    expect(kinds(w)).toContain("farm");
+  });
+
+  it("puts its held chest down to deposit, only where a chest may stand, and owns it", async () => {
+    const w = world(true);
+    w.give("oak_log", 3);
+    w.give("chest", 1);
+    // In the open the placement rule refuses it, and nothing is put down.
+    expect(code(await w.run("deposit"))).toBe("PURPOSELESS_PLACEMENT");
+    expect(kinds(w)).toEqual([]);
+    for (const z of [-1, 1]) w.blocks.set(`1,64,${z}`, "oak_planks");
+    const inside: Array<{ name: string; count: number; type: number }> = [];
+    Object.assign(w.bot, {
+      openContainer: async () => ({
+        containerItems: () => inside,
+        deposit: async (type: number, _meta: null, count: number) => {
+          const held = w.items.find((item) => item.type === type)!;
+          held.count -= count;
+          inside.push({ name: held.name, count, type });
+        },
+        close: () => {},
+      }),
+    });
+    expect(await w.run("deposit")).toMatchObject({ success: true });
+    expect(inside).toMatchObject([{ name: "oak_log", count: 3 }]);
+    expect(w.items.find((item) => item.name === "oak_log")!.count).toBe(0);
+    expect(w.blocks.get("1,64,0")).toBe("chest");
+    expect(kinds(w)).toEqual(["chest"]);
+  });
+
+  it.each([
+    ["beside another citizen's chest", { "2,64,0": "chest" }],
+    ["beside a trapped chest", { "2,64,0": "trapped_chest" }],
+    ["under a solid block, where it could not open", { "1,65,0": "stone" }],
+    ["in a doorway", { "1,65,-1": "oak_planks", "1,65,1": "oak_planks" }],
+  ])("puts no chest %s", async (_where, extra) => {
+    const w = world(true);
+    w.give("oak_log", 3);
+    w.give("chest", 1);
+    for (const z of [-1, 1]) w.blocks.set(`1,64,${z}`, "oak_planks");
+    for (const [at, name] of Object.entries(extra)) w.blocks.set(at, name);
+    const before = new Map(w.blocks);
+    expect((await w.run("deposit")).success).toBe(false);
+    expect(w.blocks).toEqual(before);
+    expect(kinds(w)).toEqual([]);
+  });
+
+  it.each(["the_nether", "minecraft:the_end"])("puts no bed down in %s", async (dimension) => {
+    const w = world(true);
+    w.bot.game.dimension = dimension;
+    w.give("red_bed", 1);
+    w.blocks.set("1,66,0", "oak_planks");
+    expect(await w.run("sleep")).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/explode/),
+    });
+    expect([...w.blocks.values()]).not.toContain("red_bed");
+    expect(w.bot.sleep).not.toHaveBeenCalled();
+  });
+
+  it("puts no chest down with nothing to store, nor when it did not choose to deposit", async () => {
+    const w = world(true);
+    for (const z of [-1, 1]) w.blocks.set(`1,64,${z}`, "oak_planks");
+    w.give("chest", 1);
+    expect(code(await w.run("deposit"))).toBe("CONTAINER_NOT_FOUND");
+    w.give("oak_log", 3);
+    expect(code(await w.run("deposit", { source: "planner" }))).toBe("CONTAINER_NOT_FOUND");
+    expect(kinds(w)).toEqual([]);
   });
 
   it("uses no bed it did not place, whether another's or nobody's", async () => {

@@ -132,6 +132,23 @@ function isDoorwayOpening(
   );
 }
 
+/**
+ * Whether a chest put here stands by itself, opens, and leaves a doorway free. Minecraft may join it with a chest
+ * beside it into one double chest, so that two owners would share it.
+ */
+export function chestStandsAlone(
+  getBlock: (x: number, y: number, z: number) => WorldCell | undefined,
+  { x, y, z }: Vec3,
+): boolean {
+  const beside = [getBlock(x + 1, y, z), getBlock(x - 1, y, z)];
+  beside.push(getBlock(x, y, z + 1), getBlock(x, y, z - 1));
+  return (
+    !beside.some((cell) => cell?.name === "chest" || cell?.name === "trapped_chest") &&
+    !isSolidCell(getBlock(x, y + 1, z)) &&
+    !isDoorwayOpening(getBlock, x, y, z)
+  );
+}
+
 function isInteriorish(
   getBlock: (x: number, y: number, z: number) => WorldCell | undefined,
   x: number,
