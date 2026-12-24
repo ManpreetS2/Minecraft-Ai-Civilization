@@ -22,6 +22,7 @@ import {
   type BuildAdvance,
   type BuildSession,
   type SkillContext,
+  moveTo,
 } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
 import { cellClaimKey } from "./claims.js";
@@ -342,6 +343,43 @@ export function plannedTaskForConstructionProject(
   };
 }
 
+/** Beyond this the walk to a site is a step of its own: one placing walk may run out of time before it gets there. */
+const SITE_WALK_BLOCKS = 64;
+
+/**
+ * One walk back towards the citizen's own site, after a flight or a death took it far away. Getting closer is
+ * progress, so the build it chose goes on; not getting closer is a failure that says so.
+ */
+async function walkToSite(
+  ctx: SkillContext,
+  site: Vec3,
+): Promise<ActionResult<{ complete?: boolean }>> {
+  const away = () => {
+    const here = ctx.body.position();
+    return here ? Math.hypot(here.x - site.x, here.y - site.y, here.z - site.z) : Infinity;
+  };
+  const before = away();
+  const walked = await moveTo(ctx, site, 8);
+  if (ctx.signal?.aborted)
+    return fail(
+      "CANCELLED",
+      "Walking back to my building site cancelled",
+      walked.durationMs,
+      true,
+      {
+        workComplete: false,
+      },
+    );
+  if (before - away() >= 4) return ok({ complete: false, gained: true }, walked.durationMs);
+  return fail(
+    walked.success ? "TARGET_UNREACHABLE" : walked.code,
+    `Could not get back to my building site: ${walked.success ? "it cannot be seen from here" : walked.error}`,
+    walked.durationMs,
+    true,
+    { workComplete: false },
+  );
+}
+
 /**
  * Intention → reuse/create project → site claim → shortfall → optional advanceBlueprintBuild.
  * Physical advance only runs when ctx + advance are provided and materials/site allow it.
@@ -470,6 +508,18 @@ export async function dispatchCitizenBuildIntention(args: {
           worldVerifiedComplete: true,
           reusedExisting: true,
           actionResult: ok({ complete: true, persisted: persist?.ok ?? true }, 0),
+        };
+      }
+      if (reconciled.unknown > 0 && args.ctx && project.site) {
+        // Too far off to be loaded. Nothing can be built or counted from here, but it can be walked to.
+        args.runtime.project = project;
+        return {
+          phase: "PARTIAL",
+          project,
+          shortfall: project.materialShortfall ?? {},
+          worldVerifiedComplete: false,
+          reusedExisting: true,
+          actionResult: await walkToSite(args.ctx, project.site),
         };
       }
       if (reconciled.unknown > 0) {
@@ -634,6 +684,24 @@ export async function dispatchCitizenBuildIntention(args: {
       shortfall: {},
       worldVerifiedComplete: false,
       reusedExisting,
+    };
+  }
+
+  const here = args.ctx.body?.position();
+  if (
+    here &&
+    project.site &&
+    Math.hypot(here.x - project.site.x, here.z - project.site.z) > SITE_WALK_BLOCKS
+  ) {
+    args.runtime.project = project;
+    return {
+      phase: "PARTIAL",
+      project,
+      preflight,
+      shortfall: {},
+      worldVerifiedComplete: false,
+      reusedExisting,
+      actionResult: await walkToSite(args.ctx, project.site),
     };
   }
 
