@@ -7,7 +7,7 @@ import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/c
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
 import { boundCloudAttemptCostUsd } from "@civ/cognition";
-import { BLOCK_GROUPS, fail, ok, resolveFromRoot } from "@civ/shared";
+import { BLOCK_GROUPS, fail, ok, resolveFromRoot, VIEW_PARTS } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
 import { placeCitizens } from "./place.js";
@@ -237,6 +237,7 @@ describe("solo run", () => {
           timeOfDay: 1_000,
           weather: "clear",
           unlit: "unknown",
+          incomplete: [...VIEW_PARTS],
           hostiles: seen("h"),
           animals: seen("a"),
           otherCreatures: seen("o"),
