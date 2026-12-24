@@ -1,7 +1,15 @@
 /**
  * Actions only a citizen's own decision can start. Each does what was chosen, or says why the world did not allow it.
  */
-import { fail, ok, type ActionResult, type CitizenRecord, type Vec3 } from "@civ/shared";
+import {
+  createEvent,
+  fail,
+  ok,
+  type ActionResult,
+  type CitizenRecord,
+  type EventBus,
+  type Vec3,
+} from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import {
   attackCitizen,
@@ -15,6 +23,7 @@ import {
   plotCells,
   sleep,
   tossItem,
+  watchThrownItem,
   type SkillContext,
 } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
@@ -70,13 +79,17 @@ export async function attackNamedCitizen(
   return target ? attackCitizen(ctx, target.username) : notSeen(name);
 }
 
-/** Walk to a citizen and throw it the named item. Only the server saying that it picked it up counts. */
+/**
+ * Walk to a citizen and throw it the named item. It counts, and is recorded as a gift, only when the very items
+ * thrown were seen to reach that citizen, all of them.
+ */
 export async function giveItem(
   ctx: SkillContext,
   store: CivilizationStore,
   name: string | undefined,
   itemName: string | undefined,
   count: number,
+  events: EventBus,
 ): Promise<ActionResult> {
   const item = itemName ? minecraftKnowledge().normalizeItemName(itemName) : "";
   if (!item) return fail("INVALID_ARGUMENT", "No item was named", 0, false);
@@ -101,42 +114,48 @@ export async function giveItem(
     );
   if (ctx.signal?.aborted) return fail("CANCELLED", "Giving cancelled", 0, false);
 
-  const bot = ctx.bot;
-  const recipient = bot.players[target.username]?.entity;
-  const earlier = new Set(Object.keys(bot.entities).map(Number));
-  let received = false;
-  let done = () => {};
-  const collected = new Promise<void>((resolve) => {
-    done = resolve;
-  });
-  const onCollect = (
-    collector: { id: number },
-    drop: { id: number; getDroppedItem?: () => { name?: string } | null },
-  ) => {
-    if (collector.id !== recipient?.id || earlier.has(drop.id)) return;
-    if (drop.getDroppedItem?.()?.name !== item) return;
-    received = true;
-    done();
-  };
-  bot.on("playerCollect", onCollect);
-  const timer = setTimeout(done, PICKUP_WAIT_MS);
+  const recipient = ctx.bot.players[target.username]?.entity;
+  if (!recipient) return notSeen(name);
+  const before = countItem(ctx, item);
+  const watch = watchThrownItem(ctx.bot, item, count, recipient.id);
   try {
     const { x, y, z } = target.position;
     const thrown = await tossItem(ctx, item, count, "TRANSFER", { x, y: y + 1.6, z });
     if (!thrown.success) return thrown;
-    await collected;
+    const seen = await watch.settle(PICKUP_WAIT_MS, ctx.signal);
+    // A throw the server refused comes back into the inventory.
+    const left = countItem(ctx, item) <= before - count;
+    if (!seen.confirmed || !left) {
+      const what = seen.takenByOther
+        ? "someone else was seen to pick some of it up"
+        : seen.received > 0 && seen.received < count
+          ? `${target.username} was seen to pick up only ${seen.received}`
+          : `${target.username} was not clearly seen to pick it all up`;
+      return fail("TRANSFER_INCOMPLETE", `${count} ${item} was thrown, but ${what}`, 0, false);
+    }
   } finally {
-    clearTimeout(timer);
-    bot.removeListener("playerCollect", onCollect);
+    watch.stop();
   }
-  return received
-    ? ok({ item, count, to: target.username }, 0)
-    : fail(
-        "TRANSFER_INCOMPLETE",
-        `${count} ${item} was thrown, but ${target.username} was not seen to pick it up`,
-        0,
-        false,
-      );
+  // Only the two who took part know of it. It says what moved, not what either should feel about it.
+  events.emit(
+    createEvent(
+      "ItemTransferCompleted",
+      {
+        item,
+        count,
+        giver: ctx.citizenId,
+        receiver: target.record.id,
+        gift: true,
+        summary: `gave ${count} ${item} to ${target.record.name}`,
+        visibility: {
+          class: "directed",
+          audienceIds: [ctx.citizenId, target.record.id].filter(Boolean),
+        },
+      },
+      ctx.citizenId,
+    ),
+  );
+  return ok({ item, count, to: target.username }, 0);
 }
 
 export function leaveCommunity(ctx: SkillContext, store: CivilizationStore): ActionResult {

@@ -174,7 +174,7 @@ export async function executePlan(
       });
       break;
     case "giveItem":
-      result = await giveItem(ctx, store, plan.targetName, plan.item, plan.count ?? 1);
+      result = await giveItem(ctx, store, plan.targetName, plan.item, plan.count ?? 1, events);
       break;
     case "attackCitizen":
       result = await attackNamedCitizen(ctx, store, plan.targetName);

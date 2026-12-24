@@ -77,6 +77,7 @@ function urgencyFor(event: SimEvent): number {
       return 70;
     case "ResourceCollected":
     case "ItemTransferred":
+    case "ItemTransferCompleted":
     case "ConstructionCompleted":
     case "CitizenRespawned":
       return 55;
