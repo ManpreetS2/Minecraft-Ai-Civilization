@@ -65,6 +65,14 @@ export type CognitionPrompt = {
   settlementNeeds: string[];
   memories: string[];
   nearbyCitizens: string[];
+  /** The citizen's own latest executor receipt, not another citizen's action or a model claim. */
+  lastActionOutcome?: {
+    task: string;
+    action: string;
+    success: boolean;
+    code?: string;
+    collected?: number;
+  };
   gameFacts?: string[];
   /** Neutral personality tendency text (optional; never imperative commands). */
   personalityContext?: string;
