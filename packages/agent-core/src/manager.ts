@@ -803,6 +803,17 @@ export class AgentManager {
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
         nearbyCitizens: observation.players.map((p) => p.username),
+        ...(citizen.lastOutcome
+          ? {
+              lastActionOutcome: {
+                task: citizen.lastOutcome.task,
+                action: citizen.lastOutcome.action,
+                success: citizen.lastOutcome.success,
+                code: citizen.lastOutcome.code,
+                collected: citizen.lastOutcome.collected,
+              },
+            }
+          : {}),
         ...contextPack?.promptExtras,
         ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
       };
