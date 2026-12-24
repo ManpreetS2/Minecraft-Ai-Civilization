@@ -467,7 +467,11 @@ export class AgentManager {
       if (this.hooks.requireAllSpawned) {
         const missing = wanted.filter((w) => !this.citizens.get(w.id)?.body.connected);
         if (missing.length > 0) {
-          throw new Error(`Citizens did not spawn: ${missing.map((w) => w.name).join(", ")}`);
+          const names = missing.map(({ id, name }) => {
+            const record = this.citizens.get(id)?.record;
+            return record?.status === "error" ? `${name} (${record.reason})` : name;
+          });
+          throw new Error(`Citizens did not spawn: ${names.join(", ")}`);
         }
       }
 

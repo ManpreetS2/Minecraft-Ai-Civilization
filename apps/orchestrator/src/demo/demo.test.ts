@@ -266,28 +266,29 @@ describe("solo run", () => {
     },
   );
 
+  const quick = edited((r) => {
+    r.runMinutes = 0.1;
+    r.decisionCooldownSeconds = 1;
+  }, solo);
+  const present = (options: MinecraftBodyOptions) => {
+    const body = bodies().bodyFactory(options);
+    const seen = body.observe();
+    return Object.assign(body, {
+      observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+      lookAround: () => ({
+        range: 32,
+        incomplete: [],
+        hostiles: [],
+        animals: [],
+        otherCreatures: [],
+        citizens: [],
+        blocks: [],
+      }),
+    });
+  };
+
   it("asks its model without mentioning a community or giving it settlement targets", async () => {
     const asked: string[] = [];
-    const quick = edited((r) => {
-      r.runMinutes = 0.1;
-      r.decisionCooldownSeconds = 1;
-    }, solo);
-    const present = (options: MinecraftBodyOptions) => {
-      const body = bodies().bodyFactory(options);
-      const seen = body.observe();
-      return Object.assign(body, {
-        observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
-        lookAround: () => ({
-          range: 32,
-          incomplete: [],
-          hostiles: [],
-          animals: [],
-          otherCreatures: [],
-          citizens: [],
-          blocks: [],
-        }),
-      });
-    };
     const { proc, running } = launch(undefined, solo, {
       demo: parseDemoConfig(quick),
       env: soloEnv,
@@ -307,6 +308,26 @@ describe("solo run", () => {
       expect(prompt).toContain("What you see now");
       expect(prompt).not.toMatch(/community|non-member|NEED_|\bgroups?\b/);
     }
+  }, 20_000);
+
+  it("says on the console, once, why the model gave no decision", async () => {
+    let asked = 0;
+    const { proc, lines, running } = launch(undefined, solo, {
+      demo: parseDemoConfig(quick),
+      env: soloEnv,
+      bodyFactory: present,
+      claudeTransports: () => () =>
+        createScriptedClaudeTransport(() => {
+          asked += 1;
+          return { status: 401 };
+        }),
+    });
+    await running;
+    expect(await proc.exited).toBe(0);
+    expect(asked).toBeGreaterThan(1);
+    const said = lines.filter((line) => line.startsWith("Atlas got no decision"));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/401/);
   }, 20_000);
 });
 
@@ -791,6 +812,6 @@ describe("demo run", () => {
     await running;
     expect(await proc.exited).toBe(1);
     expect(world.connected.size).toBe(0);
-    expect(lines.join("\n")).toMatch(/did not spawn: Theo/);
+    expect(lines.join("\n")).toMatch(/did not spawn: Theo \(no spawn\)/);
   }, 20_000);
 });
