@@ -168,8 +168,9 @@ describe("a citizen remembers what it did", () => {
       task: goal,
       success: _name === "a success",
     });
-    if (_name === "a failure")
+    if (_name === "a failure") {
       expect(atlasPrompt.lastActionOutcome?.code).toBe("MISSING_TOOL");
+    }
     const mayaPrompt = await ask(w, maya);
     expect(mayaPrompt.memories).not.toContain(memory);
     expect(mayaPrompt.lastActionOutcome).toBeUndefined();
