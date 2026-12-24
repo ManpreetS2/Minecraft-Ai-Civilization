@@ -153,7 +153,8 @@ export type CraftFixtureOptions = {
 
 const GROUND_Y = 63;
 const FEET_Y = 64;
-const PICKUP_RADIUS = 1.3;
+/** Vanilla: the player's box (0.6 wide) grown by 1 touches the item's (0.25 wide), so it is measured per axis. */
+const PICKUP_REACH = 1.425;
 const _BLOCK_REACH = 4.5;
 
 export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) {
@@ -679,7 +680,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const dx = entry.position.x - bot.entity.position.x;
       const dz = entry.position.z - bot.entity.position.z;
       const dy = entry.position.y - bot.entity.position.y;
-      if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(dy) > 1.5) continue;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) > PICKUP_REACH || Math.abs(dy) > 1.5) continue;
       if (options.pickupDelayMs) {
         entry.since ??= Date.now();
         const left = entry.since + options.pickupDelayMs - Date.now();
@@ -732,6 +733,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     navigateToPlaceBlock: (_bot, target) => arrived(target, 2.5),
     followEntity: async () => ok({ username: "x", position: { x: 0.5, y: FEET_Y, z: 0.5 } }, 1),
     escapeFrom: async (_bot, from) => ok({ position: from, distance: 1 }, 1),
+    stepIntoCell: async (_bot, cell) => {
+      const pos = bot.entity.position;
+      const [dx, dz] = [cell.x - Math.floor(pos.x), cell.z - Math.floor(pos.z)];
+      if (
+        Math.max(Math.abs(dx), Math.abs(dz)) !== 1 ||
+        blockNameAt(cell.x, cell.y, cell.z) !== "air"
+      )
+        return false;
+      pos.x = cell.x + 0.5;
+      pos.z = cell.z + 0.5;
+      pickupNearby();
+      return true;
+    },
     probeReachability: () => ({ reachable: true, cost: 1 }),
     stop: () => undefined,
   };

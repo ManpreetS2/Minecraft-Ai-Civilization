@@ -250,6 +250,8 @@ export async function collectItem(
 
 /** Minecraft's 500 ms pickup delay, and a little for the server's answer. */
 const FRESH_DROP_MS = 700;
+/** A step takes under half a second; much longer means the game stopped answering. */
+const STEP_TOO_LONG_MS = 2_000;
 
 async function pickUpNearbyItems(
   ctx: SkillContext,
@@ -290,24 +292,38 @@ async function pickUpNearbyItems(
   }
 
   let reached = 0;
+  const reachedDrops: Array<(typeof nearby)[number]> = [];
   for (const entity of nearby.slice(0, 8)) {
     if (ctx.signal?.aborted) break;
     const pos = entity.position;
     if (!pos) continue;
     const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 1.2);
-    if (move.success) reached += 1;
+    if (!move.success) continue;
+    reached += 1;
+    reachedDrops.push(entity);
   }
   // A fresh drop cannot be picked up for its first 500 ms, so standing on it is not yet proof that it gives nothing.
   const total = () => bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  const lying = () => reachedDrops.filter((entity) => bot.entities[entity.id]);
   const arrived = Date.now();
   await new Promise((resolve) => setTimeout(resolve, 250));
   while (
     reached > 0 &&
-    total() <= before &&
+    (total() <= before || lying().length > 0) &&
     !ctx.signal?.aborted &&
     Date.now() - arrived < FRESH_DROP_MS
   )
     await new Promise((resolve) => setTimeout(resolve, 50));
+  // A walk counts as arrived up to 1.6 blocks away, and the body reaches 1.4: step onto what still lies there.
+  for (const entity of lying()) {
+    if (ctx.signal?.aborted) break;
+    const cell = floorCell(entity.position);
+    if (inWater(cell, getBlock)) continue;
+    const stepStarted = Date.now();
+    const stepped = await navigationBackend().stepIntoCell?.(bot, cell, { signal: ctx.signal });
+    if (Date.now() - stepStarted > STEP_TOO_LONG_MS) break;
+    if (stepped) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
   const after = total();
   const collected = Math.max(0, after - before);
   if (ctx.signal?.aborted && collected === 0) {

@@ -602,6 +602,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         "navigateToPlaceBlock",
         "followEntity",
         "escapeFrom",
+        "stepIntoCell",
         "probeReachability",
         "stop",
       ] as const)

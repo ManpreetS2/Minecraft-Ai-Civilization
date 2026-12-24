@@ -1,10 +1,12 @@
 import type { Bot } from "mineflayer";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { followPlayer, moveToGetToBlock, moveToLookAtBlock, moveToPosition } from "./pathing.js";
+import { stepToStandingCell } from "./obstacle-detour.js";
 import { probeReachability } from "./path-probe.js";
 import {
   blockInteractDistance,
   findReachablePlacementPosition,
+  isVerifiedStanding,
   isWithinBlockReach,
   rankedInteractionPositions,
 } from "./interaction.js";
@@ -43,6 +45,11 @@ export type NavigationBackend = {
     distance?: number,
     options?: { timeoutMs?: number; signal?: AbortSignal },
   ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  /**
+   * Step into a neighbouring cell, only where every cell the body may touch is safe to stand in. A walk "near" a point
+   * may end a cell short of it. False: it did not move.
+   */
+  stepIntoCell?(bot: Bot, cell: Vec3, options?: { signal?: AbortSignal }): Promise<boolean>;
   probeReachability(bot: Bot, target: Vec3): { reachable: boolean; cost: number; reason?: string };
   stop(bot: Bot): void;
 };
@@ -203,6 +210,23 @@ export class MineflayerPathfinderBackend implements NavigationBackend {
       { x: pos.x + (dx / mag) * distanceBlocks, y: pos.y, z: pos.z + (dz / mag) * distanceBlocks },
       { range: 2, ...options },
     );
+  }
+  async stepIntoCell(bot: Bot, cell: Vec3, options?: { signal?: AbortSignal }) {
+    const here = bot.entity?.position;
+    if (!here) return false;
+    const y = Math.floor(here.y + 0.01);
+    const from = { x: Math.floor(here.x), z: Math.floor(here.z) };
+    const to = { x: Math.floor(cell.x), y: Math.floor(cell.y + 0.01), z: Math.floor(cell.z) };
+    const [dx, dz] = [to.x - from.x, to.z - from.z];
+    if (to.y !== y || Math.max(Math.abs(dx), Math.abs(dz)) !== 1) return false;
+    // A diagonal step brushes both cells beside it.
+    if (dx !== 0 && dz !== 0)
+      for (const side of [
+        { x: to.x, y, z: from.z },
+        { x: from.x, y, z: to.z },
+      ])
+        if (!isVerifiedStanding(bot, side, { fromY: y, maxDrop: 0 })) return false;
+    return (await stepToStandingCell(bot, to, options?.signal)).moved;
   }
   probeReachability(bot: Bot, target: Vec3) {
     return probeReachability(bot, target);
