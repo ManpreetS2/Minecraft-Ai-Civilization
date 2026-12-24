@@ -140,6 +140,8 @@ export function buildCitizenContextPack(options: {
     }
   }
 
+  recordBulletinMeasurement(store, config, citizenId, bulletin);
+
   if (bulletin.urgentOverflow && bulletin.overflowNote) {
     console.warn(`[bulletin] ${citizenId} ${bulletin.overflowNote}`);
   }
@@ -157,6 +159,37 @@ export function buildCitizenContextPack(options: {
       sharedObjective,
     },
   };
+}
+
+/**
+ * Observer-only record of one built bulletin (project.md: measure token counts and omitted-event
+ * reasons). Kept in sim_meta, not in events, so it can never reach a citizen or push events out of
+ * the window a bulletin is built from. Counts only events that reached the bulletin builder.
+ */
+function recordBulletinMeasurement(
+  store: CivilizationStore,
+  config: AppConfig,
+  citizenId: string,
+  bulletin: BulletinBuildResult,
+): void {
+  const at = new Date().toISOString();
+  const omittedByReason: Record<string, number> = {};
+  for (const { reason } of bulletin.excluded)
+    omittedByReason[reason] = (omittedByReason[reason] ?? 0) + 1;
+  store.safeWrite("bulletinMeasurement", () =>
+    store.setMeta(
+      `bulletin_measurement:${at}:${citizenId}:${crypto.randomUUID()}`,
+      JSON.stringify({
+        at,
+        citizenId,
+        estimatedTokens: bulletin.estimatedTokens,
+        targetTokens: config.DEMO_BULLETIN_TARGET_TOKENS,
+        urgentOverflow: bulletin.urgentOverflow,
+        lines: bulletin.lines.length,
+        omittedByReason,
+      }),
+    ),
+  );
 }
 
 const COGNITION_OBSERVED_FACTS = 5;
