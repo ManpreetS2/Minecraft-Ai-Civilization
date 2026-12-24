@@ -1,4 +1,4 @@
-import type { SettlementState, Vec3 } from "@civ/shared";
+import { UNAFFILIATED_PREFIX, type SettlementState, type Vec3 } from "@civ/shared";
 import type Database from "better-sqlite3";
 import type { CivilizationStore } from "./store.js";
 
@@ -18,9 +18,16 @@ export function physicalMigrationReport(db: Database.Database) {
 
 export function migratePhysicalState(db: Database.Database): void {
   db.transaction(() => {
+    // Older files let only a community have a state, which refuses a citizen with none. No run writes this table yet,
+    // so it is empty there and can be made again; one with rows is left as it is.
+    if (
+      (db.pragma("foreign_key_list(community_physical_state)") as unknown[]).length > 0 &&
+      !db.prepare("SELECT 1 FROM community_physical_state").get()
+    )
+      db.exec("DROP TABLE community_physical_state");
     db.exec(`
       CREATE TABLE IF NOT EXISTS community_physical_state (
-        community_id TEXT PRIMARY KEY REFERENCES communities(id), revision INTEGER NOT NULL,
+        community_id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
         state_json TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS citizen_construction_projects (
@@ -82,7 +89,9 @@ export function migratePhysicalState(db: Database.Database): void {
  * communities, and nobody else is ever in one.
  */
 export function physicalScopeOf(store: CivilizationStore, citizenId: string): string {
-  return store.getCommunityDirectory().communityOf(citizenId) ?? `unaffiliated:${citizenId}`;
+  return (
+    store.getCommunityDirectory().communityOf(citizenId) ?? `${UNAFFILIATED_PREFIX}${citizenId}`
+  );
 }
 
 export type PhysicalSnapshot = { revision: number; state: SettlementState };

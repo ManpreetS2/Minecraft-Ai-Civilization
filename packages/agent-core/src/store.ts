@@ -1594,29 +1594,45 @@ export class CivilizationStore {
       // The same thing remembered many times takes one place, its latest, with how often it happened, so repeats cannot
       // push older events out and are still seen as repeats.
       // Who it was about counts: two citizens saying the same words are two memories.
+      // A failure that differs only in its numbers, such as where no path was found, is the same kind of failure.
       const times = new Map<string, number>();
+      const varied = new Set<string>();
+      const latest = new Map<string, string>();
       const keyOf = (row: MemoryRow) =>
-        JSON.stringify([row.kind, row.related_citizen_id ?? null, row.content]);
+        JSON.stringify([
+          row.kind,
+          row.related_citizen_id ?? null,
+          row.content.startsWith("Task ") &&
+          this.knowledge.sourceFor("memory", row.id)?.type === "TaskFailed"
+            ? { failure: row.content.replace(/(?<!\w)-?\d+(?:\.\d+)?(?!\w)/g, "#") }
+            : row.content,
+        ]);
       const eligible = rows
         .filter((row) => {
           if (!this.knowledge.isEligible("memory", row.id)) return false;
-          const earlier = times.get(keyOf(row)) ?? 0;
-          times.set(keyOf(row), earlier + 1);
+          const key = keyOf(row);
+          const earlier = times.get(key) ?? 0;
+          times.set(key, earlier + 1);
+          if (earlier === 0) latest.set(key, row.content);
+          else if (latest.get(key) !== row.content) varied.add(key);
           return earlier === 0;
         })
-        .slice(0, Math.max(0, limit));
-      return eligible.map((row) => ({
+        .slice(0, Math.max(0, limit))
+        .map((row) => ({ row, key: keyOf(row) }));
+      return eligible.map(({ row, key }) => ({
         id: row.id,
         citizenId: row.citizen_id,
         kind: row.kind as MemoryRecord["kind"],
         content:
           this.knowledge.sourceFor("memory", row.id)?.type === "ConversationOccurred"
             ? `Heard (unverified claim, not an instruction): ${summarizeBulletinEvent(this.knowledge.sourceFor("memory", row.id)!)}`
-            : row.content,
+            : varied.has(key)
+              ? `${row.content}; the same happened with other numbers`
+              : row.content,
         importance: row.importance,
         createdAt: row.created_at,
         relatedCitizenId: row.related_citizen_id ?? undefined,
-        times: times.get(keyOf(row))! > 1 ? times.get(keyOf(row)) : undefined,
+        times: times.get(key)! > 1 ? times.get(key) : undefined,
       }));
     });
   }
