@@ -103,6 +103,15 @@ describe("community shelter from an empty inventory", () => {
     expect(receipt()?.unfinished).toBeUndefined();
     expect(fx.stats.digs.filter((name) => name === "oak_log").length).toBeGreaterThanOrEqual(10);
     expect(w.store.getCommunityDirectory().communityOf("gpt-a")).toBeUndefined();
+    // Every table it put down is its own, so it may craft at them afterwards.
+    const tables = fx.stats.placed.filter((p) => p.name === "crafting_table").length;
+    expect(tables).toBeGreaterThan(0);
+    expect(
+      communityPhysicalState(w.store)
+        .forCitizen("gpt-a")
+        .accessibleAssets()
+        .filter((asset) => asset.kind === "crafting_table"),
+    ).toHaveLength(tables);
   }, 120_000);
 
   it("needs a new decision to build only after a failure, not while gathering and crafting", async () => {

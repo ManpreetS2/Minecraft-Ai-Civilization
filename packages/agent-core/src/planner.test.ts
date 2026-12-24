@@ -29,6 +29,29 @@ const obs = (over: Partial<BodyObservation> = {}): BodyObservation => ({
 });
 
 describe("planCitizen", () => {
+  it("carries out a chosen deposit with the item that was named, and a farm on the nearest plot", () => {
+    const farm = (x: number) => ({
+      kind: "farm" as const,
+      origin: { x, y: 64, z: 0 },
+      citizenId: "citizen_atlas",
+      seenAt: "2026-09-20T00:00:00.000Z",
+    });
+    const chosen = (llmGoal: string) =>
+      planCitizen({
+        citizenId: "citizen_atlas",
+        observation: obs({ position: { x: 0, y: 64, z: 0 } }),
+        settlement: emptySettlement(),
+        assignedNeeds: [],
+        modelDriven: true,
+        llmGoal,
+        llmReason: "chosen",
+        llmTargetResource: "cobblestone",
+        knownSites: [farm(400), farm(20)],
+      });
+    expect(chosen("deposit")).toMatchObject({ action: "depositItems", item: "cobblestone" });
+    expect(chosen("farm")).toMatchObject({ action: "workFarmPlot", target: { x: 20 } });
+  });
+
   it("flees when health is critical near a hostile", () => {
     const planned = planCitizen({
       citizenId: "citizen_atlas",

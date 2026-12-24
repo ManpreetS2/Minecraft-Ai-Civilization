@@ -22,8 +22,14 @@ import { claimHome } from "./homes.js";
 import { planCitizen, type PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
+/** What a walk to a place does; by default it arrives without the citizen moving. */
+const walks = vi.hoisted(() => ({ to: undefined as undefined | ((place: Vec3) => void) }));
+
 vi.mock("@civ/minecraft-adapter", async (importOriginal) => {
-  const done = async () => ({ success: true, data: {}, durationMs: 0 });
+  const done = async (_bot?: unknown, place?: Vec3) => {
+    if (place) walks.to?.(place);
+    return { success: true, data: {}, durationMs: 0 };
+  };
   return {
     ...(await importOriginal<typeof import("@civ/minecraft-adapter")>()),
     navigationBackend: () => ({
@@ -45,6 +51,7 @@ vi.mock("@civ/skills", async (importOriginal) => ({
 
 const stores: CivilizationStore[] = [];
 afterEach(() => {
+  walks.to = undefined;
   for (const store of stores.splice(0)) store.close();
 });
 
@@ -969,6 +976,122 @@ describe("a citizen in a run without communities", () => {
     });
     expect([...w.blocks.values()]).not.toContain("red_bed");
     expect(w.bot.sleep).not.toHaveBeenCalled();
+  });
+
+  /** Blocks load only near the citizen, and one walk gets it 90 blocks further, or as far as `wall`. */
+  const wideWorld = (w: ReturnType<typeof world>, wall = Infinity) => {
+    const near = w.bot.blockAt;
+    const self = w.bot.entity.position;
+    const loaded = (at: Vec3) => Math.abs(at.x - self.x) <= 64;
+    Object.assign(w.bot, {
+      blockAt: (at: Vec3) => (loaded(at) ? near(at) : null),
+    });
+    walks.to = (place) => {
+      const step = Math.max(-90, Math.min(90, place.x - self.x));
+      self.x = Math.min(wall, self.x + step);
+    };
+    return self;
+  };
+  const openChest = (w: ReturnType<typeof world>) => {
+    const inside: Record<string, number> = {};
+    Object.assign(w.bot, {
+      openContainer: async () => ({
+        containerItems: () =>
+          Object.entries(inside).map(([name, count]) => ({ name, count, type: 0 })),
+        deposit: async (type: number, _meta: null, count: number) => {
+          const held = w.items.find((item) => item.type === type)!;
+          held.count -= count;
+          inside[held.name] = (inside[held.name] ?? 0) + count;
+        },
+        close: () => {},
+      }),
+    });
+    return inside;
+  };
+
+  it("puts away only the item it named, and everything when it named none", async () => {
+    const w = world(true);
+    w.blocks.set("2,64,0", "chest");
+    own(w).registerAsset("chest", "overworld", { x: 2, y: 64, z: 0 });
+    w.give("cobblestone", 40);
+    w.give("wooden_pickaxe", 1);
+    w.give("bread", 3);
+    const inside = openChest(w);
+    expect(code(await w.run("deposit", { item: "cobblestone", count: 30 }))).toBe("ok");
+    expect(inside).toEqual({ cobblestone: 30 });
+    expect((await w.run("deposit", { item: "iron_ingot" })).success).toBe(false);
+    expect(inside).toEqual({ cobblestone: 30 });
+    expect(code(await w.run("deposit", { item: "cobblestone", count: 64 }))).toBe("ok");
+    expect(inside).toEqual({ cobblestone: 40 });
+    expect(code(await w.run("deposit"))).toBe("ok");
+    expect(inside).toEqual({ cobblestone: 40, wooden_pickaxe: 1, bread: 3 });
+  });
+
+  it("walks back to its own chest when that is out of sight, and to the nearest of two", async () => {
+    const w = world(true);
+    const self = wideWorld(w);
+    for (const x of [-300, 200]) {
+      w.blocks.set(`${x},64,0`, "chest");
+      own(w).registerAsset("chest", "overworld", { x, y: 64, z: 0 });
+    }
+    w.give("cobblestone", 40);
+    const inside = openChest(w);
+    expect(code(await w.run("deposit", { item: "cobblestone" }))).toBe("ok");
+    expect(inside).toEqual({ cobblestone: 40 });
+    expect(self.x).toBeGreaterThan(150);
+  });
+
+  it("says that it could not get back to its chest, and goes to nobody else's", async () => {
+    const w = world(true);
+    const self = wideWorld(w, 30);
+    w.give("cobblestone", 40);
+    own(w, "citizen_maya").registerAsset("chest", "overworld", { x: 200, y: 64, z: 0 });
+    expect(code(await w.run("deposit"))).toBe("CONTAINER_NOT_FOUND");
+    expect(self.x).toBe(0);
+    own(w).registerAsset("chest", "overworld", { x: 210, y: 64, z: 0 });
+    expect(await w.run("deposit")).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/^Could not get back to my chest/),
+    });
+  });
+
+  it("walks back to its own bed when it has no other", async () => {
+    const w = world(true);
+    const self = wideWorld(w);
+    w.blocks.set("250,64,0", "red_bed");
+    own(w).registerAsset("bed", "overworld", { x: 250, y: 64, z: 0 });
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(self.x).toBeGreaterThan(200);
+  });
+
+  it("starts a plot where it is when its own is too far to walk back to", async () => {
+    const w = world(true);
+    const self = wideWorld(w);
+    plot(w, "farmland");
+    own(w).registerAsset("farm", "overworld", { x: 900, y: 63, z: 0 });
+    await w.run("farm", { target: { x: 900, y: 63, z: 0 } });
+    expect(self.x).toBeLessThan(50);
+    expect(kinds(w).length).toBeGreaterThan(1);
+  });
+
+  it("gets seeds from grass when it chooses to make some", async () => {
+    const w = world(true);
+    vi.mocked(gatherSeeds).mockClear();
+    vi.mocked(gatherSeeds).mockResolvedValueOnce({
+      success: true,
+      data: { collected: 2, broken: 5 },
+      durationMs: 0,
+    });
+    expect(code(await w.run("craft_tools", { item: "wheat_seeds" }))).toBe("ok");
+    expect(gatherSeeds).toHaveBeenCalledTimes(1);
+  });
+
+  it("says there are no sheep when it wants a bed and has no wool", async () => {
+    const w = world(true);
+    expect(await w.run("craft_tools", { item: "white_bed" })).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/^3 white_wool needed and 0 held; no more sheep/),
+    });
   });
 
   it("puts no chest down with nothing to store, nor when it did not choose to deposit", async () => {

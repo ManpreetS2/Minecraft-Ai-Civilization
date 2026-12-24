@@ -331,7 +331,10 @@ async function ensureCraftingTable(
   depth: number,
   stack: string[],
 ): Promise<ActionResult<{ item: string; count: number } | { name: string }>> {
-  const close = await findBlock(ctx, ["crafting_table"], 24);
+  // One this citizen may not use is no table for it: crafting there would be refused.
+  const close = await findBlock(ctx, ["crafting_table"], 24, (position) =>
+    Boolean(ctx.authorizeCraftingTable && !ctx.authorizeCraftingTable(position)),
+  );
   if (close.success) {
     return ok({ item: "crafting_table", count: 1 }, 0);
   }
@@ -418,6 +421,8 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
         getBlock: worldGetterFromBot(bot),
       });
       if (!allowed.ok) continue;
+      if (ctx.authorizePlacement && !ctx.authorizePlacement({ x: dest.x, y: dest.y, z: dest.z }))
+        continue;
       await lookAtPosition(ctx, { x: dest.x, y: dest.y, z: dest.z });
       try {
         await bot.placeBlock(below, new Vec3Class(0, 1, 0));
@@ -426,6 +431,7 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
       }
       const after = bot.blockAt(dest);
       if (after?.name === "crafting_table") {
+        ctx.onBlockPlaced?.("crafting_table", { x: dest.x, y: dest.y, z: dest.z });
         ctx.events?.emit(
           createEvent(
             "WorkstationCreated",
