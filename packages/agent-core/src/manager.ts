@@ -1198,18 +1198,17 @@ export class AgentManager {
     // Daylight is not an interruption: trying again at once cannot help, so the citizen chooses anew.
     if (!result.success && (!isStoppedCode(result.code) || result.code === "NOT_SLEEP_TIME")) {
       citizen.chosen = undefined;
+    } else if (finished(plan.task, result)) {
+      // Before the drops below: finished work was not stopped, whatever happened during its last step.
+      citizen.chosen = undefined;
     } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
       return drop("damage kept interrupting it", `damage interrupted it ${choice.damaged} times`);
     } else if (madeProgress(result)) {
       choice.stalls = 0;
-      const data = result.success ? (result.data as { complete?: unknown }) : undefined;
       if (plan.task === "defend") {
         const near = citizen.body.observe().nearby.some((e) => e.hostile && e.distance < 8);
         if (!near) citizen.chosen = undefined;
-      } else if (BUILD_TASKS.has(plan.task)) {
-        // One placed block is a step; only the build itself says when it is done.
-        if (data?.complete === true) citizen.chosen = undefined;
-      } else if (!ONGOING_TASKS.has(plan.task)) {
+      } else if (!BUILD_TASKS.has(plan.task) && !ONGOING_TASKS.has(plan.task)) {
         citizen.chosen = undefined;
       }
     } else if (
@@ -1530,6 +1529,17 @@ function unfinishedStep(task: string, result: ActionResult): boolean {
   if (!result.success) return false;
   const data = result.data as { complete?: unknown; unfinished?: unknown } | undefined;
   return BUILD_TASKS.has(task) ? data?.complete !== true : data?.unfinished === true;
+}
+
+/**
+ * Whether a one-off task is done. One placed block is a step: only the build itself says when it is complete. An ongoing
+ * task never is, and a fight ends when no hostile is near.
+ */
+function finished(task: string, result: ActionResult): boolean {
+  if (!result.success || !physicalWorkComplete(result) || unfinishedStep(task, result))
+    return false;
+  if (BUILD_TASKS.has(task)) return true;
+  return task !== "defend" && !ONGOING_TASKS.has(task) && madeProgress(result);
 }
 
 /** Whether the attempt changed anything: a block placed, or supplies `gained` for a build that is not complete yet. */
