@@ -10,9 +10,12 @@ The Paper server is configured with `online-mode=false` so Mineflayer bots can j
 
 ## Paper ownership and shutdown
 
-With a cloud model (`CLOUD_LLM_ENABLED=true`), `pnpm sim:start` sends no request until you set `SIM_RUN_ID` and type
-`CIV_APPROVE_PAID_RUN=<that id>` in the console you start it from (PowerShell: `$env:CIV_APPROVE_PAID_RUN="<that id>"`).
-A line in `.env` does not count. The approval covers `CLOUD_MAX_REQUESTS_PER_RUN` requests for that id, restarts included.
+**Use `pnpm sim:start` (or `pnpm dev`) for local/heuristic engineering only.** The legacy launcher's OpenAI
+transport always refuses paid requests, even if a matching `SIM_RUN_ID` and `CIV_APPROVE_PAID_RUN` are
+present. Its accounting is separate from the demo's persistent run accounting; enabling both would
+allow one approval to access two spending ceilings. Use the [demo runbook](DEMO-RUNBOOK.md) for a
+separately authorized paid 1v1 or 2v2 trial. The offline/local solo capability path remains available;
+the demo launcher's paid approval, run lock and spending safeguards are unchanged.
 
 `pnpm sim:start` only ever stops a Paper that **it spawned itself**. A server that was already reachable on `MINECRAFT_HOST:MINECRAFT_PORT` is never touched.
 
