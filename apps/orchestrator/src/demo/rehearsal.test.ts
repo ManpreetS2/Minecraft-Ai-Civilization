@@ -22,6 +22,11 @@
  * goals offered, so that a run gets through a whole day. It says nothing about what a model would choose, and must
  * never become citizen behaviour or advice in the prompt.
  *
+ * REHEARSAL_CHOOSER=social is the same, and once nothing is urgent it also talks, gives a spare item to a citizen in
+ * sight, invites, and takes up every invitation (leaving its own group for it). Also only from its own prompt.
+ *
+ * REHEARSAL_PAID_REQUESTS (default a million) is the approved number of model requests for the whole run.
+ *
  * REHEARSAL_EXCLUDE (comma-separated goals, default none) is a diagnostic only: it removes goals from what the
  * stand-in picks, to reach code that random play rarely reaches. A run using it is not a rehearsal result.
  *
@@ -202,7 +207,41 @@ type Mind = {
   sinceFarm?: number;
   last?: string;
   again?: number;
+  social?: SocialMind;
 };
+type SocialMind = { turn: number; gave: number; asked: Record<string, number> };
+type Answer = { goal: string; item?: string; target?: string; count?: number };
+
+/** REHEARSAL_CHOOSER=social: something to do with another citizen, or nothing. Test code only. */
+function socialChoice(prompt: string, offered: string[], mind: Mind): Answer | undefined {
+  const social = (mind.social ??= { turn: 0, gave: -9, asked: {} });
+  social.turn += 1;
+  const mob = Number(/^- Hostile mobs: \w+ (\d+) block/m.exec(prompt)?.[1] ?? 99);
+  if (mob < 12 || Number(/Hunger: (\d+)/.exec(prompt)?.[1] ?? 20) <= 14) return undefined;
+  const inviter = /(\w+) invited you to join/.exec(prompt)?.[1];
+  if (inviter && offered.includes("join_community"))
+    return { goal: "join_community", target: inviter };
+  if (inviter && offered.includes("leave_community")) return { goal: "leave_community" };
+  const seen = citizensSeen(prompt).map((citizen) => citizen.name);
+  const spare = [...(/^Inventory: (.*)$/m.exec(prompt)?.[1] ?? "").matchAll(/(\w+) x(\d+)/g)].find(
+    ([, , count]) => Number(count) >= 4,
+  )?.[1];
+  if (seen[0] && spare && offered.includes("give_item") && social.turn - social.gave >= 4) {
+    social.gave = social.turn;
+    return { goal: "give_item", target: seen[0], item: spare, count: 2 };
+  }
+  const ask = seen.find((name) => social.turn - (social.asked[name] ?? -99) >= 15);
+  if (ask && offered.includes("invite_citizen")) {
+    social.asked[ask] = social.turn;
+    return { goal: "invite_citizen", target: ask };
+  }
+  return undefined;
+}
+
+const citizensSeen = (prompt: string) =>
+  [...(/^- Other citizens: (.*)$/m.exec(prompt)?.[1] ?? "").matchAll(/(\w+) (\d+) blocks?\b/g)].map(
+    ([, name, blocks]) => ({ name: name!, blocks: Number(blocks) }),
+  );
 
 /**
  * REHEARSAL_CHOOSER=sensible: the first thing on a fixed list of needs that this prompt gives reason for, among the
@@ -343,6 +382,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         respawns: 0,
         attacksOnCitizens: {} as Record<string, number>,
         itemsReceived: {} as Record<string, number>,
+        /** Thrown and picked up, and not recorded as a gift. */
+        handedOver: [] as Array<{ from: string; to: string; name: string; count: number }>,
       };
       const stopFastClock = FAST ? startFastClock() : undefined;
       const start = Date.now();
@@ -804,6 +845,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         setTimeout(() => {
           give(to, name, moved);
           bump(truth.itemsReceived, to, moved);
+          truth.handedOver.push({ from, to, name, count: moved });
           broadcast("playerCollect", fx.get(to)!.bot.entity, drop);
           broadcast("entityGone", drop);
         }, 100);
@@ -977,6 +1019,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       const allowed = new Map<string, Set<string>>();
       const leaks: Record<string, number> = {};
       const speech: Record<string, number> = {};
+      /** Every recorded gift, whether that citizen got it, and who then read of it. */
+      const gifts: Array<{ words: string; arrived: boolean; told: Record<string, boolean> }> = [];
       const communicationRefused: Record<string, number> = {};
       const crashes: Record<string, number> = {};
       const built = {
@@ -1057,6 +1101,17 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             for (const listener of (p.listenerIds as string[]) ?? [])
               if (distanceBetween(id, listener) > HEARING + 0.5)
                 bump(leaks, `speech from ${id} delivered to ${listener} out of hearing`);
+        }
+        if (event.type === "ItemTransferCompleted" && p.gift) {
+          const got = truth.handedOver.findIndex(
+            (h) => h.from === id && h.to === p.receiver && h.name === p.item && h.count === p.count,
+          );
+          if (got >= 0) truth.handedOver.splice(got, 1);
+          gifts.push({
+            words: String(p.summary),
+            arrived: got >= 0,
+            told: { [id!]: false, [String(p.receiver)]: false },
+          });
         }
         if (event.type === "ErrorOccurred") bump(crashes, `${id} ${String(p.error).slice(0, 160)}`);
         if (event.type === "ConstructionStarted") built.started.push(`${id} ${text.slice(0, 200)}`);
@@ -1149,11 +1204,33 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         ]),
       );
       const offered = new Set<string>();
+      const offeredTimes: Record<string, number> = {};
       const excluded = (process.env.REHEARSAL_EXCLUDE ?? "").split(",").filter(Boolean);
       const minds: Record<string, Mind> = {};
       let samplePrompt = "";
       let sampleRequest: unknown;
       let messages = 0;
+      const socialSpeech = (id: string, prompt: string, mind: Mind) => {
+        const turn = mind.social?.turn ?? 0;
+        const near = citizensSeen(prompt).find((citizen) => citizen.blocks <= HEARING)?.name;
+        const line = /^- (?:\[\d+\] )?#(\d+)/m.exec(prompt)?.[1];
+        const kind =
+          near && line && turn % 6 === 0
+            ? "share_bulletin_line"
+            : near && turn % 2 === 0
+              ? "say"
+              : turn % 5 === 0 && !prompt.includes("Your community: none")
+                ? "announce_to_community"
+                : undefined;
+        if (!kind) return null;
+        const short = { share_bulletin_line: "share", say: "say", announce_to_community: "ann" };
+        return {
+          kind,
+          message: `M~${short[kind]}~${id}~${++messages}~`,
+          toCitizen: kind === "announce_to_community" ? null : near!,
+          bulletinLine: kind === "share_bulletin_line" ? Number(line) : null,
+        };
+      };
       const reply = (id: string, prompt: string, schema: unknown) => {
         const s = standIn[id]!;
         s.maxPromptChars = Math.max(s.maxPromptChars, prompt.length);
@@ -1175,7 +1252,9 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         for (const name of enumerated) {
           offered.add(name);
           goal(name).offered += 1;
+          bump(offeredTimes, name);
         }
+        for (const gift of gifts) if (prompt.includes(gift.words)) gift.told[id] = true;
         const scripted = current(id);
         if (scripted) scripted.offered = enumerated.includes(scripted.goal);
         if (SCRIPT) {
@@ -1192,18 +1271,22 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             communication: null,
           });
         }
-        if (CHOOSER === "sensible") {
-          const answer = sensibleChoice(prompt, enumerated, (minds[id] ??= {}));
+        if (CHOOSER === "sensible" || CHOOSER === "social") {
+          const mind = (minds[id] ??= {});
+          const social = CHOOSER === "social" ? socialChoice(prompt, enumerated, mind) : undefined;
+          const answer: Answer = social ?? sensibleChoice(prompt, enumerated, mind);
+          const speech = CHOOSER === "social" ? socialSpeech(id, prompt, mind) : null;
+          if (speech) bump(s.communications, speech.kind);
           s.answered += 1;
           bump(s.goals, answer.goal);
           return JSON.stringify({
             goal: answer.goal,
             priority: 0.5,
             reason: `WHY~${id}~ ${answer.goal}`,
-            targetCitizenId: null,
+            targetCitizenId: answer.target ?? null,
             targetResource: answer.item ?? null,
-            targetCount: null,
-            communication: null,
+            targetCount: answer.count ?? null,
+            communication: speech,
           });
         }
         const chosen = pick(enumerated.filter((name) => !excluded.includes(name)));
@@ -1340,7 +1423,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       raw.decisionCooldownSeconds = COOLDOWN;
       raw.paidRequests = {
         ownerApprovalReference: "offline rehearsal, fake",
-        maxRequests: 1_000_000,
+        maxRequests: Number(process.env.REHEARSAL_PAID_REQUESTS ?? 1_000_000),
         expiresAt: "2999-01-01T00:00:00Z",
       };
       raw.spend.maxRequestsPerRun = Math.max(raw.spend.maxRequestsPerRun, perCitizenCalls * 4);
@@ -1696,6 +1779,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           stopMs,
           launches: segment,
           offeredGoals: [...offered],
+          offeredTimes,
+          gifts,
           neverChosen: [...offered].filter((g) => !goals[g]?.chosen),
           goals,
           perCitizen,
@@ -1725,6 +1810,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
         expect(exitCodes).toEqual([0, 0]);
         expect(leaks).toEqual({});
+        expect(gifts.filter((gift) => !gift.arrived)).toEqual([]);
         expect(refusedUrls).toEqual([]);
       } finally {
         clearInterval(clock);
