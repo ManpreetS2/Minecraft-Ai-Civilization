@@ -207,7 +207,12 @@ export class AgentManager {
             }
           : createCognition(config, {
               paidGate: this.savedPaidGate(),
-              ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
+              ledger: new CloudDecisionLedger(
+                200,
+                (call) => this.recorder.modelCall(call),
+                this.recorder.prompts,
+              ),
+              prompts: this.recorder.prompts,
             });
     this.snapshot = emptySnapshot();
     this.unsubscribeEvents = this.events.on((event) => {
@@ -852,6 +857,7 @@ export class AgentManager {
             // The model never answered, so the bulletin stays undelivered and nothing was chosen.
             const error = "heuristic fallback answer, not the citizen's choice";
             this.persistLlmCall({
+              id: this.recorder.lastRequest(citizen.record.id),
               citizenId: citizen.record.id,
               latencyMs: lastLlmMs,
               ok: false,
@@ -874,6 +880,7 @@ export class AgentManager {
             acknowledged.has(id) ? id : "",
           );
           this.persistLlmCall({
+            id: this.recorder.lastRequest(citizen.record.id),
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,
             ok: true,
@@ -894,6 +901,7 @@ export class AgentManager {
           const message = error instanceof Error ? error.message : String(error);
           this.recorder.decisionEnded(citizen.record.id);
           this.persistLlmCall({
+            id: this.recorder.lastRequest(citizen.record.id),
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,
             ok: false,

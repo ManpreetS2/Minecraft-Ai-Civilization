@@ -17,6 +17,7 @@ export * from "./friendly-names.js";
 export * from "./observer-view.js";
 export * from "./paths.js";
 export * from "./personality.js";
+export * from "./redact.js";
 export * from "./surroundings.js";
 export * from "./transfer.js";
 export * from "./types.js";

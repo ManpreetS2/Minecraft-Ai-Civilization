@@ -21,7 +21,12 @@ export class OllamaProvider implements CognitionProvider {
     const startedMs = Date.now();
     let usage: { inputTokens?: number; outputTokens?: number } = {};
     let ok = false;
+    const id = crypto.randomUUID();
+    const system =
+      'You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {"goal","priority","reason"}. Do not include hidden chain-of-thought. Reason must be one short sentence.';
+    const user = formatPrompt(prompt);
     try {
+      this.ledger?.sending({ id, citizenName: prompt.citizenName, system, user });
       const response = await fetch(`${this.host.replace(/\/$/, "")}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -35,12 +40,11 @@ export class OllamaProvider implements CognitionProvider {
           messages: [
             {
               role: "system",
-              content:
-                'You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {"goal","priority","reason"}. Do not include hidden chain-of-thought. Reason must be one short sentence.',
+              content: system,
             },
             {
               role: "user",
-              content: formatPrompt(prompt),
+              content: user,
             },
           ],
         }),
@@ -61,7 +65,7 @@ export class OllamaProvider implements CognitionProvider {
     } finally {
       clearTimeout(timer);
       this.ledger?.push({
-        id: crypto.randomUUID(),
+        id,
         citizenName: prompt.citizenName,
         provider: this.name,
         model: this.model,

@@ -228,3 +228,8 @@ After the run type `stop` in the Paper console. For the report:
 ```
 pnpm report data/demo/rehearsal-1/civilization.sqlite
 ```
+
+To check afterwards what happened, two more records are kept on your PC and never shown to a citizen:
+
+- `data\demo\<runId>\console.log`: everything the demo window printed, with keys removed. A resumed run adds to it.
+- `prompt` and `system_prompt` in the `llm_calls` table of `civilization.sqlite`: the exact text of each request sent.

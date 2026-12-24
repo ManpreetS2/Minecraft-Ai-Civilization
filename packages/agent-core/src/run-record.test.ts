@@ -9,6 +9,7 @@ import {
   offlineRegistry,
   OFFLINE_2V2_ASSIGNMENTS,
   type CitizenAssignment,
+  type ScriptedReply,
 } from "@civ/cognition/routing";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
 import {
@@ -86,6 +87,7 @@ function fakeBody(name: string, state: { x: number; age?: number }) {
 function world(
   extraEnv: Record<string, string> = {},
   assignments: readonly CitizenAssignment[] = OFFLINE_2V2_ASSIGNMENTS,
+  script: (citizen: string) => ScriptedReply = () => ({}),
 ) {
   const path = dbPath();
   const config = loadConfig({
@@ -98,7 +100,7 @@ function world(
     COMMUNITIES_JSON: JSON.stringify(COMMUNITIES),
     ...extraEnv,
   });
-  const fixture = offlineRegistry({ script: () => ({}), assignments });
+  const fixture = offlineRegistry({ script, assignments });
   const store = new CivilizationStore(path);
   const manager = new AgentManager(config, store, { cognitionRouter: fixture.registry });
   cleanups.push(async () => {
@@ -255,6 +257,220 @@ describe("model calls", () => {
       input_tokens: 120,
       output_tokens: 9,
     });
+  });
+});
+
+describe("the text of each request", () => {
+  type Sent = { system: string; user: string };
+  const sentBy = (w: ReturnType<typeof world>, id: string): Sent[] => {
+    const claude = w.fixture.claude.get(id);
+    if (claude)
+      return claude.calls.map((c) => ({ system: c.system, user: c.messages[0]!.content }));
+    return w.fixture.openai.calls.map(({ body }) => {
+      const [system, user] = (JSON.parse(body) as { input: Array<{ content: string }> }).input;
+      return { system: system!.content, user: user!.content };
+    });
+  };
+  const saved = (w: ReturnType<typeof world>) =>
+    w.rows("SELECT * FROM llm_calls ORDER BY timestamp, rowid");
+
+  it.each(["gpt-a", "claude-a"])("is saved once, exactly as sent, for %s", async (id) => {
+    const w = world();
+    w.begin();
+    await w.tick(id);
+    const sent = sentBy(w, id);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.user).toContain("Inventory: oak_log x3");
+    const rows = saved(w);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      citizen_id: id,
+      ok: 1,
+      goal: "gather_food",
+      error: null,
+      system_prompt: sent[0]!.system,
+      prompt: sent[0]!.user,
+    });
+    // The same id leads to the tokens and cost.
+    expect(w.rows("SELECT id FROM model_calls")).toEqual([{ id: rows[0]!.id }]);
+  });
+
+  it.each(["gpt-a", "claude-a"])("is saved once when %s has to retry", async (id) => {
+    const w = world({}, OFFLINE_2V2_ASSIGNMENTS, () => ({ status: 503 }));
+    w.begin();
+    await w.tick(id);
+    const sent = sentBy(w, id);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    const rows = saved(w);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ok: 0, prompt: sent[0]!.user });
+    expect(rows[0]!.error).toMatch(/503/);
+  });
+
+  it("is saved before the answer, so a crash or a cancelled request keeps it", async () => {
+    const w = world({}, OFFLINE_2V2_ASSIGNMENTS, () => ({ hang: true }));
+    w.begin();
+    const ticking = w.tick("claude-a");
+    await vi.waitFor(() => expect(sentBy(w, "claude-a")).toHaveLength(1));
+    expect(saved(w)).toMatchObject([
+      { ok: 0, error: "sent; no answer was used", prompt: sentBy(w, "claude-a")[0]!.user },
+    ]);
+    // Not a failed call on the dashboard while the model is still thinking.
+    expect(w.store.recentLlmCalls()).toEqual([]);
+    w.fixture.registry.providerFor("claude-a").cancel();
+    await ticking;
+    expect(saved(w)).toHaveLength(1);
+  });
+
+  it("holds nothing for a request that was refused before it left", async () => {
+    const w = world(
+      {},
+      OFFLINE_2V2_ASSIGNMENTS.map((a) => ({ ...a, maxInputTokens: 10 })),
+    );
+    w.begin();
+    await w.tick("gpt-a");
+    expect(w.fixture.openai.calls).toHaveLength(0);
+    expect(saved(w)).toMatchObject([{ ok: 0, prompt: null, system_prompt: null }]);
+  });
+
+  it("never holds a key, even one that got into the words", async () => {
+    const w = world();
+    w.begin();
+    await w.fixture.registry.providerFor("gpt-a").decide({
+      citizenName: "GPT-A",
+      inventory: [],
+      settlementNeeds: [],
+      memories: ["heard synthetic-KEY_GPT_A and sk-ant-api03-abcdefghijklmnop"],
+      nearbyCitizens: [],
+    });
+    expect(w.fixture.openai.calls[0]!.apiKey).toBe("synthetic-KEY_GPT_A");
+    const text = JSON.stringify(saved(w));
+    expect(text).toContain("heard [REDACTED] and [REDACTED]");
+    expect(text).not.toMatch(/synthetic-|sk-ant|authorization|bearer/i);
+  });
+
+  it("never comes back to a citizen, an event or the dashboard", async () => {
+    const w = world();
+    const events: SimEvent[] = [];
+    w.manager.events.on((event) => void events.push(event));
+    w.begin();
+    w.store.db
+      .exec(`INSERT INTO llm_calls (id, citizen_id, timestamp, latency_ms, ok, system_prompt, prompt)
+      VALUES ('old', 'gpt-a', '2026-01-01', 1, 1, 'MARKER', 'MARKER')`);
+    await w.tick("gpt-a");
+    await w.tick("gpt-b");
+    await w.tick("claude-a");
+    const sent = JSON.stringify([w.fixture.openai.calls, w.fixture.claude.get("claude-a")!.calls]);
+    expect(sent).not.toContain("MARKER");
+    w.manager["refreshSnapshot"]();
+    const seen = JSON.stringify([w.manager.getSnapshot(), events, w.store.getMemories("gpt-a")]);
+    expect(w.manager.getSnapshot().llmCalls.length).toBeGreaterThan(3);
+    expect(seen).not.toMatch(/MARKER|Settlement needs:/);
+  });
+
+  it("does not stop the decision or its spending record when it cannot be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const w = world();
+    w.begin();
+    w.store.db
+      .exec(`CREATE TRIGGER no_prompts BEFORE INSERT ON llm_calls WHEN NEW.prompt IS NOT NULL
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    await w.tick("gpt-a");
+    expect(w.fixture.openai.calls).toHaveLength(1);
+    expect(saved(w)).toMatchObject([{ ok: 1, goal: "gather_food", prompt: null }]);
+    const [call] = w.rows("SELECT * FROM model_calls");
+    expect(call!.estimated_cost_usd).toBeGreaterThan(0);
+    expect(w.fixture.registry.accounting().citizens["gpt-a"]!.estimatedSpendUsd).toBeGreaterThan(0);
+  });
+
+  it("is saved for local Ollama too", async () => {
+    const bodies: string[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return Response.json({
+        message: { content: '{"goal":"explore","priority":1,"reason":"x"}' },
+      });
+    });
+    const config = loadConfig({
+      DATABASE_PATH: dbPath(),
+      LLM_ENABLED: "true",
+      LLM_PROVIDER: "ollama",
+      SIM_CITIZEN_COUNT: "0",
+    });
+    const manager = new AgentManager(config);
+    cleanups.push(() => manager.stop());
+    manager["recorder"].begin([{ id: ATLAS, name: "Atlas" }], () => []);
+    await manager["cognition"].decide({
+      citizenName: "Atlas",
+      inventory: [],
+      settlementNeeds: [],
+      memories: [],
+      nearbyCitizens: [],
+    });
+    const { messages } = JSON.parse(bodies[0]!) as { messages: Array<{ content: string }> };
+    expect(manager.store.db.prepare("SELECT * FROM llm_calls").all()).toMatchObject([
+      { citizen_id: ATLAS, system_prompt: messages[0]!.content, prompt: messages[1]!.content },
+    ]);
+  });
+
+  it("is saved for the local model that answers when a cloud one is refused", async () => {
+    const bodies: string[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return Response.json({
+        message: { content: '{"goal":"explore","priority":1,"reason":"x"}' },
+      });
+    });
+    const w = world(
+      {},
+      OFFLINE_2V2_ASSIGNMENTS.map((a) => ({
+        ...a,
+        maxInputTokens: 10,
+        fallback: { kind: "loopback-ollama", host: "http://127.0.0.1:11434", model: "local" },
+      })),
+    );
+    w.begin();
+    await w.tick("gpt-a");
+    const { messages } = JSON.parse(bodies[0]!) as { messages: Array<{ content: string }> };
+    expect(saved(w)).toMatchObject([
+      { citizen_id: "gpt-a", ok: 1, goal: "explore", prompt: messages[1]!.content },
+    ]);
+  });
+
+  it("gets its columns in an older database, whose rows are kept", () => {
+    const path = dbPath();
+    const old = new Database(path);
+    old.exec(`CREATE TABLE llm_calls (id TEXT PRIMARY KEY, citizen_id TEXT, timestamp TEXT NOT NULL,
+        latency_ms INTEGER NOT NULL, ok INTEGER NOT NULL, goal TEXT, reason TEXT, error TEXT);
+      INSERT INTO llm_calls VALUES ('a', 'c1', '2026-01-01', 5, 1, 'explore', 'why', NULL);`);
+    old.close();
+    for (let launch = 0; launch < 2; launch += 1) {
+      const store = new CivilizationStore(path);
+      store.logLlmPrompt({ id: `n${launch}`, citizenId: "c1", system: "s", user: "u" });
+      expect(store.db.prepare("SELECT * FROM llm_calls WHERE id = 'a'").get()).toMatchObject({
+        goal: "explore",
+        reason: "why",
+        prompt: null,
+      });
+      store.close();
+    }
+  });
+
+  it.each([
+    ["a 40-request run", 40, 1],
+    ["a 300-request 2v2 run", 300, 5],
+  ])("stays small for %s at the largest size allowed", (_name, requests, maxMb) => {
+    const store = new CivilizationStore(dbPath());
+    const size = () =>
+      Number(store.db.pragma("page_count", { simple: true })) *
+      Number(store.db.pragma("page_size", { simple: true }));
+    const before = size();
+    // The demo files refuse a request above 16,000 bytes, keys and answer format included.
+    for (let i = 0; i < requests; i += 1)
+      store.logLlmPrompt({ id: `r${i}`, system: "s".repeat(3_000), user: "u".repeat(13_000) });
+    expect(size() - before).toBeLessThan(maxMb * 1.3 * 1024 * 1024);
+    store.close();
   });
 });
 

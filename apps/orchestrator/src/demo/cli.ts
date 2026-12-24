@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { PAID_RUN_APPROVAL_ENV } from "@civ/cognition/routing";
 import { resolveFromRoot } from "@civ/shared";
 import { loadEnv } from "../env.js";
 import { startDashboardServer } from "../http-server.js";
 import { ensurePaper } from "../paper.js";
 import { parseDemoConfig } from "./config.js";
+import { copyConsoleTo, secretsIn } from "./console-log.js";
 import { placeCitizens } from "./place.js";
 import { runDemo } from "./run-demo.js";
 
@@ -23,11 +25,20 @@ async function main(): Promise<void> {
     await placeCitizens({ demo, env: process.env, proc: process, logger: console });
     return;
   }
+  const dataDir = resolveFromRoot("data/demo");
+  // Never closed here: the lines printed while stopping matter too, and the exit closes the file.
+  copyConsoleTo({
+    path: join(dataDir, demo.runId, "console.log"),
+    secrets: secretsIn(
+      process.env,
+      demo.citizens.map((c) => c.credential.env),
+    ),
+  });
   await runDemo({
     demo,
     env: process.env,
     paidApproval,
-    dataDir: resolveFromRoot("data/demo"),
+    dataDir,
     proc: process,
     logger: console,
     ensurePaper: (config, hooks) => ensurePaper(config, undefined, hooks),
