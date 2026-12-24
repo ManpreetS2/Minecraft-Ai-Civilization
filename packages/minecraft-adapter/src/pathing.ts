@@ -100,6 +100,7 @@ export function movementAllowsDig(profile: MovementProfile): boolean {
 }
 
 export type PathfinderApi = {
+  readonly movements?: MovementSettings;
   setMovements: (movements: MovementSettings) => void;
   setGoal: (goal: unknown, dynamic?: boolean) => void;
   stop: () => void;
@@ -431,6 +432,20 @@ function climbMinY(bot: Bot, target: { x: number; y: number; z: number }): numbe
   if (y === undefined) return undefined;
   if (target.y > y + 0.4) return Math.floor(target.y);
   return undefined;
+}
+
+/** Going downhill by more than a step. */
+function isDescent(from: Vec3, target: { y: number }): boolean {
+  return target.y < from.y - 1;
+}
+
+/**
+ * #115: sprinting, the pathfinder cuts corners of a slope by jumping, and carries the body out over
+ * drops that its own path walks around. The hazard check then stops the trip in mid-air. So a trip
+ * that leads down is walked. Read by the pathfinder on every tick.
+ */
+function setSprinting(pf: PathfinderApi, allowed: boolean): void {
+  if (pf.movements) pf.movements.allowSprinting = allowed;
 }
 
 function haltPathfinder(bot: Bot, pf: PathfinderApi): void {
@@ -854,6 +869,7 @@ async function runGotoOnce(
   };
   options.signal?.addEventListener("abort", abort, { once: true });
   activePaths += 1;
+  setSprinting(pf, !isDescent(originPos, target));
   const gotoPromise = pf.goto(goal);
 
   try {
@@ -952,6 +968,7 @@ async function runGotoOnce(
     return fail("PATH_FAILED", message, duration, true);
   } finally {
     stall.cancel();
+    setSprinting(pf, true);
     activePaths = Math.max(0, activePaths - 1);
     pathBot.removeListener("path_update", onUpdate);
     options.signal?.removeEventListener("abort", abort);
