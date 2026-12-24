@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
 import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
+import { distance } from "@civ/shared";
 import { HEARING_RADIUS_BLOCKS } from "./community-comms.js";
-import { SAMPLE_INTERVAL_MS, type RunManifest } from "./run-record.js";
+import { SAMPLE_INTERVAL_MS, type CitizenStart, type RunManifest } from "./run-record.js";
 
 /** A plain-text report of the latest run. Read-only. Anything not measured is said to be so, never shown as zero. */
 
@@ -153,6 +154,61 @@ function shelters(db: Database.Database, communities: Iterable<string>): string[
   });
 }
 
+const hasTable = (db: Database.Database, name: string): boolean =>
+  db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) !==
+  undefined;
+
+/** How each citizen stood before the first decision of the run's first full start. */
+function starts(
+  db: Database.Database,
+  segments: Segment[],
+  citizens: RunManifest["citizens"],
+): string[] {
+  const query = hasTable(db, "citizen_starts")
+    ? db.prepare(`SELECT citizen_id, state FROM citizen_starts WHERE segment_id = ?`)
+    : undefined;
+  const rows = segments.map((s) => (query?.all(s.id) ?? []) as Row[]).find((r) => r.length) ?? [];
+  const states = new Map(
+    rows.map((r) => [str(r.citizen_id), JSON.parse(str(r.state)) as CitizenStart]),
+  );
+  if (!states.size) return ["not measured"];
+
+  const lines = citizens.map(({ id, name }) => {
+    const s = states.get(id);
+    if (!s) return `${name}: not measured`;
+    const at = s.position
+      ? `at ${[s.position.x, s.position.y, s.position.z].map(Math.floor).join(",")}`
+      : "position unknown";
+    const carrying = !s.carrying
+      ? "inventory unknown"
+      : s.carrying.length
+        ? `NOT EMPTY, carrying ${s.carrying.map((i) => `${i.name} x${i.count}`).join(", ")}`
+        : "empty inventory";
+    return (
+      `${name}: ${at}, ${s.biome ?? "unknown biome"} (${s.dimension ?? "unknown dimension"}); ` +
+      `${s.gameMode ?? "unknown game mode"}, health ${s.health ?? "unknown"}, food ${s.food ?? "unknown"}; ${carrying}`
+    );
+  });
+  const [first] = states.values();
+  lines.push(
+    `World: difficulty ${first!.difficulty ?? "unknown"}, time of day ${first!.timeOfDay ?? "unknown"}`,
+  );
+  const apart = citizens.flatMap((a, index) =>
+    citizens.slice(index + 1).flatMap((b) => {
+      const [from, to] = [states.get(a.id), states.get(b.id)];
+      if (!a.community || !b.community || a.community === b.community) return [];
+      if (!from?.position || !to?.position || from.dimension !== to.dimension) return [];
+      return [distance(from.position, to.position)];
+    }),
+  );
+  lines.push(
+    apart.length
+      ? `Between communities: ${Math.min(...apart).toFixed(0)} blocks in a straight line, closest pair`
+      : "Between communities: not measured",
+  );
+  return lines;
+}
+
 export function runReport(databasePath: string): string {
   const db = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -219,6 +275,11 @@ function report(db: Database.Database): string {
     for (const c of s.manifest.citizens) if (c.community) community.set(c.id, c.community);
   const names = new Map(manifest.citizens.map((c) => [c.id, c.name]));
 
+  const notes = hasTable(db, "operator_notes")
+    ? (db
+        .prepare(`SELECT timestamp, note FROM operator_notes WHERE run_id = ? ORDER BY timestamp`)
+        .all(latest.run_id) as Row[])
+    : [];
   const restarts = segments.length - 1;
   const directives = events.filter((e) => e.type === "HumanDirectiveIssued");
   const lines = [
@@ -236,11 +297,16 @@ function report(db: Database.Database): string {
     ticks(samples),
     ...usage(calls),
     "",
+    "## Start conditions",
+    ...starts(db, segments, manifest.citizens),
+    "",
     "## Interventions",
     `Human directives: ${directives.length}`,
     `Restarts: ${restarts}` +
       (manifest.runIdFromOperator ? "" : " (SIM_RUN_ID not set, so a restart starts a new run)"),
-    "Server console commands, teleports and in-game human help: not measured",
+    `Operator notes: ${notes.length || "none written"}`,
+    ...notes.map((n) => `- ${str(n.timestamp)} ${str(n.note)}`),
+    "Server console commands, teleports and in-game human help: not measured; only the notes above",
     "",
     "## Contact between communities",
     ...contact(events, distances, community),

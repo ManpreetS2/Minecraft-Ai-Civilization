@@ -12,6 +12,7 @@
     "dev": "pnpm --filter @civ/orchestrator dev",
     "demo:start": "pnpm --filter @civ/orchestrator demo",
     "demo:place": "pnpm --filter @civ/orchestrator demo --place",
+    "demo:note": "tsx apps/orchestrator/src/demo/note.ts",
     "atlas": "pnpm --filter @civ/orchestrator atlas",
     "sim:start": "pnpm --filter @civ/orchestrator start",
     "report": "tsx apps/orchestrator/src/run-report.ts",

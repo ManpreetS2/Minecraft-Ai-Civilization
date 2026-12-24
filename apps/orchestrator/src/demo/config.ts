@@ -2,11 +2,13 @@ import { z } from "zod";
 import { parseCitizenAssignments, type CitizenAssignment } from "@civ/cognition/routing";
 import { isMechanicsProbeUsername } from "@civ/shared";
 
+/** One run. It names the data folder, so a new run needs a new id. */
+export const demoRunId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+
 /** Strict everywhere: a misspelled field must not silently mean "no limit" or "default". */
 const demoSchema = z
   .object({
-    /** One run. It names the data folder, so a new run needs a new id. */
-    runId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    runId: demoRunId,
     runMinutes: z
       .number()
       .positive()
