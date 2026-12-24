@@ -399,6 +399,18 @@ describe("ongoing activities stand, one-off goals end", () => {
     expect(actions()).toEqual(["attack", "attack", "attack", "attack"]);
   });
 
+  it("keeps a build while each step brings supplies, and drops it when they stop coming", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("build_shelter");
+    nextResult = () => ok({ complete: false, obtained: "oak_door", gained: true }, 0);
+    await ticks(w, 6);
+    expect(executed).toHaveLength(6);
+    nextResult = () => ok({ complete: false, obtained: "oak_door", gained: false }, 0);
+    await ticks(w, 6);
+    expect(executed).toHaveLength(9);
+    expect(w.displaced().map((event) => event.payload.action)).toEqual(["drop"]);
+  });
+
   it.each([
     ["partial result", () => ok({ complete: false }, 0)],
     ["nothing placed", () => ok({ placedThisCall: 0 }, 0)],

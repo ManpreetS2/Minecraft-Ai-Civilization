@@ -1523,11 +1523,13 @@ function unfinishedStep(task: string, result: ActionResult): boolean {
   return BUILD_TASKS.has(task) ? data?.complete !== true : data?.unfinished === true;
 }
 
-/** Whether the attempt changed anything. A build step with no `complete` field is a placed block or its supplies. */
+/** Whether the attempt changed anything: a block placed, or supplies `gained` for a build that is not complete yet. */
 function madeProgress(result: ActionResult): boolean {
   if (!result.success || !physicalWorkComplete(result)) return false;
-  const data = result.data as { complete?: unknown; placedThisCall?: unknown } | undefined;
+  const data = result.data as
+    { complete?: unknown; placedThisCall?: unknown; gained?: unknown } | undefined;
   if (typeof data?.placedThisCall === "number") return data.placedThisCall > 0;
+  if (typeof data?.gained === "boolean") return data.gained;
   return data?.complete !== false;
 }
 

@@ -12,13 +12,13 @@ afterEach(async () => {
 });
 
 /** One community citizen with an empty inventory, where only the given wood grows. */
-function setup(wood: string) {
+function setup(wood: string, cooldownMs = "0") {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   const config = loadConfig({
     DEMO_PROFILE: "none",
     HUMAN_DIRECTIVES_ENABLED: "false",
     LLM_ENABLED: "true",
-    LLM_COOLDOWN_MS: "0",
+    LLM_COOLDOWN_MS: cooldownMs,
     COMMUNITIES_JSON: JSON.stringify([
       { id: "north", memberIds: ["gpt-a"] },
       { id: "south", memberIds: ["claude-a"] },
@@ -103,6 +103,24 @@ describe("community shelter from an empty inventory", () => {
     expect(receipt()?.unfinished).toBeUndefined();
     expect(fx.stats.digs.filter((name) => name === "oak_log").length).toBeGreaterThanOrEqual(10);
     expect(w.store.getCommunityDirectory().communityOf("gpt-a")).toBeUndefined();
+  }, 120_000);
+
+  it("needs a new decision to build only after a failure, not while gathering and crafting", async () => {
+    const { w, project, tick } = setup("oak", "3600000");
+    const citizen = w.manager.list().find((c) => c.record.id === "gpt-a")!;
+    citizen.lastLlmAt = Date.now();
+    const seen: string[] = [];
+    w.manager.events.on((event) => void seen.push(event.type));
+    const decide = () =>
+      (citizen.pendingLlm = { goal: "build_shelter", priority: 1, reason: "I want a shelter" });
+    decide();
+    for (let t = 0; t < 240 && project()?.status !== "COMPLETED"; t++) {
+      const failures = seen.filter((type) => type === "TaskFailed").length;
+      await tick();
+      if (seen.filter((type) => type === "TaskFailed").length > failures) decide();
+    }
+    expect(project()?.status).toBe("COMPLETED");
+    expect(seen).not.toContain("ModelChoiceDisplaced");
   }, 120_000);
 
   it("does not record a shelter whose door it cannot close", async () => {
