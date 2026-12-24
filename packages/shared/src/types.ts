@@ -108,6 +108,8 @@ export type MemoryRecord = {
   importance: number;
   createdAt: string;
   relatedCitizenId?: string;
+  /** How often this same thing was remembered, when read back as one memory. Absent when once. `createdAt` is then the latest. */
+  times?: number;
 };
 
 export type SettlementState = {

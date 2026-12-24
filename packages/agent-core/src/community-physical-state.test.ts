@@ -247,10 +247,23 @@ describe("community physical state: supporting boundary, not live executor accep
     expect(a.claimBlock("overworld", { ...pos, x: 11 })).toBe(false);
   });
 
-  it("fails closed for unknown identities and unaffiliated citizens", () => {
+  it("fails closed for unknown identities", () => {
     const { physical } = setup();
-    expect(() => physical.forCitizen("forged")).toThrow(/membership/);
-    expect(() => physical.forCitizen("citizen_kai")).toThrow(/membership/);
+    expect(() => physical.forCitizen("forged")).toThrow(/known citizen/);
+  });
+
+  it("gives an unaffiliated citizen a scope of its own, sharing nothing either way", () => {
+    const { physical, a } = setup();
+    a.registerAsset("chest", "overworld", pos);
+    const alone = physical.forCitizen("citizen_kai");
+    expect(alone.accessibleAssets()).toEqual([]);
+    const own = { ...pos, x: 40 };
+    expect(alone.registerAsset("crafting_table", "overworld", own)).toBe(true);
+    expect(alone.accessibleAssets()).toHaveLength(1);
+    expect(a.accessibleAssets()).toHaveLength(1);
+    // A claim made alone survives another citizen's cleanup, and still keeps others off.
+    expect(alone.claimBlock("overworld", own)).toBe(true);
+    expect(a.claimBlock("overworld", own)).toBe(false);
   });
 
   it("repeated migrations preserve originals and verified backup contents", () => {

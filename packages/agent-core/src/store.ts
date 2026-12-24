@@ -1591,8 +1591,19 @@ export class CivilizationStore {
           `SELECT * FROM memories WHERE citizen_id = ? AND id NOT IN (SELECT memory_id FROM citizen_memory_flags WHERE released_at IS NULL) ORDER BY importance DESC, created_at DESC`,
         )
         .all(citizenId) as MemoryRow[];
+      // The same thing remembered many times takes one place, its latest, with how often it happened, so repeats cannot
+      // push older events out and are still seen as repeats.
+      // Who it was about counts: two citizens saying the same words are two memories.
+      const times = new Map<string, number>();
+      const keyOf = (row: MemoryRow) =>
+        JSON.stringify([row.kind, row.related_citizen_id ?? null, row.content]);
       const eligible = rows
-        .filter((row) => this.knowledge.isEligible("memory", row.id))
+        .filter((row) => {
+          if (!this.knowledge.isEligible("memory", row.id)) return false;
+          const earlier = times.get(keyOf(row)) ?? 0;
+          times.set(keyOf(row), earlier + 1);
+          return earlier === 0;
+        })
         .slice(0, Math.max(0, limit));
       return eligible.map((row) => ({
         id: row.id,
@@ -1605,6 +1616,7 @@ export class CivilizationStore {
         importance: row.importance,
         createdAt: row.created_at,
         relatedCitizenId: row.related_citizen_id ?? undefined,
+        times: times.get(keyOf(row))! > 1 ? times.get(keyOf(row)) : undefined,
       }));
     });
   }

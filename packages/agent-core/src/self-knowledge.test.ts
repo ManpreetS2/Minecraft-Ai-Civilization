@@ -7,7 +7,7 @@ import type { MinecraftBody } from "@civ/minecraft-adapter";
 import { type CognitionPrompt, type HighLevelDecision } from "@civ/cognition";
 import { fail, loadConfig, ok, type ActionResult, type BodyObservation } from "@civ/shared";
 import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
-import { AgentManager } from "./manager.js";
+import { AgentManager, rememberedText } from "./manager.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
@@ -228,5 +228,29 @@ describe("sleep chosen in daytime", () => {
     await w.tick();
     expect(actions()).toEqual(["sleepInBed"]);
     expect(w.atlas.chosen).toBeUndefined();
+  });
+});
+
+describe("a repeated memory", () => {
+  it("is told once, with how often and how recently it happened", async () => {
+    const w = world(community);
+    nextResult = () => fail("MISSING_TOOL", "no pickaxe", 0, false);
+    for (let i = 0; i < 3; i++) {
+      w.atlas.pendingLlm = choose("mine_stone");
+      await w.tick();
+    }
+    expect((await ask(w)).memories).toEqual([
+      "Task mine_stone failed: no pickaxe (3 times, most recently less than a minute ago)",
+    ]);
+  });
+
+  it.each([
+    [1, 5, "x"],
+    [2, 1, "x (2 times, most recently 1 minute ago)"],
+    [58, 90, "x (58 times, most recently 90 minutes ago)"],
+    [4, 200, "x (4 times, most recently 3 hours ago)"],
+  ])("%i times, %i minutes ago", (times, minutes, text) => {
+    const createdAt = new Date(0).toISOString();
+    expect(rememberedText({ content: "x", times, createdAt }, minutes * 60_000)).toBe(text);
   });
 });

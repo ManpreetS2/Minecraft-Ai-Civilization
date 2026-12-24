@@ -60,7 +60,8 @@ body copes, not how a model behaves.
 
 Never succeeded in this run: gathering wood, crafting, giving, depositing, farming, sleeping, joining, inviting,
 attacking, defending, contributing. Most often the random choice made no sense (no name given, no food held, daytime,
-no invitation). Three of the four left their group early, and a citizen with no group cannot gather or build.
+no invitation). Three of the four left their group early, and at the time of this run a citizen with no group could not gather or
+build. It can now; the rehearsal has not been repeated since.
 
 To see whether the demo itself can produce a shelter, a separate 6-minute check on the same path let the stand-in pick
 only `build_shelter` (`REHEARSAL_EXCLUDE` with every other goal). All four citizens finished one from an empty inventory,
@@ -83,7 +84,8 @@ decisions, two of the four citizens finished one. With 60 seconds, the demo's pa
 Change any of these if you want it otherwise.
 
 - Joining a group needs a member's invitation; your config file can still remove anyone.
-- A citizen with no group cannot gather, craft or build. This can strand everyone who leaves.
+- A citizen that leaves its group can still gather, craft, farm and build alone. What it placed as a member stays with
+  the group, and it loses shared storage and homes.
 - A group chest, bed or crafting table is usable only by the citizen who placed it.
 - Fighting happens only by choice, against one visible citizen, for at most 15 seconds.
 - While a citizen has no choice at all, it still eats when starving and goes to bed at curfew.

@@ -134,6 +134,22 @@ export type AgentManagerHooks = {
   requireAllSpawned?: boolean;
 };
 
+/** A memory as the citizen is told it. What happened once is told as it was; a repeat says how often and how recently. */
+export function rememberedText(
+  memory: { content: string; times?: number; createdAt: string },
+  now: number,
+): string {
+  if (!memory.times || memory.times < 2) return memory.content;
+  const minutes = Math.max(0, Math.floor((now - Date.parse(memory.createdAt)) / 60_000));
+  const ago =
+    minutes < 1
+      ? "less than a minute ago"
+      : minutes < 120
+        ? `${minutes} minute${minutes === 1 ? "" : "s"} ago`
+        : `${Math.floor(minutes / 60)} hours ago`;
+  return `${memory.content} (${memory.times} times, most recently ${ago})`;
+}
+
 export class AgentManager {
   readonly events = new EventBus(400);
   readonly store: CivilizationStore;
@@ -796,9 +812,10 @@ export class AgentManager {
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
-        settlementNeeds: settlement.needs,
+        // Without communities these are targets for a five-person settlement, which would be an assigned objective.
+        settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [
-          ...memories.map((m) => m.content),
+          ...memories.map((m) => rememberedText(m, Date.now())),
           ...persistentFacts,
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
@@ -1106,10 +1123,15 @@ export class AgentManager {
           );
           this.emitIfLive(event);
           if (memory) {
-            const completedClaim =
-              memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
             this.persistMemory(
-              createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+              // Success and failure weigh the same: the store reads by weight first, so heavier failures would push
+              // successes out. A finished shelter weighs more, so days of routine do not bury it.
+              createMemory(
+                citizen.record.id,
+                "episodic",
+                memory,
+                memory === "Completed build_shelter" ? 0.6 : 0.4,
+              ),
               { sourceEventId: event.id },
             );
           }

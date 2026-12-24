@@ -5,7 +5,7 @@ import {
   isAllowedClaudeModel,
 } from "../cloud-prices.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
-import { MODEL_GOAL_FACTS, MODEL_GOALS } from "../goals.js";
+import { decisionSchemaFor, MODEL_GOAL_FACTS, MODEL_GOALS } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
@@ -389,7 +389,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       system: DECISION_SYSTEM_PROMPT,
       messages: [{ role: "user", content: formatPrompt(prompt) }],
       output_config: {
-        format: { type: "json_schema", schema: CLAUDE_DECISION_SCHEMA },
+        format: { type: "json_schema", schema: decisionSchemaFor(CLAUDE_DECISION_SCHEMA, prompt) },
         ...(this.config.effort ? { effort: this.config.effort } : {}),
       },
     };

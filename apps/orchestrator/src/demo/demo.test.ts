@@ -15,6 +15,7 @@ import { runDemo } from "./run-demo.js";
 
 const example = readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8");
 const trial = readFileSync(resolveFromRoot("demo/demo-1v1.example.json"), "utf8");
+const solo = readFileSync(resolveFromRoot("demo/demo-solo.example.json"), "utf8");
 const env = {
   DEMO_KEY_ATLAS: "synthetic-gpt-1",
   DEMO_KEY_MAYA: "synthetic-gpt-2",
@@ -24,6 +25,7 @@ const env = {
 
 type Raw = {
   runMinutes: number;
+  decisionCooldownSeconds?: number;
   spend?: unknown;
   communities: Array<{ id: string; memberIds: string[] }>;
   citizens: Array<Record<string, unknown>>;
@@ -110,7 +112,7 @@ describe("demo file", () => {
 
   it.each<[string, (raw: Raw) => void, RegExp]>([
     ["three citizens", (r) => void r.citizens.pop(), /citizens/],
-    ["one community", (r) => void r.communities.pop(), /communities/],
+    ["one community", (r) => void r.communities.pop(), /two communities/],
     [
       "a community of three",
       (r) => void r.communities[0]!.memberIds.push("citizen_theo"),
@@ -162,6 +164,65 @@ describe("1v1 technical trial", () => {
     expect(await proc.exited).toBe(0);
     expect(world.connected.size).toBe(0);
     expect(lines.join("\n")).toMatch(/Atlas=gpt-\S+ Theo=claude-[\s\S]*run length reached/);
+  }, 20_000);
+});
+
+describe("solo run", () => {
+  const soloEnv = { ...env, DEMO_KEY_ATLAS: "sk-ant-api03-synthetic-solo" };
+
+  it("accepts the committed example: one citizen, no community, paid off", async () => {
+    const demo = parseDemoConfig(solo);
+    expect(demo.citizens).toHaveLength(1);
+    expect(demo.paidRequests).toBeNull();
+    const own = offline({ demo, env: { ...soloEnv, COMMUNITIES_JSON: "[]" } });
+    const prepared = prepareDemo(own);
+    expect(prepared.config.COMMUNITIES_JSON).toBeUndefined();
+    await close(prepared);
+  });
+
+  it("accepts a GPT citizen too, and refuses a community", () => {
+    const gpt = edited((r) => {
+      Object.assign(r.citizens[0]!, { family: "gpt", model: "gpt-4.1-mini", effort: undefined });
+    }, solo);
+    expect(parseDemoConfig(gpt).citizens[0]!.family).toBe("gpt");
+    const grouped = edited(
+      (r) => void r.communities.push({ id: "a", memberIds: ["citizen_atlas"] }),
+      solo,
+    );
+    expect(() => parseDemoConfig(grouped)).toThrow(/solo citizen has no communities/);
+  });
+
+  it("asks its model without mentioning a community or giving it settlement targets", async () => {
+    const asked: string[] = [];
+    const quick = edited((r) => {
+      r.runMinutes = 0.1;
+      r.decisionCooldownSeconds = 1;
+    }, solo);
+    const present = (options: MinecraftBodyOptions) => {
+      const body = bodies().bodyFactory(options);
+      const seen = body.observe();
+      return Object.assign(body, {
+        observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+      });
+    };
+    const { proc, running } = launch(undefined, solo, {
+      demo: parseDemoConfig(quick),
+      env: soloEnv,
+      bodyFactory: present,
+      claudeTransports: () => () =>
+        createScriptedClaudeTransport((call) => {
+          asked.push(JSON.stringify(call));
+          return { hang: true };
+        }),
+    });
+    await running;
+    expect(await proc.exited).toBe(0);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const prompt of asked) {
+      expect(prompt).toContain("Citizen: Atlas");
+      expect(prompt).toContain("Settlement needs: none");
+      expect(prompt).not.toMatch(/community|non-member|NEED_/);
+    }
   }, 20_000);
 });
 
@@ -346,7 +407,7 @@ class FakeProcess extends EventEmitter implements ProcessLike {
   }
 }
 
-function launch(failing?: string, from = example) {
+function launch(failing?: string, from = example, over: Partial<PrepareOptions> = {}) {
   const world = bodies(failing);
   const proc = new FakeProcess();
   const lines: string[] = [];
@@ -359,6 +420,7 @@ function launch(failing?: string, from = example) {
       // 0.6 seconds of run.
       demo: parseDemoConfig(edited((r) => (r.runMinutes = 0.01), from)),
       bodyFactory: world.bodyFactory,
+      ...over,
     }),
     proc,
     logger,

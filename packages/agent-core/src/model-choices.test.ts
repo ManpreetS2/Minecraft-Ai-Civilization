@@ -363,7 +363,9 @@ describe("leave_community and join_community", () => {
     expect(code(await w.run("leave_community"))).toBe("ok");
     expect(w.communityOf()).toBeUndefined();
     expect(code(await w.run("leave_community"))).toBe("INVALID_ARGUMENT");
-    expect(() => communityPhysicalState(w.store).forCitizen("citizen_atlas")).toThrow();
+    // Its own table stayed with the community. Maya's personal permission to use her chest was never its community's.
+    const kept = communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets();
+    expect(kept.map((asset) => asset.kind)).toEqual(["chest"]);
     applyCommunityConfig(w.store, config);
     expect(w.communityOf()).toBeUndefined();
 
@@ -761,13 +763,40 @@ describe("what is not the citizen's", () => {
     );
   });
 
-  it("leaves a non-member unable to gather, mine, craft, farm or build", async () => {
+  it("lets a citizen that left its community still farm, sleep and eat with its own things", async () => {
+    const w = world();
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .registerAsset("chest", "overworld", { x: 30, y: 64, z: 30 });
+    await w.run("leave_community");
+    const alone = () => communityPhysicalState(w.store).forCitizen("citizen_atlas");
+    // What it placed as a member stays behind.
+    expect(alone().accessibleAssets()).toEqual([]);
+
+    for (let x = -3; x <= 3; x += 1)
+      for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(
+      alone()
+        .accessibleAssets()
+        .map((asset) => asset.kind),
+    ).toContain("bed");
+    // A former neighbour's things are as closed to it as before.
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_maya")
+      .registerAsset("chest", "overworld", { x: 5, y: 64, z: 5 });
+    expect(
+      alone()
+        .accessibleAssets()
+        .some((asset) => asset.kind === "chest"),
+    ).toBe(false);
+    expect((await w.run("contribute_to_project")).success).toBe(false);
+  });
+
+  it("refuses none of the solo skills for lack of a community after leaving", async () => {
     const w = world();
     await w.run("leave_community");
-    w.give("bread", 1);
-    w.bot.consume.mockImplementation(async () => {
-      w.bot.food = 15;
-    });
     for (const goal of [
       "gather_wood",
       "gather_food",
@@ -775,10 +804,7 @@ describe("what is not the citizen's", () => {
       "craft_tools",
       "farm",
       "build_shelter",
-      "contribute_to_project",
-    ]) {
-      expect((await w.run(goal)).success, goal).toBe(false);
-    }
-    expect(code(await w.run("eat"))).toBe("ok");
+    ])
+      expect(code(await w.run(goal)), goal).not.toBe("ACCESS_DENIED");
   });
 });
