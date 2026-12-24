@@ -48,7 +48,7 @@ import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
 import {
-  COMMUNICATION_GUIDE,
+  communicationGuide,
   performCommunicationIntent,
   scopeSettlementForCitizen,
 } from "./community-comms.js";
@@ -831,7 +831,13 @@ export class AgentManager {
         surroundings,
         ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
-        ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
+        ...(scoped
+          ? {
+              communicationGuide: communicationGuide(
+                this.store.getCommunityDirectory().communityOf(citizen.record.id) !== undefined,
+              ),
+            }
+          : {}),
       };
       llmInFlight += 1;
       citizen.llmBusy = true;

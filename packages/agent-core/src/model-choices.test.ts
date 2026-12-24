@@ -375,6 +375,89 @@ describe("give_item", () => {
     expect(code(result)).toBe("TRANSFER_INCOMPLETE");
   }, 10_000);
 
+  /** Where Atlas and Maya are at each look: Atlas looks once before every walk and once after it. */
+  const walking = (w: World, looks: Array<[atlas: number, maya: number]>) => {
+    let look = -1;
+    const at = () => looks[Math.min(look, looks.length - 1)]!;
+    Object.assign(w.ctx.body, {
+      nearbyPlayers: () => {
+        look += 1;
+        return [{ username: "Maya", position: new Vec3(at()[1], 64, 0), distance: 2 }];
+      },
+      position: () => new Vec3(at()[0], 64, 0),
+    });
+  };
+
+  it("goes after a citizen that walks on, and gives up when it cannot catch up", async () => {
+    const w = world();
+    const recorded = gifts(w);
+    w.give("bread", 2);
+    throwing(w, taken(w, w.maya));
+    walking(w, [
+      [0, 10],
+      [9, 16],
+      [15, 16],
+    ]);
+    const given = await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+    expect(code(given)).toBe("ok");
+    expect(recorded).toHaveLength(1);
+
+    const away = world();
+    away.give("bread", 2);
+    walking(away, [[0, 10]]);
+    const missed = await away.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+    expect(missed).toMatchObject({ code: "TARGET_UNREACHABLE", error: "Maya moved away" });
+    expect(away.bot.tossStack).not.toHaveBeenCalled();
+  });
+
+  it("throws nothing when the other citizen is gone on arrival, or its own body died on the way", async () => {
+    for (const [spoil, expected] of [
+      ["gone", "ENTITY_NOT_FOUND"],
+      ["died", "CANCELLED"],
+    ]) {
+      const w = world();
+      const recorded = gifts(w);
+      w.give("bread", 2);
+      const abort = new AbortController();
+      let looks = 0;
+      Object.assign(w.ctx, { signal: abort.signal });
+      Object.assign(w.ctx.body, {
+        nearbyPlayers: () => {
+          looks += 1;
+          if (spoil === "died") abort.abort();
+          return looks > 1 && spoil === "gone"
+            ? []
+            : [{ username: "Maya", position: w.maya.position, distance: 2 }];
+        },
+      });
+      const result = await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+      expect(code(result), spoil).toBe(expected);
+      expect(w.bot.tossStack, spoil).not.toHaveBeenCalled();
+      expect(recorded, spoil).toEqual([]);
+    }
+  });
+
+  it("does not find a citizen behind a wall", async () => {
+    const w = world();
+    w.give("bread", 1);
+    w.blocks.set("1,65,0", "stone");
+    const result = await w.run("give_item", { targetName: "Maya", item: "bread" });
+    expect(code(result)).toBe("ENTITY_NOT_FOUND");
+    expect(w.bot.tossStack).not.toHaveBeenCalled();
+  });
+
+  it("is remembered by both, and by nobody else", async () => {
+    const w = world();
+    gifts(w);
+    w.give("bread", 2);
+    throwing(w, taken(w, w.maya));
+    await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+    const remembers = (id: string) => w.store.getMemories(id).map((memory) => memory.content);
+    expect(remembers("citizen_atlas")).toEqual(["Atlas gave 2 bread to Maya"]);
+    expect(remembers("citizen_maya")).toEqual(["Atlas gave 2 bread to Maya"]);
+    expect(remembers("citizen_nia")).toEqual([]);
+  });
+
   it("refuses an unheld item or a citizen it cannot perceive, and throws nothing", async () => {
     const w = world();
     expect(code(await w.run("give_item", { targetName: "Maya", item: "bread" }))).toBe(
@@ -635,6 +718,26 @@ describe("an invitation to a community", () => {
       "ENTITY_NOT_FOUND",
     );
     expect(await join(w)).toBe("ACCESS_DENIED");
+  });
+
+  it("tells the one who invited, and nobody else, that it was accepted", async () => {
+    const w = await outsider();
+    w.events.on((event) => w.store.appendEvent(event));
+    await w.asMaya("invite_citizen", { targetName: "Atlas" });
+    expect(w.store.getMemories("citizen_maya")).toEqual([]);
+    expect(await join(w)).toBe("ok");
+    const told = "Atlas accepted Maya's invitation and joined south";
+    for (const id of ["citizen_atlas", "citizen_maya", "citizen_nia"]) {
+      const memories = w.store.getMemories(id).map((memory) => memory.content);
+      const bulletin = buildCitizenBulletin({
+        readerCitizenId: id,
+        events: w.store.listEventsAscending(50),
+        alreadyDeliveredIds: new Set(),
+        directory: w.store.getCommunityDirectory(),
+      }).text;
+      expect(memories, id).toEqual(id === "citizen_nia" ? [] : [told]);
+      expect(bulletin.includes(told), id).toBe(id !== "citizen_nia");
+    }
   });
 
   it("expires, lapses when the inviter leaves, and works once", async () => {

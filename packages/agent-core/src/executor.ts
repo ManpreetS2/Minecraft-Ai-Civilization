@@ -119,7 +119,6 @@ const REMEMBERED_TASKS = new Set([
   "mine_stone",
   "craft_tools",
   "work_farm",
-  "give_item",
   "sleep",
 ]);
 
@@ -205,7 +204,7 @@ export async function executePlan(
       result = inviteNamedCitizen(ctx, store, plan.targetName);
       break;
     case "joinCommunity":
-      result = joinCommunity(ctx, store, plan.targetName);
+      result = joinCommunity(ctx, store, plan.targetName, events);
       break;
     case "eatFood": {
       result = await eatFood(ctx);
