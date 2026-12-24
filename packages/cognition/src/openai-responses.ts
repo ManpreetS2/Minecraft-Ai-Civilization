@@ -45,7 +45,8 @@ const GPT_6_LUNA_SHORT_CONTEXT_TOKENS = 272_000;
 /**
  * gpt-6-luna reasons at `medium` unless told otherwise, and reasoning tokens are billed as output and use up
  * max_output_tokens before any decision is written. It also writes a prompt cache by default, at a higher rate
- * than plain input; explicit mode with no breakpoints writes none. The older models reject or ignore both.
+ * than plain input; explicit mode with no breakpoints writes none. Keyed by model so a later one does not inherit
+ * settings that were never checked against it.
  */
 const MODEL_REQUEST_SETTINGS: Record<string, object> = {
   "gpt-6-luna": { reasoning: { effort: "none" }, prompt_cache_options: { mode: "explicit" } },

@@ -56,5 +56,5 @@ const gptShape: WireShape<GptWireRequest, GptWireResponse> = {
 };
 
 export function createMockGptAdapter(options?: MockAdapterOptions): MockAdapter {
-  return createMockAdapter("gpt", ["gpt-4o-mini", "gpt-6-luna"], gptShape, options);
+  return createMockAdapter("gpt", ["gpt-6-luna", "gpt-6.1-terra"], gptShape, options);
 }
