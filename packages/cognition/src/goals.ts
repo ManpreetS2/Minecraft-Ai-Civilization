@@ -34,12 +34,22 @@ export type Goal = (typeof GOALS)[number];
 export const GOAL_SET = new Set<string>(GOALS);
 
 /** What some goals do, as facts. No advice for or against. */
-export const MODEL_GOAL_FACTS = [
+const GOAL_FACTS = [
   "rest: do nothing.",
   "invite_citizen: invite the citizen in targetCitizenId, whom you can see, to your community.",
-  "join_community: accept a standing invitation from the citizen in targetCitizenId.",
-  "leave_community: you stop being a member. A non-member cannot gather, mine, craft, farm, build, or use community storage or homes, and needs an invitation to join a community.",
-].join(" ");
+  "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member.",
+  "leave_community: you stop being a member and lose the use of what you placed as one. A non-member can still gather, mine, craft, farm and build alone, but cannot use community storage or homes, and needs an invitation to join a community.",
+];
+
+export const MODEL_GOAL_FACTS = GOAL_FACTS.join(" ");
+
+/** These always fail where there are no communities. */
+const COMMUNITY_GOALS = [
+  "leave_community",
+  "join_community",
+  "invite_citizen",
+  "contribute_to_project",
+];
 
 /**
  * The goals offered to a model: only those the executor can carry out. The wider GOALS list is still accepted from
@@ -136,3 +146,30 @@ export const PRIVILEGED_FIELDS = new Set([
   "command",
   "mutateworld",
 ]);
+
+/**
+ * The reply schema for one prompt. Where there are no communities, the community goals, their rules and community speech
+ * are left out: "a non-member cannot gather" is false there, and a solo citizen would believe it.
+ */
+export function decisionSchemaFor<
+  S extends { properties: { goal: object; communication: object } },
+>(schema: S, prompt: { community?: string }): S {
+  if (prompt.community !== undefined) return schema;
+  const copy = structuredClone(schema) as S & {
+    properties: {
+      goal: { enum: string[]; description: string };
+      communication: Record<string, unknown>;
+    };
+  };
+  const { goal, communication } = copy.properties;
+  goal.enum = goal.enum.filter((name) => !COMMUNITY_GOALS.includes(name));
+  goal.description = GOAL_FACTS.filter(
+    (fact) => !COMMUNITY_GOALS.some((name) => fact.startsWith(`${name}:`)),
+  ).join(" ");
+  // Claude nests the object inside anyOf; OpenAI does not.
+  const speech = ((communication.anyOf as unknown[] | undefined)?.[0] ?? communication) as {
+    properties: { kind: { enum: string[] } };
+  };
+  speech.properties.kind.enum = ["say"];
+  return copy;
+}

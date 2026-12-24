@@ -72,6 +72,12 @@ PowerShell, `.\start-demo.bat demo/demo-1v1.json`), and use `trial-1v1-1` wherev
 Its citizens are Atlas (site A) and Theo (site B); skip Maya and Ava below. It runs 20 minutes, with at
 most 80 requests and $2. Those three limits were our choice; `project.md` gives no numbers. Its `runId` is `trial-1v1-1`.
 
+**A solo run.** One citizen, no community, 20 minutes, at most 40 requests and $0.25. Copy
+`demo\demo-solo.example.json` to `demo\demo-solo.json` and use it in the 1v1 commands above, with
+`solo-1` as the run id. Only Atlas exists, so skip every command for site B and the other citizens. The
+citizen is Claude; to use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
+`pnpm demo:place demo/demo-solo.json` calls no model and costs nothing.
+
 Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
 Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
 

@@ -35,11 +35,14 @@ const demoSchema = z
       .array(
         z.object({ id: z.string().min(1), memberIds: z.array(z.string()).min(1).max(2) }).strict(),
       )
-      .length(2),
-    /** Four for the public 2v2 demo, two for the 1v1 technical trial that comes first. */
+      .max(2),
+    /** Four for the public 2v2 demo, two for the 1v1 technical trial, one for a solo run. */
     citizens: z
       .array(z.unknown())
-      .refine((c) => c.length === 2 || c.length === 4, "needs 4 citizens (2v2) or 2 (1v1)"),
+      .refine(
+        (c) => c.length === 1 || c.length === 2 || c.length === 4,
+        "needs 4 citizens (2v2), 2 (1v1) or 1 (solo)",
+      ),
   })
   .strict();
 
@@ -68,6 +71,15 @@ export function parseDemoConfig(json: string): DemoConfig {
     // A fallback would make decisions that are not this citizen's model's.
     if (citizen.fallback && citizen.fallback.kind !== "none")
       problems.push(`${name}: the demo allows no fallback`);
+  }
+  if (count === 1) {
+    // A group's name and rules would tell a citizen who is alone about others.
+    if (raw.communities.length > 0) problems.push("a solo citizen has no communities: use []");
+    if (problems.length > 0) throw new Error(problems.join("\n"));
+    return { ...raw, citizens };
+  }
+  if (raw.communities.length !== 2) {
+    throw new Error([...problems, `${count} citizens need two communities`].join("\n"));
   }
   for (const family of ["gpt", "claude"] as const) {
     if (citizens.filter((c) => c.family === family).length !== each)

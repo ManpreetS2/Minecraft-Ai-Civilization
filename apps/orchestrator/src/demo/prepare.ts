@@ -58,7 +58,7 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
   return loadConfig({
     ...env,
     DATABASE_PATH: join(runDir, "civilization.sqlite"),
-    COMMUNITIES_JSON: JSON.stringify(demo.communities),
+    COMMUNITIES_JSON: demo.communities.length > 0 ? JSON.stringify(demo.communities) : undefined,
     DEMO_PROFILE: "none",
     DEMO_RUN_MINUTES: String(Math.ceil(demo.runMinutes)),
     SIM_RUN_ID: demo.runId,

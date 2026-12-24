@@ -45,6 +45,7 @@ const DECISION = JSON.stringify({
   communication: null,
 });
 const prompt: CognitionPrompt = {
+  community: "community-a",
   citizenName: "Claude-A",
   health: 20,
   hunger: 10,
