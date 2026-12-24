@@ -18,6 +18,7 @@ import { AgentManager } from "./manager.js";
 import { rememberedText } from "./memory-age.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
+import { loadCitizenLastOutcome } from "./task-recovery.js";
 
 const executed: PlannedTask[] = [];
 let nextResult: (ctx: { signal?: AbortSignal }) => ActionResult | Promise<ActionResult> = () =>
@@ -408,6 +409,26 @@ describe("a step of unfinished work", () => {
       expect(prompt.bulletin).toContain("TaskCompleted");
     },
   );
+});
+
+describe("an action that throws", () => {
+  it("is told as a failure, not as the step in progress before it", async () => {
+    const w = world(community);
+    nextResult = () => ok({ collected: 1 }, 0);
+    w.atlas.pendingLlm = choose("build_shelter");
+    await w.tick();
+    expect((await ask(w)).lastChosenActionOutcome).toMatchObject({ unfinished: true });
+    nextResult = () => {
+      throw new Error("socket at 10.0.0.1 closed");
+    };
+    w.atlas.pendingLlm = choose("build_shelter");
+    await w.tick();
+    const prompt = await ask(w);
+    expect(prompt.lastChosenActionOutcome).toMatchObject({ success: false, code: "UNKNOWN" });
+    expect(prompt.lastChosenActionOutcome?.unfinished).toBeUndefined();
+    expect(JSON.stringify(prompt)).not.toContain("10.0.0.1");
+    expect(loadCitizenLastOutcome(w.store, "citizen_atlas")?.success).toBe(false);
+  });
 });
 
 describe("sleep chosen in daytime", () => {

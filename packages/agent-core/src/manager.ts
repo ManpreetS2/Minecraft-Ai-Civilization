@@ -16,6 +16,7 @@ import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
 import {
   createEvent,
+  fail,
   DEFAULT_CITIZENS,
   EventBus,
   formatSimEvent,
@@ -1069,6 +1070,25 @@ export class AgentManager {
       : watchThreats(citizen.body, citizen.abort, (reason) => {
           damaged = reason.startsWith(DAMAGE_REASON);
         });
+    let outcomeRecorded = false;
+    const recordOutcome = (result: ActionResult) => {
+      outcomeRecorded = true;
+      const previousOutcome = citizen.lastOutcome;
+      citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
+      citizen.lastOutcome.promptReceipts = recordActionReceipts(
+        previousOutcome?.promptReceipts,
+        citizen.lastOutcome,
+        plan,
+        modelDriven,
+        unfinishedStep(plan.task, result),
+      );
+      this.reportWrite(
+        "lastOutcome",
+        this.store.safeWrite("lastOutcome", () =>
+          persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
+        ),
+      );
+    };
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((rawResult) => {
         const result =
@@ -1092,21 +1112,7 @@ export class AgentManager {
             retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
         }
         if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
-        const previousOutcome = citizen.lastOutcome;
-        citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
-        citizen.lastOutcome.promptReceipts = recordActionReceipts(
-          previousOutcome?.promptReceipts,
-          citizen.lastOutcome,
-          plan,
-          modelDriven,
-          unfinishedStep(plan.task, result),
-        );
-        this.reportWrite(
-          "lastOutcome",
-          this.store.safeWrite("lastOutcome", () =>
-            persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
-          ),
-        );
+        recordOutcome(result);
         // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
           // The event's summary is the memory's text: that is what lets the provenance guard accept it.
@@ -1148,6 +1154,15 @@ export class AgentManager {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
         endChoice();
+        // Or the citizen would go on reading the receipt of the attempt before. An action that did return keeps its own.
+        if (!outcomeRecorded) {
+          const code = watch?.tripped
+            ? INTERRUPTED_BY_THREAT
+            : ctx.signal?.aborted
+              ? "CANCELLED"
+              : "UNKNOWN";
+          recordOutcome(fail(code, String(error), lastTaskMs));
+        }
         this.emitIfLive(
           createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id),
         );
