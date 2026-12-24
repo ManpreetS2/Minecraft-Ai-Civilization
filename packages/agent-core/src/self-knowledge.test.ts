@@ -164,23 +164,89 @@ describe("a citizen remembers what it did", () => {
     expect(w.store.getMemories("citizen_atlas").map((m) => m.content)).toEqual([memory]);
     const atlasPrompt = await ask(w);
     expect(atlasPrompt.memories).toContain(memory);
-    expect(atlasPrompt.lastActionOutcome).toMatchObject({
+    expect(atlasPrompt.lastChosenActionOutcome).toMatchObject({
       task: goal,
       success: _name === "a success",
     });
     if (_name === "a failure") {
-      expect(atlasPrompt.lastActionOutcome?.code).toBe("MISSING_TOOL");
+      expect(atlasPrompt.lastChosenActionOutcome?.code).toBe("MISSING_TOOL");
     }
     const mayaPrompt = await ask(w, maya);
     expect(mayaPrompt.memories).not.toContain(memory);
-    expect(mayaPrompt.lastActionOutcome).toBeUndefined();
+    expect(mayaPrompt.lastChosenActionOutcome).toBeUndefined();
     expect(w.prompts.at(-1)!.bulletin).not.toContain(goal);
+  });
+});
+
+describe("chosen and automatic action receipts", () => {
+  it("keeps the failed choice through fleeing, eating and idle ticks", async () => {
+    const w = world(community);
+    const maya = w.add("citizen_maya", "Maya");
+    nextResult = () => fail("MISSING_TOOL", "no pickaxe", 0, false);
+    w.atlas.pendingLlm = choose("mine_stone");
+    await w.tick();
+
+    nextResult = () => ok({}, 0);
+    w.see({
+      nearby: [
+        {
+          id: 7,
+          name: "zombie",
+          type: "mob",
+          hostile: true,
+          position: { x: 1, y: 64, z: 1 },
+          distance: 3,
+        },
+      ],
+    });
+    await w.tick();
+    expect(actions()).toContain("flee");
+    w.see({ food: 6, inventory: [{ name: "bread", count: 1 }] });
+    await w.tick();
+    expect(actions()).toContain("eatFood");
+    w.see({});
+    await w.tick();
+    const prompt = await ask(w);
+    expect(prompt.lastChosenActionOutcome).toMatchObject({
+      task: "mine_stone",
+      success: false,
+      code: "MISSING_TOOL",
+    });
+    expect(prompt.lastAutomaticActionOutcome).toMatchObject({
+      task: "eat",
+      success: true,
+      source: "reflex",
+      count: 2,
+    });
+    const other = await ask(w, maya);
+    expect(other.lastChosenActionOutcome).toBeUndefined();
+    expect(other.lastAutomaticActionOutcome).toBeUndefined();
+
+    w.atlas.pendingLlm = choose("gather_wood");
+    await w.tick();
+    const next = await ask(w);
+    expect(next.lastChosenActionOutcome).toMatchObject({ task: "gather_wood", success: true });
+    expect(next.lastAutomaticActionOutcome).toBeUndefined();
+  });
+
+  it("never labels a reflex performed before any choice as chosen", async () => {
+    const w = world(community);
+    w.see({ food: 6, inventory: [{ name: "bread", count: 1 }] });
+    await w.tick();
+    w.see({});
+    const prompt = await ask(w);
+    expect(prompt.lastChosenActionOutcome).toBeUndefined();
+    expect(prompt.lastAutomaticActionOutcome).toMatchObject({
+      task: "eat",
+      source: "reflex",
+      count: 1,
+    });
   });
 });
 
 describe("a citizen is told facts about itself", () => {
   it("omits a receipt before the citizen has an action result", async () => {
-    expect((await ask(world(community))).lastActionOutcome).toBeUndefined();
+    expect((await ask(world(community))).lastChosenActionOutcome).toBeUndefined();
   });
 
   it("names its own community, or says it has none", async () => {

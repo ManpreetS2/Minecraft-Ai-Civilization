@@ -79,7 +79,7 @@ export class OllamaProvider implements CognitionProvider {
 const MAX_PROMPT_MEMORIES = 16;
 
 /** Keep the existing executor receipt compact; do not expose raw errors, unresolved sites or other private state. */
-function formatLastActionOutcome(outcome: CognitionPrompt["lastActionOutcome"]): string {
+function formatActionOutcome(outcome: CognitionPrompt["lastChosenActionOutcome"]): string {
   if (!outcome) return "";
   const label = (value: string) => sanitizePromptText(value).slice(0, 80);
   const status = outcome.success ? "completed" : "did not complete";
@@ -90,7 +90,7 @@ function formatLastActionOutcome(outcome: CognitionPrompt["lastActionOutcome"]):
     outcome.collected >= 0
       ? `; reported collected count: ${outcome.collected}`
       : "";
-  return `Your last action receipt: ${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
+  return `${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
 }
 
 export function formatPrompt(prompt: CognitionPrompt): string {
@@ -104,7 +104,12 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
-    formatLastActionOutcome(prompt.lastActionOutcome),
+    prompt.lastChosenActionOutcome
+      ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
+      : "",
+    prompt.lastAutomaticActionOutcome
+      ? `Automatic actions (not chosen by you) since ${prompt.lastChosenActionOutcome ? "your last chosen action" : "receipt recording began"}: ${prompt.lastAutomaticActionOutcome.count}; latest [${prompt.lastAutomaticActionOutcome.source}]: ${formatActionOutcome(prompt.lastAutomaticActionOutcome)}`
+      : "",
     prompt.bulletin ?? "",
     `Relevant memories: ${prompt.memories.slice(0, MAX_PROMPT_MEMORIES).map(sanitizePromptText).join(" | ") || "none"}`,
     prompt.gameFacts?.length

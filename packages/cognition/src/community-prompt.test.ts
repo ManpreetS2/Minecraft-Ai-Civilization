@@ -18,13 +18,13 @@ describe("the prompt's community line", () => {
 
 describe("the prompt's own last-action receipt", () => {
   it("omits a receipt when no previous action is known", () => {
-    expect(formatPrompt(base)).not.toContain("Your last action receipt");
+    expect(formatPrompt(base)).not.toContain("Your last chosen action receipt");
   });
 
   it("describes the executor's completed action and reported count", () => {
     const prompt = formatPrompt({
       ...base,
-      lastActionOutcome: {
+      lastChosenActionOutcome: {
         task: "gather_wood",
         action: "gatherWood",
         success: true,
@@ -32,7 +32,30 @@ describe("the prompt's own last-action receipt", () => {
       },
     });
     expect(prompt).toContain(
-      "Your last action receipt: gather_wood / gatherWood — completed; reported collected count: 2",
+      "Your last chosen action receipt: gather_wood / gatherWood — completed; reported collected count: 2",
+    );
+  });
+
+  it("labels automatic actions separately from the citizen's choice", () => {
+    const prompt = formatPrompt({
+      ...base,
+      lastChosenActionOutcome: {
+        task: "mine_stone",
+        action: "mineBlock",
+        success: false,
+        code: "MISSING_TOOL",
+      },
+      lastAutomaticActionOutcome: {
+        task: "eat",
+        action: "eatFood",
+        success: true,
+        source: "reflex",
+        count: 2,
+      },
+    });
+    expect(prompt).toContain("Your last chosen action receipt: mine_stone / mineBlock");
+    expect(prompt).toContain(
+      "Automatic actions (not chosen by you) since your last chosen action: 2; latest [reflex]: eat / eatFood — completed",
     );
   });
 
@@ -40,7 +63,7 @@ describe("the prompt's own last-action receipt", () => {
     expect(
       formatPrompt({
         ...base,
-        lastActionOutcome: {
+        lastChosenActionOutcome: {
           task: "build_shelter",
           action: "buildShelter",
           success: false,
@@ -48,14 +71,14 @@ describe("the prompt's own last-action receipt", () => {
         },
       }),
     ).toContain(
-      "Your last action receipt: build_shelter / buildShelter — did not complete; code: INTERRUPTED",
+      "Your last chosen action receipt: build_shelter / buildShelter — did not complete; code: INTERRUPTED",
     );
   });
 
   it("keeps receipt labels on one bounded line", () => {
     const prompt = formatPrompt({
       ...base,
-      lastActionOutcome: {
+      lastChosenActionOutcome: {
         task: "explore\n" + "x".repeat(200),
         action: "wander",
         success: false,
@@ -63,7 +86,9 @@ describe("the prompt's own last-action receipt", () => {
         collected: -1,
       },
     });
-    const line = prompt.split("\n").find((text) => text.startsWith("Your last action receipt:"));
+    const line = prompt
+      .split("\n")
+      .find((text) => text.startsWith("Your last chosen action receipt:"));
     expect(line).toContain("wander — did not complete; code: PATH_BLOCKED");
     expect(line).not.toContain("x".repeat(80));
     expect(prompt).not.toContain("reported collected count");
