@@ -54,6 +54,14 @@ export const CognitionDecisionSchema = z.object({
 
 export type CognitionDecision = z.infer<typeof CognitionDecisionSchema>;
 
+export type ActionOutcomeReceipt = {
+  task: string;
+  action: string;
+  success: boolean;
+  code?: string;
+  collected?: number;
+};
+
 export type CognitionPrompt = {
   citizenName: string;
   health?: number;
@@ -65,6 +73,13 @@ export type CognitionPrompt = {
   settlementNeeds: string[];
   memories: string[];
   nearbyCitizens: string[];
+  /** Latest executed model choice; never overwritten by an automatic action. */
+  lastChosenActionOutcome?: ActionOutcomeReceipt;
+  /** Latest non-model action, plus the number since the chosen receipt (or since recording began). */
+  lastAutomaticActionOutcome?: ActionOutcomeReceipt & {
+    source: "reflex" | "planner" | "human directive";
+    count: number;
+  };
   gameFacts?: string[];
   /** Neutral personality tendency text (optional; never imperative commands). */
   personalityContext?: string;
