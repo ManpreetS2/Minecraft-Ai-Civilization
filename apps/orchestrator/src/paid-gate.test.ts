@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acquireRunLock } from "@civ/agent-core";
@@ -51,6 +51,34 @@ describe("paid approval for sim:start", () => {
       expect(() => holdPaidRun(gate("run/8", "run/8"), dir)).toThrow(/already running/);
     } finally {
       for (const release of held) release?.();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("continues the count after a restart, whatever database is used", () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-paid-"));
+    const config = cloud({ SIM_RUN_ID: "run-7", CLOUD_MAX_REQUESTS_PER_RUN: "2" });
+    const launch = () => {
+      const gate = paidGateFor(config, "run-7");
+      return { gate, release: holdPaidRun(gate, dir) };
+    };
+    try {
+      const first = launch();
+      expect(first.gate.take()).toBeUndefined();
+      first.release?.();
+      const second = launch();
+      expect(second.gate.take()).toBeUndefined();
+      expect(second.gate.take()).toMatch(/used up/);
+      second.release?.();
+      const third = launch();
+      third.release?.();
+      expect(paidRefusalNotice(config, third.gate)).toMatch(/used up/);
+
+      writeFileSync(join(dir, "paid-run-run-7.count"), "");
+      const damaged = launch();
+      damaged.release?.();
+      expect(damaged.gate.take()).toMatch(/unreadable/);
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

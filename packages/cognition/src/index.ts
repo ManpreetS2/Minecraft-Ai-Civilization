@@ -26,6 +26,17 @@ export type CreateCognitionOptions = {
 
 export { PAID_RUN_APPROVAL_ENV, PaidRequestGate };
 
+/** The run's cloud spending limits, or undefined when no cloud provider is configured. */
+export function createCloudBudget(config: AppConfig): CloudBudgetGate | undefined {
+  const cog = resolveCognitionConfig(config);
+  if (!cog.enabled || cog.provider !== "openai" || !cog.cloud.enabled) return undefined;
+  return new CloudBudgetGate({
+    maxConcurrency: cog.cloud.maxConcurrency,
+    maxRequestsPerRun: cog.cloud.maxRequestsPerRun,
+    spendAllowanceUsd: cog.cloud.spendAllowanceUsd,
+  });
+}
+
 export function createCognition(
   config: AppConfig,
   options: CreateCognitionOptions = {},
@@ -35,16 +46,10 @@ export function createCognition(
     return new HeuristicProvider();
   }
   if (cog.provider === "openai") {
-    if (!cog.cloud.enabled) {
+    const budget = options.budget ?? createCloudBudget(config);
+    if (!budget) {
       return new HeuristicProvider();
     }
-    const budget =
-      options.budget ??
-      new CloudBudgetGate({
-        maxConcurrency: cog.cloud.maxConcurrency,
-        maxRequestsPerRun: cog.cloud.maxRequestsPerRun,
-        spendAllowanceUsd: cog.cloud.spendAllowanceUsd,
-      });
     const provider = new OpenAiResponsesProvider({
       apiKey: cog.cloud.apiKey,
       model: cog.cloud.model,

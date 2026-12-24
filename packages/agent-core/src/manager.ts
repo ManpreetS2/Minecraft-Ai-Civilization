@@ -6,7 +6,9 @@ import {
 } from "@civ/minecraft-adapter";
 import {
   CloudDecisionLedger,
+  createCloudBudget,
   createCognition,
+  type CreateCognitionOptions,
   type PaidRequestGate,
   isHeuristicDecision,
   type CognitionProvider,
@@ -116,6 +118,22 @@ let llmInFlight = 0;
 let lastLlmMs = 0;
 let lastTaskMs = 0;
 
+function parsePaidSpend(
+  raw: string | undefined,
+): { spendUsd: number; heldUsd: number; closedReason?: string } | undefined {
+  try {
+    const { spendUsd, heldUsd, closedReason } = JSON.parse(raw ?? "") as Record<string, unknown>;
+    const amount = (value: unknown): value is number =>
+      Number.isFinite(value) && Number(value) >= 0;
+    if (!amount(spendUsd) || !amount(heldUsd)) return undefined;
+    if (closedReason !== undefined && (typeof closedReason !== "string" || !closedReason))
+      return undefined;
+    return { spendUsd, heldUsd, closedReason };
+  } catch {
+    return undefined;
+  }
+}
+
 export type AgentManagerHooks = {
   /** Awaited after a tick is tracked, before any store reads (tests: suspend vs stop). */
   beforeTick?: () => Promise<void>;
@@ -166,18 +184,47 @@ export class AgentManager {
 
   /** Deaths seen per citizen, to tell whether a body named in a decision is still the same one. */
   private readonly deaths = new Map<string, number>();
-  /** The approved count is kept with the run, so a relaunch cannot start again from zero. */
-  private savedPaidGate(): PaidRequestGate | undefined {
+  /** Set for an approved run: writes its request count and spending down. */
+  private savePaidRun?: () => boolean;
+
+  /** The approved count and the spending are kept with the run, so a relaunch cannot start again from zero. */
+  private savedPaidRun(): Pick<CreateCognitionOptions, "paidGate" | "budget"> {
     const gate = this.hooks.paidGate;
-    if (!gate?.runId) return gate;
-    const key = `paid_requests:${gate.runId}`;
-    gate.persistTo(Number(this.store.getMeta(key) ?? 0), () => {
-      if (!this.store.isOpen()) return false;
-      return this.store.safeWrite("paidRequests", () =>
-        this.store.setMeta(key, String(gate.requestsTaken)),
+    const budget = createCloudBudget(this.config);
+    if (!gate?.runId || !budget) return { paidGate: gate, budget };
+    const countKey = `paid_requests:${gate.runId}`;
+    const spendKey = `paid_spend:${gate.runId}`;
+    const save = (): boolean =>
+      this.store.isOpen() &&
+      this.store.safeWrite("paidRequests", () =>
+        this.store.db.transaction(() => {
+          const { spendUsd, heldUsd, reservedUsd, closedReason } = budget.snapshot;
+          this.store.setMeta(countKey, String(gate.requestsTaken));
+          // A request in flight may be billed, so until it settles its reservation is saved as held.
+          this.store.setMeta(
+            spendKey,
+            JSON.stringify({ spendUsd, heldUsd: heldUsd + reservedUsd, closedReason }),
+          );
+        })(),
       ).ok;
+    gate.persistTo(Number(this.store.getMeta(countKey) ?? 0), () => {
+      this.savePaidRun = save;
+      return save();
     });
-    return gate;
+    if (gate.requestsTaken > 0) {
+      const prior = parsePaidSpend(this.store.getMeta(spendKey));
+      if (prior) {
+        // The gate carries the request count.
+        const { spendUsd, heldUsd } = prior;
+        budget.restoreCommitted({ spendUsd, heldUsd, requestsUsed: 0 });
+        if (prior.closedReason) budget.close(prior.closedReason);
+      } else {
+        gate.revoke(
+          `run '${gate.runId}' already sent requests, but this database does not say what they cost; choose a new run id`,
+        );
+      }
+    }
+    return { paidGate: gate, budget };
   }
 
   constructor(
@@ -202,8 +249,11 @@ export class AgentManager {
               },
             }
           : createCognition(config, {
-              paidGate: this.savedPaidGate(),
-              ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
+              ...this.savedPaidRun(),
+              ledger: new CloudDecisionLedger(200, (call) => {
+                this.savePaidRun?.();
+                this.recorder.modelCall(call);
+              }),
             });
     this.snapshot = emptySnapshot();
     this.unsubscribeEvents = this.events.on((event) => {

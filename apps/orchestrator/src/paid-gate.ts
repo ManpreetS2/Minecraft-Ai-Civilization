@@ -1,3 +1,12 @@
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 import { acquireRunLock } from "@civ/agent-core";
 import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "@civ/cognition";
@@ -39,13 +48,46 @@ export function paidRefusalNotice(config: AppConfig, gate: PaidRequestGate): str
 }
 
 /**
- * Refuses to start when another process is already spending under the same approved run id: each would count from zero
+ * Refuses to start when another process is already spending under the same approved run id: each would count on its own
  * and could use the whole request ceiling. Held until this process exits, unless the returned function is called.
+ *
+ * The count is also kept beside the lock, by run id, so a relaunch on a new or deleted database continues it.
  */
 export function holdPaidRun(gate: PaidRequestGate, lockDir: string): (() => void) | undefined {
   if (gate.refusal() !== undefined || !gate.runId) return undefined;
-  const file = `paid-run-${encodeURIComponent(gate.runId).replaceAll("*", "%2A")}.lock`;
-  const release = acquireRunLock(join(lockDir, file));
+  const base = join(lockDir, `paid-run-${encodeURIComponent(gate.runId).replaceAll("*", "%2A")}`);
+  const release = acquireRunLock(`${base}.lock`);
   if (!release) throw new Error(`paid run '${gate.runId}' is already running in another window`);
+  const countFile = `${base}.count`;
+  gate.persistTo(readCount(countFile), () => writeCount(countFile, gate.requestsTaken));
   return release;
+}
+
+/** NaN, which the gate refuses, when there is a file but no count can be read from it. */
+function readCount(file: string): number {
+  if (!existsSync(file)) return 0;
+  try {
+    const text = readFileSync(file, "utf8").trim();
+    return /^\d+$/.test(text) ? Number(text) : NaN;
+  } catch {
+    return NaN;
+  }
+}
+
+/** On disk before the request may be sent. Replaced whole, so a crash leaves the previous count. */
+function writeCount(file: string, count: number): boolean {
+  try {
+    const fd = openSync(`${file}.tmp`, "w");
+    try {
+      writeSync(fd, String(count));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(`${file}.tmp`, file);
+    return true;
+  } catch (error) {
+    console.error("[paid] could not save the request count:", error);
+    return false;
+  }
 }
