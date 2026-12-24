@@ -76,6 +76,15 @@ export function migratePhysicalState(db: Database.Database): void {
   }).immediate();
 }
 
+/**
+ * Whose things a citizen's own work belongs to: its community, or, with none, a scope only it can use. So leaving costs
+ * what belonged to the community, never the ability to gather, craft, farm and build. "unaffiliated:" ids are never
+ * communities, and nobody else is ever in one.
+ */
+export function physicalScopeOf(store: CivilizationStore, citizenId: string): string {
+  return store.getCommunityDirectory().communityOf(citizenId) ?? `unaffiliated:${citizenId}`;
+}
+
 export type PhysicalSnapshot = { revision: number; state: SettlementState };
 export type PhysicalAssetKind =
   "home" | "bed" | "chest" | "crafting_table" | "furnace" | "farm" | "shore" | "ore";
@@ -121,9 +130,8 @@ export class CommunityPhysicalState {
   }
 
   forCitizen(citizenId: string): CitizenPhysicalState {
-    const communityId = this.store.getCommunityDirectory().communityOf(citizenId);
-    if (!this.store.getCitizen(citizenId) || !communityId)
-      throw new Error("authenticated community membership required");
+    if (!this.store.getCitizen(citizenId)) throw new Error("a known citizen is required");
+    const communityId = physicalScopeOf(this.store, citizenId);
     return new CitizenPhysicalState(
       this.store,
       citizenId,
@@ -143,7 +151,7 @@ export class CitizenPhysicalState {
 
   private authorized(): void {
     if (
-      this.store.getCommunityDirectory().communityOf(this.citizenId) !== this.communityId ||
+      physicalScopeOf(this.store, this.citizenId) !== this.communityId ||
       this.store.membershipRevision(this.citizenId) !== this.membershipRevision
     ) {
       throw new Error("community affiliation changed; cancel old work and rebind");
@@ -437,14 +445,16 @@ export class CitizenPhysicalState {
   private expire(now: number): void {
     this.store.db
       .prepare(
-        `DELETE FROM physical_resource_holds WHERE expires_at<=? OR NOT EXISTS
-      (SELECT 1 FROM community_members m WHERE m.citizen_id=physical_resource_holds.citizen_id AND m.community_id=physical_resource_holds.community_id)`,
+        `DELETE FROM physical_resource_holds WHERE expires_at<=? OR community_id <> COALESCE(
+      (SELECT m.community_id FROM community_members m WHERE m.citizen_id=physical_resource_holds.citizen_id),
+      'unaffiliated:' || citizen_id)`,
       )
       .run(now);
     this.store.db
       .prepare(
-        `DELETE FROM physical_world_claims WHERE expires_at<=? OR NOT EXISTS
-      (SELECT 1 FROM community_members m WHERE m.citizen_id=physical_world_claims.citizen_id AND m.community_id=physical_world_claims.community_id)`,
+        `DELETE FROM physical_world_claims WHERE expires_at<=? OR community_id <> COALESCE(
+      (SELECT m.community_id FROM community_members m WHERE m.citizen_id=physical_world_claims.citizen_id),
+      'unaffiliated:' || citizen_id)`,
       )
       .run(now);
   }

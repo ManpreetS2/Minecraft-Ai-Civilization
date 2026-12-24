@@ -796,7 +796,8 @@ export class AgentManager {
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
-        settlementNeeds: settlement.needs,
+        // Without communities these are targets for a five-person settlement, which would be an assigned objective.
+        settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [
           ...memories.map((m) => m.content),
           ...persistentFacts,
@@ -1106,10 +1107,15 @@ export class AgentManager {
           );
           this.emitIfLive(event);
           if (memory) {
-            const completedClaim =
-              memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
             this.persistMemory(
-              createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+              // Success and failure weigh the same: the store reads by weight first, so heavier failures would push
+              // successes out. A finished shelter weighs more, so days of routine do not bury it.
+              createMemory(
+                citizen.record.id,
+                "episodic",
+                memory,
+                memory === "Completed build_shelter" ? 0.6 : 0.4,
+              ),
               { sourceEventId: event.id },
             );
           }

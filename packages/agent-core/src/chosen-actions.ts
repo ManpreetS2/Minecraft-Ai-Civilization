@@ -215,8 +215,6 @@ export async function sleepInBed(
     bedPresent: true,
   });
   if (!facts.validSleepTime) return fail("NOT_SLEEP_TIME", facts.reasons.join(" "), 0, true);
-  if (communities && !store.getCommunityDirectory().communityOf(citizenId))
-    return fail("ACCESS_DENIED", "You have no home, and no community to place a bed in", 0, false);
   const physical = communities ? communityPhysicalState(store).forCitizen(citizenId) : undefined;
   const mayUse = (cell: Vec3) => {
     const owner = store.bedClaimOwner(cell);
@@ -301,8 +299,8 @@ export async function workChosenFarm(
   if (!store.hasCommunities()) return work(origin);
 
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
-  if (!ctx.citizenId || !dimension || !store.getCommunityDirectory().communityOf(ctx.citizenId))
-    return fail("ACCESS_DENIED", "Farming requires community membership", 0, false);
+  if (!ctx.citizenId || !dimension)
+    return fail("ACCESS_DENIED", "Farming requires a known citizen and dimension", 0, false);
   const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
   const cells = plotCells(origin, 3);
   const mine = new Set(physical.accessibleAssets().map((asset) => asset.key));

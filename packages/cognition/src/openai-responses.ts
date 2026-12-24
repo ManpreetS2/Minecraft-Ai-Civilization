@@ -1,4 +1,4 @@
-import { MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
+import { decisionSchemaFor, MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
 import { CloudAdmissionError, type CloudBudget, type CloudUsageReport } from "./cloud-budget.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "./decision-record.js";
 import {
@@ -371,7 +371,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           type: "json_schema",
           name: "high_level_decision",
           strict: true,
-          schema: OPENAI_DECISION_SCHEMA,
+          schema: decisionSchemaFor(OPENAI_DECISION_SCHEMA, prompt),
         },
       },
     });

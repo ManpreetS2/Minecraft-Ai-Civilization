@@ -67,7 +67,11 @@ import type { CivilizationStore } from "./store.js";
 import { knownChest } from "./workstations.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
-import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import {
+  communityPhysicalState,
+  physicalBlockKey,
+  physicalScopeOf,
+} from "./community-physical-state.js";
 import type { SettlementProject } from "./projects.js";
 import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
@@ -104,6 +108,16 @@ export function persistConfirmed(result: ActionResult): boolean {
   return (data as { persisted?: unknown }).persisted !== false;
 }
 
+/** Tasks whose success the skill itself verified in the world. */
+const REMEMBERED_TASKS = new Set([
+  "gather_wood",
+  "mine_stone",
+  "craft_tools",
+  "work_farm",
+  "give_item",
+  "sleep",
+]);
+
 /**
  * Episodic completion text, or undefined when we must not claim the goal was saved.
  * Physical success with persisted=false is not converted into a failure string.
@@ -133,9 +147,8 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
     }
     return "Completed build_shelter";
   }
-  if (task === "gather_wood") {
-    return "Completed gather_wood";
-  }
+  // Without these, a citizen that crafts and mines well would remember only its failures.
+  if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
   return undefined;
 }
 
@@ -895,8 +908,8 @@ async function withMembershipAbort(
   store: CivilizationStore,
   run: (ctx: SkillContext) => Promise<ActionResult>,
 ): Promise<ActionResult> {
-  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId))
-    return fail("ACCESS_DENIED", "An authenticated community member is required", 0, false);
+  if (!ctx.citizenId || !store.getCitizen(ctx.citizenId))
+    return fail("ACCESS_DENIED", "An authenticated citizen is required", 0, false);
   const abort = new AbortController();
   const relay = () => abort.abort();
   ctx.signal?.addEventListener("abort", relay, { once: true });
@@ -1128,7 +1141,7 @@ async function executeScopedFarm(
     );
   }
   const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
-  const community = store.getCommunityDirectory().communityOf(ctx.citizenId);
+  const community = physicalScopeOf(store, ctx.citizenId);
   const cells = plotCells(origin, 3);
   const canUse = (cell: Vec3) => {
     if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension)
@@ -1366,7 +1379,7 @@ async function procureShelterItem(
   if (plank.count < planksFor) return topUpPlanks(ctx, planksFor - plank.count);
   // Door and chest need a table this citizen may use: walk to its own before making another.
   const crafting = scopedCraftingContext(ctx, store);
-  if (!crafting) return fail("ACCESS_DENIED", "Crafting requires community membership", 0, false);
+  if (!crafting) return fail("ACCESS_DENIED", "Crafting requires a known citizen", 0, false);
   const own = await reachOwnTable(crafting, store);
   if (own && !own.success) return own;
   if (!own) {
@@ -1506,7 +1519,7 @@ async function executeConstruction(
       return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
     try {
       physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
-      const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId);
+      const communityId = physicalScopeOf(store, ctx.citizenId);
       constructionRuntime = runtime.forCitizen(
         JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]),
       );
@@ -1556,7 +1569,7 @@ async function executeConstruction(
         constructionRuntime.project = project;
       }
     } catch {
-      return fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
+      return fail("ACCESS_DENIED", "Construction is not authorized for this citizen", 0, false);
     }
   }
   // A torch needs coal, so a shelter started without one is planned without the optional light.
@@ -1618,7 +1631,7 @@ async function executeScopedCraft(
   try {
     physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
   } catch {
-    return fail("ACCESS_DENIED", "Crafting requires active community membership", 0, false);
+    return fail("ACCESS_DENIED", "Crafting requires a known citizen", 0, false);
   }
   const scopedContext = scopedCraftingContext(ctx, store)!;
   const target =

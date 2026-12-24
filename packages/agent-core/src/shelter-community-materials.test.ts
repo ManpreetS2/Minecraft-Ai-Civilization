@@ -1,6 +1,7 @@
 /** A community citizen who chooses to build a shelter must be able to get the materials for it. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "@civ/shared";
+import { leaveByChoice } from "./community-config.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
 
@@ -77,6 +78,19 @@ describe("community shelter from an empty inventory", () => {
     },
     120_000,
   );
+
+  it("completes one after leaving its community, gathering and crafting everything alone", async () => {
+    const { w, fx, tick } = setup("oak");
+    expect(leaveByChoice(w.store, "gpt-a")).toBe("north");
+    const status = () => {
+      const saved = communityPhysicalState(w.store).forCitizen("gpt-a").loadConstructionProject();
+      return saved ? (JSON.parse(saved) as { status: string }).status : undefined;
+    };
+    for (let t = 0; t < 240 && status() !== "COMPLETED"; t++) await tick();
+    expect(status()).toBe("COMPLETED");
+    expect(fx.stats.digs.filter((name) => name === "oak_log").length).toBeGreaterThanOrEqual(10);
+    expect(w.store.getCommunityDirectory().communityOf("gpt-a")).toBeUndefined();
+  }, 120_000);
 
   it("does not record a shelter whose door it cannot close", async () => {
     const { w, fx, project, tick } = setup("oak");

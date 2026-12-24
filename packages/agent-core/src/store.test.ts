@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createEvent } from "@civ/shared";
 import { CivilizationStore } from "./store.js";
 
 describe("CivilizationStore", () => {
@@ -144,6 +145,48 @@ describe("CivilizationStore", () => {
       ok: false,
       reason: "closed",
     });
+    store.close();
+  });
+
+  it("keeps older distinct memories when one failure repeats all day", () => {
+    const store = new CivilizationStore(":memory:");
+    const remember = (content: string, importance: number, minute: number, about?: string) => {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+      const event = createEvent(
+        "TaskCompleted",
+        { summary: content, visibility: { class: "actor_private" } },
+        "citizen_atlas",
+      );
+      event.timestamp = at;
+      store.appendEvent(event);
+      store.addMemory(
+        {
+          id: `m-${minute}`,
+          citizenId: "citizen_atlas",
+          kind: "episodic",
+          content,
+          importance,
+          createdAt: at,
+          relatedCitizenId: about,
+        },
+        { sourceEventId: event.id },
+      );
+    };
+    remember("Completed build_shelter", 0.6, 0);
+    remember("Completed gather_wood", 0.4, 1);
+    for (let i = 2; i < 60; i++) remember("Task eat failed: No edible item in inventory", 0.4, i);
+    remember("Hello", 0.4, 60, "citizen_maya");
+    remember("Hello", 0.4, 61, "citizen_theo");
+    const read = store.getMemories("citizen_atlas");
+    expect(read.map((m) => m.content)).toEqual([
+      "Completed build_shelter",
+      "Hello",
+      "Hello",
+      "Task eat failed: No edible item in inventory",
+      "Completed gather_wood",
+    ]);
+    // The latest of the repeats is the one kept.
+    expect(read[3]!.id).toBe("m-59");
     store.close();
   });
 });
