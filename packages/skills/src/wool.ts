@@ -1,5 +1,5 @@
 import { fail, ok, type ActionResult } from "@civ/shared";
-import { huntAnimal, isHuntable } from "./combat.js";
+import { hasNameTag, huntAnimal, isHuntable } from "./combat.js";
 import type { SkillContext } from "./context.js";
 import { collectItem } from "./gather.js";
 import { countItem } from "./inventory-service.js";
@@ -50,9 +50,13 @@ export async function gatherWool(
   const held = countItem(ctx, wool);
   if (held >= amount) return ok({ item: wool, count: held }, spent());
   if (ctx.signal?.aborted) return fail("CANCELLED", "Looking for wool cancelled", spent(), false);
+  const named = ctx.body
+    .nearbyEntities(SHEEP_REACH)
+    .some((entity) => entity.name.toLowerCase() === "sheep" && hasNameTag(ctx, entity.id));
+  const spared = named ? "; those with a name tag are never killed" : "";
   return fail(
     "ITEM_NOT_FOUND",
-    `${amount} ${wool} needed and ${held} held; no more sheep with ${wool} within reach`,
+    `${amount} ${wool} needed and ${held} held; no more sheep with ${wool} within reach${spared}`,
     spent(),
     true,
     { item: wool },

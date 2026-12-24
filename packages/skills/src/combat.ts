@@ -325,10 +325,20 @@ export async function fleeCreeper(
 /** Where `baby` sits in the entity metadata of food animals (minecraft-data, 1.20.4 to 1.21.11). */
 const BABY_METADATA_INDEX = 16;
 
-/** Whether an animal is worth walking to: grown (a young one drops nothing) and not in water. */
+/** Where an entity's custom name sits in its metadata. Nothing is there without one. */
+const NAME_METADATA_INDEX = 2;
+
+/** Whether someone gave this animal a name tag. Such an animal is never killed. */
+export function hasNameTag(ctx: SkillContext, entityId: number): boolean {
+  const entity = ctx.bot.entities?.[entityId] as { metadata?: unknown[] } | undefined;
+  return (entity?.metadata?.[NAME_METADATA_INDEX] ?? undefined) !== undefined;
+}
+
+/** Whether an animal may be hunted and is worth it: no name tag, grown (a young one drops nothing), not in water. */
 export function isHuntable(ctx: SkillContext, entityId: number): boolean {
   const entity = ctx.bot.entities?.[entityId];
   if (!entity?.position) return true;
+  if (hasNameTag(ctx, entityId)) return false;
   const metadata = (entity as { metadata?: unknown[] }).metadata;
   if (metadata?.[BABY_METADATA_INDEX] === true) return false;
   return !inWater(floorCell(entity.position), botWorldGetter(ctx.bot));
@@ -356,6 +366,9 @@ export async function huntAnimal(
   if (!isAttackAllowed(target.name, "animal")) {
     return fail("INVALID_ARGUMENT", "Not a permitted animal", Date.now() - started, false);
   }
+  const named = () =>
+    fail("TARGET_UNREACHABLE", "This animal has a name tag", Date.now() - started, true);
+  if (hasNameTag(ctx, entityId)) return named();
   if (!isHuntable(ctx, entityId)) {
     return fail("TARGET_UNREACHABLE", "Young or swimming animal", Date.now() - started, true);
   }
@@ -404,6 +417,8 @@ export async function huntAnimal(
       try {
         await ctx.bot.lookAt(live.position, true);
         if (ctx.signal?.aborted) return cancelled();
+        // It may have been given one since the hunt began.
+        if (hasNameTag(ctx, entityId)) return named();
         ctx.bot.attack(live);
         hits += 1;
       } catch (error) {

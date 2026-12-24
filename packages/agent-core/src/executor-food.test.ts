@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EventBus, fail, ok } from "@civ/shared";
 import type { SkillContext } from "@civ/skills";
 import { executePlan, finalizeFoodGather, gatherFood } from "./executor.js";
@@ -71,6 +71,22 @@ describe("truthful food gathering", () => {
       expect(result.code).toBe("FOOD_NOT_FOUND");
       expect(result.error).toMatch(/not mining wood as food/i);
     }
+  });
+
+  it.each([0, 2])("spares animals with a name tag and says so, holding %i bread", async (bread) => {
+    const cow = { id: 7, name: "cow" };
+    const ctx = fakeCtx(bread ? [{ name: "bread", count: bread }] : [], [cow]);
+    const attack = vi.fn();
+    const tagged = { ...cow, position: { x: 0, y: 64, z: 0 }, metadata: { 2: "Bessie" } };
+    Object.assign(ctx.bot, { entities: { 7: tagged }, attack });
+    expect(await gatherFood(ctx)).toMatchObject({
+      success: false,
+      code: bread ? "FOOD_NOT_ACQUIRED" : "FOOD_NOT_FOUND",
+      error: expect.stringMatching(
+        /animals with a name tag are nearby, and those are never killed/i,
+      ),
+    });
+    expect(attack).not.toHaveBeenCalled();
   });
 
   it("does not treat successful log mining as food acquisition", () => {
