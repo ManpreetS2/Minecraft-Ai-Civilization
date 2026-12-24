@@ -6,7 +6,13 @@ import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import { MODEL_GOALS } from "@civ/cognition";
-import { EventBus, type ActionResult, type SettlementState } from "@civ/shared";
+import {
+  buildCitizenBulletin,
+  EventBus,
+  type ActionResult,
+  type SettlementState,
+  type SimEvent,
+} from "@civ/shared";
 import { attackHostile, obtainItem, type SkillContext } from "@civ/skills";
 import { applyCommunityConfig, inviteByChoice, joinByChoice } from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
@@ -277,21 +283,87 @@ describe("eat", () => {
 });
 
 describe("give_item", () => {
-  it("succeeds only when the named citizen is seen to pick the item up", async () => {
-    const w = world();
-    w.give("bread", 2);
-    w.bot.tossStack.mockImplementation(async (stack: { count: number }) => {
+  type World = ReturnType<typeof world>;
+  /** Shows the thrown stack leaving Atlas's hand, then `then` once the server would let it be picked up. */
+  const throwing = (w: World, then: (drop: object) => void) =>
+    w.bot.tossStack.mockImplementation(async (stack: { name?: string; count: number }) => {
+      const contents = { name: stack.name, count: stack.count };
       stack.count = 0;
-      setTimeout(() =>
-        w.bot.emit("playerCollect", w.maya, {
-          id: 9,
-          getDroppedItem: () => ({ name: "bread" }),
-        }),
-      );
+      const drop = {
+        id: 9,
+        position: new Vec3(0, 65.32, 0),
+        getDroppedItem: () => contents,
+      };
+      w.bot.emit("entitySpawn", drop);
+      w.bot.emit("itemDrop", drop);
+      setTimeout(() => then(drop), 5);
     });
+  const taken = (w: World, by: { id: number }) => (drop: object) => {
+    w.bot.emit("playerCollect", by, drop);
+    w.bot.emit("entityGone", drop);
+  };
+  const gifts = (w: World) => {
+    const seen: SimEvent[] = [];
+    w.events.on((event) => {
+      w.store.appendEvent(event);
+      if (event.type === "ItemTransferCompleted") seen.push(event);
+    });
+    return seen;
+  };
+  const bulletin = (w: World, reader: string) =>
+    buildCitizenBulletin({
+      readerCitizenId: reader,
+      events: w.store.listEventsAscending(50),
+      alreadyDeliveredIds: new Set(),
+      directory: w.store.getCommunityDirectory(),
+    }).text;
+
+  it("records one gift, for the two who took part only, when the named citizen took all of it", async () => {
+    const w = world();
+    const recorded = gifts(w);
+    w.give("bread", 2);
+    throwing(w, taken(w, w.maya));
     const result = await w.run("give_item", { targetName: "maya", item: "bread", count: 2 });
     expect(result).toMatchObject({ success: true, data: { item: "bread", count: 2 } });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      citizenId: "citizen_atlas",
+      payload: { item: "bread", count: 2, giver: "citizen_atlas", receiver: "citizen_maya" },
+    });
+    for (const id of ["citizen_atlas", "citizen_maya"])
+      expect(bulletin(w, id)).toContain("gave 2 bread to Maya");
+    expect(bulletin(w, "citizen_nia")).not.toContain("bread");
+    // Nothing is left to give, so trying again records nothing more.
+    await w.run("give_item", { targetName: "maya", item: "bread", count: 2 });
+    expect(recorded).toHaveLength(1);
   });
+
+  it("records no gift when someone else took it or the server handed it back", async () => {
+    for (const spoil of ["other", "refused"]) {
+      const w = world();
+      const recorded = gifts(w);
+      w.give("bread", 2);
+      throwing(w, (drop) => {
+        if (spoil === "refused") w.items[0]!.count = 2;
+        taken(w, spoil === "other" ? { id: 3 } : w.maya)(drop);
+      });
+      const result = await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+      expect(code(result), spoil).toBe("TRANSFER_INCOMPLETE");
+      expect(recorded, spoil).toEqual([]);
+    }
+  });
+
+  it("does not take another bread the citizen picked up for the one that was thrown", async () => {
+    const w = world();
+    const recorded = gifts(w);
+    w.give("bread", 2);
+    throwing(w, () =>
+      taken(w, w.maya)({ id: 10, getDroppedItem: () => ({ name: "bread", count: 2 }) }),
+    );
+    const result = await w.run("give_item", { targetName: "Maya", item: "bread", count: 2 });
+    expect(code(result)).toBe("TRANSFER_INCOMPLETE");
+    expect(recorded).toEqual([]);
+  }, 10_000);
 
   it("reports a throw nobody picked up as a failure", async () => {
     const w = world();
