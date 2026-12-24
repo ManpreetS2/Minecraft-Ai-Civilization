@@ -35,7 +35,7 @@ export function rememberWorkstation(
   kind: WorkstationKind,
   pos: Vec3,
 ): KnownWorkstations {
-  if (store.hasCommunities())
+  if (store.hasScopedOwnership())
     throw new Error(
       "Community workstation writes require an authenticated owner; legacy global cache write refused",
     );
@@ -63,7 +63,7 @@ export function forgetWorkstation(
   kind: WorkstationKind,
   pos: Vec3,
 ): void {
-  if (store.hasCommunities())
+  if (store.hasScopedOwnership())
     throw new Error(
       "Community workstation removal requires an authenticated owner; legacy global cache delete refused",
     );
@@ -82,7 +82,7 @@ export function forgetWorkstation(
 }
 
 export function knownCraftingTable(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
-  if (store.hasCommunities()) return scopedKnownWorkstation(ctx, store, "crafting_table");
+  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "crafting_table");
   const settlement = store.getSettlement();
   const known = [...(settlement.workstations?.craftingTables ?? [])];
   for (const pos of known) {
@@ -93,7 +93,7 @@ export function knownCraftingTable(ctx: SkillContext, store: CivilizationStore):
 }
 
 export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
-  if (store.hasCommunities()) return scopedKnownWorkstation(ctx, store, "chest");
+  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "chest");
   const settlement = store.getSettlement();
   if (
     settlement.storage &&

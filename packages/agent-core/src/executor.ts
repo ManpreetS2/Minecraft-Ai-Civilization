@@ -240,13 +240,13 @@ export async function executePlan(
         );
         break;
       }
-      if (!store.hasCommunities()) {
+      if (!store.hasScopedOwnership()) {
         result = await depositItems(ctx);
         break;
       }
       const chest = knownChest(ctx, store);
       if (!chest) {
-        result = fail("CONTAINER_NOT_FOUND", "No authorized community chest is available", 0, true);
+        result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
         break;
       }
       const access = assertMayUseChest(
@@ -414,7 +414,7 @@ export async function executePlan(
       result = await wander(ctx, 28);
       break;
     case "gatherFood":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, gatherFood)
         : await gatherFood(ctx);
       break;
@@ -427,7 +427,7 @@ export async function executePlan(
             .filter((item) => item.name === named)
             .reduce((sum, item) => sum + item.count, plan.count ?? 1)
         : 1;
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedCraft(scopedCtx, plan, store, events, named, total),
           )
@@ -440,7 +440,7 @@ export async function executePlan(
       if (!plan.item || !Number.isSafeInteger(plan.count ?? 1) || (plan.count ?? 1) < 1) {
         result = fail("INVALID_ARGUMENT", "Obtain requires an item and positive count", 0, false);
       } else {
-        result = store.hasCommunities()
+        result = store.hasScopedOwnership()
           ? await withMembershipAbort(ctx, store, (scopedCtx) =>
               executeScopedCraft(scopedCtx, plan, store, events, plan.item, plan.count ?? 1),
             )
@@ -449,7 +449,7 @@ export async function executePlan(
       break;
     case "workFarmPlot": {
       const work = (farmPlan: PlannedTask) =>
-        store.hasCommunities()
+        store.hasScopedOwnership()
           ? withMembershipAbort(ctx, store, (scopedCtx) =>
               executeScopedFarm(scopedCtx, farmPlan, store),
             )
@@ -469,7 +469,7 @@ export async function executePlan(
       break;
     }
     case "fishShore":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedFishing(scopedCtx, plan, store),
           )
@@ -478,7 +478,7 @@ export async function executePlan(
           : fail("INVALID_ARGUMENT", "Fishing requires a selected shore", 0, false);
       break;
     case "mineOre":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedMining(scopedCtx, plan, store),
           )
@@ -493,7 +493,7 @@ export async function executePlan(
     case "buildStructure": {
       result =
         (await getClearOfDanger(ctx)) ??
-        (store.hasCommunities()
+        (store.hasScopedOwnership()
           ? await withScopedGather(ctx, store, (scopedCtx) =>
               executeConstruction(scopedCtx, plan, store, runtime, events),
             )
@@ -503,14 +503,14 @@ export async function executePlan(
     case "buildShelter":
       result =
         (await getClearOfDanger(ctx)) ??
-        (store.hasCommunities()
+        (store.hasScopedOwnership()
           ? await withScopedGather(ctx, store, (scopedCtx) =>
               buildScopedShelter(scopedCtx, plan, store, runtime, events),
             )
           : await buildShelter(ctx, store));
       break;
     case "mineBlock":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, (scopedCtx) => gatherByTask(scopedCtx, plan.task))
         : await gatherByTask(ctx, plan.task);
       break;
@@ -924,7 +924,7 @@ async function withMembershipAbort(
     if (abort.signal.aborted && result.success)
       return fail(
         "CANCELLED",
-        "Action cancelled after membership or shutdown change",
+        "Action cancelled before its result was confirmed",
         result.durationMs,
         false,
       );
@@ -1515,7 +1515,7 @@ async function executeConstruction(
     );
   let constructionRuntime = runtime;
   let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
-  if (store.hasCommunities()) {
+  if (store.hasScopedOwnership()) {
     if (!ctx.citizenId)
       return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
     try {
@@ -2153,7 +2153,7 @@ function updateSettlementFromInventory(
 ): ReturnType<CivilizationStore["safeWrite"]> | undefined {
   if (!store.isOpen()) return { ok: false, reason: "closed" };
   // Personal inventory is not a transfer into a community store.
-  if (store.hasCommunities()) return undefined;
+  if (store.hasScopedOwnership()) return undefined;
   return store.safeWrite("saveSettlement", () => {
     const settlement = store.getSettlement();
     const items = ctx.bot.inventory.items();

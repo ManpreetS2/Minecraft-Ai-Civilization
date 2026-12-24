@@ -20,6 +20,14 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /**
+   * Without communities, record who placed each bed, chest, table, plot and shelter, and let only that citizen use them.
+   * The demo launcher sets it for a solo run. With communities ownership is always recorded.
+   */
+  SIM_PRIVATE_OWNERSHIP: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   SIM_ASSIGN_WORK_ROLES: z
     .enum(["true", "false"])
     .default("false")

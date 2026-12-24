@@ -55,7 +55,8 @@ const config = {
   ]),
 };
 
-function world() {
+/** With `alone` there are no communities, and the run asked for private ownership. */
+function world(alone = false) {
   const store = new CivilizationStore(":memory:");
   stores.push(store);
   for (const [id, name] of [
@@ -69,7 +70,8 @@ function world() {
       createdAt: new Date().toISOString(),
       status: "online",
     });
-  applyCommunityConfig(store, config);
+  if (alone) store.enablePrivateOwnership();
+  else applyCommunityConfig(store, config);
 
   const blocks = new Map<string, string>();
   const key = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
@@ -800,6 +802,63 @@ describe("an attack stays on the body that was chosen", () => {
     expect(result).toMatchObject({ success: false, code: "ATTACK_FAILED" });
     expect(result.success ? "" : result.error).toMatch(/health/i);
     expect(w.bot.attack).not.toHaveBeenCalled();
+  });
+});
+
+describe("a citizen in a run without communities", () => {
+  const own = (w: ReturnType<typeof world>, id = "citizen_atlas") =>
+    communityPhysicalState(w.store).forCitizen(id);
+  const kinds = (w: ReturnType<typeof world>) =>
+    own(w)
+      .accessibleAssets()
+      .map((asset) => asset.kind);
+  const plot = (w: ReturnType<typeof world>, soil: string) => {
+    for (let x = 1; x <= 3; x += 1)
+      for (let z = 1; z <= 3; z += 1) w.blocks.set(`${x},63,${z}`, soil);
+    w.blocks.set("4,63,2", "water");
+    w.give("wooden_hoe", 1);
+    w.give("wheat_seeds", 9);
+  };
+
+  it("sleeps again in the bed it placed", async () => {
+    const w = world(true);
+    for (let x = -3; x <= 3; x += 1)
+      for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(kinds(w)).toEqual(["bed", "bed"]);
+    expect(w.store.hasCommunities()).toBe(false);
+  });
+
+  it("uses no bed it did not place, whether another's or nobody's", async () => {
+    const w = world(true);
+    w.blocks.set("3,64,0", "red_bed");
+    w.blocks.set("0,64,3", "blue_bed");
+    own(w, "citizen_maya").registerAsset("bed", "overworld", { x: 0, y: 64, z: 3 });
+    expect(code(await w.run("sleep"))).toBe("BED_MISSING");
+    expect(w.bot.sleep).not.toHaveBeenCalled();
+  });
+
+  it("owns the plot it works", async () => {
+    const w = world(true);
+    plot(w, "farmland");
+    await w.run("farm");
+    expect(kinds(w)).toEqual(Array(9).fill("farm"));
+  });
+
+  it("does not farm a plot another citizen owns", async () => {
+    const w = world(true);
+    plot(w, "dirt");
+    own(w, "citizen_maya").registerAsset("farm", "overworld", { x: 2, y: 63, z: 2 });
+    expect(code(await w.run("farm"))).toBe("ACCESS_DENIED");
+    expect(kinds(w)).toEqual([]);
+  });
+
+  it("still has no community to use", async () => {
+    const w = world(true);
+    for (const goal of ["leave_community", "invite_citizen", "contribute_to_project"])
+      expect((await w.run(goal, { targetName: "Maya" })).success, goal).toBe(false);
   });
 });
 

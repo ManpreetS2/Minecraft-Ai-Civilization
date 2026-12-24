@@ -386,11 +386,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       shared.chests.set(at, contents);
       return {
         containerItems: () =>
-          Object.entries(contents).map(([name, held]) => ({ name, count: held })),
+          Object.entries(contents)
+            .filter(([, held]) => held > 0)
+            .map(([name, held]) => ({ name, count: held, type: data.itemsByName[name]!.id })),
         async deposit(type: number, _metadata: null, amount: number) {
           const name = data.items[type]!.name;
           if (!removeItem(type, amount)) throw new Error("missing item");
           contents[name] = (contents[name] ?? 0) + amount;
+        },
+        async withdraw(type: number, _metadata: null, amount: number) {
+          const name = data.items[type]!.name;
+          if ((contents[name] ?? 0) < amount) throw new Error("missing item");
+          contents[name]! -= amount;
+          addItem(name, amount);
         },
         close() {},
       };

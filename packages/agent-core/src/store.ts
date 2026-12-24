@@ -234,6 +234,7 @@ export class CivilizationStore {
   readonly db: Database.Database;
   private open = true;
   private readonly filePath: string;
+  private privateOwnership = false;
   private readonly membershipListeners = new Set<(citizenId: string) => void>();
   private readonly physicalAssetListeners = new Set<(key: string) => void>();
   readonly knowledge: KnowledgeProvenance;
@@ -983,6 +984,19 @@ export class CivilizationStore {
   /** True once any community exists: the world is then multi-community and shared settlement state is off limits. */
   hasCommunities(): boolean {
     return (this.db.prepare(`SELECT COUNT(*) AS n FROM communities`).get() as { n: number }).n > 0;
+  }
+
+  /** Set from configuration when the run starts; it says nothing about communities and creates none. */
+  enablePrivateOwnership(): void {
+    this.privateOwnership = true;
+  }
+
+  /**
+   * True when physical things belong to a scope (see physicalScopeOf) instead of to one shared settlement: always with
+   * communities, and in a run that asked for private ownership.
+   */
+  hasScopedOwnership(): boolean {
+    return this.privateOwnership || this.hasCommunities();
   }
 
   getCommunityDirectory(): CommunityDirectory {
