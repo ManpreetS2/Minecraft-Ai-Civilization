@@ -268,6 +268,17 @@ describe("a citizen is told facts about itself", () => {
     expect((await ask(w, theo)).community).toBe("none");
   });
 
+  it("is told of announcing and sharing only while it belongs to a community", async () => {
+    const w = world(community);
+    const member = (await ask(w)).communicationGuide;
+    for (const kind of ["say", "announce_to_community", "share_bulletin_line"])
+      expect(member).toContain(`"kind":"${kind}"`);
+    const theo = w.add("citizen_theo", "Theo");
+    const alone = (await ask(w, theo)).communicationGuide;
+    expect(alone).toContain('"kind":"say"');
+    expect(alone).not.toMatch(/announce|share/);
+  });
+
   it("says nothing about community where there are none", async () => {
     expect((await ask(world())).community).toBeUndefined();
   });

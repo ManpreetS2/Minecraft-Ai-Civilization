@@ -8,8 +8,10 @@ import {
   type ActionResult,
   type CitizenRecord,
   type EventBus,
+  type SimEvent,
   type Vec3,
 } from "@civ/shared";
+import { createMemory } from "@civ/memory";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import {
   attackCitizen,
@@ -61,6 +63,10 @@ const BESIDE = [
   [0, -2],
 ] as const;
 const PICKUP_WAIT_MS = 4_000;
+/** Close enough to throw something to someone. */
+const THROW_REACH = 4;
+/** Walks towards a citizen that keeps moving, before saying it moved away. */
+const FOLLOW_WALKS = 4;
 const OWN_BED_REACH = 96;
 
 export type OwnedProject = SettlementProject & { ownerCitizenId?: string; cancelled?: boolean };
@@ -110,6 +116,8 @@ export function impossibleGoals(
   return [...goals];
 }
 
+const nameOf = (store: CivilizationStore, id: string) => store.getCitizen(id)?.name ?? id;
+
 type Perceived = { record: CitizenRecord; username: string; position: Vec3 };
 
 function namedCitizen(
@@ -141,6 +149,43 @@ function perceive(
   return seen?.position ? { record, username: seen.username, position: seen.position } : undefined;
 }
 
+/** As `perceive`, and with nothing in the way. */
+function inSight(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  name: string | undefined,
+): Perceived | undefined {
+  const target = perceive(ctx, store, name);
+  const here = ctx.body.position();
+  const seen =
+    target &&
+    here &&
+    hasLineOfSight(
+      { ...here, y: here.y + 1.6 },
+      { ...target.position, y: target.position.y + 1 },
+      (cell) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)) ?? undefined,
+      SIGHT * 2,
+    );
+  return seen ? target : undefined;
+}
+
+/** Tells the citizens an event names, and leaves each of them a memory of it. Nobody else learns of it. */
+function tellBoth(
+  store: CivilizationStore,
+  events: EventBus,
+  event: SimEvent & { payload: { summary: string } },
+  citizenIds: readonly [string, string],
+): void {
+  events.emit(event);
+  for (const [index, id] of citizenIds.entries())
+    store.safeWrite("addMemory", () =>
+      store.addMemory(
+        createMemory(id, "social", event.payload.summary, 0.5, citizenIds[1 - index]),
+        { sourceEventId: event.id },
+      ),
+    );
+}
+
 const notSeen = (name: string | undefined) =>
   fail("ENTITY_NOT_FOUND", `You cannot see a citizen called ${name ?? "(no name)"}`, 0, true);
 
@@ -154,8 +199,8 @@ export async function attackNamedCitizen(
 }
 
 /**
- * Walk to a citizen and throw it the named item. It counts, and is recorded as a gift, only when the very items
- * thrown were seen to reach that citizen, all of them.
+ * Walk to a citizen in sight, after it if it walks on, and throw it the named item. It counts, and is recorded as a
+ * gift, only when the very items thrown were seen to reach that citizen, all of them.
  */
 export async function giveItem(
   ctx: SkillContext,
@@ -169,24 +214,22 @@ export async function giveItem(
   if (!item) return fail("INVALID_ARGUMENT", "No item was named", 0, false);
   if (countItem(ctx, item) < count)
     return fail("ITEM_NOT_FOUND", `You do not hold ${count} ${item}`, 0, false);
-  const first = perceive(ctx, store, name);
-  if (!first) return notSeen(name);
-  const walked = await moveTo(ctx, first.position, 2);
-  const target = perceive(ctx, store, name);
-  if (!target) return notSeen(name);
-  const here = ctx.body.position();
-  if (
-    !here ||
-    Math.hypot(here.x - target.position.x, here.y - target.position.y, here.z - target.position.z) >
-      4
-  )
-    return fail(
-      "TARGET_UNREACHABLE",
-      walked.success ? `${target.username} moved away` : walked.error,
-      0,
-      true,
-    );
-  if (ctx.signal?.aborted) return fail("CANCELLED", "Giving cancelled", 0, false);
+  const giverId = ctx.citizenId;
+  if (!giverId) return fail("ACCESS_DENIED", "No authenticated citizen", 0, false);
+  let target = inSight(ctx, store, name);
+  let stuck: string | undefined;
+  for (let walks = 0; ; walks++) {
+    if (!target) return notSeen(name);
+    const here = ctx.body.position();
+    const { x, y, z } = target.position;
+    if (walks > 0 && here && Math.hypot(here.x - x, here.y - y, here.z - z) <= THROW_REACH) break;
+    if (stuck ?? walks === FOLLOW_WALKS)
+      return fail("TARGET_UNREACHABLE", stuck ?? `${target.username} moved away`, 0, true);
+    const walked = await moveTo(ctx, target.position, 2);
+    if (ctx.signal?.aborted) return fail("CANCELLED", "Giving cancelled", 0, false);
+    if (!walked.success) stuck = walked.error;
+    target = inSight(ctx, store, name);
+  }
 
   const recipient = ctx.bot.players[target.username]?.entity;
   if (!recipient) return notSeen(name);
@@ -211,23 +254,22 @@ export async function giveItem(
     watch.stop();
   }
   // Only the two who took part know of it. It says what moved, not what either should feel about it.
-  events.emit(
-    createEvent(
-      "ItemTransferCompleted",
-      {
-        item,
-        count,
-        giver: ctx.citizenId,
-        receiver: target.record.id,
-        gift: true,
-        summary: `gave ${count} ${item} to ${target.record.name}`,
-        visibility: {
-          class: "directed",
-          audienceIds: [ctx.citizenId, target.record.id].filter(Boolean),
-        },
-      },
-      ctx.citizenId,
-    ),
+  const both = [giverId, target.record.id] as const;
+  const summary = `${nameOf(store, giverId)} gave ${count} ${item} to ${target.record.name}`;
+  const payload = {
+    item,
+    count,
+    giver: giverId,
+    receiver: target.record.id,
+    gift: true,
+    summary,
+    visibility: { class: "directed", audienceIds: both },
+  };
+  tellBoth(
+    store,
+    events,
+    { ...createEvent("ItemTransferCompleted", payload, giverId), payload },
+    both,
   );
   return ok({ item, count, to: target.username }, 0);
 }
@@ -245,42 +287,41 @@ export function inviteNamedCitizen(
 ): ActionResult {
   if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId))
     return fail("ACCESS_DENIED", "Only a member of a community can invite", 0, false);
-  const target = perceive(ctx, store, name);
-  const here = ctx.body.position();
-  const seen =
-    target &&
-    here &&
-    hasLineOfSight(
-      { ...here, y: here.y + 1.6 },
-      { ...target.position, y: target.position.y + 1 },
-      (cell) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)) ?? undefined,
-      SIGHT * 2,
-    );
-  if (!target || !seen) return notSeen(name);
+  const target = inSight(ctx, store, name);
+  if (!target) return notSeen(name);
   return inviteByChoice(store, ctx.citizenId, target.record.id)
     ? ok({ invited: target.username }, 0)
     : fail("CLAIM_CONFLICT", `${target.username} is already in your community`, 0, false);
 }
 
-/** Accept a standing invitation from the named citizen. */
+/** Accept a standing invitation from the named citizen, who is told: it is the answer to what it asked. */
 export function joinCommunity(
   ctx: SkillContext,
   store: CivilizationStore,
   name: string | undefined,
+  events: EventBus,
 ): ActionResult {
   if (!ctx.citizenId) return fail("ACCESS_DENIED", "No authenticated citizen", 0, false);
   if (store.getCommunityDirectory().communityOf(ctx.citizenId))
     return fail("CLAIM_CONFLICT", "Leave your community before joining another", 0, false);
   const inviter = namedCitizen(store, name);
   const joined = inviter && joinByChoice(store, ctx.citizenId, inviter.id);
-  return joined
-    ? ok({ joined }, 0)
-    : fail(
-        "ACCESS_DENIED",
-        `You have no standing invitation from ${name ?? "(no name)"}`,
-        0,
-        false,
-      );
+  if (!joined)
+    return fail(
+      "ACCESS_DENIED",
+      `You have no standing invitation from ${name ?? "(no name)"}`,
+      0,
+      false,
+    );
+  const both = [ctx.citizenId, inviter.id] as const;
+  const payload = {
+    communityId: joined,
+    inviter: inviter.id,
+    summary: `${nameOf(store, ctx.citizenId)} accepted ${inviter.name}'s invitation and joined ${joined}`,
+    visibility: { class: "directed", audienceIds: both },
+  };
+  tellBoth(store, events, { ...createEvent("CommunityJoined", payload, both[0]), payload }, both);
+  return ok({ joined }, 0);
 }
 
 /** Sleep in the citizen's home bed, a bed it placed or was given, or one it holds and can legally put down. */

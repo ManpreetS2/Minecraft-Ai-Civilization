@@ -23,6 +23,7 @@ export const EVENT_TYPES = [
   "ItemDeposited",
   "ItemWithdrawn",
   "ItemTransferCompleted",
+  "CommunityJoined",
   "ResourceTransferred",
   "ConversationOccurred",
   "RelationshipChanged",
