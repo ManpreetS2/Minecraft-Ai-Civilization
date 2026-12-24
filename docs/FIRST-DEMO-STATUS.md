@@ -37,7 +37,8 @@ It describes the code with pull requests #153 to #159 merged. Paths are under `p
 | -------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------- |
 | See what each citizen is doing                                       | works offline | console status line, dashboard (`apps/orchestrator/src/dashboard.test.ts`) |
 | Summary after a run: decisions, outcomes, deaths, contact, cost, TPS | works offline | `agent-core/src/run-record.test.ts`, `pnpm report`                         |
-| Server commands and in-game human help recorded                      | missing       | the report says "not measured"; write them down by hand                    |
+| Where and with what each citizen started                             | works offline | `run-record.test.ts`; read before the first decision                       |
+| Server commands and in-game human help recorded                      | partly        | by hand with `pnpm demo:note`, listed in the report; nothing detects them  |
 
 ## Rehearsal: 60 minutes, offline
 

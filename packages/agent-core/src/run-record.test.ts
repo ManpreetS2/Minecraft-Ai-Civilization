@@ -20,6 +20,7 @@ import {
   type SimEvent,
 } from "@civ/shared";
 import { AgentManager } from "./manager.js";
+import { addOperatorNote } from "./run-record.js";
 import { runReport } from "./run-report.js";
 import { CivilizationStore } from "./store.js";
 
@@ -333,6 +334,93 @@ describe("samples and report", () => {
     const path = dbPath();
     new CivilizationStore(path).close();
     expect(runReport(path)).toContain("No run has been recorded");
+  });
+});
+
+describe("start conditions and operator notes", () => {
+  const ROSTER = [
+    { id: "gpt-a", name: "Ada" },
+    { id: "gpt-b", name: "Bo" },
+  ];
+  type Spot = { x: number; pack?: Array<{ name: string; count: number }>; biome?: string };
+  /** The real start path, with bodies standing where `spots` says. */
+  async function startAt(path: string, spots: Record<string, Spot>) {
+    const config = loadConfig({
+      DATABASE_PATH: path,
+      LLM_ENABLED: "false",
+      SIM_RUN_ID: "demo-9",
+      HUMAN_DIRECTIVES_ENABLED: "false",
+      COMMUNITIES_JSON: JSON.stringify([
+        { id: "north", memberIds: ["gpt-a"] },
+        { id: "south", memberIds: ["gpt-b"] },
+      ]),
+    });
+    const manager = new AgentManager(config, undefined, {
+      roster: ROSTER,
+      requireAllSpawned: true,
+      bodyFactory: ({ username }) => {
+        const { x, pack = [], biome } = spots[username]!;
+        const bot = {
+          entity: { position: { x, y: 64, z: -3.5 } },
+          blockAt: () => (biome ? { biome: { name: biome } } : null),
+          game: { dimension: "overworld", gameMode: "survival", difficulty: "easy" },
+          time: { age: 1, timeOfDay: 40 },
+          health: 20,
+          food: 20,
+          inventory: {},
+        };
+        const body = { ...fakeBody(username, { x }), getBot: () => bot, carried: () => pack };
+        return body as unknown as MinecraftBody;
+      },
+    });
+    manager["interruptibleDelay"] = async () => undefined;
+    cleanups.push(() => manager.stop());
+    await manager.start();
+    return manager;
+  }
+
+  it("reports where and with what each citizen first started, not where a restart found them", async () => {
+    const path = dbPath();
+    const pack = [{ name: "iron_helmet", count: 1 }];
+    const first = await startAt(path, {
+      Ada: { x: 10.5, biome: "plains" },
+      Bo: { x: 160.5, pack },
+    });
+    await first.stop();
+    await (await startAt(path, { Ada: { x: 900 }, Bo: { x: 901 } })).stop();
+
+    const report = runReport(path);
+    expect(report).toContain("Restarts: 1");
+    expect(report).toContain(
+      "Ada: at 10,64,-4, plains (overworld); survival, health 20, food 20; empty inventory",
+    );
+    expect(report).toMatch(/Bo: at 160,64,-4, unknown biome .*NOT EMPTY, carrying iron_helmet x1/);
+    expect(report).toContain("World: difficulty easy, time of day 40");
+    expect(report).toContain("Between communities: 150 blocks");
+  });
+
+  it("takes an operator's note while the run is going, for that run's report only", async () => {
+    const path = dbPath();
+    const manager = await startAt(path, { Ada: { x: 0 }, Bo: { x: 9 } });
+    expect(addOperatorNote(path, "tp Ada to 0 64 0:\n stuck in a tree")).toBe("demo-9");
+    expect(() => addOperatorNote(path, "  ")).toThrow(/empty/);
+    const told = [
+      ...manager.store.getMemories("gpt-a", 100),
+      ...manager.store.listPersistentFacts("gpt-a", 100),
+      ...manager.store.recentEvents(100),
+    ];
+    expect(JSON.stringify(told)).not.toContain("stuck in a tree");
+    await manager.stop();
+    expect(runReport(path)).toMatch(/Operator notes: 1\n- 20\S+ tp Ada to 0 64 0: stuck in a tree/);
+  });
+
+  it("says so when nothing was measured or noted, also for a database from before this existed", () => {
+    const w = world();
+    w.begin();
+    w.recorder.end();
+    expect(runReport(w.path)).toMatch(/## Start conditions\nnot measured/);
+    w.store.db.exec("DROP TABLE citizen_starts; DROP TABLE operator_notes");
+    expect(runReport(w.path)).toMatch(/not measured[\s\S]*Operator notes: none written/);
   });
 });
 

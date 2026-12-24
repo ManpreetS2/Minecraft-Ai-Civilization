@@ -149,12 +149,27 @@ data get entity Atlas Pos
 
 Citizens are already acting, so something they picked up since starting is theirs. Anything left
 from before the run is not: reset it with the commands of section 3 and **record it as an
-intervention** (time, citizen, command). The same applies to any `tp`, `effect` or `give` during the
-run.
+intervention**. The same applies to any `tp`, `effect` or `give` during the run. In a second window
+in the project folder:
+
+```
+pnpm demo:note rehearsal-1 "tp Atlas to site A: stuck in a tree"
+```
+
+The note goes into that run's report with the time you wrote it. Citizens never see it. Notes made
+after the run count too. Changes made before the run (section 3) belong there as well: note them once
+the run has started.
+
+Each citizen's start position, biome, health, food and inventory are read just before the first
+decision and put in the report. Anyone not starting empty is marked `NOT EMPTY`.
 
 The demo refuses to start unless all four citizens spawn. It stops by itself after `runMinutes`
 (default 60) and prints each citizen's requests, tokens and estimated cost. Ctrl+C stops it early.
 A restarted run is not an uninterrupted 60 minutes: record it as a restart. A restart keeps the
 spending and the approval's request count, and needs the same four citizens.
 
-After the run type `stop` in the Paper console.
+After the run type `stop` in the Paper console. For the report:
+
+```
+pnpm report data/demo/rehearsal-1/civilization.sqlite
+```
