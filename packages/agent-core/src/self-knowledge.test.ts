@@ -298,6 +298,40 @@ describe("a failed hunger reflex waits before it tries again", () => {
   );
 });
 
+describe("a step of unfinished work", () => {
+  it.each([
+    ["build_shelter", {}],
+    ["build_shelter", { collected: 2 }],
+    ["build_shelter", { complete: false }],
+    ["contribute_to_project", { placedThisCall: 3 }],
+    ["craft_tools", { collected: 1, unfinished: true }],
+  ] as const)("%s %j is not told as completed anywhere", async (goal, data) => {
+    const w = world(community);
+    nextResult = () => ok(data, 0);
+    w.atlas.pendingLlm = choose(goal);
+    await w.tick();
+    expect(executed).toHaveLength(1);
+    const prompt = await ask(w);
+    expect(prompt.lastChosenActionOutcome).toMatchObject({ success: true, unfinished: true });
+    expect(prompt.memories).toEqual([]);
+    expect(prompt.bulletin).not.toContain("TaskCompleted");
+  });
+
+  it.each(["build_shelter", "contribute_to_project"] as const)(
+    "%s is told as completed when the build says so",
+    async (goal) => {
+      const w = world(community);
+      nextResult = () => ok({ complete: true, persisted: true }, 0);
+      w.atlas.pendingLlm = choose(goal);
+      await w.tick();
+      const prompt = await ask(w);
+      expect(prompt.lastChosenActionOutcome?.success).toBe(true);
+      expect(prompt.lastChosenActionOutcome?.unfinished).toBeUndefined();
+      expect(prompt.bulletin).toContain("TaskCompleted");
+    },
+  );
+});
+
 describe("sleep chosen in daytime", () => {
   it("ends with that failure instead of being tried again", async () => {
     const w = world();

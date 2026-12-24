@@ -58,6 +58,8 @@ export type ActionOutcomeReceipt = {
   task: string;
   action: string;
   success: boolean;
+  /** The action worked, but its task is not done yet. */
+  unfinished?: boolean;
   code?: string;
   collected?: number;
 };

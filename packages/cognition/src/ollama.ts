@@ -82,7 +82,11 @@ const MAX_PROMPT_MEMORIES = 16;
 function formatActionOutcome(outcome: CognitionPrompt["lastChosenActionOutcome"]): string {
   if (!outcome) return "";
   const label = (value: string) => sanitizePromptText(value).slice(0, 80);
-  const status = outcome.success ? "completed" : "did not complete";
+  const status = !outcome.success
+    ? "did not complete"
+    : outcome.unfinished
+      ? "in progress, not finished yet"
+      : "completed";
   const code = !outcome.success && outcome.code ? `; code: ${label(outcome.code)}` : "";
   const collected =
     typeof outcome.collected === "number" &&

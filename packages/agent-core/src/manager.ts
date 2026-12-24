@@ -1106,6 +1106,7 @@ export class AgentManager {
           citizen.lastOutcome,
           plan,
           modelDriven,
+          unfinishedStep(plan.task, result),
         );
         this.reportWrite(
           "lastOutcome",
@@ -1122,7 +1123,10 @@ export class AgentManager {
             {
               task: plan.task,
               summary: memory,
-              visibility: { class: "actor_private" },
+              // A step is not a finished task: the citizen must not read "TaskCompleted" for it in its bulletin.
+              visibility: {
+                class: unfinishedStep(plan.task, result) ? "observer_only" : "actor_private",
+              },
               success: result.success,
               persisted: result.success ? persistConfirmed(result) : false,
               code: result.success ? undefined : result.code,
@@ -1503,6 +1507,13 @@ function emptySnapshot(): DashboardSnapshot {
 
 const ONGOING_TASKS = new Set(["gather_wood", "gather_food", "mine_stone", "explore"]);
 const BUILD_TASKS = new Set(["build_shelter", "contribute_to_project"]);
+
+/** A step that worked while its task is not done: a build says when it is complete, other tasks say when they are not. */
+function unfinishedStep(task: string, result: ActionResult): boolean {
+  if (!result.success) return false;
+  const data = result.data as { complete?: unknown; unfinished?: unknown } | undefined;
+  return BUILD_TASKS.has(task) ? data?.complete !== true : data?.unfinished === true;
+}
 
 /** Whether the attempt changed anything. A build step with no `complete` field is a placed block or its supplies. */
 function madeProgress(result: ActionResult): boolean {

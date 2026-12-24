@@ -158,6 +158,18 @@ describe("independent citizens", () => {
     expect(maya.abort.signal.aborted).toBe(false);
   });
 
+  it("keeps unfinished work unfinished across a restart", () => {
+    const store = new CivilizationStore(":memory:");
+    const build = plan({ task: "build_shelter", action: "buildShelter", source: "llm" });
+    const outcome = lastOutcomeFrom(build, ok({ collected: 1 }, 0));
+    outcome.promptReceipts = recordActionReceipts(undefined, outcome, build, true, true);
+    persistCitizenLastOutcome(store, "citizen_atlas", outcome);
+    expect(
+      loadCitizenLastOutcome(store, "citizen_atlas")?.promptReceipts?.lastChosenActionOutcome,
+    ).toMatchObject({ success: true, unfinished: true, collected: 1 });
+    store.close();
+  });
+
   it("persists separate receipts and the overall outcome", () => {
     const path = join(mkdtempSync(join(tmpdir(), "civ-receipts-")), "test.sqlite");
     const store = new CivilizationStore(path);
