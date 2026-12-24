@@ -410,12 +410,13 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
       /** What a mob cannot walk or hit through. An open door is no wall. */
       const solid = (x: number, y: number, z: number) => {
-        const { bot } = fx.get(IDS[0]!)!;
-        const found = bot.blockAt(new bot.entity.position.constructor(x, y, z)) as Block & {
-          boundingBox?: string;
-          getProperties(): { open?: boolean };
-        };
-        return found.boundingBox === "block" && found.getProperties().open !== true;
+        for (const bot of bots()) {
+          const found = bot.blockAt(new bot.entity.position.constructor(x, y, z)) as
+            (Block & { boundingBox?: string; getProperties(): { open?: boolean } }) | null;
+          // Loaded for this citizen; what is loaded for nobody stops a mob.
+          if (found) return found.boundingBox === "block" && found.getProperties().open !== true;
+        }
+        return true;
       };
       /** Where a mob coming from height `y` can stand in this column: up one block or down three, as in the game. */
       const footing = (x: number, y: number, z: number) =>
@@ -548,6 +549,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         world.entities[String(index + 1)] = bot.entity;
         const bareBlockAt = bot.blockAt.bind(bot);
         const blockAt = (position: Pos) => {
+          const { x, z } = bot.entity.position;
+          // Paper's usual view distance, ten chunks: what is further off is not loaded.
+          if (Math.max(Math.abs(position.x - x), Math.abs(position.z - z)) > 160)
+            return null as unknown as Block;
           const found = bareBlockAt(position);
           return found.name === "wheat" ? { ...found, metadata: wheatAge(found.position) } : found;
         };
@@ -710,9 +715,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
        * Walking takes as long as it does in the game, or a wandering citizen is far away in seconds. The body moves
        * all the way along, so a walk cut short still got somewhere and a fleeing citizen leaves its zombie behind.
        */
-      const walk = async (at: Pos, aim: { x: number; z: number }, signal?: AbortSignal) => {
+      const walk = async (
+        at: Pos,
+        aim: { x: number; z: number },
+        { signal, timeoutMs = 20_000 }: { signal?: AbortSignal; timeoutMs?: number },
+      ) => {
         let last = Date.now();
-        while (!signal?.aborted) {
+        const until = last + timeoutMs;
+        while (!signal?.aborted && last < until) {
           const gap = Math.hypot(aim.x - at.x, aim.z - at.z);
           if (gap < 2.01) return true;
           await sleep(Math.min(50, Math.max(1, ((gap - 2) / 4.3) * 1000)));
@@ -766,13 +776,15 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const point = { x: Math.floor(aim.x), y: aim.y, z: Math.floor(aim.z) };
             const rest = args.slice(1);
             const at = mine.bot.entity.position;
-            const signal = args
-              .map((arg) => (arg as { signal?: AbortSignal })?.signal)
-              .find(Boolean);
-            return walk(at, { x: point.x + 0.5, z: point.z + 0.5 }, signal).then((arrived) =>
+            const options = (args.find(
+              (arg) => arg && typeof arg === "object" && ("signal" in arg || "timeoutMs" in arg),
+            ) ?? {}) as { signal?: AbortSignal; timeoutMs?: number };
+            return walk(at, { x: point.x + 0.5, z: point.z + 0.5 }, options).then((arrived) =>
               arrived
                 ? nav[key]!.call(mine.nav, bot, point, ...rest)
-                : fail("CANCELLED", "Walk cancelled", 1, false),
+                : options.signal?.aborted
+                  ? fail("CANCELLED", "Walk cancelled", 1, false)
+                  : fail("TIMEOUT", "Walk not finished in time", 1, true),
             );
           },
         });
