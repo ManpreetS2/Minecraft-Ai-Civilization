@@ -1,4 +1,10 @@
-import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "@civ/cognition";
+import {
+  OllamaProvider,
+  PAID_RUN_APPROVAL_ENV,
+  PaidRequestGate,
+  type CloudDecisionRecord,
+} from "@civ/cognition";
+import { inspect } from "node:util";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +15,7 @@ import {
   offlineRegistry,
   OFFLINE_2V2_ASSIGNMENTS,
   type CitizenAssignment,
+  type CitizenRegistryOptions,
   type ScriptedReply,
 } from "@civ/cognition/routing";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
@@ -88,6 +95,7 @@ function world(
   extraEnv: Record<string, string> = {},
   assignments: readonly CitizenAssignment[] = OFFLINE_2V2_ASSIGNMENTS,
   script: (citizen: string) => ScriptedReply = () => ({}),
+  registry: Partial<CitizenRegistryOptions> = {},
 ) {
   const path = dbPath();
   const config = loadConfig({
@@ -100,7 +108,7 @@ function world(
     COMMUNITIES_JSON: JSON.stringify(COMMUNITIES),
     ...extraEnv,
   });
-  const fixture = offlineRegistry({ script, assignments });
+  const fixture = offlineRegistry({ script, assignments, ...registry });
   const store = new CivilizationStore(path);
   const manager = new AgentManager(config, store, { cognitionRouter: fixture.registry });
   cleanups.push(async () => {
@@ -471,6 +479,76 @@ describe("the text of each request", () => {
       store.logLlmPrompt({ id: `r${i}`, system: "s".repeat(3_000), user: "u".repeat(13_000) });
     expect(size() - before).toBeLessThan(maxMb * 1.3 * 1024 * 1024);
     store.close();
+  });
+});
+
+describe("an error that quotes a key", () => {
+  const KEY = "sk-fake-first-part\nsecond-part-of-it";
+  /** Everything the owner's records and the dashboard hold. */
+  const kept = (w: ReturnType<typeof world>, events: SimEvent[]) => {
+    w.manager["refreshSnapshot"]();
+    return JSON.stringify([
+      w.rows("SELECT * FROM llm_calls"),
+      w.rows("SELECT * FROM events"),
+      w.manager.getSnapshot(),
+      w.fixture.registry.evidenceLog(),
+      events,
+    ]);
+  };
+
+  it.each(["gpt-a", "claude-a"])("is stored and shown without it, for %s", async (id) => {
+    const calls: CloudDecisionRecord[] = [];
+    // Builds the request as fetch would, which is what fails. Nothing is sent.
+    const send = (init?: RequestInit) => {
+      new Request("https://offline.invalid", { method: "POST", headers: init?.headers });
+      throw new Error("the key should have been refused");
+    };
+    const w = world({}, OFFLINE_2V2_ASSIGNMENTS, undefined, {
+      resolveSecret: () => KEY,
+      fetchImpl: async (_url, init) => send(init),
+      claudeTransportFor: () => ({
+        create: async () => send({ headers: { authorization: `Bearer ${KEY}` } }),
+      }),
+    });
+    w.fixture.registry.onModelCall((call) => void calls.push(call));
+    const events: SimEvent[] = [];
+    w.manager.events.on((event) => void events.push(event));
+    w.begin();
+    await w.tick(id);
+    const [row] = w.rows("SELECT error FROM llm_calls");
+    expect(row!.error).toMatch(/\[REDACTED\].*invalid header value/);
+    expect(events.some((event) => event.type === "LLMSkipped")).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(kept(w, events) + JSON.stringify(calls)).not.toMatch(/first-part|second-part/);
+  });
+
+  it("is stored without it when any other provider throws it", async () => {
+    const w = world();
+    w.begin();
+    const session = w.fixture.registry.providerFor("gpt-a");
+    vi.spyOn(session, "decide").mockRejectedValue(new Error("bad key sk-fake-0123456789abcdefgh"));
+    await w.tick("gpt-a");
+    expect(w.rows("SELECT error FROM llm_calls")).toEqual([{ error: "bad key [REDACTED]" }]);
+    expect(kept(w, [])).not.toContain("0123456789");
+  });
+
+  it("does not quote the password of a local Ollama address", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      new Request(url);
+      throw new Error("the address should have been refused");
+    });
+    const provider = new OllamaProvider("http://owner:fake-password@127.0.0.1:11434", "local");
+    const error = await provider
+      .decide({
+        citizenName: "Atlas",
+        inventory: [],
+        settlementNeeds: [],
+        memories: [],
+        nearbyCitizens: [],
+      })
+      .catch((thrown: unknown) => thrown);
+    expect(String(error)).toContain("[REDACTED]");
+    expect(inspect(error)).not.toContain("fake-password");
   });
 });
 

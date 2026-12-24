@@ -28,6 +28,7 @@ import {
   type SettlementState,
   type SimEvent,
   type Vec3,
+  redactSecrets,
 } from "@civ/shared";
 import {
   assignSettlementNeeds,
@@ -898,7 +899,10 @@ export class AgentManager {
         .catch((error: unknown) => {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
-          const message = error instanceof Error ? error.message : String(error);
+          // Stored and shown on the dashboard. Each provider has already removed its own key.
+          const message = redactSecrets(error instanceof Error ? error.message : String(error), [
+            this.config.OPENAI_API_KEY,
+          ]);
           this.recorder.decisionEnded(citizen.record.id);
           this.persistLlmCall({
             id: this.recorder.lastRequest(citizen.record.id),

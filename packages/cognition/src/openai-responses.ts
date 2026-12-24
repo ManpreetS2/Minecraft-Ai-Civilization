@@ -6,6 +6,7 @@ import {
   hasCloudModelPrice,
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
+import { redactError } from "@civ/shared";
 import { formatPrompt } from "./ollama.js";
 import { PaidRequestRefusedError } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
@@ -284,7 +285,9 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             httpStatus: response.status,
           });
           return decision;
-        } catch (error) {
+        } catch (thrown) {
+          // fetch quotes a header value it cannot send, key included.
+          const error = redactError(thrown, [this.config.apiKey]);
           lastStatus = (error as { httpStatus?: number }).httpStatus;
           let message = error instanceof Error ? error.message : String(error);
           // Only a 4xx is a provider rejection. A timeout or 5xx may have been billed without reporting usage.

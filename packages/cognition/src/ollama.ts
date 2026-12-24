@@ -1,4 +1,4 @@
-import { sanitizePromptText } from "@civ/shared";
+import { redactError, sanitizePromptText } from "@civ/shared";
 import type { CloudDecisionLedger } from "./decision-record.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { formatSurroundings } from "./surroundings.js";
@@ -62,6 +62,9 @@ export class OllamaProvider implements CognitionProvider {
       const decision = validateDecision(extractJson(content));
       ok = true;
       return decision;
+    } catch (error) {
+      // fetch quotes an address it cannot use, password included.
+      throw redactError(error, passwordsIn(this.host));
     } finally {
       clearTimeout(timer);
       this.ledger?.push({
@@ -77,6 +80,15 @@ export class OllamaProvider implements CognitionProvider {
         ok,
       });
     }
+  }
+}
+
+function passwordsIn(address: string): string[] {
+  try {
+    const { password } = new URL(address);
+    return [password, decodeURIComponent(password)];
+  } catch {
+    return [];
   }
 }
 

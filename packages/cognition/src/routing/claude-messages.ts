@@ -6,6 +6,7 @@ import {
 } from "../cloud-prices.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
 import { decisionSchemaFor, MODEL_GOAL_FACTS, MODEL_GOALS } from "../goals.js";
+import { redactError } from "@civ/shared";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
@@ -319,7 +320,9 @@ export class ClaudeMessagesProvider implements CognitionProvider {
             requestId: typeof response.id === "string" ? response.id : undefined,
           });
           return decision;
-        } catch (error) {
+        } catch (thrown) {
+          // fetch quotes a header value it cannot send, key included.
+          const error = redactError(thrown, [this.config.apiKey]);
           const status = statusOf(error);
           const message = error instanceof Error ? error.message : String(error);
           // A 4xx means the request was refused. Anything else sent may have been billed without reporting usage.
