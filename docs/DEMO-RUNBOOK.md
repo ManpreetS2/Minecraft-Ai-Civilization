@@ -1,7 +1,10 @@
-# First demo runbook (2 GPT + 2 Claude, 60 minutes)
+# Demo runbook: one, two or four citizens
 
 Windows. You type every command below yourself; nothing here is run for you. **Not yet proven
 live:** these steps have not been tried against a real server or a real model provider.
+
+For your first run, do section 0, section 1 and then only **A solo run** in section 2. The rest is for the trial with two
+citizens and the demo with four.
 
 ## 0. First-time setup (once per PC)
 
@@ -98,9 +101,67 @@ First, the free placement check. It calls no model, needs no key and costs nothi
 If it prints `Atlas did not spawn: Disconnected before spawn: keepalive-timeout`, Paper is usually not ready yet.
 Wait for its `Done` line, then repeat step 4.
 
-For the real, paid run later, use `demo/demo-solo.json` in the 1v1 commands above, with `solo-1` as the run id. Only
-Atlas exists, so skip every command for site B and the other citizens. To use GPT, change `family` and `model`,
-remove `effort`, and use an OpenAI key.
+**The real solo run. This spends money.** At one decision a minute it makes about 20 requests. By the prices in the code,
+even all 40 requests at their full size cost about $0.11. Do every step in one Command Prompt window, in the project
+folder (not PowerShell, where `set` does nothing).
+
+1. Get an API key from the Claude Console (`sk-ant-api...`), in an account with credit. A Claude subscription is not enough.
+2. Pick a start on dry land and put Atlas there: section 3, with only the lines for Atlas and site A, and
+   `pnpm demo:place demo/demo-solo.json` as the command. Finish it, including Ctrl+C and `difficulty easy`.
+3. Print a time one hour from now, in UTC:
+
+   ```bat
+   powershell -Command "(Get-Date).ToUniversalTime().AddHours(1).ToString('s') + 'Z'"
+   ```
+
+4. Open the file with `notepad demo\demo-solo.json`. Replace `"paidRequests": null,` with this, using your own words and
+   the time you just printed. Keep the comma at the end:
+
+   ```json
+   "paidRequests": {
+     "ownerApprovalReference": "approved by me, today's date",
+     "maxRequests": 40,
+     "expiresAt": "2027-01-01T20:00:00Z"
+   },
+   ```
+
+5. Set the key, approve this one run, and start. No spaces around `=`:
+
+   ```bat
+   set DEMO_KEY_ATLAS=your-key
+   set CIV_APPROVE_PAID_RUN=solo-1
+   start-demo.bat demo/demo-solo.json
+   ```
+
+   The approval works only when typed here. In `.env` it is ignored on purpose.
+
+6. Wait for `Simulation ready`. Atlas stands still for about the first minute: that is the pause before its first
+   decision. Watch it at http://127.0.0.1:3000 on the same PC.
+7. If you change anything in the game by hand, note it from a second window: `pnpm demo:note solo-1 "what you did"`.
+8. It stops by itself after 20 minutes. Ctrl+C stops it earlier. Then make the report:
+
+   ```bat
+   pnpm report data/demo/solo-1/civilization.sqlite
+   ```
+
+9. For another run, change `runId` in the file (for example to `solo-2`), use that name in `CIV_APPROVE_PAID_RUN` and in
+   the commands above, and set a new `expiresAt`. A run that has ended cannot be started again.
+
+To use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
+
+**If the solo run goes wrong**
+
+- `paid requests are OFF (...)`: nothing was sent. The reason is in the brackets: step 4 was not saved, the time in
+  `expiresAt` has passed, or `CIV_APPROVE_PAID_RUN` was not set in this window or does not match `runId`.
+- `Paper is not reachable`: start `server\start.bat`, wait for `Done`, then start again.
+- `EADDRINUSE`: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` and start again; the dashboard is
+  then at http://127.0.0.1:3988.
+- Atlas still does nothing after two minutes: look at the events on the dashboard. `could not get a high-level decision`
+  comes with the reason. `401` means the key is wrong. `400` can mean there is no credit. `budget exhausted` means the
+  requests are used up. The run does not stop by itself for these, so press Ctrl+C. Starting the same `solo-1` again within
+  its 20 minutes resumes it, with the requests already used still counted.
+
+### Keys
 
 Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
 Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
@@ -192,7 +253,7 @@ $env:CIV_APPROVE_PAID_RUN = "rehearsal-1"
 Use the `runId` from `demo.json` in place of `rehearsal-1`. The variable lasts for that window only.
 `start-demo.bat other.json` uses another demo file.
 
-As soon as it prints "Simulation ready", check all four in the Paper console:
+As soon as it prints "Simulation ready", check each citizen in the Paper console:
 
 ```
 data get entity Atlas Inventory
@@ -218,10 +279,10 @@ the run has started.
 Each citizen's start position, biome, health, food and inventory are read just before the first
 decision and put in the report. Anyone not starting empty is marked `NOT EMPTY`.
 
-The demo refuses to start unless all four citizens spawn. It stops by itself after `runMinutes`
+The demo refuses to start unless every citizen in the file spawns. It stops by itself after `runMinutes`
 (default 60) and prints each citizen's requests, tokens and estimated cost. Ctrl+C stops it early.
 A restarted run is not an uninterrupted 60 minutes: record it as a restart. A restart keeps the
-spending and the approval's request count, and needs the same four citizens.
+spending and the approval's request count, and needs the same citizens.
 
 After the run type `stop` in the Paper console. For the report:
 

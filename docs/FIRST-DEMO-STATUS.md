@@ -5,13 +5,15 @@ The first demo in `project.md`: two GPT and two Claude citizens, two groups, 60 
 **Everything below is offline only.** No Minecraft server and no real model has run any of it. "Works offline" means a
 test or the rehearsal shows it with pretend bodies, a pretend world and pretend models.
 
-It describes the code with pull requests #153 to #159 merged. Paths are under `packages/` unless they start with `apps/`.
+It describes the code on December 24, 2026, with every pull request up to #202 that was merged by then. The rehearsal below
+is older. Paths are under `packages/` unless they start with `apps/`.
 
 ## Running it
 
 | The demo needs                                      | Status        | Proof                                                                                         |
 | --------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------- |
 | One command for four citizens, two groups           | works offline | `apps/orchestrator/src/demo/demo.test.ts`; `start-demo.bat` never run on Windows              |
+| One citizen alone, no group (the solo run)          | works offline | `demo/demo-solo.example.json`, `demo.test.ts`; steps in `docs/DEMO-RUNBOOK.md`                |
 | One GPT against one Claude first (the 1v1 trial)    | works offline | `demo/demo-1v1.example.json`, `demo.test.ts`                                                  |
 | GPT and Claude, one model per citizen               | works offline | `agent-core/src/manager-citizen-routing.test.ts`                                              |
 | A live Claude connection                            | partly        | `cognition/src/routing/claude-sdk-transport.contract.test.ts`; never sent to the real service |
@@ -24,6 +26,8 @@ It describes the code with pull requests #153 to #159 merged. Paths are under `p
 | The demo needs                                   | Status        | Proof                                                                           |
 | ------------------------------------------------ | ------------- | ------------------------------------------------------------------------------- |
 | The model decides what; software carries it out  | works offline | `agent-core/src/model-autonomy.test.ts`                                         |
+| See what is around it, the time, its last result | works offline | `cognition/src/surroundings.test.ts`, `agent-core/src/self-knowledge.test.ts`   |
+| Offered only what is possible for it now         | works offline | `agent-core/src/activity-choice.test.ts`                                        |
 | Eat, sleep, give, farm, fight, leave, join, rest | partly        | `agent-core/src/model-choices.test.ts`; on a real server none is proven         |
 | Talk and share, heard only by who should         | works offline | `manager-citizen-routing.test.ts`; rehearsal found no leak                      |
 | Own memory, kept over a restart                  | works offline | `agent-core/src/self-knowledge.test.ts`, `manager-physical-integration.test.ts` |
@@ -93,6 +97,6 @@ Change any of these if you want it otherwise.
 
 ## Before the first real run
 
-1. A Claude Console API key and an OpenAI key, a spend limit, and your approval of that run.
+1. A Claude Console API key (and an OpenAI key once a GPT citizen takes part), a spend limit, and your approval of that run.
 2. Node 22.14 or later on the Windows machine.
 3. A fresh world, with the runbook's console steps.

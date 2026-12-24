@@ -127,7 +127,7 @@ pnpm test
 pnpm typecheck
 ```
 
-To prepare the four-citizen demo, follow the [demo runbook](docs/DEMO-RUNBOOK.md). `start-demo.bat` starts it on Windows; it refuses to run until paid requests are approved for that one run. It has not been tried against a real server.
+To run the demo on Windows, follow the [demo runbook](docs/DEMO-RUNBOOK.md). Start with its **solo run**: one citizen, 20 minutes, at most 40 model requests and $0.25. It begins with a free check that connects the citizen without any model. The solo run is a small first try; it does not replace the 1v1 gate. `start-demo.bat` refuses to run until paid requests are approved for that one run. None of this has been tried against a real server.
 
 For the older single-citizen Paper setup, see [server/README.md](server/README.md) and the example environment file. Do not start real provider calls or alter an existing Minecraft world as part of ordinary offline validation.
 
@@ -137,7 +137,7 @@ The development server uses local-only offline Minecraft authentication for test
 
 | Stage                  | Direction                                                                                                                                      |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Now**                | Offline tests and rehearsal pass; next is proof on a real local server                                                                         |
+| **Now**                | Offline tests and rehearsal pass; next is proof on a real local server, starting with one citizen                                              |
 | **Technical gate**     | 1 GPT citizen vs 1 Claude citizen in a real shared world                                                                                       |
 | **Public demo**        | 2 vs 2, 60 continuous real-world minutes, no scripted outcomes or rescue                                                                       |
 | **Research follow-up** | Repeated experiments, varied terrain/traits, longer duration, 3v3                                                                              |
