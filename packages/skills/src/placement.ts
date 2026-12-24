@@ -6,6 +6,8 @@ export type PlacementPurpose =
   | "shelter_blueprint"
   | "doorway"
   | "sleeping_berth"
+  /** The bed a citizen chose to sleep in where it stands: as in the game, that needs no roof. */
+  | "chosen_sleep"
   | "household_storage"
   | "temporary_worksite"
   | "project_workstation";
@@ -170,7 +172,11 @@ export function evaluateFunctionalPlacement(args: {
   }
 
   if (item.endsWith("_bed")) {
-    if (purpose !== "sleeping_berth" && purpose !== "shelter_blueprint") {
+    if (
+      purpose !== "sleeping_berth" &&
+      purpose !== "chosen_sleep" &&
+      purpose !== "shelter_blueprint"
+    ) {
       return {
         ok: false,
         code: "PURPOSELESS_PLACEMENT",
@@ -180,7 +186,7 @@ export function evaluateFunctionalPlacement(args: {
     if (!isSolidCell(args.getBlock(x, y - 1, z))) {
       return { ok: false, code: "PLACE_FAILED", reason: "Bed needs a solid block underneath." };
     }
-    if (!hasRoof(args.getBlock, x, y, z)) {
+    if (purpose !== "chosen_sleep" && !hasRoof(args.getBlock, x, y, z)) {
       return {
         ok: false,
         code: "PURPOSELESS_PLACEMENT",

@@ -49,6 +49,20 @@ function combatCtx(over: {
 }
 
 describe("combat live-entity narrowing", () => {
+  it("goes for the one mob it was given, not a nearer one of its kind", async () => {
+    const near = { id: 7, name: "zombie", position: vec(1.2, 64, 0.8), health: 8, isValid: true };
+    const named = { id: 8, name: "zombie", position: vec(2, 64, 0.8), health: 8, isValid: true };
+    const { ctx, attacks } = combatCtx({
+      entities: { 7: near, 8: named },
+      attack() {
+        named.health = 0;
+        named.isValid = false;
+      },
+    });
+    await attackHostile(ctx, ["zombie"], { collect: false, timeoutMs: 50, entityId: 8 });
+    expect(attacks).toEqual([8]);
+  });
+
   it("attacks the live hostile entity and reports death without calling it out of range", async () => {
     const zombie = { id: 7, name: "zombie", position: vec(1.2, 64, 0.8), health: 8, isValid: true };
     const { ctx, attacks } = combatCtx({

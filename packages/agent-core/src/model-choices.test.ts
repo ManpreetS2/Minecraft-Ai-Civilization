@@ -13,7 +13,7 @@ import {
   type SettlementState,
   type SimEvent,
 } from "@civ/shared";
-import { attackHostile, obtainItem, type SkillContext } from "@civ/skills";
+import { attackHostile, gatherSeeds, obtainItem, type SkillContext } from "@civ/skills";
 import { applyCommunityConfig, inviteByChoice, joinByChoice } from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { executePlan } from "./executor.js";
@@ -40,6 +40,7 @@ vi.mock("@civ/skills", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@civ/skills")>()),
   obtainItem: vi.fn(async () => ({ success: true, data: {}, durationMs: 0 })),
   attackHostile: vi.fn(async () => ({ success: true, data: {}, durationMs: 0 })),
+  gatherSeeds: vi.fn(),
 }));
 
 const stores: CivilizationStore[] = [];
@@ -554,6 +555,29 @@ describe("craft_tools and defend", () => {
     });
     expect(w.bot.attack).not.toHaveBeenCalled();
   });
+
+  it("goes for a hostile mob in sight further off, but not for one behind a wall", async () => {
+    vi.mocked(attackHostile).mockClear();
+    const w = world();
+    const mobs = [
+      { id: 7, name: "zombie", hostile: true, distance: 16, position: { x: 16, y: 64, z: 0 } },
+      { id: 8, name: "zombie", hostile: true, distance: 18, position: { x: 0, y: 64, z: 18 } },
+    ];
+    w.ctx.body.nearbyEntities = ((reach: number) =>
+      mobs.filter((mob) => mob.distance <= reach)) as never;
+    const wall = (x: number, z: number) => {
+      for (const y of [64, 65, 66]) w.blocks.set(`${x},${y},${z}`, "stone");
+    };
+    for (const z of [-1, 0, 1]) wall(8, z);
+    expect(code(await w.run("defend"))).toBe("ok");
+    expect(vi.mocked(attackHostile)).toHaveBeenCalledWith(expect.anything(), ["zombie"], {
+      stopAtHealth: 6,
+      entityId: 8,
+    });
+    for (const x of [-1, 0, 1]) wall(x, 8);
+    expect(code(await w.run("defend"))).toBe("ENTITY_NOT_FOUND");
+    expect(vi.mocked(attackHostile)).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("an invitation to a community", () => {
@@ -829,6 +853,38 @@ describe("a citizen in a run without communities", () => {
     expect(code(await w.run("sleep"))).toBe("ok");
     expect(kinds(w)).toEqual(["bed", "bed"]);
     expect(w.store.hasCommunities()).toBe(false);
+  });
+
+  it("sleeps in its bed in the open, as the game allows", async () => {
+    const w = world(true);
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(kinds(w)).toEqual(["bed", "bed"]);
+  });
+
+  it("looks for seeds when only seeds are missing, then farms, or says there were none", async () => {
+    const w = world(true);
+    plot(w, "farmland");
+    const seeds = w.items.find((item) => item.name === "wheat_seeds")!;
+    seeds.count = 0;
+    vi.mocked(gatherSeeds).mockResolvedValueOnce({
+      success: false,
+      code: "ITEM_NOT_FOUND",
+      error: "No seeds, and no grass nearby to get them from",
+      durationMs: 0,
+      retryable: true,
+    });
+    expect(await w.run("farm")).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/no grass nearby/),
+    });
+    vi.mocked(gatherSeeds).mockImplementationOnce(async () => {
+      seeds.count = 2;
+      return { success: true, data: { collected: 2, broken: 5 }, durationMs: 0 };
+    });
+    await w.run("farm");
+    expect(gatherSeeds).toHaveBeenCalledTimes(2);
+    expect(kinds(w)).toContain("farm");
   });
 
   it("uses no bed it did not place, whether another's or nobody's", async () => {

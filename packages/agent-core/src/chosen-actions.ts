@@ -13,6 +13,7 @@ import {
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import {
   attackCitizen,
+  attackHostile,
   countItem,
   evaluateFarmPreconditions,
   findTillablePlot,
@@ -33,6 +34,8 @@ import { scopedHome } from "./scoped-home-binding.js";
 import type { CivilizationStore } from "./store.js";
 
 const SIGHT = 32;
+/** As far as attackHostile goes after a mob. */
+const HOSTILE_REACH = 24;
 const PICKUP_WAIT_MS = 4_000;
 const OWN_BED_REACH = 96;
 
@@ -284,7 +287,7 @@ export async function sleepInBed(
     ].map(([sx, sz]) => ({ x: cell.x + sx!, y: cell.y, z: cell.z + sz! }));
     const already = new Set(parts.filter((part) => blockName(part)?.endsWith("_bed")));
     const placed = await run.place((scoped) =>
-      placeBlock(scoped, bed, cell, { purpose: "sleeping_berth", item: bed }),
+      placeBlock(scoped, bed, cell, { purpose: "chosen_sleep", item: bed }),
     );
     if (!placed.success) {
       refused = placed;
@@ -297,6 +300,30 @@ export async function sleepInBed(
     return sleepAt(cell);
   }
   return refused;
+}
+
+/** Fight the nearest hostile mob: one close by, or one further off that the citizen can see. */
+export async function defendAgainstHostile(ctx: SkillContext): Promise<ActionResult> {
+  const close = ctx.body.nearbyEntities(8).find((entity) => entity.hostile);
+  if (close) return attackHostile(ctx, [close.name.toLowerCase()], { stopAtHealth: 6 });
+  const here = ctx.body.position();
+  const seen = ctx.body
+    .nearbyEntities(HOSTILE_REACH)
+    .filter(
+      (entity) =>
+        entity.hostile &&
+        here &&
+        hasLineOfSight(
+          { ...here, y: here.y + 1.6 },
+          { ...entity.position, y: entity.position.y + 1 },
+          (cell) => ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)) ?? undefined,
+          HOSTILE_REACH * 2,
+        ),
+    )
+    .sort((a, b) => a.distance - b.distance)[0];
+  return seen
+    ? attackHostile(ctx, [seen.name.toLowerCase()], { stopAtHealth: 6, entityId: seen.id })
+    : fail("ENTITY_NOT_FOUND", "No hostile mob close by or in sight", 0, true);
 }
 
 /**

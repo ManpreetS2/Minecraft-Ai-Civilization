@@ -521,6 +521,18 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const here = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
       if (here.distanceTo(new Vec3(dest.x + 0.5, dest.y + 0.5, dest.z + 0.5)) > 6)
         throw new Error("placement out of reach");
+      if (held.name.endsWith("_bed")) {
+        // Vanilla: the foot goes where it was placed and the head one cell on, the way the placer looks. Without room
+        // for both nothing is placed.
+        const dx = dest.x + 0.5 - bot.entity.position.x;
+        const dz = dest.z + 0.5 - bot.entity.position.z;
+        const head =
+          Math.abs(dx) > Math.abs(dz)
+            ? dest.offset(Math.sign(dx), 0, 0)
+            : dest.offset(0, 0, Math.sign(dz) || 1);
+        if (blockNameAt(head.x, head.y, head.z) !== "air") throw new Error("no room for the bed");
+        world.set(key(head.x, head.y, head.z), held.name);
+      }
       world.set(key(dest.x, dest.y, dest.z), held.name);
       // Vanilla creates both door halves from one item.
       if (held.name.endsWith("_door")) {

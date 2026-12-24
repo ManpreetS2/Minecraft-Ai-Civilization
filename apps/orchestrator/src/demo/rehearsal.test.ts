@@ -11,8 +11,14 @@
  *
  * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
  *
+ * The pretend land has what those choices need (trees, grass, ponds, stone, bushes, animals), walking takes as long as
+ * in the game, and mobs come from 24 blocks away. Nothing is given to a citizen.
+ *
  * REHEARSAL_EXCLUDE (comma-separated goals, default none) is a diagnostic only: it removes goals from what the
  * stand-in picks, to reach code that random play rarely reaches. A run using it is not a rehearsal result.
+ *
+ * REHEARSAL_SCRIPT: a JSON file (see Script) that names each citizen's choices, to try one action at a time on the
+ * same path. No deaths, failing models or zombies unless the script asks. Also not a rehearsal result.
  */
 import { EventEmitter } from "node:events";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -28,7 +34,7 @@ import {
   setNavigationBackend,
   type NavigationBackend,
 } from "@civ/minecraft-adapter";
-import { createEvent, ok, resolveFromRoot, type SimEvent } from "@civ/shared";
+import { createEvent, fail, ok, resolveFromRoot, type SimEvent } from "@civ/shared";
 import { readFileSync } from "node:fs";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig } from "./config.js";
@@ -88,6 +94,28 @@ type Fixtures = {
   createSharedCraftWorld(): World;
   createMineflayerCraftFixture(options: unknown): Fixture;
 };
+
+/** One choice, repeated until it has succeeded `times` (1), `until` that event was seen, or `tries` (12) were made. */
+type Step = {
+  goal: string;
+  target?: string;
+  resource?: string;
+  count?: number;
+  times?: number;
+  until?: string;
+  tries?: number;
+};
+type Script = {
+  start?: Record<string, { items?: Record<string, number>; at?: [number, number]; food?: number }>;
+  timeOfDay?: number;
+  zombies?: boolean;
+  animals?: Array<[name: string, x: number, z: number]>;
+  blocks?: Array<[name: string, x: number, y: number, z: number]>;
+  steps: Record<string, Step[]>;
+};
+const SCRIPT: Script | undefined = process.env.REHEARSAL_SCRIPT
+  ? (JSON.parse(readFileSync(process.env.REHEARSAL_SCRIPT, "utf8")) as Script)
+  : undefined;
 
 const FILE = resolveFromRoot(process.env.REHEARSAL_DEMO ?? "demo/demo.example.json");
 const EXAMPLE = JSON.parse(readFileSync(FILE, "utf8")) as {
@@ -214,6 +242,53 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       };
       replenish(true);
 
+      // Away from the start the land is not bare: every 16x16 area has grass and trees, some have a pond, stone,
+      // bushes or an animal. An area is laid out once, before anyone can walk to it.
+      const laidOut = new Set<string>();
+      const layOutLand = () => {
+        for (const bot of bots()) {
+          const at = bot.entity.position;
+          for (let cx = Math.floor(at.x / 16) - 3; cx <= Math.floor(at.x / 16) + 3; cx++)
+            for (let cz = Math.floor(at.z / 16) - 3; cz <= Math.floor(at.z / 16) + 3; cz++) {
+              const area = `${cx},${cz}`;
+              if (laidOut.has(area)) continue;
+              laidOut.add(area);
+              // The start itself is laid out above.
+              if (cx >= -1 && cx <= 2 && cz >= -2 && cz <= 1) continue;
+              const [x, z] = [cx * 16, cz * 16];
+              const spot = () => 1 + Math.floor(random() * 14);
+              const kind = pick(["pond", "stone", "bushes", "cow", "pig", "sheep"] as const);
+              if (kind === "pond")
+                for (let dx = 0; dx < 7; dx++)
+                  for (let dz = 0; dz < 7; dz++)
+                    block(
+                      x + 4 + dx,
+                      63,
+                      z + 4 + dz,
+                      dx === 3 && dz === 3 ? "water" : "grass_block",
+                    );
+              else if (kind === "stone")
+                for (let i = 0; i < 9; i++)
+                  block(x + 5 + (i % 3), 64, z + 5 + Math.floor(i / 3), "stone");
+              else if (kind === "bushes")
+                for (let i = 0; i < 4; i++) block(x + 5 + i, 64, z + 6, "sweet_berry_bush");
+              else addMob(kind, "animal", x + 8, z + 8, 1e12);
+              const log = pick(["oak_log", "birch_log"]);
+              for (let tree = 0; tree < 2; tree++) {
+                const [tx, tz] = [x + spot(), z + (tree ? 14 : 1)];
+                for (let h = 0; h < 4; h++) block(tx, 64 + h, tz, log);
+              }
+              for (let i = 0; i < 5; i++) growGrass(x + spot(), z + spot());
+            }
+        }
+      };
+      const growGrass = (x: number, z: number) => {
+        if (!free(x, 64, z) || world.blocks.get(`${x},63,${z}`) === "water") return;
+        block(x, 63, z, "grass_block");
+        block(x, 64, z, "short_grass");
+      };
+      for (let i = 0; i < 24; i++) growGrass(-4 + i * 2, 5);
+
       const bots = () => [...fx.values()].map((f) => f.bot);
       const broadcast = (event: string, ...args: unknown[]) => {
         for (const bot of bots()) bot.emit(event, ...args);
@@ -294,26 +369,36 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         delete world.entities[String(id)];
         broadcast("entityGone", mob);
         if (!killed) return;
-        const loot: Record<string, string> = {
-          cow: "beef",
-          pig: "porkchop",
-          sheep: "white_wool",
-          chicken: "chicken",
+        const loot: Record<string, Array<[string, number]>> = {
+          cow: [["beef", 2]],
+          pig: [["porkchop", 2]],
+          sheep: [
+            ["white_wool", 1],
+            ["mutton", 1],
+          ],
+          chicken: [["chicken", 1]],
         };
-        const name = loot[mob.name];
-        if (!name) return;
+        for (const [name, count] of loot[mob.name] ?? []) dropItem(name, count, mob.position);
+      };
+      const dropItem = (name: string, count: number, position: Pos) => {
         const drop = {
           id: world.nextEntityId++,
           name: "item",
           type: "other",
           objectType: "Item",
-          position: mob.position,
-          item: { name, count: 2 },
-          getDroppedItem: () => ({ name, count: 2 }),
+          position,
+          item: { name, count },
+          getDroppedItem: () => ({ name, count: drop.item.count }),
         };
         world.dropped.push(drop);
         world.entities[String(drop.id)] = drop;
       };
+
+      // Wheat ripens in about 1.4 days, as it does on wet soil.
+      const worldTicks = () => (elapsed() / DURATION) * 48_000;
+      const planted = new Map<string, number>();
+      const wheatAge = ({ x, y, z }: Pos) =>
+        Math.min(7, Math.floor((worldTicks() - (planted.get(`${x},${y},${z}`) ?? 0)) / 4_800));
 
       const wireBot = (id: string, index: number) => {
         const fixture = fixtures.createMineflayerCraftFixture({
@@ -332,11 +417,16 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           width: 0.6,
         });
         world.entities[String(index + 1)] = bot.entity;
-        const blockAt = bot.blockAt.bind(bot);
+        const bareBlockAt = bot.blockAt.bind(bot);
+        const blockAt = (position: Pos) => {
+          const found = bareBlockAt(position);
+          return found.name === "wheat" ? { ...found, metadata: wheatAge(found.position) } : found;
+        };
         const findBlocks = bot.findBlocks.bind(bot);
         const activate = bot.activateBlock.bind(bot);
         const dig = bot["dig"] as (target: Block) => Promise<void>;
         Object.assign(bot, EventEmitter.prototype, {
+          blockAt,
           _client: new EventEmitter(),
           username: NAMES[id],
           uuid: id,
@@ -366,7 +456,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           // Drops land on the ground. The fixture left one on top of a trunk, where nobody could reach it.
           dig: async (target: Block) => {
             const before = fixture.dropped.length;
+            const { name, position } = target;
+            const ripe = name === "wheat" && wheatAge(position) === 7;
             await dig.call(bot, target);
+            const at = position.offset(0.5, 0, 0.5);
+            // Vanilla: one short grass in eight gives a seed; wheat gives its seed back, and grain when ripe.
+            if (name === "short_grass" && random() < 1 / 8) dropItem("wheat_seeds", 1, at);
+            if (name === "wheat") dropItem("wheat_seeds", ripe ? 2 : 1, at);
+            if (ripe) dropItem("wheat", 1, at);
             for (const drop of fixture.dropped.slice(before)) drop.position.y = 64.25;
           },
           // Matching by predicate, which real Mineflayer allows and the fixture did not.
@@ -394,6 +491,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               return void block(x, y, z, "farmland");
             if (held?.name === "wheat_seeds" && here === "farmland") {
               take(id, held, 1);
+              planted.set(`${x},${y + 1},${z}`, worldTicks());
               return void block(x, y + 1, z, "wheat");
             }
             return activate(target);
@@ -457,6 +555,13 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         }, 100);
       };
       IDS.forEach(wireBot);
+      for (const [id, begin] of Object.entries(SCRIPT?.start ?? {})) {
+        const { bot } = fx.get(id)!;
+        for (const [name, n] of Object.entries(begin.items ?? {})) give(id, name, n);
+        if (begin.at)
+          Object.assign(bot.entity.position, { x: begin.at[0] + 0.5, z: begin.at[1] + 0.5 });
+        if (begin.food !== undefined) bot.food = begin.food;
+      }
       for (const id of IDS)
         for (const other of IDS)
           if (other !== id)
@@ -471,6 +576,16 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         ["pig", "animal"],
       ] as const)
         for (const cx of [3, 33]) addMob(name, kind, cx + random() * 4 - 2, 15, 1e12);
+
+      /** Walking takes as long as it does in the game, or a wandering citizen is far away in seconds. */
+      const walkingTime = async (blocks: number, signal?: AbortSignal) => {
+        const until = Date.now() + (blocks / 4.3) * 1000;
+        while (Date.now() < until && !signal?.aborted)
+          await sleep(Math.min(50, Math.max(1, until - Date.now())));
+        return !signal?.aborted;
+      };
+      for (const [name, x, y, z] of SCRIPT?.blocks ?? []) block(x, y, z, name);
+      for (const [name, x, z] of SCRIPT?.animals ?? []) addMob(name, "animal", x, z, 1e12);
 
       const backend = { name: "rehearsal-world" } as NavigationBackend;
       for (const key of [
@@ -503,13 +618,22 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
                 ok({ position: { x: at.x, y: at.y, z: at.z }, distance: 1 }, 1),
               );
             }
-            // A close walk ends on the asked cell. The fixture re-centres an already centred point, which left the
-            // builder beside the doorway and turned its door the wrong way.
-            const point = args[0] as { x: number; z: number };
-            const close = (args[1] as { range?: number } | undefined)?.range ?? 1;
-            if (key === "navigateToPosition" && close < 1)
-              args[0] = { ...point, x: Math.floor(point.x), z: Math.floor(point.z) };
-            return nav[key]!.call(mine.nav, bot, ...args);
+            if (key === "stop" || key === "probeReachability")
+              return nav[key]!.call(mine.nav, bot, ...args);
+            // As the pathfinder: the goal is the cell the point is in, also for a dropped item's exact position.
+            const aim = args[0] as Pos;
+            const point = { x: Math.floor(aim.x), y: aim.y, z: Math.floor(aim.z) };
+            const rest = args.slice(1);
+            const at = mine.bot.entity.position;
+            const gap = Math.max(0, Math.hypot(point.x + 0.5 - at.x, point.z + 0.5 - at.z) - 2);
+            const signal = args
+              .map((arg) => (arg as { signal?: AbortSignal })?.signal)
+              .find(Boolean);
+            return walkingTime(gap, signal).then((arrived) =>
+              arrived
+                ? nav[key]!.call(mine.nav, bot, point, ...rest)
+                : fail("CANCELLED", "Walk cancelled", 1, false),
+            );
           },
         });
       setNavigationBackend(backend);
@@ -580,6 +704,33 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       const distanceBetween = (a: string, b: string) =>
         fx.get(a)!.bot.entity.position.distanceTo(fx.get(b)!.bot.entity.position);
 
+      const plan = Object.fromEntries(
+        IDS.map((id) => [
+          id,
+          (SCRIPT?.steps[id] ?? []).map((step) => ({
+            ...step,
+            offered: undefined as boolean | undefined,
+            done: false,
+            ok: 0,
+            results: [] as string[],
+          })),
+        ]),
+      );
+      const current = (id: string) => plan[id]!.find((step) => !step.done);
+      const scriptEnded = () => Boolean(SCRIPT) && IDS.every((id) => !current(id));
+      const followScript = (id: string, event: SimEvent, goalName?: string) => {
+        const step = current(id);
+        if (!step) return;
+        const p = event.payload as Record<string, unknown>;
+        if (event.type === step.until) step.done = true;
+        if (goalName !== step.goal) return;
+        const success = event.type === "TaskCompleted";
+        step.results.push(success ? "ok" : `${String(p.code)}: ${String(p.error)}`);
+        if (success) step.ok += 1;
+        if (!step.until && step.ok >= (step.times ?? 1)) step.done = true;
+        if (step.results.length >= (step.tries ?? 12)) step.done = true;
+      };
+
       const observe = (event: SimEvent) => {
         const id = event.citizenId;
         const p = event.payload as Record<string, unknown>;
@@ -614,6 +765,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         }
         if (event.type === "ErrorOccurred") bump(crashes, `${id} ${String(p.error).slice(0, 160)}`);
         if (event.type === "ConstructionStarted") built.started.push(`${id} ${text.slice(0, 200)}`);
+        if (id && plan[id] && event.type === current(id)?.until) followScript(id, event);
         if (event.type === "ConstructionCompleted")
           built.completed.push(`${id} ${text.slice(0, 200)}`);
         if (!id || !perCitizen[id]) return;
@@ -649,6 +801,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         if (event.type === "TaskCompleted" || event.type === "TaskFailed") {
           const started = open.get(id);
           open.delete(id);
+          followScript(id, event, started?.byModel ? started.goal : undefined);
           const success = event.type === "TaskCompleted";
           if (success) c.tasksOk += 1;
           else {
@@ -724,6 +877,22 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const enumerated = (schema as { properties: { goal: { enum: string[] } } }).properties.goal
           .enum;
         for (const name of enumerated) offered.add(name);
+        const scripted = current(id);
+        if (scripted) scripted.offered = enumerated.includes(scripted.goal);
+        if (SCRIPT) {
+          const step: Step = scripted ?? { goal: "rest" };
+          s.answered += 1;
+          bump(s.goals, step.goal);
+          return JSON.stringify({
+            goal: step.goal,
+            priority: 0.5,
+            reason: `WHY~${id}~ ${step.goal}`,
+            targetCitizenId: step.target ?? null,
+            targetResource: step.resource ?? null,
+            targetCount: step.count ?? null,
+            communication: null,
+          });
+        }
         const chosen = pick(enumerated.filter((name) => !excluded.includes(name)));
         bump(s.goals, chosen);
         // Targets and items only from what this prompt shows, drawn independently of the goal.
@@ -785,7 +954,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         count(id, "modelCalls");
         return { input_tokens: input, output_tokens: output };
       };
-      const failing = (id: string) => id === FAILING && elapsed() >= failFrom && elapsed() < failTo;
+      const failing = (id: string) =>
+        !SCRIPT && id === FAILING && elapsed() >= failFrom && elapsed() < failTo;
       const json = (status: number, body: unknown) =>
         new Response(JSON.stringify(body), {
           status,
@@ -935,15 +1105,17 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           [0.55, "citizen_maya"],
           [0.8, "citizen_theo"],
         ] as Array<[number, string]>
-      ).filter(([, id]) => IDS.includes(id));
+      ).filter(([, id]) => !SCRIPT && IDS.includes(id));
       let secretsPlanted = false;
       const shelterSnapshots: string[] = [];
       const clock = setInterval(() => {
         try {
           tick += 1;
+          layOutLand();
           const t = elapsed();
           // Two day-night cycles in a run.
-          const timeOfDay = Math.floor(1000 + (t / DURATION) * 48_000) % 24_000;
+          const timeOfDay =
+            SCRIPT?.timeOfDay ?? Math.floor(1000 + (t / DURATION) * 48_000) % 24_000;
           for (const bot of bots()) {
             bot.time.timeOfDay = timeOfDay;
             bot.time.age = Math.floor(t / 50);
@@ -958,13 +1130,19 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               ["sheep", 3],
               ["pig", 33],
             ] as const)
-              if ([...mobs.values()].filter((m) => m.type === "animal").length < 6)
+              if (
+                [...mobs.values()].filter(
+                  (m) =>
+                    m.type === "animal" && Math.hypot(m.position.x - cx, m.position.z - 15) < 12,
+                ).length < 3
+              )
                 addMob(name, "animal", cx + random() * 4 - 2, 15, 1e12);
           }
-          if (tick % 20 === 10) {
+          if (tick % 20 === 10 && (!SCRIPT || SCRIPT.zombies)) {
             const near = fx.get(pick(IDS))!.bot.entity.position;
             truth.zombies += 1;
-            addMob("zombie", "hostile", near.x + 6, near.z, PACE * 30);
+            // As in the game, not closer than 24 blocks.
+            addMob("zombie", "hostile", near.x + 24, near.z, 60_000);
           }
           for (const mob of [...mobs.values()]) {
             if (mob.type !== "hostile") continue;
@@ -981,8 +1159,9 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const at = fx.get(victim)!.bot.entity.position;
             const d = mob.position.distanceTo(at);
             if (d > 2.5) {
-              mob.position.x += (at.x - mob.position.x) / d;
-              mob.position.z += (at.z - mob.position.z) / d;
+              const step = Math.min(d - 1, (2.3 * PACE) / 1000);
+              mob.position.x += (step * (at.x - mob.position.x)) / d;
+              mob.position.z += (step * (at.z - mob.position.z)) / d;
             } else if (tick % 3 === 0) {
               truth.zombieHits += 1;
               hurt(victim, 1);
@@ -1096,7 +1275,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       let exitCodes: number[] = [];
       try {
         const first = await launch();
-        await sleep(Math.max(0, DURATION * 0.6 - elapsed()));
+        while (elapsed() < DURATION * 0.6 && !scriptEnded()) await sleep(PACE);
         inspectStore();
         const stopAt = Date.now();
         first.emit("SIGINT", "SIGINT");
@@ -1120,6 +1299,11 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               lastLook = elapsed();
               inspectStore();
             }
+          }
+          if (scriptEnded() && manager?.["running"] && !ended) {
+            inspectStore();
+            second.emit("SIGINT", "SIGINT");
+            await second.exited;
           }
           await sleep(250);
         }
@@ -1195,6 +1379,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           constructionProjects: shelterSnapshots,
           finalState: stores,
           reportComparison: comparison,
+          script: SCRIPT ? plan : undefined,
           accounting: launcherLog.filter((l) => l.startsWith("Model accounting")),
         };
         writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 2));

@@ -101,6 +101,7 @@ export {
   type CropKind,
   type FarmInspection,
   type FarmWorkRequest,
+  gatherSeeds,
 } from "./farm.js";
 export {
   fishAtShore,
