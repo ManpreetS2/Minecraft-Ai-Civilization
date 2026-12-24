@@ -13,7 +13,9 @@ const cloud = () =>
     CLOUD_MAX_REQUESTS_PER_RUN: "2",
   });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("paid requests from sim:start", () => {
   it.each([undefined, "run-6", "run-7"])("refuses with console approval %s", (approval) => {
@@ -28,8 +30,9 @@ describe("paid requests from sim:start", () => {
     vi.stubEnv(PAID_RUN_APPROVAL_ENV, "run-7");
     const network = vi.fn(async () => new Response("{}", { status: 400 }));
     for (let launch = 0; launch < 2; launch += 1) {
+      const gate = paidGateForSimStart();
       const cognition = createCognition(cloud(), {
-        paidGate: paidGateForSimStart(),
+        paidGate: gate,
         fetchImpl: network,
       });
       await cognition
@@ -41,6 +44,7 @@ describe("paid requests from sim:start", () => {
           nearbyCitizens: [],
         })
         .catch(() => undefined);
+      expect(gate.snapshot.denied).toBeGreaterThan(0);
     }
     expect(network).not.toHaveBeenCalled();
   });
