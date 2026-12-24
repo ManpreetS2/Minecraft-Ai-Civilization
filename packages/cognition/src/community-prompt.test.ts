@@ -47,7 +47,9 @@ describe("the prompt's own last-action receipt", () => {
           code: "INTERRUPTED",
         },
       }),
-    ).toContain("Your last action receipt: build_shelter / buildShelter — did not complete; code: INTERRUPTED");
+    ).toContain(
+      "Your last action receipt: build_shelter / buildShelter — did not complete; code: INTERRUPTED",
+    );
   });
 
   it("keeps receipt labels on one bounded line", () => {
