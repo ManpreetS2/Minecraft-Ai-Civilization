@@ -1,6 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { AgentManager, applyCommunityConfig, CivilizationStore } from "@civ/agent-core";
+import {
+  acquireRunLock,
+  AgentManager,
+  applyCommunityConfig,
+  CivilizationStore,
+} from "@civ/agent-core";
 import type { AgentManagerHooks } from "@civ/agent-core";
 import {
   CitizenProviderRegistry,
@@ -11,7 +16,6 @@ import {
   preflightCitizenAssignments,
 } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
-import { BodyLock, DuplicateBodyError } from "@civ/minecraft-adapter";
 import { loadConfig, type AppConfig } from "@civ/shared";
 import type { DemoConfig } from "./config.js";
 
@@ -58,7 +62,7 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
     DEMO_PROFILE: "none",
     DEMO_RUN_MINUTES: String(Math.ceil(demo.runMinutes)),
     SIM_RUN_ID: demo.runId,
-    SIM_CITIZEN_COUNT: "4",
+    SIM_CITIZEN_COUNT: String(demo.citizens.length),
     SIM_PERMADEATH_ENABLED: "false",
     SIM_ASSIGN_WORK_ROLES: "false",
     HUMAN_DIRECTIVES_ENABLED: "false",
@@ -102,22 +106,8 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
 
   const runDir = join(options.dataDir, demo.runId);
   const config = demoAppConfig(demo, env, runDir);
-  const lock = new BodyLock("demo-run", runDir);
-  try {
-    lock.acquire();
-  } catch (error) {
-    if (!(error instanceof DuplicateBodyError)) throw error;
-    throw new Error(`run '${demo.runId}' is already running on this database`, { cause: error });
-  }
-  // BodyLock lets its own process take a lock twice, which is right for a body and wrong here.
-  if (heldRuns.has(lock.filePath)) {
-    throw new Error(`run '${demo.runId}' is already running on this database`);
-  }
-  heldRuns.add(lock.filePath);
-  const release = (): void => {
-    heldRuns.delete(lock.filePath);
-    lock.release();
-  };
+  const release = acquireRunLock(join(runDir, "run.lock"));
+  if (!release) throw new Error(`run '${demo.runId}' is already running on this database`);
 
   let store: CivilizationStore | undefined;
   try {
@@ -173,8 +163,6 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
   }
 }
 
-const heldRuns = new Set<string>();
-
 function readRunRecord(store: CivilizationStore): RunRecord | undefined {
   const raw = store.getMeta(RUN_META_KEY);
   return raw ? (JSON.parse(raw) as RunRecord) : undefined;
@@ -203,7 +191,7 @@ function assertMayResume(
       `run '${demo.runId}' was started with different citizens (${prior.roster}); choose a new runId`,
     );
   }
-  if (!prior.endsAt) return; // never got as far as four spawned citizens
+  if (!prior.endsAt) return; // never got as far as every citizen spawning
   if (now.getTime() >= Date.parse(prior.endsAt)) {
     throw new Error(`run '${demo.runId}' has already ended; choose a new runId for a new run`);
   }

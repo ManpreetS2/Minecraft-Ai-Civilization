@@ -35,6 +35,18 @@ copy demo\demo.example.json demo\demo.json
 `maxRequests` counts every attempt by all four citizens. Set `expiresAt` (UTC) about 90 minutes
 after you plan to start: no request is sent after it.
 
+**The 1v1 trial.** `project.md` puts one GPT against one Claude before the four-citizen demo. It is also the
+smallest first paid run. Copy its file instead and name it in every command:
+
+```bat
+copy demo\demo-1v1.example.json demo\demo-1v1.json
+pnpm demo:place demo/demo-1v1.json
+start-demo.bat demo/demo-1v1.json
+```
+
+Its citizens are Atlas (site A) and Theo (site B); skip Maya and Ava below. It runs 20 minutes, with at
+most 80 requests and $2. Those three limits were our choice; `project.md` gives no numbers. Its `runId` is `trial-1v1-1`: use that in `CIV_APPROVE_PAID_RUN`.
+
 Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
 Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
 
@@ -137,12 +149,27 @@ data get entity Atlas Pos
 
 Citizens are already acting, so something they picked up since starting is theirs. Anything left
 from before the run is not: reset it with the commands of section 3 and **record it as an
-intervention** (time, citizen, command). The same applies to any `tp`, `effect` or `give` during the
-run.
+intervention**. The same applies to any `tp`, `effect` or `give` during the run. In a second window
+in the project folder:
+
+```
+pnpm demo:note rehearsal-1 "tp Atlas to site A: stuck in a tree"
+```
+
+The note goes into that run's report with the time you wrote it. Citizens never see it. Notes made
+after the run count too. Changes made before the run (section 3) belong there as well: note them once
+the run has started.
+
+Each citizen's start position, biome, health, food and inventory are read just before the first
+decision and put in the report. Anyone not starting empty is marked `NOT EMPTY`.
 
 The demo refuses to start unless all four citizens spawn. It stops by itself after `runMinutes`
 (default 60) and prints each citizen's requests, tokens and estimated cost. Ctrl+C stops it early.
 A restarted run is not an uninterrupted 60 minutes: record it as a restart. A restart keeps the
 spending and the approval's request count, and needs the same four citizens.
 
-After the run type `stop` in the Paper console.
+After the run type `stop` in the Paper console. For the report:
+
+```
+pnpm report data/demo/rehearsal-1/civilization.sqlite
+```

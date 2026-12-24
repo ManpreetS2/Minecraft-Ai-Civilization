@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { acquireRunLock } from "@civ/agent-core";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "@civ/shared";
-import { paidGateFor, paidRefusalNotice } from "./paid-gate.js";
+import { holdPaidRun, paidGateFor, paidRefusalNotice } from "./paid-gate.js";
 
 const cloud = (extra: Record<string, string> = {}) =>
   loadConfig({
@@ -34,5 +38,20 @@ describe("paid approval for sim:start", () => {
   it("says nothing when no cloud provider is configured", () => {
     const config = loadConfig({});
     expect(paidRefusalNotice(config, paidGateFor(config, undefined))).toBeUndefined();
+  });
+
+  it("refuses a second process on the approved run id, and leaves other runs alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-paid-"));
+    const gate = (id: string, typed?: string) => paidGateFor(cloud({ SIM_RUN_ID: id }), typed);
+    const held = [acquireRunLock(join(dir, "paid-run-run-7.lock"))];
+    try {
+      expect(() => holdPaidRun(gate("run-7", "run-7"), dir)).toThrow(/already running/);
+      expect(holdPaidRun(gate("run-7"), dir)).toBeUndefined();
+      held.push(holdPaidRun(gate("run/8", "run/8"), dir));
+      expect(() => holdPaidRun(gate("run/8", "run/8"), dir)).toThrow(/already running/);
+    } finally {
+      for (const release of held) release?.();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

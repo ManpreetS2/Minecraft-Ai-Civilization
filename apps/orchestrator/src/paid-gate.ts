@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { acquireRunLock } from "@civ/agent-core";
 import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "@civ/cognition";
 import type { AppConfig } from "@civ/shared";
 
@@ -34,4 +36,16 @@ export function paidRefusalNotice(config: AppConfig, gate: PaidRequestGate): str
     ? `[paid] no cloud request will be sent: ${refusal}. To approve a run, set SIM_RUN_ID and type ` +
         `${PAID_RUN_APPROVAL_ENV}=<that id> in this console before starting.`
     : undefined;
+}
+
+/**
+ * Refuses to start when another process is already spending under the same approved run id: each would count from zero
+ * and could use the whole request ceiling. Held until this process exits, unless the returned function is called.
+ */
+export function holdPaidRun(gate: PaidRequestGate, lockDir: string): (() => void) | undefined {
+  if (gate.refusal() !== undefined || !gate.runId) return undefined;
+  const file = `paid-run-${encodeURIComponent(gate.runId).replaceAll("*", "%2A")}.lock`;
+  const release = acquireRunLock(join(lockDir, file));
+  if (!release) throw new Error(`paid run '${gate.runId}' is already running in another window`);
+  return release;
 }

@@ -31,6 +31,7 @@ data/*.jsonl
 # Demo runs (database, spend accounting, lock) and the operator's own demo file
 data/demo/
 demo/demo.json
+demo/demo-1v1.json
 
 # Logs and crash dumps
 *.log
