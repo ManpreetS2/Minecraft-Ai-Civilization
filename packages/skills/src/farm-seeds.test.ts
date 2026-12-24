@@ -96,6 +96,31 @@ describe("a drop that cannot be picked up for its first 500 ms", () => {
   });
 });
 
+describe("a drop a little beyond reach", () => {
+  // Where a rehearsal hunt ended: "arrived", 1.48 blocks from the meat, which stayed on the ground.
+  const beyond = (signal?: AbortSignal) => {
+    const fx = createMineflayerCraftFixture({ start: { x: -70.524, y: 64, z: -56.007 } });
+    setNavigationBackend(fx.nav);
+    fx.ctx.signal = signal;
+    const item = { name: "porkchop", count: 2 };
+    const position = new Vec3(-72, 64, -56);
+    fx.dropped.push({ id: 900, name: "item", position, item });
+    (fx.bot.entities as Record<string, unknown>)[900] = {
+      id: 900,
+      name: "item",
+      position,
+      getDroppedItem: () => item,
+    };
+    return fx;
+  };
+
+  it("is stepped onto and picked up", async () => {
+    const fx = beyond();
+    expect(await collectItem(fx.ctx, undefined, 8)).toMatchObject({ success: true });
+    expect(fx.count("porkchop")).toBe(2);
+  });
+});
+
 describe("inspectFarm", () => {
   it("sees the water beside a plot the citizen has not walked to yet", () => {
     const water = new Vec3(16, 63, 1);

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import type { Bot } from "mineflayer";
 import { retreatFromHazard } from "./hazard-nav.js";
+import { MineflayerPathfinderBackend } from "./navigation.js";
 import { stepToStandingCell } from "./obstacle-detour.js";
 
 const require = createRequire(createRequire(import.meta.url).resolve("mineflayer"));
@@ -122,5 +123,35 @@ describe("a one-block step ends on the block that was checked", () => {
     await retreatFromHazard(bot, { dx: 1, dz: 0 });
     await settle();
     expect(bot.entity.position.y).toBe(64);
+  });
+});
+
+describe("stepping onto a drop in a neighbouring cell", () => {
+  const step = async (
+    cells: Record<string, string>,
+    cell: { x: number; y: number; z: number },
+    x = 0.95,
+  ) => {
+    const { bot, settle } = body(cells, x);
+    const moved = await new MineflayerPathfinderBackend().stepIntoCell(bot, cell);
+    await settle();
+    const { x: px, y: py, z: pz } = bot.entity.position;
+    return { moved, at: [Math.floor(px), Math.floor(py), Math.floor(pz)] };
+  };
+
+  it("ends in that cell, straight or diagonal", async () => {
+    expect(await step({}, { x: -1, y: 64, z: 0 })).toEqual({ moved: true, at: [-1, 64, 0] });
+    expect(await step({}, { x: -1, y: 64, z: 1 })).toEqual({ moved: true, at: [-1, 64, 1] });
+  });
+
+  it("does not move for a drop in water or lava, over an edge, past a hazard or two cells off", async () => {
+    const stay = { moved: false, at: [0, 64, 0] };
+    const west = { x: -1, y: 64, z: 0 };
+    for (const liquid of ["water", "lava"])
+      expect(await step({ "-1,64,0": liquid }, west)).toEqual(stay);
+    expect(await step({ "-1,63,0": "air", "-1,62,0": "air" }, west)).toEqual(stay);
+    expect(await step({ "-1,64,0": "lava" }, { x: -1, y: 64, z: 1 })).toEqual(stay);
+    expect(await step({}, { x: -1, y: 63, z: 0 })).toEqual(stay);
+    expect(await step({}, { x: -2, y: 64, z: 0 })).toEqual(stay);
   });
 });
