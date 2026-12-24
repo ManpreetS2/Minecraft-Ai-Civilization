@@ -56,6 +56,7 @@ import {
   loadCitizenLastOutcome,
   persistCitizenLastOutcome,
   physicalWorkComplete,
+  recordActionReceipts,
 } from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
@@ -820,6 +821,7 @@ export class AgentManager {
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
         nearbyCitizens: observation.players.map((p) => p.username),
+        ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
         ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
       };
@@ -1097,7 +1099,14 @@ export class AgentManager {
             retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
         }
         if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
-        citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
+        const previousOutcome = citizen.lastOutcome;
+        citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
+        citizen.lastOutcome.promptReceipts = recordActionReceipts(
+          previousOutcome?.promptReceipts,
+          citizen.lastOutcome,
+          plan,
+          modelDriven,
+        );
         this.reportWrite(
           "lastOutcome",
           this.store.safeWrite("lastOutcome", () =>
