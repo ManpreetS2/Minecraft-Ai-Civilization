@@ -269,6 +269,116 @@ describe("executor construction community scoping", () => {
       store.close();
     }
   });
+  it("keeps two citizens' shelters off each other's ground, also after a restart", async () => {
+    setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
+    const store = new CivilizationStore(":memory:");
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      store.addCommunityMember("north", "citizen_maya", audit);
+      const harness = createProductionHarness({
+        inventory: [
+          { name: "oak_planks", count: 200 },
+          { name: "oak_door", count: 2 },
+          { name: "chest", count: 2 },
+          { name: "torch", count: 2 },
+          { name: "crafting_table", count: 2 },
+        ],
+      });
+      harness.seedPad({ x: 100, y: 70, z: 100 }, 40, 40, 70);
+      Object.assign(harness.ctx.bot, { entities: {} });
+      const shelter = { ...plan, item: BASIC_SHELTER_ID };
+      const build = async (citizenId: string, runtime: SettlementRuntime) => {
+        harness.ctx.citizenId = citizenId;
+        await executePlan(harness.ctx, shelter, store, new EventBus(), runtime);
+        const saved = communityPhysicalState(store).forCitizen(citizenId).loadConstructionProject();
+        return (JSON.parse(saved!) as { site: { x: number; y: number; z: number } }).site;
+      };
+      const before = new SettlementRuntime();
+      const atlas = await build("citizen_atlas", before);
+      // Claims are kept in memory only: Atlas goes on building after a restart, and only then does Maya start.
+      const after = new SettlementRuntime();
+      expect(await build("citizen_atlas", after)).toEqual(atlas);
+      for (const runtime of [before, after]) {
+        const maya = selectConstructionSite({
+          blueprint: getBlueprint(BASIC_SHELTER_ID)!,
+          from: { x: 100, y: 70, z: 100 },
+          citizenId: "citizen_maya",
+          runtime,
+          getBlock: harness.getBlock,
+        });
+        expect(maya.ok).toBe(true);
+        const site = maya.ok ? maya.site.origin : atlas;
+        const { width, depth } = getBlueprint(BASIC_SHELTER_ID)!.footprint;
+        expect(
+          Math.abs(site.x - atlas.x) > width || Math.abs(site.z - atlas.z) > depth,
+          `Maya at ${site.x},${site.z}, Atlas at ${atlas.x},${atlas.z}`,
+        ).toBe(true);
+      }
+    } finally {
+      store.close();
+    }
+  });
+  it.each([
+    ["out of sight of it", 300, false],
+    ["further from it than one placing walk", 90, true],
+  ])("walks back to its unfinished shelter from %s", async (_where, x, loaded) => {
+    const store = new CivilizationStore(":memory:");
+    const harness = createProductionHarness({
+      inventory: [
+        { name: "oak_planks", count: 200 },
+        { name: "oak_door", count: 1 },
+        { name: "chest", count: 1 },
+        { name: "torch", count: 1 },
+        { name: "crafting_table", count: 1 },
+      ],
+    });
+    harness.seedPad({ x: 100, y: 70, z: 100 }, 40, 40, 70);
+    let at = { x: 100, y: 70, z: 100 };
+    const blockAt = harness.ctx.bot.blockAt.bind(harness.ctx.bot);
+    Object.assign(harness.ctx.bot, {
+      entities: {},
+      blockAt: (cell: { x: number }) =>
+        loaded || Math.abs(cell.x - at.x) <= 100 ? blockAt(cell as never) : null,
+    });
+    Object.assign(harness.ctx.body, { position: () => at });
+    const nav = stubNavOk();
+    // Fifty blocks nearer with every walk, then out of time.
+    const walk = async (_bot: unknown, target: { x: number; y: number; z: number }) => {
+      const far = Math.abs(target.x - at.x) > 50;
+      at = far ? { ...at, x: at.x + 50 * Math.sign(target.x - at.x) } : { ...target };
+      return far
+        ? { success: false, code: "TIMEOUT", error: "out of time", durationMs: 1, retryable: true }
+        : { success: true, data: { position: at, distance: 1 }, durationMs: 1 };
+    };
+    setNavigationBackend({
+      ...nav,
+      navigateNear: walk,
+      navigateToPlaceBlock: walk,
+    } as unknown as NavigationBackend);
+    try {
+      store.upsertCommunity("north", "North", audit);
+      store.addCommunityMember("north", "citizen_atlas", audit);
+      harness.ctx.citizenId = "citizen_atlas";
+      const runtime = new SettlementRuntime();
+      const step = () =>
+        executePlan(
+          harness.ctx,
+          { ...plan, item: BASIC_SHELTER_ID },
+          store,
+          new EventBus(),
+          runtime,
+        );
+      expect((await step()).success).toBe(true);
+      expect(harness.placeRequests).toHaveLength(1);
+      at = { ...at, x: 100 + x };
+      for (let i = 0; i < 6 && harness.placeRequests.length === 1; i++)
+        expect(await step()).toMatchObject({ success: true });
+      expect(harness.placeRequests).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
   it("does not keep choosing a site that site clearing refuses", async () => {
     setNavigationBackend(stubNavOk() as unknown as NavigationBackend);
     const store = new CivilizationStore(":memory:");
