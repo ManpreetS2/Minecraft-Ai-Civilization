@@ -16,6 +16,23 @@ describe("the prompt's community line", () => {
   });
 });
 
+describe("the prompt's inventory line", () => {
+  const holding = (types: number) =>
+    formatPrompt({ ...base, inventory: Array.from({ length: types }, (_, i) => `item${i} x1`) })
+      .split("\n")
+      .find((line) => line.startsWith("Inventory: "));
+
+  it("says how many item types it left out", () => {
+    expect(holding(15)).toMatch(/item11 x1 \(and 3 more item types not listed\)$/);
+    expect(holding(13)).toMatch(/item11 x1 \(and 1 more item type not listed\)$/);
+  });
+
+  it("adds nothing when everything is listed", () => {
+    expect(holding(12)).toMatch(/item11 x1$/);
+    expect(holding(0)).toBe("Inventory: empty");
+  });
+});
+
 describe("the prompt's own last-action receipt", () => {
   it("omits a receipt when no previous action is known", () => {
     expect(formatPrompt(base)).not.toContain("Your last chosen action receipt");

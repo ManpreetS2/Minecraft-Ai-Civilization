@@ -97,6 +97,17 @@ function formatActionOutcome(outcome: CognitionPrompt["lastChosenActionOutcome"]
   return `${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
 }
 
+const MAX_PROMPT_ITEMS = 12;
+
+/** The first item types held, and how many more there are. */
+function formatInventory(inventory: string[]): string {
+  const more = inventory.length - MAX_PROMPT_ITEMS;
+  return (
+    inventory.slice(0, MAX_PROMPT_ITEMS).join(", ") +
+    (more > 0 ? ` (and ${more} more item ${more === 1 ? "type" : "types"} not listed)` : "")
+  );
+}
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
@@ -105,7 +116,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
-    `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
+    `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
     prompt.lastChosenActionOutcome
