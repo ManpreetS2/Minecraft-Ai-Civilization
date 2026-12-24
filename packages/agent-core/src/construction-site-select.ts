@@ -13,7 +13,7 @@ import {
   type StructureBlueprint,
 } from "@civ/minecraft-knowledge";
 import { blocksSiteClearing } from "@civ/skills";
-import { cellClaimKey } from "./claims.js";
+import { cellClaimKey, type ClaimBoard } from "./claims.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 
 export type SiteCandidate = {
@@ -27,6 +27,33 @@ export type SiteCandidate = {
 export type SiteSelectResult =
   | { ok: true; site: SiteCandidate; alternatives: SiteCandidate[] }
   | { ok: false; reason: string; blockers: string[]; alternatives: SiteCandidate[] };
+
+const GROUND_CLAIM_KIND = "construction_ground";
+const GROUND_CLAIM_MS = 30 * 60_000;
+
+function columns(origin: Vec3, size: { width: number; depth: number }, margin = 0): string[] {
+  const keys: string[] = [];
+  for (let dx = -margin; dx < size.width + margin; dx += 1)
+    for (let dz = -margin; dz < size.depth + margin; dz += 1)
+      keys.push(cellClaimKey(origin.x + dx, 0, origin.z + dz));
+  return keys;
+}
+
+/**
+ * Marks the whole ground of a planned structure as this citizen's site, not only its corner. A plan is invisible until
+ * its first blocks stand, so without this two citizens build into each other and neither can ever finish.
+ */
+export function claimSiteGround(
+  claims: ClaimBoard,
+  citizenId: string,
+  site: { blueprintId: string; origin: Vec3; facing: Cardinal },
+  now?: number,
+): void {
+  const blueprint = getBlueprint(site.blueprintId);
+  if (!blueprint) return;
+  for (const key of columns(site.origin, rotatedFootprint(blueprint.footprint, site.facing)))
+    claims.tryClaim(GROUND_CLAIM_KIND, key, citizenId, GROUND_CLAIM_MS, now);
+}
 
 function rings(from: Vec3, radius: number): Vec3[] {
   const spots: Vec3[] = [];
@@ -132,6 +159,14 @@ export function selectConstructionSite(args: {
     const owner = args.runtime.claims.ownerOf("construction_site", key, args.now);
     if (owner && owner !== args.citizenId) {
       scored.push({ origin, facing, score: 0, ok: false, reason: `site claimed by ${owner}` });
+      continue;
+    }
+    // Another citizen's planned ground, with a cell between so that neither doorway is built shut.
+    const neighbour = columns(origin, size, 1)
+      .map((column) => args.runtime.claims.ownerOf(GROUND_CLAIM_KIND, column, args.now))
+      .find((holder) => holder && holder !== args.citizenId);
+    if (neighbour) {
+      scored.push({ origin, facing, score: 0, ok: false, reason: `site claimed by ${neighbour}` });
       continue;
     }
     // Active project footprint overlap

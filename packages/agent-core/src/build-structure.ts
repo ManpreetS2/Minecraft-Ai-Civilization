@@ -26,7 +26,7 @@ import {
 import { Vec3 as Vec3Class } from "vec3";
 import { cellClaimKey } from "./claims.js";
 import { planConstructionProcurement } from "./construction-procurement.js";
-import { selectConstructionSite } from "./construction-site-select.js";
+import { claimSiteGround, selectConstructionSite } from "./construction-site-select.js";
 import type { PlannedTask } from "./planner.js";
 import { transitionProject, type ProjectStatus, type SettlementProject } from "./projects.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
@@ -397,6 +397,18 @@ export async function dispatchCitizenBuildIntention(args: {
   if (projectsMatchIntention(existing, intention) && existing!.status !== "FAILED") {
     reusedExisting = true;
     project = existing!;
+    // Claims run out and do not outlive a restart; working on the site renews them.
+    if (project.status !== "COMPLETED")
+      claimSiteGround(
+        args.runtime.claims,
+        intention.citizenId,
+        {
+          blueprintId: project.blueprintId,
+          origin: intention.origin,
+          facing: project.facing ?? "south",
+        },
+        now,
+      );
     // Refresh shortfall / world reconcile without minting a new id/session.
     if (args.getBlock && project.site && project.session && project.facing) {
       const reconciled = applyWorldReconcileToSession(
@@ -559,6 +571,12 @@ export async function dispatchCitizenBuildIntention(args: {
         reusedExisting: false,
       };
     }
+    claimSiteGround(
+      args.runtime.claims,
+      intention.citizenId,
+      { blueprintId: project.blueprintId, origin: intention.origin, facing: preflight.facing },
+      now,
+    );
     args.runtime.project = project;
     if (project.status === "BLOCKED" || project.status === "FAILED") {
       return {
