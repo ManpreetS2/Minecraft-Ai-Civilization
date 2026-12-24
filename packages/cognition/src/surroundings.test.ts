@@ -7,6 +7,7 @@ const nothing: Surroundings = {
   range: 32,
   timeOfDay: 14_500,
   weather: "clear",
+  incomplete: [],
   hostiles: [],
   animals: [],
   otherCreatures: [],
@@ -58,6 +59,24 @@ describe("the prompt's account of what the citizen sees", () => {
     };
     expect(formatPrompt(prompt)).toContain("Nearby citizens: not seen from here");
     expect(formatPrompt({ ...prompt, surroundings: nothing })).not.toContain("Nearby citizens");
+  });
+
+  it("never says 'not seen' of a part that was cut short", () => {
+    const text = formatSurroundings({
+      ...nothing,
+      weather: undefined,
+      hostiles: [at("zombie", 6)],
+      incomplete: ["weather", "hostiles", "animals", "otherCreatures", "citizens", "blocks"],
+    });
+    expect(text).toContain(
+      "- This view is incomplete: more was in range than one look checks (weather, hostile mobs, animals, other creatures, other citizens, blocks)",
+    );
+    expect(text).not.toMatch(/not seen|nothing notable/i);
+    expect(text).toContain("Hostile mobs: zombie 6 blocks north; not everything was checked");
+    const some = formatSurroundings({ ...nothing, incomplete: ["animals"] });
+    expect(some).toContain("Animals: not everything was checked");
+    expect(some).toContain("Hostile mobs: not seen from here");
+    expect(some).toContain("Not seen from here: trees");
   });
 
   it("stays within a fixed size, keeps the nearest and says what was left out", () => {

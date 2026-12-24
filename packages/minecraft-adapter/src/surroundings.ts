@@ -1,11 +1,13 @@
 import type { Bot } from "mineflayer";
 import {
   HOSTILE_MOB_NAMES,
+  VIEW_PARTS,
   isEntityPresent,
   type BlockGroup,
   type Sighting,
   type Surroundings,
   type Vec3,
+  type ViewPart,
 } from "@civ/shared";
 import { Vec3 as Vec3Class } from "vec3";
 
@@ -15,9 +17,12 @@ export const SIGHT_RANGE = 32;
 const RAYS = 10_000;
 /** Order of the rays: far apart one after another, so stopping early thins the view evenly. Shares no factor with RAYS. */
 const RAY_ORDER = 6_181;
-/** Cells all rays together may pass. Standing on open ground stays within it; floating in clear water or air does not. */
-const RAY_STEPS = 250_000;
-/** Only the nearest creatures are checked, so a mob farm cannot make one look run long. */
+/**
+ * Cells all rays together may pass. Flat open ground, the usual widest view, takes about 288,000; a cliff edge, or
+ * floating in clear water or air, can take up to 480,000 and is cut short. Any cut is reported in `incomplete`.
+ */
+const RAY_STEPS = 350_000;
+/** Creatures checked, hostile ones first and then the nearest, so a mob farm cannot make one look run long. */
 const MAX_CREATURES = 200;
 /** Block reads one look may spend on finding open sky. */
 const SKY_READS = 5_000;
@@ -181,6 +186,10 @@ class SightVolume {
   readonly notedFrom: number[] = [];
   /** The last open cell of the last walk. */
   end = this.eyeCell;
+  /** Set when a line of sight came upon more things than it may note. */
+  notesCut = false;
+  /** Set when lamp light was not spread all the way. */
+  lamplightCut = false;
   /** Cells passed by all walks so far. */
   steps = 0;
   /** Set once light was asked for where the server had sent none. */
@@ -297,7 +306,7 @@ class SightVolume {
         if (this.noted.length < NOTES_PER_RAY || !kind.through) {
           this.noted.push(cell);
           this.notedFrom.push(this.end);
-        }
+        } else this.notesCut = true;
       }
       if (!kind.through) return false;
       before = index;
@@ -334,6 +343,10 @@ class SightVolume {
     const byLevel: number[][] = Array.from({ length: 16 }, () => []);
     for (const lamp of lamps) {
       const { glow } = this.kind(lamp);
+      const { x, y, z } = this.positionOf(lamp);
+      const sent = this.column(x, z)?.getBlockLight(this.at.set(x & 15, y, z & 15)) ?? 0;
+      // The server's own light already holds this lamp, and so what it lights.
+      if (sent >= glow) continue;
       if (glow >= MIN_LIGHT && this.lamplight[lamp]! < glow) {
         this.lamplight[lamp] = glow;
         byLevel[glow]!.push(lamp);
@@ -342,7 +355,10 @@ class SightVolume {
     let left = LAMPLIGHT_CELLS;
     for (let level = 15; level > MIN_LIGHT; level -= 1)
       for (const cell of byLevel[level]!) {
-        if ((left -= 1) < 0) return;
+        if ((left -= 1) < 0) {
+          this.lamplightCut = true;
+          return;
+        }
         const x = cell % SIDE;
         const z = Math.floor(cell / SIDE) % SIDE;
         if (x === 0 || x === SIDE - 1 || z === 0 || z === SIDE - 1) continue;
@@ -356,25 +372,35 @@ class SightVolume {
       }
   }
 
-  /** Light level in an open cell now. Undefined when the server sent no light for this chunk. */
-  private lightIn(cell: number): number | undefined {
-    if (this.lamplight[cell]! >= MIN_LIGHT) return this.lamplight[cell]!;
-    const { x, y, z } = this.positionOf(cell);
+  /** Sky light as at noon. Undefined when the server sent none for this chunk. */
+  skyLightAt({ x, y, z }: Vec3): number | undefined {
     const column = this.column(x, z);
-    const { skyLightSections: sky, blockLightSections: lamp } = column ?? {};
-    if (!column || (!sky?.some(Boolean) && !lamp?.some(Boolean))) return undefined;
-    const at = this.at.set(x & 15, y, z & 15);
-    const fromLamps = column.getBlockLight(at);
-    if (fromLamps >= MIN_LIGHT || this.dimming === undefined) return fromLamps;
-    if (!sky?.some(Boolean)) return undefined;
+    const sky = column?.skyLightSections;
+    if (!column || !sky?.some(Boolean)) return undefined;
     const minY = column.minY ?? 0;
     const section = ((y - minY) >> 4) + 1;
     let known = Math.max(0, section);
     while (known < sky.length && !sky[known]) known += 1;
-    // As the game does for a stretch it was sent nothing for: the light just above it, or open sky.
-    if (known !== section) at.y = minY + (known - 1) * 16;
-    const fromSky = known < sky.length ? column.getSkyLight(at) : 15;
-    return Math.max(fromLamps, fromSky - this.dimming);
+    if (known >= sky.length) return 15;
+    // As the game does for a stretch it was sent nothing for: the light just above it, or else open sky.
+    const from = known === section ? y : minY + (known - 1) * 16;
+    return column.getSkyLight(this.at.set(x & 15, from, z & 15));
+  }
+
+  /** Light level in an open cell now. Undefined when the server sent no light for this chunk. */
+  private lightIn(cell: number): number | undefined {
+    if (this.lamplight[cell]! >= MIN_LIGHT) return this.lamplight[cell]!;
+    const position = this.positionOf(cell);
+    const { x, y, z } = position;
+    const column = this.column(x, z);
+    if (!column) return undefined;
+    const lampsKnown = column.blockLightSections?.some(Boolean) ?? false;
+    const fromLamps = column.getBlockLight(this.at.set(x & 15, y, z & 15));
+    if (fromLamps >= MIN_LIGHT) return fromLamps;
+    const fromSky = this.skyLightAt(position);
+    if (this.dimming === undefined)
+      return lampsKnown || fromSky !== undefined ? fromLamps : undefined;
+    return fromSky === undefined ? undefined : Math.max(fromLamps, fromSky - this.dimming);
   }
 
   /** Enough light to make something out from here: `cell` is the open one it is in, or is seen through. */
@@ -452,17 +478,28 @@ function creatureList(bot: Bot, entity: SeenEntity): CreatureList | undefined {
 
 type Biome = { temperature?: number; has_precipitation?: boolean | number };
 
-function weatherIn(volume: SightVolume, bot: Bot, ends: Set<number>): Surroundings["weather"] {
-  const tried = new Set<string>();
-  let reads = 0;
+/** The weather where open sky is in sight. "cut" when the search ran out before it found any. */
+function weatherIn(
+  volume: SightVolume,
+  bot: Bot,
+  ends: Set<number>,
+): Surroundings["weather"] | "cut" {
+  const columns = new Map<string, Vec3>();
   for (const end of ends) {
     const cell = volume.positionOf(end);
     const key = `${cell.x},${cell.z}`;
-    if (tried.has(key)) continue;
-    tried.add(key);
+    if (!columns.has(key)) columns.set(key, cell);
+  }
+  // Under open sky the server's sky light is full. The rest are tried last, in case a roof was only just opened.
+  const likely: Vec3[] = [];
+  const unlikely: Vec3[] = [];
+  for (const cell of columns.values())
+    ((volume.skyLightAt(cell) ?? 15) === 15 ? likely : unlikely).push(cell);
+  let reads = 0;
+  for (const [index, cell] of [...likely, ...unlikely].entries()) {
     let open = true;
     for (let y = cell.y; open && y < HIGHEST_Y; y += 1) {
-      if ((reads += 1) > SKY_READS) return undefined;
+      if ((reads += 1) > SKY_READS) return index < likely.length ? "cut" : undefined;
       const kind = volume.kindAt(cell.x, y, cell.z);
       open = kind.through && kind.name !== "water";
     }
@@ -511,6 +548,7 @@ export function lookAround(bot: Bot): Surroundings | undefined {
   const result: Surroundings = {
     range: SIGHT_RANGE,
     timeOfDay: overworld ? timeOfDay : undefined,
+    incomplete: [],
     hostiles: [],
     animals: [],
     otherCreatures: [],
@@ -526,7 +564,12 @@ export function lookAround(bot: Bot): Surroundings | undefined {
     noted.push(volume.eyeCell);
     notedFrom.push(volume.eyeCell);
   }
-  for (let i = 0; i < DIRECTIONS.length && volume.steps < RAY_STEPS; i += 3) {
+  const incomplete = new Set<ViewPart>();
+  for (let i = 0; i < DIRECTIONS.length; i += 3) {
+    if (volume.steps >= RAY_STEPS) {
+      incomplete.add("blocks");
+      break;
+    }
     volume.walk(DIRECTIONS[i]!, DIRECTIONS[i + 1]!, DIRECTIONS[i + 2]!, SIGHT_RANGE, true);
     for (let n = 0; n < volume.noted.length; n += 1) {
       const cell = volume.noted[n]!;
@@ -554,11 +597,19 @@ export function lookAround(bot: Bot): Surroundings | undefined {
       dark ||= kind !== UNKNOWN;
     else if (kind.group) nearest.set(kind.name, { group: kind.group, at, squared });
   }
+  if (volume.notesCut) incomplete.add("blocks");
+  // Only the lamps' reach was cut, so it matters only where something was left out as dark.
+  if (volume.lamplightCut && dark)
+    for (const part of VIEW_PARTS) if (part !== "weather") incomplete.add(part);
   if (dark) result.unlit = volume.lightUnknown ? "unknown" : "dark";
   result.blocks = [...nearest]
     .map(([name, { group, at }]) => ({ ...place(name, at), group }))
     .sort(byDistance);
-  if (overworld) result.weather = weatherIn(volume, bot, ends);
+  if (overworld) {
+    const weather = weatherIn(volume, bot, ends);
+    if (weather !== "cut") result.weather = weather;
+    if (weather === "cut" || (!weather && volume.steps >= RAY_STEPS)) incomplete.add("weather");
+  }
 
   const visible = (entity: SeenEntity) => {
     const { x, y, z } = entity.position;
@@ -583,9 +634,13 @@ export function lookAround(bot: Bot): Surroundings | undefined {
       const list = distance <= SIGHT_RANGE ? creatureList(bot, entity) : undefined;
       return list ? [{ entity, list, distance }] : [];
     })
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, MAX_CREATURES);
-  for (const { entity, list } of creatures)
+    .sort(
+      (a, b) =>
+        Number(b.list === "hostiles") - Number(a.list === "hostiles") || a.distance - b.distance,
+    );
+  for (const { list } of creatures.slice(MAX_CREATURES)) incomplete.add(list);
+  for (const { entity, list } of creatures.slice(0, MAX_CREATURES))
     if (visible(entity)) result[list].push(place(entity.name!, entity.position));
+  result.incomplete = VIEW_PARTS.filter((part) => incomplete.has(part));
   return result;
 }
