@@ -81,8 +81,8 @@ describe("combat live-entity narrowing", () => {
     expect(result.data.target).toBe("zombie");
   });
 
-  it("stops following a mob that enters water, only when asked to stay dry", async () => {
-    const chase = async (stayDry: boolean) => {
+  it("stops following a mob that enters water or water plants, only when asked to stay dry", async () => {
+    const chase = async (stayDry: boolean, water = "water") => {
       const drowned = { id: 7, name: "zombie", position: vec(12.5, 64, 0.5), health: 8 };
       const { ctx, attacks } = combatCtx({ entities: { 7: drowned } });
       const walks: number[] = [];
@@ -94,7 +94,7 @@ describe("combat live-entity narrowing", () => {
         },
       } as never);
       Object.assign(ctx.bot, {
-        blockAt: (at: Vec3) => ({ name: at.y < 64 ? "stone" : at.x >= 15 ? "water" : "air" }),
+        blockAt: (at: Vec3) => ({ name: at.y < 64 ? "stone" : at.x >= 15 ? water : "air" }),
         attack: () => attacks.push(7),
       });
       const result = await attackHostile(ctx, ["zombie"], { timeoutMs: 700, entityId: 7, stayDry });
@@ -104,6 +104,7 @@ describe("combat live-entity narrowing", () => {
     expect(dry.walks).toEqual([12.5]);
     expect(dry.result).toMatchObject({ success: false, code: "TARGET_UNREACHABLE" });
     expect((await chase(false)).walks).toContain(16.5);
+    expect((await chase(true, "tall_seagrass")).walks).toEqual([12.5]);
   });
 
   it("fails ENTITY_REMOVED when the tracked hostile vanishes from the entity map", async () => {
