@@ -162,13 +162,26 @@ describe("a citizen remembers what it did", () => {
     w.atlas.pendingLlm = choose(goal);
     await w.tick();
     expect(w.store.getMemories("citizen_atlas").map((m) => m.content)).toEqual([memory]);
-    expect((await ask(w)).memories).toContain(memory);
-    expect((await ask(w, maya)).memories).not.toContain(memory);
+    const atlasPrompt = await ask(w);
+    expect(atlasPrompt.memories).toContain(memory);
+    expect(atlasPrompt.lastActionOutcome).toMatchObject({
+      task: goal,
+      success: _name === "a success",
+    });
+    if (_name === "a failure")
+      expect(atlasPrompt.lastActionOutcome?.code).toBe("MISSING_TOOL");
+    const mayaPrompt = await ask(w, maya);
+    expect(mayaPrompt.memories).not.toContain(memory);
+    expect(mayaPrompt.lastActionOutcome).toBeUndefined();
     expect(w.prompts.at(-1)!.bulletin).not.toContain(goal);
   });
 });
 
 describe("a citizen is told facts about itself", () => {
+  it("omits a receipt before the citizen has an action result", async () => {
+    expect((await ask(world(community))).lastActionOutcome).toBeUndefined();
+  });
+
   it("names its own community, or says it has none", async () => {
     const w = world(community);
     expect((await ask(w)).community).toBe("north");
