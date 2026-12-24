@@ -493,3 +493,20 @@ it("does a bounded amount of work, however open or crowded the place is", () => 
   expect(names(w.look().blocks)).toEqual(["water"]);
   expect(reads).toBeLessThan(150_000);
 });
+
+it("asks for the light of a cell only once in a look, however many lines of sight end there", () => {
+  const w = world();
+  const asked: string[] = [];
+  for (let cx = -2; cx <= 2; cx += 1)
+    for (let cz = -2; cz <= 2; cz += 1) {
+      const column = w.sync.getColumn(cx, cz);
+      const original = column.getBlockLight.bind(column);
+      column.getBlockLight = (at: Vec3) => {
+        asked.push(`${cx},${cz}: ${at.x},${at.y},${at.z}`);
+        return original(at);
+      };
+    }
+  w.look();
+  expect(asked.length).toBeGreaterThan(0);
+  expect(new Set(asked).size).toBe(asked.length);
+});

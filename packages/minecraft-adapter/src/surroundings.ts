@@ -141,6 +141,22 @@ function classify(info: StateInfo | undefined, stateId: number): Kind {
   };
 }
 
+/** What following sight needs to know of a kind, as bits, so that it need not open the kind at every cell. */
+const THROUGH = 1;
+const GROUPED = 2;
+const GLOWS = 4;
+
+function traitsOf(kind: Kind): number {
+  return (kind.through ? THROUGH : 0) | (kind.group ? GROUPED : 0) | (kind.glow ? GLOWS : 0);
+}
+
+/** How far along a line, at `per` a block, the first cell face lies. A named function: `walk` calls it for every ray. */
+function toFace(from: number, towards: number, per: number): number {
+  if (towards === 0) return Infinity;
+  const into = from - Math.floor(from);
+  return (towards < 0 ? into : 1 - into) * per;
+}
+
 type LightSection = object | null;
 type Column = {
   minY?: number;
@@ -155,7 +171,8 @@ type Box = readonly number[];
 
 const REACH = SIGHT_RANGE + 1;
 const SIDE = REACH * 2 + 1;
-const NEIGHBOURS = [1, -1, SIDE, -SIDE, SIDE * SIDE, -SIDE * SIDE] as const;
+const LAYER = SIDE * SIDE;
+const NEIGHBOURS = [1, -1, SIDE, -SIDE, LAYER, -LAYER] as const;
 
 /** How much night, rain and thunder take from sky light: 0 at noon, 11 at midnight. An unknown time counts as night. */
 export function skyDimming(timeOfDay: number | undefined, raining: boolean, thunder: boolean) {
@@ -171,7 +188,12 @@ class SightVolume {
   /** Index into `kinds`, one higher; 0 is a cell not read yet. */
   private readonly cells = new Uint16Array(SIDE ** 3);
   private readonly lamplight = new Uint8Array(SIDE ** 3);
+  /** Light of the cells asked about so far, two higher; 1 where it is not known, 0 where it was not asked. */
+  private readonly light = new Uint8Array(SIDE ** 3);
+  /** For each cell, a bit for every side from which it was noted already. */
+  private readonly notedSides = new Uint8Array(SIDE ** 3);
   readonly kinds: Kind[] = [UNKNOWN];
+  private readonly traits: number[] = [traitsOf(UNKNOWN)];
   private readonly kindByState = new Map<number, number>();
   private readonly columns: Array<Column | null | undefined> = [];
   private readonly x0: number;
@@ -181,9 +203,11 @@ class SightVolume {
   readonly eyeCell = (REACH * SIDE + REACH) * SIDE + REACH;
   /** Solid parts of the block the eyes are in, such as a closed door. Undefined when nothing is in the way. */
   private readonly aroundEye?: readonly Box[];
-  /** Cells the last walk noted, and for each the cell sight came from. */
+  /** Cells noted by all walks so far, each once for every side it was seen from, and the cell sight came from. */
   readonly noted: number[] = [];
   readonly notedFrom: number[] = [];
+  /** Noted cells that give off light. */
+  readonly lamps = new Set<number>();
   /** The last open cell of the last walk. */
   end = this.eyeCell;
   /** Set when a line of sight came upon more things than it may note. */
@@ -225,18 +249,19 @@ class SightVolume {
     let kind = this.kindByState.get(stateId);
     if (kind === undefined) {
       const states = this.bot.registry.blocksByStateId as Record<number, StateInfo | undefined>;
-      kind = this.kinds.push(classify(states[stateId], stateId)) - 1;
+      const found = classify(states[stateId], stateId);
+      kind = this.kinds.push(found) - 1;
+      this.traits.push(traitsOf(found));
       this.kindByState.set(stateId, kind);
     }
     return kind;
   }
 
   positionOf(cell: number): Vec3 {
-    const layer = SIDE * SIDE;
     return {
       x: this.x0 + (cell % SIDE),
-      y: this.y0 + Math.floor(cell / layer),
-      z: this.z0 + Math.floor((cell % layer) / SIDE),
+      y: this.y0 + Math.floor(cell / LAYER),
+      z: this.z0 + Math.floor((cell % LAYER) / SIDE),
     };
   }
 
@@ -263,55 +288,73 @@ class SightVolume {
    * first block it cannot pass. True when nothing blocked it within `length`. With `note`, records what it comes upon.
    */
   walk(dx: number, dy: number, dz: number, length: number, note = false): boolean {
-    const { eye, cells, kinds } = this;
-    this.noted.length = 0;
-    this.notedFrom.length = 0;
+    const { eye, cells, traits, notedSides } = this;
     let cell = this.eyeCell;
     this.end = cell;
     if (this.aroundEye?.some((box) => this.crosses(box, dx, dy, dz, length))) return false;
     const stepX = dx < 0 ? -1 : 1;
-    const stepY = (dy < 0 ? -1 : 1) * SIDE * SIDE;
-    const stepZ = (dz < 0 ? -1 : 1) * SIDE;
+    const stepY = dy < 0 ? -LAYER : LAYER;
+    const stepZ = dz < 0 ? -SIDE : SIDE;
+    const sideX = dx < 0 ? 1 : 2;
+    const sideY = dy < 0 ? 4 : 8;
+    const sideZ = dz < 0 ? 16 : 32;
     const perX = Math.abs(1 / dx);
     const perY = Math.abs(1 / dy);
     const perZ = Math.abs(1 / dz);
-    const toFace = (from: number, towards: number, per: number) => {
-      const into = from - Math.floor(from);
-      return towards === 0 ? Infinity : (towards < 0 ? into : 1 - into) * per;
-    };
     let nextX = toFace(eye.x, dx, perX);
     let nextY = toFace(eye.y, dy, perY);
     let nextZ = toFace(eye.z, dz, perZ);
     let before = this.kindIndex(cell);
+    let from = cell;
+    let side = 0;
+    let steps = 0;
+    let notes = 0;
+    let clear = true;
     for (;;) {
       if (nextX <= nextY && nextX <= nextZ) {
-        if (nextX > length) return true;
+        if (nextX > length) break;
         cell += stepX;
         nextX += perX;
+        side = sideX;
       } else if (nextY <= nextZ) {
-        if (nextY > length) return true;
+        if (nextY > length) break;
         cell += stepY;
         nextY += perY;
+        side = sideY;
       } else {
-        if (nextZ > length) return true;
+        if (nextZ > length) break;
         cell += stepZ;
         nextZ += perZ;
+        side = sideZ;
       }
-      this.steps += 1;
+      steps += 1;
       const stored = cells[cell]!;
       const index = stored === 0 ? this.kindIndex(cell) : stored - 1;
-      const kind = kinds[index]!;
+      const trait = traits[index]!;
+      const through = (trait & THROUGH) !== 0;
       // Of a stretch of the same thing, such as water, only the near side.
-      if (note && (!kind.through || (kind.group && index !== before))) {
-        if (this.noted.length < NOTES_PER_RAY || !kind.through) {
-          this.noted.push(cell);
-          this.notedFrom.push(this.end);
+      if (note && (!through || ((trait & GROUPED) !== 0 && index !== before))) {
+        if (notes < NOTES_PER_RAY || !through) {
+          notes += 1;
+          // Seen from the same side again, it says nothing new.
+          if ((notedSides[cell]! & side) === 0) {
+            notedSides[cell]! |= side;
+            this.noted.push(cell);
+            this.notedFrom.push(from);
+            if (trait & GLOWS) this.lamps.add(cell);
+          }
         } else this.notesCut = true;
       }
-      if (!kind.through) return false;
+      if (!through) {
+        clear = false;
+        break;
+      }
       before = index;
-      this.end = cell;
+      from = cell;
     }
+    this.end = from;
+    this.steps += steps;
+    return clear;
   }
 
   private crosses(box: Box, dx: number, dy: number, dz: number, length: number): boolean {
@@ -339,9 +382,9 @@ class SightVolume {
    * Spreads the light of the lamps in sight, one level less per block. The server does not send new light data to a
    * player that is already near when a torch is placed, so the loaded data alone would leave that place dark.
    */
-  spreadLamplight(lamps: Iterable<number>): void {
+  spreadLamplight(): void {
     const byLevel: number[][] = Array.from({ length: 16 }, () => []);
-    for (const lamp of lamps) {
+    for (const lamp of this.lamps) {
       const { glow } = this.kind(lamp);
       const { x, y, z } = this.positionOf(lamp);
       const sent = this.column(x, z)?.getBlockLight(this.at.set(x & 15, y, z & 15)) ?? 0;
@@ -387,8 +430,16 @@ class SightVolume {
     return column.getSkyLight(this.at.set(x & 15, from, z & 15));
   }
 
-  /** Light level in an open cell now. Undefined when the server sent no light for this chunk. */
+  /** Light level in an open cell now. Undefined when the server sent no light for this chunk. Lamps are spread first. */
   private lightIn(cell: number): number | undefined {
+    const known = this.light[cell]!;
+    if (known !== 0) return known === 1 ? undefined : known - 2;
+    const light = this.readLight(cell);
+    this.light[cell] = light === undefined ? 1 : light + 2;
+    return light;
+  }
+
+  private readLight(cell: number): number | undefined {
     if (this.lamplight[cell]! >= MIN_LIGHT) return this.lamplight[cell]!;
     const position = this.positionOf(cell);
     const { x, y, z } = position;
@@ -482,19 +533,16 @@ type Biome = { temperature?: number; has_precipitation?: boolean | number };
 function weatherIn(
   volume: SightVolume,
   bot: Bot,
-  ends: Set<number>,
+  /** Open cells, at most one from each column of blocks. */
+  ends: readonly number[],
 ): Surroundings["weather"] | "cut" {
-  const columns = new Map<string, Vec3>();
-  for (const end of ends) {
-    const cell = volume.positionOf(end);
-    const key = `${cell.x},${cell.z}`;
-    if (!columns.has(key)) columns.set(key, cell);
-  }
   // Under open sky the server's sky light is full. The rest are tried last, in case a roof was only just opened.
   const likely: Vec3[] = [];
   const unlikely: Vec3[] = [];
-  for (const cell of columns.values())
+  for (const end of ends) {
+    const cell = volume.positionOf(end);
     ((volume.skyLightAt(cell) ?? 15) === 15 ? likely : unlikely).push(cell);
+  }
   let reads = 0;
   for (const [index, cell] of [...likely, ...unlikely].entries()) {
     let open = true;
@@ -556,10 +604,10 @@ export function lookAround(bot: Bot): Surroundings | undefined {
     blocks: [],
   };
 
-  const noted: number[] = [];
-  const notedFrom: number[] = [];
-  const lamps = new Set<number>();
-  const ends = new Set<number>([volume.eyeCell]);
+  const { noted, notedFrom } = volume;
+  const ends = [volume.eyeCell];
+  const columnsSeen = new Uint8Array(LAYER);
+  columnsSeen[volume.eyeCell % LAYER] = 1;
   if (volume.kind(volume.eyeCell).group) {
     noted.push(volume.eyeCell);
     notedFrom.push(volume.eyeCell);
@@ -571,15 +619,13 @@ export function lookAround(bot: Bot): Surroundings | undefined {
       break;
     }
     volume.walk(DIRECTIONS[i]!, DIRECTIONS[i + 1]!, DIRECTIONS[i + 2]!, SIGHT_RANGE, true);
-    for (let n = 0; n < volume.noted.length; n += 1) {
-      const cell = volume.noted[n]!;
-      noted.push(cell);
-      notedFrom.push(volume.notedFrom[n]!);
-      if (volume.kind(cell).glow) lamps.add(cell);
+    const column = volume.end % LAYER;
+    if (columnsSeen[column] === 0) {
+      columnsSeen[column] = 1;
+      ends.push(volume.end);
     }
-    ends.add(volume.end);
   }
-  volume.spreadLamplight(lamps);
+  volume.spreadLamplight();
 
   const nearest = new Map<string, { group: BlockGroup; at: Vec3; squared: number }>();
   let dark = false;
