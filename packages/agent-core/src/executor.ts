@@ -55,9 +55,9 @@ import {
   inviteNamedCitizen,
   joinCommunity,
   leaveCommunity,
-  placeHeldChest,
   sleepInBed,
   workChosenFarm,
+  placeHeldChest,
 } from "./chosen-actions.js";
 import {
   CHOICE_ONLY_ACTIONS,
