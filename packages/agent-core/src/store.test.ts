@@ -218,6 +218,14 @@ describe("CivilizationStore", () => {
         { sourceEventId: event.id },
       );
     };
+    for (const name of ["333", "444"])
+      store.upsertCitizen({
+        id: `citizen_${name}`,
+        name,
+        minecraftUsername: name,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        status: "online",
+      });
     const wood = "Task gather_wood failed: ";
     for (const text of [
       `${wood}goal unreachable near 1 64 -3`,
@@ -230,6 +238,12 @@ describe("CivilizationStore", () => {
       "Task craft_tools failed: Need 3 oak_planks",
       "Task give_item failed: You cannot see a citizen called Bot1",
       "Task give_item failed: You cannot see a citizen called Bot2",
+      "Task give_item failed: You cannot see a citizen called 111",
+      "Task give_item failed: You cannot see a citizen called 222",
+      "Task give_item failed: 333 is too far away",
+      "Task give_item failed: 444 is too far away",
+      "Task sleep failed: home-1 is taken",
+      "Task sleep failed: home-2 is taken",
     ])
       remember(text, "TaskFailed");
     // What a citizen said is never merged with other words.
@@ -238,7 +252,7 @@ describe("CivilizationStore", () => {
     const read = store.getMemories("citizen_atlas").reverse();
     expect(read.map((m) => [m.id, m.times])).toEqual([
       ["m-2", 3],
-      ...[3, 4, 5, 6, 7, 8, 9, 10].map((n) => [`m-${n}`, undefined]),
+      ...Array.from({ length: 14 }, (_, i) => i + 3).map((n) => [`m-${n}`, undefined]),
     ]);
     // The latest is told as it was, without claiming that the same place failed three times.
     expect(read[0]!.content).toBe(

@@ -1609,6 +1609,12 @@ export class CivilizationStore {
       // push older events out and are still seen as repeats.
       // Who it was about counts: two citizens saying the same words are two memories.
       // A failure that differs only in its numbers, such as where no path was found, is the same kind of failure.
+      // A number that is somebody's name, or part of one ("home-1"), is not such a number.
+      const names = new Set(this.getCitizens().flatMap((c) => [c.name, c.minecraftUsername]));
+      const numberless = (text: string) =>
+        text.replace(/(?<![\w-]|called )-?\d+(?:\.\d+)?(?![\w-])/g, (number) =>
+          names.has(number) ? number : "#",
+        );
       const times = new Map<string, number>();
       const varied = new Set<string>();
       const latest = new Map<string, string>();
@@ -1618,7 +1624,7 @@ export class CivilizationStore {
           row.related_citizen_id ?? null,
           row.content.startsWith("Task ") &&
           this.knowledge.sourceFor("memory", row.id)?.type === "TaskFailed"
-            ? { failure: row.content.replace(/(?<!\w)-?\d+(?:\.\d+)?(?!\w)/g, "#") }
+            ? { failure: numberless(row.content) }
             : row.content,
         ]);
       const eligible = rows
