@@ -165,18 +165,20 @@ function scopedKnownWorkstation(
   return undefined;
 }
 
-/** The nearest chest this citizen may use that is not loaded here, so it can only be walked to. */
+/** The nearest chest this citizen may use that is not loaded here and not known to be gone: it can only be walked to. */
 export function chestOutOfSight(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
   const here = ctx.body.position();
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
   if (!ctx.citizenId || !here || !dimension || !store.hasScopedOwnership()) return undefined;
   const away = ({ x, y, z }: Vec3) => Math.hypot(x - here.x, y - here.y, z - here.z);
-  return communityPhysicalState(store)
-    .forCitizen(ctx.citizenId)
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const gone = physical.missingAssets();
+  return physical
     .accessibleAssets()
     .filter(
       (asset) =>
         asset.kind === "chest" &&
+        !gone.has(asset.key) &&
         asset.key === physicalBlockKey(dimension, asset.position) &&
         usableSettlementChest(store, asset.position) &&
         blockNameAt(ctx, asset.position) === undefined,

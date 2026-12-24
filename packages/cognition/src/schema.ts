@@ -1,4 +1,4 @@
-import type { Surroundings } from "@civ/shared";
+import type { Sighting, Surroundings } from "@civ/shared";
 import { z } from "zod";
 import { GOALS, type Goal } from "./goals.js";
 import { normalizeDecisionInput } from "./normalize.js";
@@ -83,6 +83,8 @@ export type CognitionPrompt = {
   nearbyCitizens: string[];
   /** What the citizen can see right now; replaces the bare list of names in the text. */
   surroundings?: Surroundings;
+  /** The citizen's own recorded chests, beds and farm plots it still believes in, nearest first. */
+  ownPlaces?: Sighting[];
   /** Latest executed model choice; never overwritten by an automatic action. */
   lastChosenActionOutcome?: ActionOutcomeReceipt;
   /** Latest non-model action, plus the number since the chosen receipt (or since recording began). */

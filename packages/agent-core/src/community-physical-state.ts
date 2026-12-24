@@ -50,6 +50,10 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL REFERENCES physical_assets(resource_key), citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
+      CREATE TABLE IF NOT EXISTS physical_missing_assets (
+        resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL,
+        PRIMARY KEY(resource_key,citizen_id)
+      );
       CREATE TABLE IF NOT EXISTS community_home_bindings (
         citizen_id TEXT PRIMARY KEY, home_id TEXT NOT NULL, community_id TEXT NOT NULL,
         membership_revision INTEGER NOT NULL
@@ -358,6 +362,7 @@ export class CitizenPhysicalState {
       const result = this.store.db
         .prepare("INSERT OR IGNORE INTO physical_assets VALUES (?,?,?,?,?)")
         .run(key, kind, this.communityId, this.citizenId, JSON.stringify(position));
+      this.setMissing(key, false);
       if (result.changes) this.audit("register_asset", key);
       return result.changes === 1;
     });
@@ -399,6 +404,30 @@ export class CitizenPhysicalState {
         position: JSON.parse(r.position_json) as Vec3,
       }));
     });
+  }
+
+  /** What this citizen has found gone. It is what it believes, not ownership: the record itself stays. */
+  missingAssets(): Set<string> {
+    return this.transaction(() => {
+      const rows = this.store.db
+        .prepare("SELECT resource_key AS key FROM physical_missing_assets WHERE citizen_id=?")
+        .all(this.citizenId) as Array<{ key: string }>;
+      return new Set(rows.map((row) => row.key));
+    });
+  }
+
+  noteMissing(key: string, missing: boolean): void {
+    this.transaction(() => this.setMissing(key, missing));
+  }
+
+  private setMissing(key: string, missing: boolean): void {
+    this.store.db
+      .prepare(
+        missing
+          ? "INSERT OR IGNORE INTO physical_missing_assets VALUES (?,?)"
+          : "DELETE FROM physical_missing_assets WHERE resource_key=? AND citizen_id=?",
+      )
+      .run(key, this.citizenId);
   }
 
   /** Owner may abandon a bed/home/workstation; prior ownership remains in the audit. */

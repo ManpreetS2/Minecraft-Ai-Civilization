@@ -70,6 +70,19 @@ function byKind(seen: Sighting[], cut: boolean): string {
   );
 }
 
+const MAX_OWN_PER_KIND = 2;
+
+/** Where the citizen's own things are, in the words used for what it sees. At most two of each kind. */
+export function formatOwnPlaces(places: Sighting[]): string {
+  const listed = places.filter(
+    ({ name }, i) => places.slice(0, i).filter((p) => p.name === name).length < MAX_OWN_PER_KIND,
+  );
+  const left = places.length - listed.length;
+  return `Your own places, from memory (nearest first): ${listed
+    .map((place) => `${nameOf(place)} ${placeOf(place)}`)
+    .join("; ")}${left > 0 ? `; ${left} more farther away left out` : ""}`;
+}
+
 /** Minecraft's day starts at 06:00, and each hour is 1,000 ticks. */
 function timeText(timeOfDay: number | undefined): string {
   if (timeOfDay === undefined) return "cannot be told here";

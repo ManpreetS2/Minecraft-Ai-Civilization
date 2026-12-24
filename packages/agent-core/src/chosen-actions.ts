@@ -365,11 +365,14 @@ export async function sleepInBed(
   const here = ctx.body.position();
   if (!here) return fail("NOT_CONNECTED", "Not spawned", 0, true);
   const away = (cell: Vec3) => Math.hypot(cell.x - here.x, cell.y - here.y, cell.z - here.z);
+  const gone = physical?.missingAssets();
   const own = (physical?.accessibleAssets() ?? [])
     .filter((asset) => asset.kind === "bed" && mayUse(asset.position))
     .filter((asset) => asset.key === physicalBlockKey(dimension, asset.position))
     .map((asset) => asset.position)
-    .filter((cell) => blockName(cell)?.endsWith("_bed") ?? true)
+    .filter(
+      (cell) => blockName(cell)?.endsWith("_bed") ?? !gone?.has(physicalBlockKey(dimension, cell)),
+    )
     .sort((a, b) => away(a) - away(b))[0];
   const backToBed = async (cell: Vec3) =>
     (await walkBackTo(ctx, cell, "bed")) ?? (await sleepAt(cell));

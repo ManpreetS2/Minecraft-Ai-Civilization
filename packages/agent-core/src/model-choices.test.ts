@@ -19,6 +19,7 @@ import { communityPhysicalState, physicalBlockKey } from "./community-physical-s
 import { executePlan } from "./executor.js";
 import { dispatchCognitionGoal } from "./goal-dispatch.js";
 import { claimHome } from "./homes.js";
+import { ownPlaces } from "./own-places.js";
 import { planCitizen, type PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
@@ -1156,6 +1157,25 @@ describe("a citizen in a run without communities", () => {
       success: false,
       error: expect.stringMatching(/^Could not get back to my chest/),
     });
+  });
+
+  it("knows its chest or bed is gone after going there in vain, and does not go again", async () => {
+    const w = world(true);
+    const self = wideWorld(w);
+    w.give("cobblestone", 4);
+    own(w).registerAsset("chest", "overworld", { x: 200, y: 64, z: 0 });
+    own(w).registerAsset("bed", "overworld", { x: 220, y: 64, z: 0 });
+    const kindsKnown = () => ownPlaces(w.ctx, w.store).map((place) => place.kind);
+    expect(kindsKnown()).toEqual(["chest", "bed"]);
+    expect(code(await w.run("deposit"))).toBe("CONTAINER_NOT_FOUND");
+    expect(self.x).toBeGreaterThan(150);
+    expect(kindsKnown()).toEqual(["bed"]);
+    self.x = 0;
+    expect(code(await w.run("deposit"))).toBe("CONTAINER_NOT_FOUND");
+    expect(self.x).toBe(0);
+    self.x = 200;
+    expect(code(await w.run("sleep"))).toBe("BED_MISSING");
+    expect(kindsKnown()).toEqual([]);
   });
 
   it("walks back to its own bed when it has no other", async () => {

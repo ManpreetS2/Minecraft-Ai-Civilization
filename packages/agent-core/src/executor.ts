@@ -70,6 +70,7 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
+import { noteGone } from "./own-places.js";
 import { chestOutOfSight, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
@@ -192,6 +193,7 @@ export async function executePlan(
         sleepAtHome: () => executeScopedHomeUse(ctx, "sleep", store),
         place: (run) => withScopedGather(ctx, store, run),
       });
+      if (!result.success && result.code === "BED_MISSING") noteGone(ctx, store, "bed");
       break;
     case "giveItem":
       result = await giveItem(ctx, store, plan.targetName, plan.item, plan.count ?? 1, events);
@@ -266,6 +268,7 @@ export async function executePlan(
         chest = knownChest(ctx, store);
       }
       if (!chest) {
+        noteGone(ctx, store, "chest");
         result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
         break;
       }

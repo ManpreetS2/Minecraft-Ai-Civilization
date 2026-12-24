@@ -275,6 +275,7 @@ describe("solo run", () => {
     const seen = body.observe();
     return Object.assign(body, {
       observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+      getBot: () => undefined,
       lookAround: () => ({
         range: 32,
         incomplete: [],
