@@ -107,6 +107,7 @@ function world(
         observe: () => seen,
         position: () => ({ x: 0, y: 64, z: 0 }),
         nearbyPlayers: () => [],
+        lookAround: () => undefined,
         nearbyEntities: () => [],
         getBot: () => bot,
         chat,

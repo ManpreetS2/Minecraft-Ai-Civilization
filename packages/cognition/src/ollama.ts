@@ -1,6 +1,7 @@
 import { sanitizePromptText } from "@civ/shared";
 import type { CloudDecisionLedger } from "./decision-record.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
+import { formatSurroundings } from "./surroundings.js";
 import { extractJson, validateDecision } from "./schema.js";
 
 export class OllamaProvider implements CognitionProvider {
@@ -118,7 +119,9 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     prompt.community ? `Your community: ${prompt.community}` : "",
     `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
-    `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
+    prompt.surroundings
+      ? formatSurroundings(prompt.surroundings)
+      : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
     prompt.lastChosenActionOutcome
       ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
       : "",

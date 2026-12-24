@@ -205,6 +205,14 @@ describe("solo run", () => {
       const seen = body.observe();
       return Object.assign(body, {
         observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+        lookAround: () => ({
+          range: 32,
+          hostiles: [],
+          animals: [],
+          otherCreatures: [],
+          citizens: [],
+          blocks: [],
+        }),
       });
     };
     const { proc, running } = launch(undefined, solo, {
@@ -223,7 +231,8 @@ describe("solo run", () => {
     for (const prompt of asked) {
       expect(prompt).toContain("Citizen: Atlas");
       expect(prompt).toContain("Settlement needs: none");
-      expect(prompt).not.toMatch(/community|non-member|NEED_/);
+      expect(prompt).toContain("What you see now");
+      expect(prompt).not.toMatch(/community|non-member|NEED_|\bgroups?\b/);
     }
   }, 20_000);
 });

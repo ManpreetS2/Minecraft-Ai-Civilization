@@ -131,6 +131,60 @@ describe(
       }
     });
 
+    it("tells every citizen what it can see, in the same words for both model families", async () => {
+      const w = world();
+      const eyes = w.bodies.get("gpt-a")!.bot;
+      const maya = {
+        id: 900,
+        name: "player",
+        type: "player",
+        height: 1.8,
+        position: eyes.entity.position.offset(0, 0, -6),
+      };
+      w.world.entities["900"] = maya;
+      const seen = (id: string) => {
+        const lines = w.sent(id).replace(/\\+n/g, "\n").split("\n");
+        const from = lines.findIndex((line) => line.startsWith("What you see now"));
+        const length = lines.slice(from + 1).findIndex((line) => !line.startsWith("- "));
+        return lines.slice(from, from + 1 + length).join("\n");
+      };
+      for (const { bot } of w.bodies.values()) {
+        // Both stand on the same spot, so any difference would come from the provider.
+        bot.entity.position = eyes.entity.position.clone();
+        Object.assign(bot, { players: { Maya: { entity: maya } } });
+      }
+      await w.tick();
+      expect(seen("gpt-a")).toContain("Other citizens: Maya 6 blocks north");
+      expect(seen("gpt-a")).toMatch(/trees: oak_log \d+ blocks/);
+      expect(seen("claude-a")).toBe(seen("gpt-a"));
+    });
+
+    it("does not name a citizen or a tree behind a wall", async () => {
+      const w = world();
+      const { bot } = w.bodies.get("gpt-a")!;
+      const maya = {
+        id: 900,
+        name: "player",
+        type: "player",
+        height: 1.8,
+        position: bot.entity.position.offset(0, 0, -6),
+      };
+      w.world.entities["900"] = maya;
+      Object.assign(bot, { players: { Maya: { entity: maya } } });
+      for (let i = -2; i <= 2; i += 1)
+        for (let y = 64; y <= 68; y += 1)
+          for (const [x, z] of [
+            [i, -2],
+            [i, 2],
+            [-2, i],
+            [2, i],
+          ] as const)
+            w.world.blocks.set(`${x},${y},${z}`, "stone");
+      await w.tick(["gpt-a"]);
+      expect(w.sent("gpt-a")).toContain("What you see now");
+      expect(w.sent("gpt-a")).not.toMatch(/Maya|oak_log/);
+    });
+
     it("a failed Claude inference does not stop either body's verified hunger recovery or the GPT decision", async () => {
       const w = world({
         script: (id) => (id.startsWith("claude") ? { status: 400 } : { goal: "gather_wood" }),

@@ -8,6 +8,7 @@ import {
 import { createMineflayerCraftFixture, createSharedCraftWorld } from "@civ/skills/testing";
 import {
   createNavigationBackend,
+  lookAround,
   setNavigationBackend,
   type MinecraftBody,
   type NavigationBackend,
@@ -110,6 +111,7 @@ export class OfflinePhysicalWorld {
         }),
         nearbyEntities: () => [],
         nearbyPlayers: () => [],
+        lookAround: () => lookAround(fx.ctx.bot),
         whisperTo: (to: readonly string[]) => ok({ sent: [...to] }, 0),
         chat: async () => {
           throw new Error("server-wide chat forbidden");

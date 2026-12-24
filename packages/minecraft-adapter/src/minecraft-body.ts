@@ -13,6 +13,7 @@ import {
   type InventoryItem,
   type NearbyEntity,
   type PlayerInfo,
+  type Surroundings,
   type Vec3,
   HOSTILE_MOB_NAMES,
   classifyEntityPresence,
@@ -32,6 +33,7 @@ import {
   type ConnectionTelemetry,
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
+import { lookAround } from "./surroundings.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { loadPathfinder } from "./pathing.js";
 import {
@@ -467,6 +469,11 @@ export class MinecraftBody extends EventEmitter {
     };
   }
 
+  /** What this citizen can see right now, for its own decisions. One bounded scan per call: not for every tick. */
+  lookAround(): Surroundings | undefined {
+    return this.bot ? lookAround(this.bot) : undefined;
+  }
+
   position(): Vec3 | undefined {
     const pos = this.bot?.entity?.position;
     if (!pos) return undefined;
@@ -492,6 +499,7 @@ export class MinecraftBody extends EventEmitter {
     return [...stacked.entries()].map(([name, count]) => ({ name, count }));
   }
 
+  /** Loaded players by distance alone, walls or not: for hearing and reach. What a citizen sees is `lookAround()`. */
   nearbyPlayers(maxDistance = 64): PlayerInfo[] {
     const bot = this.bot;
     const origin = bot?.entity?.position;

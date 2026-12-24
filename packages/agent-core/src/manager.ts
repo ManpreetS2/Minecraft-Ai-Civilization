@@ -794,6 +794,7 @@ export class AgentManager {
       const persistentFacts = informed
         ? persistentFactsForCognition(this.store, citizen.record.id, rememberedAt)
         : [];
+      const surroundings = citizen.body.lookAround();
       const prompt = {
         citizenName: citizen.record.name,
         health: observation.health,
@@ -811,7 +812,8 @@ export class AgentManager {
           ...persistentFacts,
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
-        nearbyCitizens: observation.players.map((p) => p.username),
+        nearbyCitizens: surroundings?.citizens.map((seen) => seen.name) ?? [],
+        surroundings,
         ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
         ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
