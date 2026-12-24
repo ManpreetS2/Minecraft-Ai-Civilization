@@ -89,6 +89,15 @@ export function preflightCitizenAssignments(args: {
     const secret = args.resolveSecret(credential);
     const credentialPresent = Boolean(secret?.trim());
     if (!credentialPresent) problems.push(`${citizenId}: credential ${credential.env} is not set`);
+    else if (secret !== secret?.trim())
+      problems.push(
+        `${citizenId}: credential ${credential.env} has a space or line break before or after the key; set it again without it`,
+      );
+    // fetch quotes a header value it cannot send, so such a key would end up in an error message.
+    else if (!/^[\x21-\x7e]+$/.test(secret ?? ""))
+      problems.push(
+        `${citizenId}: credential ${credential.env} has a space, line break or other character that no key contains; copy the key again`,
+      );
     else if (family === "claude" && !isClaudeApiKeyFormat(secret)) {
       problems.push(`${citizenId}: credential ${credential.env} is not a Claude Console API key`);
     }

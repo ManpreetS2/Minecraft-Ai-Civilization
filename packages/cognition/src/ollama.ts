@@ -1,4 +1,4 @@
-import { sanitizePromptText } from "@civ/shared";
+import { redactError, sanitizePromptText } from "@civ/shared";
 import type { CloudDecisionLedger } from "./decision-record.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
 import { formatSurroundings } from "./surroundings.js";
@@ -62,6 +62,9 @@ export class OllamaProvider implements CognitionProvider {
       const decision = validateDecision(extractJson(content));
       ok = true;
       return decision;
+    } catch (error) {
+      // fetch quotes an address it cannot use, login included. A login may itself hold a "/" or a space.
+      throw redactError(error, [this.host.slice(0, this.host.lastIndexOf("@") + 1)]);
     } finally {
       clearTimeout(timer);
       this.ledger?.push({

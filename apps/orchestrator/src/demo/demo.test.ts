@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
+import { runReport } from "@civ/agent-core";
 import { boundCloudAttemptCostUsd } from "@civ/cognition";
 import { BLOCK_GROUPS, fail, ok, resolveFromRoot, VIEW_PARTS } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
@@ -457,6 +458,200 @@ describe("paid runs across a relaunch", () => {
     await expect(decide(prepared, "citizen_maya", "Maya")).rejects.toThrow(/used up/);
     expect(prepared.registry.accounting().citizens["citizen_maya"]?.unverifiedHoldUsd).toBe(0);
     await close(prepared);
+  });
+
+  describe("a request the gate refuses", () => {
+    /** One paid request is approved, so whatever comes after the first attempt is refused. */
+    const run = async (status: number, id: string, name: string) => {
+      const { options } = paid(1);
+      const attempts: string[] = [];
+      options.fetchImpl = async (_url, init) => {
+        attempts.push(String(init?.body));
+        return status === 200
+          ? Response.json({
+              output_text: '{"goal":"explore","priority":1,"reason":"look"}',
+              usage: { input_tokens: 100, output_tokens: 20 },
+            })
+          : new Response("{}", { status });
+      };
+      options.claudeTransports = (gate) =>
+        liveClaudeTransportFactory(gate, async () => {
+          throw new Error("the gate should have refused this");
+        });
+      const prepared = prepareDemo(options);
+      const recorder = prepared.manager["recorder"];
+      const roster = options.demo.citizens.map((c) => ({ id: c.citizenId, name: c.citizenName }));
+      recorder.begin(roster, () => []);
+      const ask = async (citizenId: string, citizenName: string) => {
+        recorder.decisionStarted(citizenId);
+        const answer = await decide(prepared, citizenId, citizenName).catch(() => undefined);
+        recorder.decisionEnded(citizenId, answer?.goal);
+      };
+      await ask("citizen_atlas", "Atlas");
+      if (id !== "citizen_atlas") await ask(id, name);
+      const accounting = prepared.registry.accounting();
+      const calls = prepared.manager.store.db
+        .prepare("SELECT ok, not_sent FROM model_calls WHERE citizen_id = ?")
+        .all(id);
+      const sessions = JSON.parse(
+        readFileSync(join(dataDir, options.demo.runId, "sessions.json"), "utf8"),
+      ) as Record<string, { paidRequestsTaken?: number }>;
+      await close(prepared);
+      const report = runReport(join(dataDir, options.demo.runId, "civilization.sqlite"));
+      return { attempts, accounting, calls, taken: sessions[id]?.paidRequestsTaken, report };
+    };
+
+    it.each([
+      ["gpt", "citizen_maya", "Maya"],
+      ["claude", "citizen_theo", "Theo"],
+    ])("is recorded and reported as not sent, for %s", async (_family, id, name) => {
+      const { attempts, calls, report } = await run(200, id, name);
+      expect(attempts).toHaveLength(1);
+      expect(calls).toEqual([{ ok: 0, not_sent: 1 }]);
+      const [whole, own] = ["# Run", `## ${name}`].map(
+        (title) => report.slice(report.indexOf(title)).split("\n\n## ")[0],
+      );
+      expect(whole).toContain(
+        "Model calls: 1 (gpt-6-luna ok 1)\nRefused before sending (local limits): 1",
+      );
+      expect(own).toContain("Model calls: none sent\nRefused before sending (local limits): 1");
+      expect(own).toContain("Cost: not measured (no call was sent)");
+    });
+
+    // Written before the record was corrected: these numbers must be the same with and without it.
+    it("leaves spending, holds and what remains of the allowance as they were", async () => {
+      const { accounting, taken } = await run(200, "citizen_maya", "Maya");
+      expect({ accounting, taken }).toMatchInlineSnapshot(`
+        {
+          "accounting": {
+            "citizens": {
+              "citizen_atlas": {
+                "estimatedSpendUsd": 0.00002475,
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "refused": 0,
+                "requests": 1,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_ava": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_maya": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 1,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_theo": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+            },
+            "experiment": {
+              "availableUsd": 4.99997525,
+              "closed": false,
+              "closedReason": undefined,
+              "heldUsd": 0,
+              "inFlight": 0,
+              "maxConcurrency": 4,
+              "maxRequestsPerRun": 300,
+              "requestsUsed": 2,
+              "reservedUsd": 0,
+              "spendAllowanceUsd": 5,
+              "spendUsd": 0.00002475,
+            },
+          },
+          "taken": 1,
+        }
+      `);
+    });
+
+    it("still counts and holds an earlier attempt that did leave", async () => {
+      const { attempts, accounting, calls, taken } = await run(503, "citizen_atlas", "Atlas");
+      expect(attempts).toHaveLength(1);
+      expect(calls).toEqual([{ ok: 0, not_sent: 0 }]);
+      expect({ accounting, taken }).toMatchInlineSnapshot(`
+        {
+          "accounting": {
+            "citizens": {
+              "citizen_atlas": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 2,
+                "reservedUsd": 0,
+                "retries": 1,
+                "unverifiedHoldUsd": 0.00042076,
+              },
+              "citizen_ava": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_maya": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_theo": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+            },
+            "experiment": {
+              "availableUsd": 4.99957924,
+              "closed": false,
+              "closedReason": undefined,
+              "heldUsd": 0.00042076,
+              "inFlight": 0,
+              "maxConcurrency": 4,
+              "maxRequestsPerRun": 300,
+              "requestsUsed": 2,
+              "reservedUsd": 0,
+              "spendAllowanceUsd": 5,
+              "spendUsd": 0,
+            },
+          },
+          "taken": 1,
+        }
+      `);
+    });
   });
 
   it.each([
