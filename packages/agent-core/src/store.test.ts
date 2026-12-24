@@ -187,6 +187,7 @@ describe("CivilizationStore", () => {
     ]);
     // The latest of the repeats is the one kept.
     expect(read[3]!.id).toBe("m-59");
+    expect(read.map((m) => m.times)).toEqual([undefined, undefined, undefined, 58, undefined]);
     store.close();
   });
 });
