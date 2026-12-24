@@ -330,6 +330,8 @@ After the first public demo, continue improving reliability and adding genuinely
 
 **What changes:** the order of research, not the goal. The multi-citizen code, the locked 2v2 specification and Gates A–E stay. Work on groups waits until one citizen can live, act and remember reliably.
 
+**Principle: give citizens capabilities, not behaviors.** Curiosity, cooperation, creativity, distrust and culture are observed, never programmed, prompted or required.
+
 ### Owner decisions
 
 1. **Order:** Phases 1 and 2 come before the locked 2v2 demo (Gate B). The demo itself is unchanged. This takes precedence over the 2v2-first order under "Current delivery priority".
@@ -395,24 +397,38 @@ Citizen A lives in a world and leaves. Citizen B then enters a copy of that worl
 - Record what B investigates, uses, changes or ignores. Settlement remains also give B free resources, so a second control should offer similar materials without signs of a person.
 - B must be able to see blocks first. Today the model is told nothing about them.
 
+#### Later solo experiments (each its own condition, none required for V1 or the first live run)
+
+- **Who decides survival:** (a) today's automatic reflexes, (b) danger reflexes only, (c) standing instructions the citizen writes itself, (d) decisions triggered by events, with no instructions. Use the same cap on decisions in each. Choosing to starve can only be fatal on Hard difficulty.
+- **Freedom of action:** today's goal menu against placing and digging at chosen spots, in short sequences that stop at the first failure. First test separately whether each model can place blocks where it means to.
+- **Learning:** memories only, against memories plus a private notebook the citizen may use or ignore. Notes are its beliefs, not facts. Test by changing one game rule, and count changed behavior, not the note.
+
 ### 4. Long-term civilization research
+
+These are open questions, not engineering requirements.
 
 - First: whether influence follows measured task competence in mixed-model groups.
 - Then: whether customs survive newcomers replacing older citizens, with isolated newcomers as the control.
+- Curiosity, read from logs once perception works: does a citizen pay a cost to check something that could prove it wrong? There is no "investigate" action, because counting its use would measure our menu.
 - Later: rumors, group problem-solving and response to environmental change.
 
 ### 5. Explicitly deferred
 
 - Programmed governments, currencies, promises, and trust or emotion scores.
+- Screenshots, a mechanics reference, and scripted reflection.
 - Seven-day runs, 20 citizens, permanent death, and new services or databases.
 
 ### 6. Controls and limitations
+
+- Record where each action came from: **chosen** by the model, **delegated** by the citizen's own standing instructions, or **automatic** from the runtime. Record how it ended separately, since a chosen action can be stopped automatically. Report the automatic share with every autonomy result.
 
 - Pin models and prompts, use identical world copies, and set measures and thresholds before a trial.
 - Compare models at the same number of decisions, and use repeated identical runs to measure ordinary variation.
 - Report every run, including dull and failed ones. Any human help makes it an intervention run.
 - A few trials are exploratory. A citizen's stated reasons are weak evidence, and models may imitate stories from training.
 - Solo behavior is a comparison point, not a citizen's "true" personality. The same model may act differently in company.
+
+**Assumptions not yet tested:** the skills work on a real server; the original "survival" wording steers citizens toward chores; one decision a minute is enough to act sensibly; and models can use the positions we give them.
 
 ### Cost and local models
 
