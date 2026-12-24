@@ -5,6 +5,7 @@ import { createCognition } from "./index.js";
 import { resolveCognitionConfig } from "./config.js";
 import {
   boundCloudAttemptCostUsd,
+  CLAUDE_ALLOWED_MODELS,
   estimateCloudCostUsd,
   hasCloudModelPrice,
   isAllowedOpenAiModel,
@@ -17,6 +18,7 @@ import {
 } from "./openai-responses.js";
 import { GOALS } from "./goals.js";
 import { validateDecision } from "./schema.js";
+import { ClaudeMessagesProvider } from "./routing/claude-messages.js";
 
 const prompt = {
   citizenName: "Atlas",
@@ -418,5 +420,63 @@ describe("gpt-6-luna replaces the retiring GPT models", () => {
     const unsent = vi.fn();
     expect(() => provider(unsent, { ...luna, maxInputTokens: 272_000 })).not.toThrow();
     expect(() => provider(unsent, { ...luna, maxInputTokens: 272_001 })).toThrow(/272000/);
+  });
+});
+
+describe("a provider error whose cause cannot be read", () => {
+  const KEY = "fake-key-0123456789";
+  /** What a failed attempt may have cost, and what was recorded of it. */
+  async function outcome(family: "gpt" | "claude", status: PropertyDescriptor | undefined) {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const failure = new Error(`failed ${KEY}`, { cause: proxy });
+    if (status) Object.defineProperty(failure, family === "gpt" ? "httpStatus" : "status", status);
+    const send = vi.fn(async () => {
+      throw failure;
+    });
+    const budget = new CloudBudgetGate({
+      maxConcurrency: 1,
+      maxRequestsPerRun: 10,
+      spendAllowanceUsd: 1,
+    });
+    const cloud =
+      family === "gpt"
+        ? provider(send as unknown as typeof fetch, { apiKey: KEY, budget, maxRetries: 0 })
+        : new ClaudeMessagesProvider({
+            model: CLAUDE_ALLOWED_MODELS[0]!,
+            transport: { create: send },
+            apiKey: KEY,
+            timeoutMs: 5_000,
+            maxInputTokens: 16_000,
+            maxOutputTokens: 128,
+            maxRetries: 0,
+            budget,
+          });
+    const error = await cloud.decide(prompt).catch((e: unknown) => e);
+    expect(String(error)).not.toContain(KEY);
+    expect(send).toHaveBeenCalledTimes(1);
+    const { heldUsd, reservedUsd, requestsUsed } = budget.snapshot;
+    // The request itself always counts, whatever it cost.
+    expect({ reservedUsd, requestsUsed }).toEqual({ reservedUsd: 0, requestsUsed: 1 });
+    return { held: heldUsd > 0, record: cloud.recentDecisions[0]! };
+  }
+
+  describe.each(["gpt", "claude"] as const)("%s", (family) => {
+    it.each([400, 401, 429])("a refusal with status %i is not held as charged", async (status) => {
+      const { held, record } = await outcome(family, { value: status });
+      expect(held).toBe(false);
+      expect(record).toMatchObject({ ok: false, httpStatus: status });
+    });
+
+    it.each<[string, PropertyDescriptor | undefined]>([
+      ["no status", undefined],
+      ["a server error", { value: 500 }],
+      ["a success", { value: 200 }],
+      ["a status that is text", { value: "401" }],
+      ["a computed status", { get: () => 401 }],
+      ["a status outside the HTTP range", { value: 1401 }],
+    ])("%s is still held, because it may have been charged", async (_name, status) => {
+      expect((await outcome(family, status)).held).toBe(true);
+    });
   });
 });

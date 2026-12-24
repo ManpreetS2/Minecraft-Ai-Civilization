@@ -29,14 +29,31 @@ const MAX_LINKED_ERRORS = 50;
 
 /**
  * Removes secrets from what an error says, keeping the error itself: its class and status decide what happens next.
- * Never throws: the caller still has a request to settle and record.
+ * Never throws: the caller still has a request to settle and record. When the error cannot be made safe, a fixed text
+ * takes its place, with only its HTTP status.
  */
 export function redactError(error: unknown, secrets: readonly string[] = []): unknown {
   try {
     return redactValue(error, secrets, new Set());
   } catch {
-    return new Error(UNSAFE);
+    return Object.assign(new Error(UNSAFE), readableStatus(error));
   }
+}
+
+/** Only a plain stored number counts: a computed or unreadable one could say anything, so it is left out. */
+function readableStatus(error: unknown): { status?: number; httpStatus?: number } {
+  const kept: { status?: number; httpStatus?: number } = {};
+  if (!(typeof error === "object" && error !== null)) return kept;
+  for (const name of ["status", "httpStatus"] as const) {
+    try {
+      const value: unknown = Object.getOwnPropertyDescriptor(error, name)?.value;
+      if (Number.isInteger(value) && (value as number) >= 100 && (value as number) <= 599)
+        kept[name] = value as number;
+    } catch {
+      // Unreadable, so not known.
+    }
+  }
+  return kept;
 }
 
 function redactValue(value: unknown, secrets: readonly string[], seen: Set<unknown>): unknown {
