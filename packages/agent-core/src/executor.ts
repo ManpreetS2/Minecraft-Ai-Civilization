@@ -1375,8 +1375,12 @@ async function buildScopedShelter(
   if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
     return result;
   const { item, count } = result.details as { item: string; count?: number };
+  const held = () => JSON.stringify(Object.entries(heldCounts(ctx)).sort());
+  const before = held();
   const obtained = await procureShelterItem(ctx, plan, store, events, item, count ?? 1);
-  return obtained.success ? ok({ complete: false, obtained: item }, obtained.durationMs) : obtained;
+  if (!obtained.success) return obtained;
+  // Gathering, crafting and setting down a table all change what is held; a step that changed nothing got nowhere.
+  return ok({ complete: false, obtained: item, gained: held() !== before }, obtained.durationMs);
 }
 
 async function procureShelterItem(

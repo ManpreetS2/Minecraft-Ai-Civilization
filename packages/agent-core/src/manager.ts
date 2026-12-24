@@ -1086,7 +1086,7 @@ export class AgentManager {
           damaged = reason.startsWith(DAMAGE_REASON);
         });
     let outcomeRecorded = false;
-    const recordOutcome = (result: ActionResult) => {
+    const recordOutcome = (result: ActionResult, stopped?: string) => {
       outcomeRecorded = true;
       const previousOutcome = citizen.lastOutcome;
       citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
@@ -1096,6 +1096,7 @@ export class AgentManager {
         plan,
         modelDriven,
         unfinishedStep(plan.task, result),
+        stopped,
       );
       this.reportWrite(
         "lastOutcome",
@@ -1126,8 +1127,10 @@ export class AgentManager {
           else if (result.success || !isStoppedCode(result.code))
             retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
         }
-        if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
-        recordOutcome(result);
+        const stopped = chosen
+          ? this.settleChoice(citizen, chosen, plan, result, damaged)
+          : undefined;
+        recordOutcome(result, stopped);
         // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
           // The event's summary is the memory's text: that is what lets the provenance guard accept it.
@@ -1192,6 +1195,7 @@ export class AgentManager {
   /**
    * After an action for a choice: a failure ends it, and so does finishing a one-off goal. Ongoing activities stand.
    * Repeated damage or repeated attempts that change nothing drop it, so it cannot go round for ever.
+   * Returns why it was dropped, for the citizen to be told.
    */
   private settleChoice(
     citizen: RuntimeCitizen,
@@ -1199,27 +1203,27 @@ export class AgentManager {
     plan: PlannedTask,
     result: ActionResult,
     damaged: boolean,
-  ): void {
-    if (plan.source !== "llm" || citizen.chosen !== choice) return;
-    const drop = (reason: string) => {
+  ): string | undefined {
+    if (plan.source !== "llm" || citizen.chosen !== choice) return undefined;
+    const drop = (reason: string, told: string) => {
       citizen.chosen = undefined;
       this.recordDisplacement(citizen.record.id, plan.goal, "drop", reason);
+      return told;
     };
     // Daylight is not an interruption: trying again at once cannot help, so the citizen chooses anew.
     if (!result.success && (!isStoppedCode(result.code) || result.code === "NOT_SLEEP_TIME")) {
       citizen.chosen = undefined;
+    } else if (finished(plan.task, result)) {
+      // Before the drops below: finished work was not stopped, whatever happened during its last step.
+      citizen.chosen = undefined;
     } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
-      drop("damage kept interrupting it");
+      return drop("damage kept interrupting it", `damage interrupted it ${choice.damaged} times`);
     } else if (madeProgress(result)) {
       choice.stalls = 0;
-      const data = result.success ? (result.data as { complete?: unknown }) : undefined;
       if (plan.task === "defend") {
         const near = citizen.body.observe().nearby.some((e) => e.hostile && e.distance < 8);
         if (!near) citizen.chosen = undefined;
-      } else if (BUILD_TASKS.has(plan.task)) {
-        // One placed block is a step; only the build itself says when it is done.
-        if (data?.complete === true) citizen.chosen = undefined;
-      } else if (!ONGOING_TASKS.has(plan.task)) {
+      } else if (!BUILD_TASKS.has(plan.task) && !ONGOING_TASKS.has(plan.task)) {
         citizen.chosen = undefined;
       }
     } else if (
@@ -1227,8 +1231,12 @@ export class AgentManager {
       !(result.success === false && result.code === INTERRUPTED_BY_THREAT) &&
       ++choice.stalls >= FAILURE_BACKOFF_STREAK
     ) {
-      drop("repeated attempts made no progress");
+      return drop(
+        "repeated attempts made no progress",
+        `${choice.stalls} attempts made no progress`,
+      );
     }
+    return undefined;
   }
 
   /** Private to the invited citizen: it goes into that citizen's prompt only. */
@@ -1544,11 +1552,24 @@ function unfinishedStep(task: string, result: ActionResult): boolean {
   return BUILD_TASKS.has(task) ? data?.complete !== true : data?.unfinished === true;
 }
 
-/** Whether the attempt changed anything. A build step with no `complete` field is a placed block or its supplies. */
+/**
+ * Whether a one-off task is done. One placed block is a step: only the build itself says when it is complete. An ongoing
+ * task never is, and a fight ends when no hostile is near.
+ */
+function finished(task: string, result: ActionResult): boolean {
+  if (!result.success || !physicalWorkComplete(result) || unfinishedStep(task, result))
+    return false;
+  if (BUILD_TASKS.has(task)) return true;
+  return task !== "defend" && !ONGOING_TASKS.has(task) && madeProgress(result);
+}
+
+/** Whether the attempt changed anything: a block placed, or supplies `gained` for a build that is not complete yet. */
 function madeProgress(result: ActionResult): boolean {
   if (!result.success || !physicalWorkComplete(result)) return false;
-  const data = result.data as { complete?: unknown; placedThisCall?: unknown } | undefined;
+  const data = result.data as
+    { complete?: unknown; placedThisCall?: unknown; gained?: unknown } | undefined;
   if (typeof data?.placedThisCall === "number") return data.placedThisCall > 0;
+  if (typeof data?.gained === "boolean") return data.gained;
   return data?.complete !== false;
 }
 
