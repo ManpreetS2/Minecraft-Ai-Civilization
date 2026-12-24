@@ -14,6 +14,7 @@ import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import {
   attackCitizen,
   attackHostile,
+  chestStandsAlone,
   botWorldGetter,
   inWater,
   isAttackAllowed,
@@ -29,6 +30,7 @@ import {
   sleep,
   tossItem,
   watchThrownItem,
+  worldGetterFromBot,
   type SkillContext,
 } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
@@ -317,12 +319,19 @@ export async function placeHeldChest(ctx: SkillContext): Promise<ActionResult> {
   const here = ctx.body.position();
   if (!here) return fail("NOT_CONNECTED", "Not spawned", 0, true);
   let refused: ActionResult = fail("PLACE_FAILED", "No free cell for a chest nearby", 0, true);
+  const fits = (cell: Vec3) => chestStandsAlone(worldGetterFromBot(ctx.bot), cell);
+  // Asked again right before it is put down: another chest may have appeared during the walk.
+  const scoped = {
+    ...ctx,
+    authorizePlacement: (cell: Vec3) => fits(cell) && (ctx.authorizePlacement?.(cell) ?? true),
+  };
   for (const [dx, dz] of BESIDE) {
     if (ctx.signal?.aborted) return fail("CANCELLED", "Deposit cancelled", 0, false);
     const cell = { x: Math.floor(here.x) + dx, y: Math.floor(here.y), z: Math.floor(here.z) + dz };
     const name = ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z))?.name;
     if (!["air", "cave_air"].includes(name ?? "")) continue;
-    const placed = await placeBlock(ctx, "chest", cell, {
+    if (!fits(cell)) continue;
+    const placed = await placeBlock(scoped, "chest", cell, {
       purpose: "household_storage",
       item: "chest",
     });
@@ -366,7 +375,11 @@ export async function defendAgainstHostile(ctx: SkillContext): Promise<ActionRes
       ),
   );
   if (seen)
-    return attackHostile(ctx, [seen.name.toLowerCase()], { stopAtHealth: 6, entityId: seen.id });
+    return attackHostile(ctx, [seen.name.toLowerCase()], {
+      stopAtHealth: 6,
+      entityId: seen.id,
+      stayDry: true,
+    });
   // Only a mob that is never fought, such as a creeper, is close: attackHostile says so.
   if (beside[0]) return attackHostile(ctx, [beside[0].name.toLowerCase()], { stopAtHealth: 6 });
   return fail("ENTITY_NOT_FOUND", "No hostile mob close by, or in sight on dry land", 0, true);

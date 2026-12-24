@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bot } from "mineflayer";
 import { Vec3 } from "vec3";
+import { setNavigationBackend } from "@civ/minecraft-adapter";
 import { attackHostile } from "./combat.js";
 import type { SkillContext } from "./context.js";
 
@@ -78,6 +79,31 @@ describe("combat live-entity narrowing", () => {
     if (!result.success) throw new Error("killed zombie should succeed");
     expect(result.data.killed).toBe(true);
     expect(result.data.target).toBe("zombie");
+  });
+
+  it("stops following a mob that enters water, only when asked to stay dry", async () => {
+    const chase = async (stayDry: boolean) => {
+      const drowned = { id: 7, name: "zombie", position: vec(12.5, 64, 0.5), health: 8 };
+      const { ctx, attacks } = combatCtx({ entities: { 7: drowned } });
+      const walks: number[] = [];
+      setNavigationBackend({
+        navigateNear: async (_bot: unknown, to: { x: number }) => {
+          walks.push(to.x);
+          drowned.position = vec(16.5, 64, 0.5);
+          return { success: true, data: {}, durationMs: 0 };
+        },
+      } as never);
+      Object.assign(ctx.bot, {
+        blockAt: (at: Vec3) => ({ name: at.y < 64 ? "stone" : at.x >= 15 ? "water" : "air" }),
+        attack: () => attacks.push(7),
+      });
+      const result = await attackHostile(ctx, ["zombie"], { timeoutMs: 700, entityId: 7, stayDry });
+      return { result, walks };
+    };
+    const dry = await chase(true);
+    expect(dry.walks).toEqual([12.5]);
+    expect(dry.result).toMatchObject({ success: false, code: "TARGET_UNREACHABLE" });
+    expect((await chase(false)).walks).toContain(16.5);
   });
 
   it("fails ENTITY_REMOVED when the tracked hostile vanishes from the entity map", async () => {
