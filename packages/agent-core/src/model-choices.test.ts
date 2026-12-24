@@ -882,6 +882,13 @@ describe("a citizen in a run without communities", () => {
     expect(w.store.hasCommunities()).toBe(false);
   });
 
+  it("sleeps in its bed in the open, as the game allows", async () => {
+    const w = world(true);
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(kinds(w)).toEqual(["bed", "bed"]);
+  });
+
   it("looks for seeds when only seeds are missing, then farms, or says there were none", async () => {
     const w = world(true);
     plot(w, "farmland");
