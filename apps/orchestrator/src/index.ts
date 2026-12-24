@@ -20,9 +20,11 @@ async function main(): Promise<void> {
     logger: console,
     ensurePaper: (config, hooks) => ensurePaper(config, undefined, hooks),
     createManager: (config) => {
+      const manager = new AgentManager(config, undefined, { paidGate });
+      // After the manager has restored what earlier launches of this run used.
       const notice = paidRefusalNotice(config, paidGate);
       if (notice) console.warn(notice);
-      return new AgentManager(config, undefined, { paidGate });
+      return manager;
     },
     startDashboard: startDashboardServer,
   });

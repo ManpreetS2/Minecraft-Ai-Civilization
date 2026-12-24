@@ -13,6 +13,8 @@ The Paper server is configured with `online-mode=false` so Mineflayer bots can j
 With a cloud model (`CLOUD_LLM_ENABLED=true`), `pnpm sim:start` sends no request until you set `SIM_RUN_ID` and type
 `CIV_APPROVE_PAID_RUN=<that id>` in the console you start it from (PowerShell: `$env:CIV_APPROVE_PAID_RUN="<that id>"`).
 A line in `.env` does not count. The approval covers `CLOUD_MAX_REQUESTS_PER_RUN` requests for that id, restarts included.
+The count is kept in `data/locks` as well as in the database, and the database also keeps what the run has cost. Starting the
+same id on another database, or with either record damaged, sends nothing: choose a new `SIM_RUN_ID`.
 
 `pnpm sim:start` only ever stops a Paper that **it spawned itself**. A server that was already reachable on `MINECRAFT_HOST:MINECRAFT_PORT` is never touched.
 
