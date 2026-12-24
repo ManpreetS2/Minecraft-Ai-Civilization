@@ -7,7 +7,8 @@ import type { MinecraftBody } from "@civ/minecraft-adapter";
 import { type CognitionPrompt, type HighLevelDecision } from "@civ/cognition";
 import { fail, loadConfig, ok, type ActionResult, type BodyObservation } from "@civ/shared";
 import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
-import { AgentManager, rememberedText } from "./manager.js";
+import { AgentManager } from "./manager.js";
+import { rememberedText } from "./memory-age.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
@@ -163,7 +164,7 @@ describe("a citizen remembers what it did", () => {
     await w.tick();
     expect(w.store.getMemories("citizen_atlas").map((m) => m.content)).toEqual([memory]);
     const atlasPrompt = await ask(w);
-    expect(atlasPrompt.memories).toContain(memory);
+    expect(atlasPrompt.memories).toContain(`${memory} (less than a minute ago)`);
     expect(atlasPrompt.lastChosenActionOutcome).toMatchObject({
       task: goal,
       success: _name === "a success",
@@ -172,7 +173,7 @@ describe("a citizen remembers what it did", () => {
       expect(atlasPrompt.lastChosenActionOutcome?.code).toBe("MISSING_TOOL");
     }
     const mayaPrompt = await ask(w, maya);
-    expect(mayaPrompt.memories).not.toContain(memory);
+    expect(mayaPrompt.memories.join("\n")).not.toContain(memory);
     expect(mayaPrompt.lastChosenActionOutcome).toBeUndefined();
     expect(w.prompts.at(-1)!.bulletin).not.toContain(goal);
   });
@@ -359,7 +360,7 @@ describe("a repeated memory", () => {
   });
 
   it.each([
-    [1, 5, "x"],
+    [1, 5, "x (5 minutes ago)"],
     [2, 1, "x (2 times, most recently 1 minute ago)"],
     [58, 90, "x (58 times, most recently 90 minutes ago)"],
     [4, 200, "x (4 times, most recently 3 hours ago)"],

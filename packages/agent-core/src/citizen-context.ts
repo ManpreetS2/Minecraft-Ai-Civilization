@@ -14,6 +14,7 @@ import {
   type PersonalityRecord,
   type SimEvent,
 } from "@civ/shared";
+import { rememberedText } from "./memory-age.js";
 import { seedCommunitiesOnce } from "./community-config.js";
 import type { CivilizationStore } from "./store.js";
 
@@ -205,7 +206,11 @@ const COGNITION_FACT_SCAN = 200;
  *  - Heard speech has its own budget and cannot crowd observed facts out of the prompt.
  *  - Suspicions are not passed on as facts.
  */
-export function persistentFactsForCognition(store: CivilizationStore, citizenId: string): string[] {
+export function persistentFactsForCognition(
+  store: CivilizationStore,
+  citizenId: string,
+  now = Date.now(),
+): string[] {
   const directory = store.getCommunityDirectory();
   const observed: string[] = [];
   const heard: string[] = [];
@@ -223,8 +228,15 @@ export function persistentFactsForCognition(store: CivilizationStore, citizenId:
     }
     // Source authorization proves readership, not arbitrary text attached to that source key.
     // Reconstruct from evidence; keep the original row unchanged for observer review.
-    const content =
-      source?.type === "ConversationOccurred" ? summarizeBulletinEvent(source) : fact.content;
+    // The age is that of the event. When a fact was stored is not when it happened, so without one there is none.
+    const content = rememberedText(
+      {
+        content:
+          source?.type === "ConversationOccurred" ? summarizeBulletinEvent(source) : fact.content,
+        createdAt: source?.timestamp,
+      },
+      now,
+    );
     if (fact.kind === "reported_speech" || source?.type === "ConversationOccurred") {
       if (fact.kind === "suspicion") continue;
       if (heard.length < COGNITION_HEARD_FACTS)
