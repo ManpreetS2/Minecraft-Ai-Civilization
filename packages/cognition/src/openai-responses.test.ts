@@ -3,7 +3,12 @@ import { loadConfig } from "@civ/shared";
 import { CloudBudgetGate } from "./cloud-budget.js";
 import { createCognition } from "./index.js";
 import { resolveCognitionConfig } from "./config.js";
-import { estimateCloudCostUsd } from "./cloud-prices.js";
+import {
+  boundCloudAttemptCostUsd,
+  estimateCloudCostUsd,
+  hasCloudModelPrice,
+  isAllowedOpenAiModel,
+} from "./cloud-prices.js";
 import {
   OpenAiResponsesProvider,
   assertOpenAiConfig,
@@ -352,5 +357,55 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
         baseUrl: "https://api.openai.com/v1",
       }),
     ).toThrow(/Unsupported OpenAI model/);
+  });
+});
+
+describe("gpt-6-luna replaces gpt-4.1-mini", () => {
+  const luna = { model: "gpt-6-luna" };
+
+  it("is allowed in place of gpt-4.1-mini", () => {
+    expect(isAllowedOpenAiModel("gpt-6-luna")).toBe(true);
+    expect(isAllowedOpenAiModel("gpt-4.1-mini")).toBe(false);
+    expect(hasCloudModelPrice("gpt-4.1-mini")).toBe(false);
+  });
+
+  it("is priced no lower than a regional cache write and regional output", () => {
+    const usage = { model: "gpt-6-luna", inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    expect(estimateCloudCostUsd(usage)).toBeGreaterThanOrEqual((0.125 + 0.5) * 1.1);
+    expect(boundCloudAttemptCostUsd(usage)).toBeGreaterThanOrEqual(estimateCloudCostUsd(usage));
+  });
+
+  async function sentBody(model: string) {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, okResponse()));
+    await provider(fetchImpl, { model }).decide(prompt);
+    return JSON.parse(
+      String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+  }
+
+  it("asks for no reasoning, no cache writes, the standard tier and a bounded structured reply", async () => {
+    const body = await sentBody("gpt-6-luna");
+    expect(body).toMatchObject({
+      model: "gpt-6-luna",
+      reasoning: { effort: "none" },
+      prompt_cache_options: { mode: "explicit" },
+      service_tier: "default",
+      max_output_tokens: 128,
+      text: { format: { type: "json_schema", strict: true } },
+    });
+    expect(JSON.stringify(body)).not.toContain("prompt_cache_breakpoint");
+    expect(body).not.toHaveProperty("temperature");
+  });
+
+  it("sends neither setting to the older models", async () => {
+    const body = await sentBody("gpt-4o-mini");
+    expect(body).not.toHaveProperty("reasoning");
+    expect(body).not.toHaveProperty("prompt_cache_options");
+  });
+
+  it("refuses an input limit that could reach long-context prices", () => {
+    const unsent = vi.fn();
+    expect(() => provider(unsent, { ...luna, maxInputTokens: 272_000 })).not.toThrow();
+    expect(() => provider(unsent, { ...luna, maxInputTokens: 272_001 })).toThrow(/272000/);
   });
 });

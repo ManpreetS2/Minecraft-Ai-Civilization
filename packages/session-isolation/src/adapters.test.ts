@@ -199,7 +199,7 @@ describe.each(providerCases())("adapters ($id)", ({ id, make }) => {
     const adapter = make();
     expect(Object.isFrozen(adapter.allowedModels)).toBe(true);
     expect(adapter.allowedModels).toEqual(
-      id === "gpt" ? ["gpt-4o-mini", "gpt-4.1-mini"] : ["claude-sonnet-4-5", "claude-haiku-4-5"],
+      id === "gpt" ? ["gpt-4o-mini", "gpt-6-luna"] : ["claude-sonnet-4-5", "claude-haiku-4-5"],
     );
     expect(() => (adapter.allowedModels as string[]).push("x")).toThrow();
   });

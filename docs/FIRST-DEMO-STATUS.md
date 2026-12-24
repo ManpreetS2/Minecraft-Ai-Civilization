@@ -89,7 +89,7 @@ Change any of these if you want it otherwise.
 - A group chest, bed or crafting table is usable only by the citizen who placed it.
 - Fighting happens only by choice, against one visible citizen, for at most 15 seconds.
 - While a citizen has no choice at all, it still eats when starving and goes to bed at curfew.
-- Example models: `gpt-4.1-mini` and `claude-haiku-5-5`.
+- Example models: `gpt-6-luna` and `claude-haiku-5-5`.
 
 ## Before the first real run
 

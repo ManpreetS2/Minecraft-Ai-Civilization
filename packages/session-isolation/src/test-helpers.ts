@@ -59,7 +59,7 @@ export interface ProviderCase {
 
 export function providerCases(): ProviderCase[] {
   return [
-    { id: "gpt", model: "gpt-4o-mini", otherModel: "gpt-4.1-mini", make: createMockGptAdapter },
+    { id: "gpt", model: "gpt-4o-mini", otherModel: "gpt-6-luna", make: createMockGptAdapter },
     {
       id: "claude",
       model: "claude-sonnet-4-5",
