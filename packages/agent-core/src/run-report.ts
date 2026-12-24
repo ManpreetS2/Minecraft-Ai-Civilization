@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
-import { distance } from "@civ/shared";
+import { distance, type ConstructionState } from "@civ/shared";
 import { HEARING_RADIUS_BLOCKS } from "./community-comms.js";
 import { SAMPLE_INTERVAL_MS, type CitizenStart, type RunManifest } from "./run-record.js";
 
@@ -130,8 +130,14 @@ function contact(events: Event[], distances: Row[], community: Map<string, strin
   return lines;
 }
 
-/** Each community's starter shelter as last recorded; "complete" was verified in the world then. */
-function shelters(db: Database.Database, communities: Iterable<string>): string[] {
+const partial = (placed: unknown, total: unknown): string =>
+  `partial (${Number(placed)} of ${Number(total)} planned blocks in place when last checked)`;
+
+/**
+ * Each group's starter shelter as last recorded; "complete" was verified in the world then. `owners` maps the scope a
+ * shelter is recorded under to the name shown for it.
+ */
+function shelters(db: Database.Database, owners: Map<string, string>): string[] {
   const hasTable = db
     .prepare(`SELECT 1 FROM sqlite_master WHERE name = 'citizen_construction_projects'`)
     .get();
@@ -140,18 +146,45 @@ function shelters(db: Database.Database, communities: Iterable<string>): string[
         .prepare(`SELECT community_id, project_json FROM citizen_construction_projects`)
         .all() as Row[])
     : [];
-  return [...new Set(communities)].sort().map((community) => {
+  return [...owners].map(([community, name]) => {
     const projects = rows
       .filter((r) => r.community_id === community)
       .map((r) => JSON.parse(str(r.project_json)) as Row)
       .filter((p) => p.blueprintId === BASIC_SHELTER_ID);
     const done = projects.filter((p) => p.status === "COMPLETED").length;
-    if (done) return `${community}: complete (${done})`;
+    if (done) return `${name}: complete (${done})`;
     const most = projects.sort((a, b) => Number(b.placed) - Number(a.placed))[0];
     return Number(most?.placed) > 0
-      ? `${community}: partial (${Number(most!.placed)} of ${Number(most!.total)} planned blocks in place when last checked)`
-      : `${community}: none`;
+      ? `${name}: ${partial(most!.placed, most!.total)}`
+      : `${name}: none`;
   });
+}
+
+/**
+ * The shelters of a run without groups. A citizen's own record is used where there is one; otherwise the build is in
+ * the one settlement row, which does not say who built it.
+ */
+function sheltersWithoutGroups(
+  db: Database.Database,
+  citizens: ReadonlyArray<{ id: string; name: string }>,
+): string[] {
+  // The scope physicalScopeOf gives a citizen that is in no community.
+  const owners = new Map(citizens.map((c) => [`unaffiliated:${c.id}`, c.name]));
+  const own = shelters(db, owners);
+  if (own.some((line) => !line.endsWith(": none"))) return own;
+  const row = db
+    .prepare(
+      `SELECT shelter_complete, construction_json FROM settlement WHERE id = 'settlement_first'`,
+    )
+    .get() as Row | undefined;
+  const build = row?.construction_json
+    ? (JSON.parse(str(row.construction_json)) as ConstructionState)
+    : undefined;
+  const name = citizens.length === 1 ? citizens[0]!.name : "All citizens together";
+  if (row?.shelter_complete) return [`${name}: complete (1)`];
+  return build && build.placedBlocks > 0
+    ? [`${name}: ${partial(build.placedBlocks, build.totalBlocks)}`]
+    : [`${name}: none`];
 }
 
 const hasTable = (db: Database.Database, name: string): boolean =>
@@ -313,7 +346,11 @@ function report(db: Database.Database): string {
     "",
     "## Contact between communities",
     ...contact(events, distances, community),
-    ...(groups.length ? ["", "## Shelters", ...shelters(db, groups)] : []),
+    "",
+    "## Shelters",
+    ...(groups.length
+      ? shelters(db, new Map([...new Set(groups)].sort().map((id) => [id, id])))
+      : sheltersWithoutGroups(db, manifest.citizens)),
   ];
 
   for (const citizen of manifest.citizens) {

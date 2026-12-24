@@ -26,18 +26,20 @@ type Project = {
 };
 type Cell = { x: number; y: number; z: number };
 
-/** Two communities; gpt-a (north) keeps choosing to build, with oak growing nearby. */
-function setup(databasePath?: string) {
+/** Two communities, or none; gpt-a (north) keeps choosing to build, with oak growing nearby. */
+function setup(databasePath?: string, communities = true) {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   const config = loadConfig({
     DEMO_PROFILE: "none",
     HUMAN_DIRECTIVES_ENABLED: "false",
     LLM_ENABLED: "true",
     LLM_COOLDOWN_MS: "0",
-    COMMUNITIES_JSON: JSON.stringify([
-      { id: "north", memberIds: ["gpt-a"] },
-      { id: "south", memberIds: ["claude-a"] },
-    ]),
+    ...(communities && {
+      COMMUNITIES_JSON: JSON.stringify([
+        { id: "north", memberIds: ["gpt-a"] },
+        { id: "south", memberIds: ["claude-a"] },
+      ]),
+    }),
   });
   const w = new OfflinePhysicalWorld({ config, databasePath });
   worlds.push(w);
@@ -205,6 +207,44 @@ describe("a shelter door that faces the wrong way", () => {
     expect(s.events("ActionFailed").some((e) => e.payload.code === "ACCESS_DENIED")).toBe(true);
     expect(s.fx.stats.digs).not.toContain("oak_door");
   }, 120_000);
+});
+
+describe("the run report's shelter of a citizen without a group", () => {
+  function reported() {
+    const dir = mkdtempSync(join(tmpdir(), "civ-shelters-"));
+    dirs.push(dir);
+    const path = join(dir, "civ.sqlite");
+    const s = setup(path, false);
+    ensureRunTables(s.w.store);
+    s.w.store.db
+      .prepare("INSERT INTO run_segments (run_id, started_at, manifest) VALUES ('r', ?, ?)")
+      .run(
+        "2000-01-01T00:00:00.000Z",
+        JSON.stringify({ runId: "r", citizens: [{ id: "gpt-a", name: "Atlas", community: null }] }),
+      );
+    return { s, section: () => runReport(path).split("## Shelters\n")[1]!.split("\n\n## ")[0]! };
+  }
+
+  it("says none, partial or complete, by the citizen's name", async () => {
+    const { s, section } = reported();
+    expect(section()).toBe("Atlas: none");
+    await s.until(() => s.placed("oak_planks").length >= 3);
+    expect(section()).toMatch(/^Atlas: partial \(\d+ of \d+ planned blocks/);
+    await s.until(() => s.w.store.getSettlement().shelterComplete);
+    expect(section()).toBe("Atlas: complete (1)");
+  }, 120_000);
+
+  it("reads the citizen's own construction record where there is one", () => {
+    const { s, section } = reported();
+    const save = (project: object) =>
+      communityPhysicalState(s.w.store)
+        .forCitizen("gpt-a")
+        .saveConstructionProject(JSON.stringify({ blueprintId: BASIC_SHELTER_ID, ...project }));
+    save({ status: "BUILDING", placed: 7, total: 40 });
+    expect(section()).toBe("Atlas: partial (7 of 40 planned blocks in place when last checked)");
+    save({ status: "COMPLETED", placed: 40, total: 40 });
+    expect(section()).toBe("Atlas: complete (1)");
+  });
 });
 
 describe("the run report's shelters", () => {
