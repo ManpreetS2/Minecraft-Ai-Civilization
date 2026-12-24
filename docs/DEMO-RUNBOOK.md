@@ -3,6 +3,27 @@
 Windows. You type every command below yourself; nothing here is run for you. **Not yet proven
 live:** these steps have not been tried against a real server or a real model provider.
 
+## 0. First-time setup (once per PC)
+
+1. Install a Java 21 JDK (for example Temurin 21), Node.js 22.14 or newer, and Git. Then install
+   the pnpm version this project uses: `npm install -g pnpm@10.13.1`.
+2. Open a new Command Prompt and check `java -version`, `node -v` and `pnpm -v`.
+3. Clone the repository. Run the commands below from its top folder.
+4. Download Paper 1.21.11 build 132 from https://papermc.io/downloads/paper?version=1.21.11 and save
+   it as `server\paper.jar`.
+5. `copy server\server.properties.example server\server.properties` (skip this if you already have
+   one, and check the settings in section 1 instead).
+6. Run `server\start.bat`. The first start stops by itself and creates `server\eula.txt`.
+7. Read the Minecraft EULA (https://aka.ms/MinecraftEULA). Only if you agree to it, change
+   `eula=false` to `eula=true` in `server\eula.txt` yourself. Nothing in this project does it for you.
+
+Two things you may see on Windows:
+
+- PowerShell may refuse to run `pnpm` with "running scripts is disabled on this system". Use Command
+  Prompt, or type `pnpm.cmd` in place of `pnpm`.
+- Ctrl+C on a `pnpm` or `.bat` command may ask "Terminate batch job (Y/N)?". Answer `Y` once the
+  program has finished shutting down.
+
 ## 1. Before the server starts
 
 - Use a new world for the run (see `server/README.md`). Do not reuse one that has builds or chests.
@@ -40,12 +61,16 @@ smallest first paid run. Copy its file instead and name it in every command:
 
 ```bat
 copy demo\demo-1v1.example.json demo\demo-1v1.json
-pnpm demo:place demo/demo-1v1.json
-start-demo.bat demo/demo-1v1.json
 ```
 
+Do not start anything yet. Set `paidRequests` in `demo\demo-1v1.json` as above, then follow sections
+3 and 4 with these changes: place with `pnpm demo:place demo/demo-1v1.json`, set
+`CIV_APPROVE_PAID_RUN` to `trial-1v1-1`, start with `start-demo.bat demo/demo-1v1.json` (in
+PowerShell, `.\start-demo.bat demo/demo-1v1.json`), and use `trial-1v1-1` wherever section 4 says
+`rehearsal-1`.
+
 Its citizens are Atlas (site A) and Theo (site B); skip Maya and Ava below. It runs 20 minutes, with at
-most 80 requests and $2. Those three limits were our choice; `project.md` gives no numbers. Its `runId` is `trial-1v1-1`: use that in `CIV_APPROVE_PAID_RUN`.
+most 80 requests and $2. Those three limits were our choice; `project.md` gives no numbers. Its `runId` is `trial-1v1-1`.
 
 Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
 Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
