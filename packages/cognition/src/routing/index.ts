@@ -37,6 +37,7 @@ export {
   type ScriptedReply,
 } from "./offline-fixture.js";
 export {
+  credentialProblem,
   LIVE_SMOKE_MAX_SPEND_USD,
   liveSmokeRefusal,
   parseCitizenAssignments,

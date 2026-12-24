@@ -2,13 +2,15 @@ import { loadEnv } from "./env.js";
 import { AgentManager } from "@civ/agent-core";
 import { loadConfig } from "@civ/shared";
 import { startDashboardServer } from "./http-server.js";
-import { paidGateForSimStart, paidRefusalNotice } from "./paid-gate.js";
+import { assertUsableKey, paidGateForSimStart, paidRefusalNotice } from "./paid-gate.js";
 import { ensurePaper } from "./paper.js";
 import { run } from "./run.js";
 
 async function main(): Promise<void> {
   loadEnv();
   const config = loadConfig();
+  // Before anything is started.
+  assertUsableKey(config);
   const paidGate = paidGateForSimStart();
   await run({
     config,

@@ -81,6 +81,43 @@ describe("redactError", () => {
     expect(shown(result)).not.toContain(KEY);
   });
 
+  describe("when a linked cause cannot be read", () => {
+    const unreadable = () => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      return proxy;
+    };
+    const failed = (fields: PropertyDescriptorMap) =>
+      Object.defineProperties(new Error(KEY, { cause: unreadable() }), fields);
+
+    it.each(["status", "httpStatus"])("keeps a plain %s and nothing else", (name) => {
+      const error = redactError(failed({ [name]: { value: 401 }, input: { value: KEY } }), [KEY]);
+      expect(error).toMatchObject({ [name]: 401, message: expect.stringMatching(/not be made/) });
+      expect(Object.keys(error as object)).toEqual([name]);
+      expect(shown(error)).not.toContain(KEY);
+    });
+
+    it.each<[string, PropertyDescriptor]>([
+      ["computed", { get: () => 401 }],
+      [
+        "unreadable",
+        {
+          get: () => {
+            throw new Error(KEY);
+          },
+        },
+      ],
+      ["text", { value: "401" }],
+      ["the key", { value: KEY }],
+      ["not a status", { value: 7 }],
+      ["not a whole number", { value: 401.5 }],
+    ])("does not take a status that is %s", (_name, status) => {
+      const error = redactError(failed({ status, httpStatus: status }), [KEY]);
+      expect(Object.keys(error as object)).toEqual([]);
+      expect(shown(error)).not.toContain(KEY);
+    });
+  });
+
   it("stops in a very long chain of causes", () => {
     let error = new Error(KEY);
     for (let i = 0; i < 50_000; i += 1) error = new Error("next", { cause: error });
