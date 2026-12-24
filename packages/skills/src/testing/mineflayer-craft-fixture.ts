@@ -98,6 +98,8 @@ export type DroppedItem = {
   name: string;
   position: Vec3;
   item: { name: string; count: number };
+  /** When it was first seen on the ground, for `pickupDelayMs`. */
+  since?: number;
 };
 
 export type SharedCraftWorld = {
@@ -130,6 +132,8 @@ export type CraftFixtureOptions = {
   trees?: Array<{ x: number; z: number; height: number; log?: string }>;
   /** Pre-existing crafting table positions. */
   craftingTables?: Array<{ x: number; y: number; z: number }>;
+  /** How long a drop lies before it can be picked up. Vanilla: 500. Default 0. */
+  pickupDelayMs?: number;
   /** Make `bot.craft` reject (to prove failures are surfaced, not invented). */
   failCrafts?: boolean;
   /** Deliver the crafted item this many ms after `bot.craft` resolves (a late server update). */
@@ -502,6 +506,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
           item: { name: drop, count: dropCount },
         };
         dropped.push(entry);
+        if (options.pickupDelayMs) entry.since = Date.now();
         bot.entities[String(entityId)] = {
           id: entityId,
           name: "item",
@@ -675,6 +680,15 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const dz = entry.position.z - bot.entity.position.z;
       const dy = entry.position.y - bot.entity.position.y;
       if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(dy) > 1.5) continue;
+      if (options.pickupDelayMs) {
+        entry.since ??= Date.now();
+        const left = entry.since + options.pickupDelayMs - Date.now();
+        if (left > 0) {
+          // A body standing on it gets it as soon as it may.
+          setTimeout(pickupNearby, left + 1).unref();
+          continue;
+        }
+      }
       const added = addItem(entry.item.name, entry.item.count);
       if (added <= 0) continue; // inventory full: stays on the ground
       stats.pickups.push(entry.item.name);

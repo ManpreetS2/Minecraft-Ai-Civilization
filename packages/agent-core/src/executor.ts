@@ -51,9 +51,11 @@ import {
   attackNamedCitizen,
   defendAgainstHostile,
   giveItem,
+  holdsChestAndGoods,
   inviteNamedCitizen,
   joinCommunity,
   leaveCommunity,
+  placeHeldChest,
   sleepInBed,
   workChosenFarm,
 } from "./chosen-actions.js";
@@ -242,7 +244,15 @@ export async function executePlan(
         result = await depositItems(ctx);
         break;
       }
-      const chest = knownChest(ctx, store);
+      let chest = knownChest(ctx, store);
+      if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
+        const placed = await withScopedGather(ctx, store, placeHeldChest);
+        if (!placed.success) {
+          result = placed;
+          break;
+        }
+        chest = knownChest(ctx, store);
+      }
       if (!chest) {
         result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
         break;

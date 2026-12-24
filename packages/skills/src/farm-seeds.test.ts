@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import { createNavigationBackend, setNavigationBackend } from "@civ/minecraft-adapter";
 import type { SkillContext } from "./context.js";
+import { collectItem } from "./gather.js";
 import { gatherSeeds, inspectFarm } from "./farm.js";
 import { createMineflayerCraftFixture } from "./testing/mineflayer-craft-fixture.js";
 
@@ -12,9 +13,9 @@ afterEach(() => {
 });
 
 /** `seedEvery`: one grass in this many gives a seed; 0 is never. */
-function meadow(grass: number, seedEvery: number) {
+function meadow(grass: number, seedEvery: number, pickupDelayMs = 500) {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const fx = createMineflayerCraftFixture({ start: { x: 0.5, y: 64, z: 0.5 } });
+  const fx = createMineflayerCraftFixture({ start: { x: 0.5, y: 64, z: 0.5 }, pickupDelayMs });
   setNavigationBackend(fx.nav);
   for (let i = 0; i < grass; i += 1)
     fx.world.set(`${1 + (i % 5)},64,${1 + Math.floor(i / 5)}`, "short_grass");
@@ -28,7 +29,7 @@ function meadow(grass: number, seedEvery: number) {
     const id = 500 + broken;
     const position = new Vec3(x + 0.5, 64.25, z + 0.5);
     const item = { name: "wheat_seeds", count: 1 };
-    fx.dropped.push({ id, name: "item", position, item });
+    fx.dropped.push({ id, name: "item", position, item, since: Date.now() });
     (fx.bot.entities as Record<string, unknown>)[id] = {
       id,
       name: "item",
@@ -54,12 +55,40 @@ describe("gatherSeeds", () => {
     expect(broken()).toBe(16);
   }, 30_000);
 
+  it("still gets a seed that only the last grass dropped", async () => {
+    const { fx, broken } = meadow(3, 3);
+    expect(await gatherSeeds(fx.ctx)).toMatchObject({ success: true, data: { collected: 1 } });
+    expect(broken()).toBe(3);
+  }, 30_000);
+
+  it("passes over grass it may not take, however near, and never breaks it", async () => {
+    const { fx } = meadow(25, 1);
+    const theirs = (p: { z: number }) => p.z < 5;
+    fx.ctx.authorizeGatherBlock = (p) => !theirs(p);
+    expect(await gatherSeeds(fx.ctx)).toMatchObject({ success: true });
+    for (let x = 1; x <= 5; x += 1)
+      for (let z = 1; z < 5; z += 1) expect(fx.world.get(`${x},64,${z}`)).toBe("short_grass");
+    fx.ctx.authorizeGatherBlock = () => false;
+    const left = fx.blocksNamed("short_grass");
+    expect(await gatherSeeds(fx.ctx)).toMatchObject({ success: false, code: "ITEM_NOT_FOUND" });
+    expect(fx.blocksNamed("short_grass")).toBe(left);
+  }, 30_000);
+
   it("says there is no grass when there is none", async () => {
     const { fx } = meadow(0, 1);
     expect(await gatherSeeds(fx.ctx)).toMatchObject({
       success: false,
-      error: "No seeds, and no grass nearby to get them from",
+      error: "No seeds, and no grass nearby that you may break for them",
     });
+  });
+});
+
+describe("a drop that cannot be picked up for its first 500 ms", () => {
+  it("is waited for by a citizen standing on it", async () => {
+    const { fx } = meadow(1, 1);
+    await fx.bot.dig(fx.bot.blockAt(new Vec3(1, 64, 1)) as never);
+    expect(await collectItem(fx.ctx, undefined, 8)).toMatchObject({ success: true });
+    expect(fx.count("wheat_seeds")).toBe(1);
   });
 });
 

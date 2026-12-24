@@ -103,11 +103,15 @@ type Step = {
   count?: number;
   times?: number;
   until?: string;
+  /** Repeat until the citizen holds this many of the item. */
+  holds?: [item: string, count: number];
   tries?: number;
 };
 type Script = {
   start?: Record<string, { items?: Record<string, number>; at?: [number, number]; food?: number }>;
   timeOfDay?: number;
+  /** Minecraft days the run lasts (2). */
+  days?: number;
   zombies?: boolean;
   animals?: Array<[name: string, x: number, z: number]>;
   blocks?: Array<[name: string, x: number, y: number, z: number]>;
@@ -163,6 +167,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const COOLDOWN = Number(process.env.REHEARSAL_COOLDOWN_S ?? 1);
   const SEED = Number(process.env.REHEARSAL_SEED ?? 1);
   const DURATION = TICKS * PACE;
+  const DAYS = SCRIPT?.days ?? 2;
 
   it(
     `runs ${IDS.length} through the demo launcher`,
@@ -388,6 +393,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           objectType: "Item",
           position,
           item: { name, count },
+          since: Date.now(),
           getDroppedItem: () => ({ name, count: drop.item.count }),
         };
         world.dropped.push(drop);
@@ -395,7 +401,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       };
 
       // Wheat ripens in about 1.4 days, as it does on wet soil.
-      const worldTicks = () => (elapsed() / DURATION) * 48_000;
+      const worldTicks = () => (elapsed() / DURATION) * DAYS * 24_000;
       const planted = new Map<string, number>();
       const wheatAge = ({ x, y, z }: Pos) =>
         Math.min(7, Math.floor((worldTicks() - (planted.get(`${x},${y},${z}`) ?? 0)) / 4_800));
@@ -403,6 +409,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       const wireBot = (id: string, index: number) => {
         const fixture = fixtures.createMineflayerCraftFixture({
           sharedWorld: world,
+          pickupDelayMs: 500,
           start: { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
         });
         fx.set(id, fixture);
@@ -718,6 +725,11 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       );
       const current = (id: string) => plan[id]!.find((step) => !step.done);
       const scriptEnded = () => Boolean(SCRIPT) && IDS.every((id) => !current(id));
+      const held = (id: string, name: string) =>
+        fx
+          .get(id)!
+          .bot.inventory.items()
+          .reduce((sum, item) => sum + (item.name === name ? item.count : 0), 0);
       const followScript = (id: string, event: SimEvent, goalName?: string) => {
         const step = current(id);
         if (!step) return;
@@ -727,7 +739,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const success = event.type === "TaskCompleted";
         step.results.push(success ? "ok" : `${String(p.code)}: ${String(p.error)}`);
         if (success) step.ok += 1;
-        if (!step.until && step.ok >= (step.times ?? 1)) step.done = true;
+        if (step.holds) step.done = held(id, step.holds[0]) >= step.holds[1];
+        else if (!step.until && step.ok >= (step.times ?? 1)) step.done = true;
         if (step.results.length >= (step.tries ?? 12)) step.done = true;
       };
 
@@ -1115,7 +1128,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           const t = elapsed();
           // Two day-night cycles in a run.
           const timeOfDay =
-            SCRIPT?.timeOfDay ?? Math.floor(1000 + (t / DURATION) * 48_000) % 24_000;
+            SCRIPT?.timeOfDay ?? Math.floor(1000 + (t / DURATION) * DAYS * 24_000) % 24_000;
           for (const bot of bots()) {
             bot.time.timeOfDay = timeOfDay;
             bot.time.age = Math.floor(t / 50);

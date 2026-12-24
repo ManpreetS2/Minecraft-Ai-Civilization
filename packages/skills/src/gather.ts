@@ -242,6 +242,9 @@ export async function collectItem(
   return result;
 }
 
+/** Minecraft's 500 ms pickup delay, and a little for the server's answer. */
+const FRESH_DROP_MS = 700;
+
 async function pickUpNearbyItems(
   ctx: SkillContext,
   itemName: string | undefined,
@@ -288,8 +291,18 @@ async function pickUpNearbyItems(
     const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 1.2);
     if (move.success) reached += 1;
   }
+  // A fresh drop cannot be picked up for its first 500 ms, so standing on it is not yet proof that it gives nothing.
+  const total = () => bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  const arrived = Date.now();
   await new Promise((resolve) => setTimeout(resolve, 250));
-  const after = bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  while (
+    reached > 0 &&
+    total() <= before &&
+    !ctx.signal?.aborted &&
+    Date.now() - arrived < FRESH_DROP_MS
+  )
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  const after = total();
   const collected = Math.max(0, after - before);
   if (ctx.signal?.aborted && collected === 0) {
     return fail("CANCELLED", "Pickup cancelled for this citizen", Date.now() - started, false, {
