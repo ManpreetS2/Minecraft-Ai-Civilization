@@ -98,10 +98,9 @@ describe("a drop that cannot be picked up for its first 500 ms", () => {
 
 describe("a drop a little beyond reach", () => {
   // Where a rehearsal hunt ended: "arrived", 1.48 blocks from the meat, which stayed on the ground.
-  const beyond = (signal?: AbortSignal) => {
+  const beyond = () => {
     const fx = createMineflayerCraftFixture({ start: { x: -70.524, y: 64, z: -56.007 } });
     setNavigationBackend(fx.nav);
-    fx.ctx.signal = signal;
     const item = { name: "porkchop", count: 2 };
     const position = new Vec3(-72, 64, -56);
     fx.dropped.push({ id: 900, name: "item", position, item });
