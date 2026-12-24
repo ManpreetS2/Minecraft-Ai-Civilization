@@ -70,7 +70,7 @@ const envSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   OPENAI_API_KEY: z.string().optional().default(""),
-  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
+  OPENAI_MODEL: z.string().default("gpt-6-luna"),
   OPENAI_BASE_URL: z.string().default("https://api.openai.com/v1"),
   /** Exact host[:port] required before the API key may be sent to a non-OpenAI HTTPS endpoint. */
   OPENAI_CUSTOM_ENDPOINT_HOST: z.string().default(""),

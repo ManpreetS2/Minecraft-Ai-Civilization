@@ -130,7 +130,7 @@ export const OFFLINE_2V2_ASSIGNMENTS: readonly CitizenAssignment[] = [
     citizenId: "gpt-a",
     citizenName: "GPT-A",
     family: "gpt",
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
     credential: { env: "KEY_GPT_A" },
     maxOutputTokens: 256,
     ...LIMITS,

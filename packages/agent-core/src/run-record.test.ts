@@ -250,7 +250,7 @@ describe("model calls", () => {
     });
     expect(manager.store.db.prepare("SELECT * FROM model_calls").get()).toMatchObject({
       citizen_id: ATLAS,
-      model: "gpt-4o-mini",
+      model: "gpt-6-luna",
       input_tokens: 120,
       output_tokens: 9,
     });
@@ -584,7 +584,7 @@ describe("the report does not overstate", () => {
       citizenId: "gpt-a",
       citizenName: "GPT-A",
       provider: "openai",
-      model: "gpt-4o-mini",
+      model: "gpt-6-luna",
       trigger: "routine_deliberation",
       startedAt: new Date().toISOString(),
       latencyMs: 5,

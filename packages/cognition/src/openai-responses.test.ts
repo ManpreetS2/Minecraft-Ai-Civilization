@@ -8,6 +8,7 @@ import {
   estimateCloudCostUsd,
   hasCloudModelPrice,
   isAllowedOpenAiModel,
+  OPENAI_ALLOWED_MODELS,
 } from "./cloud-prices.js";
 import {
   OpenAiResponsesProvider,
@@ -55,7 +56,7 @@ function provider(
     });
   return new OpenAiResponsesProvider({
     apiKey: "sk-test-not-real",
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
     baseUrl: "https://api.openai.com/v1",
     timeoutMs: 5_000,
     maxOutputTokens: 128,
@@ -130,7 +131,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(() =>
       assertOpenAiConfig({
         apiKey: "",
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
         baseUrl: "https://api.openai.com/v1",
       }),
     ).toThrow(/OPENAI_API_KEY/);
@@ -217,7 +218,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(rec?.inputTokens).toBe(120);
     expect(rec?.outputTokens).toBe(40);
     expect(rec?.estimatedCostUsd).toBe(
-      estimateCloudCostUsd({ model: "gpt-4o-mini", inputTokens: 120, outputTokens: 40 }),
+      estimateCloudCostUsd({ model: "gpt-6-luna", inputTokens: 120, outputTokens: 40 }),
     );
   });
 
@@ -318,7 +319,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
         LLM_ENABLED: "true",
         CLOUD_LLM_ENABLED: "true",
         OPENAI_API_KEY: "sk-test",
-        OPENAI_MODEL: "gpt-4o-mini",
+        OPENAI_MODEL: "gpt-6-luna",
       }),
       { fetchImpl: fetchImpl as unknown as typeof fetch },
     );
@@ -360,13 +361,29 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
   });
 });
 
-describe("gpt-6-luna replaces gpt-4.1-mini", () => {
+// Listed by OpenAI for shutdown on 2027-01-14.
+const RETIRING = [
+  "gpt-4o-mini",
+  "gpt-4o-mini-2024-07-18",
+  "gpt-4o",
+  "gpt-4o-2024-08-06",
+  "gpt-4.1-mini",
+  "gpt-4.1",
+];
+
+describe("gpt-6-luna replaces the retiring GPT models", () => {
   const luna = { model: "gpt-6-luna" };
 
-  it("is allowed in place of gpt-4.1-mini", () => {
-    expect(isAllowedOpenAiModel("gpt-6-luna")).toBe(true);
-    expect(isAllowedOpenAiModel("gpt-4.1-mini")).toBe(false);
-    expect(hasCloudModelPrice("gpt-4.1-mini")).toBe(false);
+  it("is the only allowed model, so the retiring ones are refused", () => {
+    expect(OPENAI_ALLOWED_MODELS).toEqual(["gpt-6-luna"]);
+    for (const model of RETIRING) {
+      expect(isAllowedOpenAiModel(model)).toBe(false);
+      expect(hasCloudModelPrice(model)).toBe(false);
+    }
+  });
+
+  it("is the default model", () => {
+    expect(loadConfig({}).OPENAI_MODEL).toBe("gpt-6-luna");
   });
 
   it("is priced no lower than a regional cache write and regional output", () => {
@@ -395,12 +412,6 @@ describe("gpt-6-luna replaces gpt-4.1-mini", () => {
     });
     expect(JSON.stringify(body)).not.toContain("prompt_cache_breakpoint");
     expect(body).not.toHaveProperty("temperature");
-  });
-
-  it("sends neither setting to the older models", async () => {
-    const body = await sentBody("gpt-4o-mini");
-    expect(body).not.toHaveProperty("reasoning");
-    expect(body).not.toHaveProperty("prompt_cache_options");
   });
 
   it("refuses an input limit that could reach long-context prices", () => {
