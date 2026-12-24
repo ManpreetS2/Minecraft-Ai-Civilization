@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -315,6 +315,42 @@ describe("paid runs across a relaunch", () => {
     });
     return { openai, options };
   };
+
+  it.each(["empty", "missing citizen", "foreign run", "wrong citizen"] as const)(
+    "refuses %s session accounting before a relaunch can reset spending",
+    async (kind) => {
+      const { openai, options } = paid(2);
+      const first = prepareDemo(options);
+      await decide(first, "citizen_atlas", "Atlas");
+      await close(first);
+
+      const path = join(dataDir, "rehearsal-1", "sessions.json");
+      let records = JSON.parse(readFileSync(path, "utf8")) as Record<
+        string,
+        { runId: string; citizenId: string }
+      >;
+      if (kind === "empty") records = {};
+      else if (kind === "missing citizen") delete records.citizen_atlas;
+      else if (kind === "foreign run") records.citizen_atlas!.runId = "other-run";
+      else records.citizen_atlas!.citizenId = "citizen_maya";
+      const corrupted = JSON.stringify(records);
+      writeFileSync(path, corrupted);
+
+      expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+      expect(openai.calls).toHaveLength(1);
+      expect(readFileSync(path, "utf8")).toBe(corrupted);
+    },
+  );
+
+  it("refuses orphaned session accounting without matching run metadata", () => {
+    const { openai, options } = paid(2);
+    const dir = join(dataDir, "rehearsal-1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sessions.json"), "{}");
+
+    expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+    expect(openai.calls).toHaveLength(0);
+  });
 
   it("keeps the approval's request count, and refuses to launch once it is used up", async () => {
     const { openai, options } = paid(2);
