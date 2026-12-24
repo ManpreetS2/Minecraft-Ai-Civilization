@@ -40,7 +40,7 @@ copy demo\demo.example.json demo\demo.json
 
 - `runId`: a new one for every run. Its database, spend accounting and lock are in
   `data\demo\<runId>\`. Starting the same `runId` again **resumes** that run until its original end
-  time; after that it is refused.
+  time; after that it is refused. Unfinished runs on a removed model cannot resume; choose a new runId.
 - `citizens`: the user name, model, key variable and spend limit of each citizen.
 - `spend`: the ceiling for the whole run, which a restart does not reset.
 - `paidRequests`: `null` means off, and nothing starts. To spend money:
