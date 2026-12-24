@@ -102,6 +102,8 @@ export async function attackHostile(
     stopAtHealth?: number;
     /** Only this mob, not the nearest of its kind. */
     entityId?: number;
+    /** Give up when the mob goes into water, instead of walking in after it. */
+    stayDry?: boolean;
   } = {},
 ): Promise<
   ActionResult<{
@@ -188,6 +190,10 @@ export async function attackHostile(
     const here = ctx.bot.entity?.position;
     const dist = here ? here.distanceTo(pos) : 99;
     if (dist > meleeRange) {
+      if (options.stayDry && inWater(floorCell(pos), botWorldGetter(ctx.bot))) {
+        ctx.body.clearTrackedEntity();
+        return fail("TARGET_UNREACHABLE", "The mob is in water", Date.now() - started, true);
+      }
       const moved = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, meleeRange);
       const afterMove = classifyEntityPresence(
         ctx.bot.entities,

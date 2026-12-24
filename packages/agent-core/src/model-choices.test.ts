@@ -599,6 +599,7 @@ describe("craft_tools and defend", () => {
     expect(vi.mocked(attackHostile)).toHaveBeenCalledWith(expect.anything(), ["zombie"], {
       stopAtHealth: 6,
       entityId: 8,
+      stayDry: true,
     });
     for (const x of [-1, 0, 1]) wall(x, 8);
     expect(code(await w.run("defend"))).toBe("ENTITY_NOT_FOUND");
@@ -914,9 +915,53 @@ describe("a citizen in a run without communities", () => {
     expect(code(await w.run("deposit"))).toBe("PURPOSELESS_PLACEMENT");
     expect(kinds(w)).toEqual([]);
     for (const z of [-1, 1]) w.blocks.set(`1,64,${z}`, "oak_planks");
-    await w.run("deposit");
+    const inside: Array<{ name: string; count: number; type: number }> = [];
+    Object.assign(w.bot, {
+      openContainer: async () => ({
+        containerItems: () => inside,
+        deposit: async (type: number, _meta: null, count: number) => {
+          const held = w.items.find((item) => item.type === type)!;
+          held.count -= count;
+          inside.push({ name: held.name, count, type });
+        },
+        close: () => {},
+      }),
+    });
+    expect(await w.run("deposit")).toMatchObject({ success: true });
+    expect(inside).toMatchObject([{ name: "oak_log", count: 3 }]);
+    expect(w.items.find((item) => item.name === "oak_log")!.count).toBe(0);
     expect(w.blocks.get("1,64,0")).toBe("chest");
     expect(kinds(w)).toEqual(["chest"]);
+  });
+
+  it.each([
+    ["beside another citizen's chest", { "2,64,0": "chest" }],
+    ["beside a trapped chest", { "2,64,0": "trapped_chest" }],
+    ["under a solid block, where it could not open", { "1,65,0": "stone" }],
+    ["in a doorway", { "1,65,-1": "oak_planks", "1,65,1": "oak_planks" }],
+  ])("puts no chest %s", async (_where, extra) => {
+    const w = world(true);
+    w.give("oak_log", 3);
+    w.give("chest", 1);
+    for (const z of [-1, 1]) w.blocks.set(`1,64,${z}`, "oak_planks");
+    for (const [at, name] of Object.entries(extra)) w.blocks.set(at, name);
+    const before = new Map(w.blocks);
+    expect((await w.run("deposit")).success).toBe(false);
+    expect(w.blocks).toEqual(before);
+    expect(kinds(w)).toEqual([]);
+  });
+
+  it.each(["the_nether", "minecraft:the_end"])("puts no bed down in %s", async (dimension) => {
+    const w = world(true);
+    w.bot.game.dimension = dimension;
+    w.give("red_bed", 1);
+    w.blocks.set("1,66,0", "oak_planks");
+    expect(await w.run("sleep")).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/explode/),
+    });
+    expect([...w.blocks.values()]).not.toContain("red_bed");
+    expect(w.bot.sleep).not.toHaveBeenCalled();
   });
 
   it("puts no chest down with nothing to store, nor when it did not choose to deposit", async () => {
