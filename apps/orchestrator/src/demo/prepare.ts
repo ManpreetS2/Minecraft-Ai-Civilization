@@ -63,6 +63,7 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
     DEMO_RUN_MINUTES: String(Math.ceil(demo.runMinutes)),
     SIM_RUN_ID: demo.runId,
     SIM_CITIZEN_COUNT: String(demo.citizens.length),
+    SIM_PRIVATE_OWNERSHIP: String(demo.citizens.length === 1),
     SIM_PERMADEATH_ENABLED: "false",
     SIM_ASSIGN_WORK_ROLES: "false",
     HUMAN_DIRECTIVES_ENABLED: "false",

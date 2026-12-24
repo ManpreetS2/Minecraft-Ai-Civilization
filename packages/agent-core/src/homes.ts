@@ -286,7 +286,7 @@ export function assertChestAccess(
   dimension?: string,
 ): ActionResult<{ position: Vec3; access: StorageAccess }> {
   const cell = floorCell(position);
-  if (store.hasCommunities()) {
+  if (store.hasScopedOwnership()) {
     const denied = () =>
       fail(
         "ACCESS_DENIED",

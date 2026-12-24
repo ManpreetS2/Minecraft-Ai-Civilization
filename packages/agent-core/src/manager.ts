@@ -205,6 +205,7 @@ export class AgentManager {
   ) {
     this.config = config;
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
+    if (config.SIM_PRIVATE_OWNERSHIP) this.store.enablePrivateOwnership();
     this.hooks =
       cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
     this.recorder = new RunRecorder(this.store, config, this.hooks.cognitionRouter);
@@ -951,14 +952,14 @@ export class AgentManager {
           : undefined;
       })(),
       availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
-      knownSites: scoped
+      knownSites: this.store.hasScopedOwnership()
         ? [
             ...scopedFarmSites(this.store, citizen.record.id, observation.dimension),
             ...scopedFishingSites(this.store, citizen.record.id, observation.dimension),
             ...scopedMiningSites(this.store, citizen.record.id, observation.dimension),
           ]
         : undefined,
-      authorizedStorage: scoped
+      authorizedStorage: this.store.hasScopedOwnership()
         ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension)
         : undefined,
     });

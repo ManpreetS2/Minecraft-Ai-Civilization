@@ -88,7 +88,7 @@ export function assertMayUseChest(
   purpose: StorageAccess = "communal",
   dimension?: string,
 ): ActionResult<{ position: Vec3; access: StorageAccess; knowledge: ChestKnowledge }> {
-  if (store.hasCommunities()) {
+  if (store.hasScopedOwnership()) {
     // Do not classify against the global registry before authenticating this reader: refusal is not a metadata channel.
     if (!dimension || !dimension.replace(/^minecraft:/, "").trim())
       return fail("ACCESS_DENIED", "Storage use requires a known dimension", 0, false);

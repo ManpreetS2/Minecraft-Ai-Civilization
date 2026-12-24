@@ -177,6 +177,8 @@ describe("solo run", () => {
     const own = offline({ demo, env: { ...soloEnv, COMMUNITIES_JSON: "[]" } });
     const prepared = prepareDemo(own);
     expect(prepared.config.COMMUNITIES_JSON).toBeUndefined();
+    expect(prepared.manager.store.hasScopedOwnership()).toBe(true);
+    expect(prepared.manager.store.hasCommunities()).toBe(false);
     await close(prepared);
   });
 

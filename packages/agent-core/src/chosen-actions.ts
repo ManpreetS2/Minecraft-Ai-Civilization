@@ -203,8 +203,7 @@ export async function sleepInBed(
   if (!ctx.citizenId || !dimension)
     return fail("ACCESS_DENIED", "Sleeping requires a known citizen and dimension", 0, false);
   const citizenId = ctx.citizenId;
-  const communities = store.hasCommunities();
-  const home = communities
+  const home = store.hasCommunities()
     ? scopedHome(store, citizenId, ctx.bot.game.dimension)
     : store.getCitizenHome(citizenId);
   if (home?.status === "active") return run.sleepAtHome();
@@ -215,7 +214,9 @@ export async function sleepInBed(
     bedPresent: true,
   });
   if (!facts.validSleepTime) return fail("NOT_SLEEP_TIME", facts.reasons.join(" "), 0, true);
-  const physical = communities ? communityPhysicalState(store).forCitizen(citizenId) : undefined;
+  const physical = store.hasScopedOwnership()
+    ? communityPhysicalState(store).forCitizen(citizenId)
+    : undefined;
   const mayUse = (cell: Vec3) => {
     const owner = store.bedClaimOwner(cell);
     if (owner && owner !== citizenId) return false;
@@ -296,7 +297,7 @@ export async function workChosenFarm(
     seeds: countItem(ctx, "wheat_seeds"),
   });
   if (!gate.ok) return fail(gate.code, gate.error, 0, false);
-  if (!store.hasCommunities()) return work(origin);
+  if (!store.hasScopedOwnership()) return work(origin);
 
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
   if (!ctx.citizenId || !dimension)
