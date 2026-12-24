@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -87,7 +87,8 @@ describe("demo console log", () => {
   });
 
   it("lets the run go on when the file cannot be opened", () => {
-    mkdirSync(path, { recursive: true });
+    // A file where the run's folder should be.
+    writeFileSync(join(dir, "run-1"), "");
     const { out, err, close } = start();
     expect(out.stream.write("still here\n")).toBe(true);
     expect(out.shown).toEqual(["still here\n"]);
