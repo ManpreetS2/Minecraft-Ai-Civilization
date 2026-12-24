@@ -4,8 +4,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MinecraftBody } from "@civ/minecraft-adapter";
-import { type CognitionPrompt, type HighLevelDecision } from "@civ/cognition";
-import { fail, loadConfig, ok, type ActionResult, type BodyObservation } from "@civ/shared";
+import { formatPrompt, type CognitionPrompt, type HighLevelDecision } from "@civ/cognition";
+import {
+  createEvent,
+  fail,
+  loadConfig,
+  ok,
+  type ActionResult,
+  type BodyObservation,
+} from "@civ/shared";
 import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
 import { AgentManager, rememberedText } from "./manager.js";
 import type { PlannedTask } from "./planner.js";
@@ -266,6 +273,75 @@ describe("a citizen is told facts about itself", () => {
     w.atlas.pendingLlm = choose("mine_stone");
     await w.tick();
     expect((await ask(w)).bulletin).toContain("Task mine_stone failed: no pickaxe");
+  });
+});
+
+describe("a citizen with no community is told what happened to it", () => {
+  const died = {
+    summary: "You died: drowned. You lost: oak_log x3",
+    visibility: { class: "actor_private" },
+  };
+  const alone = async () => {
+    const w = world();
+    w.manager.events.emit(createEvent("CitizenBodyDied", died, "citizen_atlas"));
+    return { w, first: await ask(w) };
+  };
+
+  it("reads of its own death once as news, and keeps it as a fact", async () => {
+    const { w, first } = await alone();
+    expect(first.bulletin).toContain("You died: drowned. You lost: oak_log x3");
+    const next = await ask(w);
+    expect(next.bulletin).not.toContain("You died");
+    expect(next.memories.join()).toContain("You died: drowned. You lost: oak_log x3");
+  });
+
+  it("reads of its own failure, and nothing private to another citizen", async () => {
+    const w = world();
+    const maya = w.add("citizen_maya", "Maya");
+    nextResult = () => fail("MISSING_TOOL", "no pickaxe", 0, false);
+    w.atlas.pendingLlm = choose("mine_stone");
+    await w.tick();
+    expect((await ask(w)).bulletin).toContain("Task mine_stone failed: no pickaxe");
+    expect(JSON.stringify(await ask(w, maya))).not.toContain("mine_stone");
+  });
+
+  it("is given no personality, objective or word about a group", async () => {
+    const { w, first } = await alone();
+    expect(first.personalityContext).toBeUndefined();
+    expect(first.sharedObjective).toBeUndefined();
+    expect(first.communicationGuide).toBeUndefined();
+    expect(w.store.getCitizen("citizen_atlas")?.personalityJson).toBeUndefined();
+    for (const prompt of [first, await ask(w)])
+      expect(formatPrompt(prompt)).not.toMatch(/communit|member|group|personality/i);
+  });
+
+  it("has what it says carried out, or recorded as unheard", async () => {
+    const w = world();
+    w.add("citizen_maya", "Maya");
+    const speak = async () => {
+      w.atlas.pendingLlm = {
+        ...choose("rest"),
+        communication: { kind: "say", message: "Is anyone there?" },
+      };
+      await w.tick();
+    };
+    await speak();
+    const unheard = w.manager.events.getRecent(100).filter((e) => e.type === "ActionFailed");
+    expect(unheard.map((e) => e.payload.code)).toEqual(["NO_LISTENER"]);
+    const whisperTo = vi.fn((to: readonly string[]) => ok({ sent: [...to] }, 0));
+    Object.assign(w.atlas.body, {
+      nearbyPlayers: () => [{ username: "Maya", distance: 2 }],
+      whisperTo,
+    });
+    await speak();
+    expect(whisperTo).toHaveBeenCalledWith(["Maya"], "Is anyone there?");
+  });
+
+  it("changes nothing for the heuristic provider, which is not a model", async () => {
+    const w = world({}, "heuristic");
+    w.see({ food: 11 });
+    w.manager.events.emit(createEvent("CitizenBodyDied", died, "citizen_atlas"));
+    expect((await ask(w)).bulletin).toBeUndefined();
   });
 });
 
