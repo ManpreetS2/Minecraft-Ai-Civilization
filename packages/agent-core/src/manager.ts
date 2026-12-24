@@ -1071,7 +1071,7 @@ export class AgentManager {
           damaged = reason.startsWith(DAMAGE_REASON);
         });
     let outcomeRecorded = false;
-    const recordOutcome = (result: ActionResult) => {
+    const recordOutcome = (result: ActionResult, stopped?: string) => {
       outcomeRecorded = true;
       const previousOutcome = citizen.lastOutcome;
       citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
@@ -1081,6 +1081,7 @@ export class AgentManager {
         plan,
         modelDriven,
         unfinishedStep(plan.task, result),
+        stopped,
       );
       this.reportWrite(
         "lastOutcome",
@@ -1111,8 +1112,10 @@ export class AgentManager {
           else if (result.success || !isStoppedCode(result.code))
             retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
         }
-        if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
-        recordOutcome(result);
+        const stopped = chosen
+          ? this.settleChoice(citizen, chosen, plan, result, damaged)
+          : undefined;
+        recordOutcome(result, stopped);
         // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
           // The event's summary is the memory's text: that is what lets the provenance guard accept it.
@@ -1177,6 +1180,7 @@ export class AgentManager {
   /**
    * After an action for a choice: a failure ends it, and so does finishing a one-off goal. Ongoing activities stand.
    * Repeated damage or repeated attempts that change nothing drop it, so it cannot go round for ever.
+   * Returns why it was dropped, for the citizen to be told.
    */
   private settleChoice(
     citizen: RuntimeCitizen,
@@ -1184,17 +1188,18 @@ export class AgentManager {
     plan: PlannedTask,
     result: ActionResult,
     damaged: boolean,
-  ): void {
-    if (plan.source !== "llm" || citizen.chosen !== choice) return;
-    const drop = (reason: string) => {
+  ): string | undefined {
+    if (plan.source !== "llm" || citizen.chosen !== choice) return undefined;
+    const drop = (reason: string, told: string) => {
       citizen.chosen = undefined;
       this.recordDisplacement(citizen.record.id, plan.goal, "drop", reason);
+      return told;
     };
     // Daylight is not an interruption: trying again at once cannot help, so the citizen chooses anew.
     if (!result.success && (!isStoppedCode(result.code) || result.code === "NOT_SLEEP_TIME")) {
       citizen.chosen = undefined;
     } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
-      drop("damage kept interrupting it");
+      return drop("damage kept interrupting it", `damage interrupted it ${choice.damaged} times`);
     } else if (madeProgress(result)) {
       choice.stalls = 0;
       const data = result.success ? (result.data as { complete?: unknown }) : undefined;
@@ -1212,8 +1217,12 @@ export class AgentManager {
       !(result.success === false && result.code === INTERRUPTED_BY_THREAT) &&
       ++choice.stalls >= FAILURE_BACKOFF_STREAK
     ) {
-      drop("repeated attempts made no progress");
+      return drop(
+        "repeated attempts made no progress",
+        `${choice.stalls} attempts made no progress`,
+      );
     }
+    return undefined;
   }
 
   /** Private to the invited citizen: it goes into that citizen's prompt only. */

@@ -61,6 +61,8 @@ export type ActionOutcomeReceipt = {
   success: boolean;
   /** The action worked, but its task is not done yet. */
   unfinished?: boolean;
+  /** Why software ended the choice before it was finished. */
+  stopped?: string;
   code?: string;
   collected?: number;
 };

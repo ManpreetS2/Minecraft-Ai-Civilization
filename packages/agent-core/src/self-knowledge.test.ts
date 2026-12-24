@@ -411,6 +411,46 @@ describe("a step of unfinished work", () => {
   );
 });
 
+describe("a choice that software ended", () => {
+  const receipt = async (w: ReturnType<typeof world>) =>
+    formatPrompt(await ask(w))
+      .split("\n")
+      .find((line) => line.startsWith("Your last chosen action receipt"));
+
+  it("is told as stopped, with the reason, and only once it has stopped", async () => {
+    const w = world(community);
+    nextResult = () => ok({ complete: false }, 0);
+    w.atlas.pendingLlm = choose("build_shelter");
+    await w.tick();
+    expect(w.atlas.chosen).toBeDefined();
+    expect(await receipt(w)).toContain("in progress, not finished yet");
+    // Asking gave it a new choice; this is one that runs until it is dropped.
+    w.atlas.pendingLlm = choose("build_shelter");
+    for (let i = 0; i < 3; i++) await w.tick();
+    expect(w.atlas.chosen).toBeUndefined();
+    const line = await receipt(w);
+    expect(line).toContain("stopped, not finished; reason: 3 attempts made no progress");
+    expect(line).not.toMatch(/in progress|completed/);
+    // Kept across a restart.
+    expect(
+      loadCitizenLastOutcome(w.store, "citizen_atlas")?.promptReceipts?.lastChosenActionOutcome,
+    ).toMatchObject({ stopped: "3 attempts made no progress" });
+  });
+
+  it("still says in progress while every step brings something, and completed only when complete", async () => {
+    const w = world(community);
+    nextResult = () => ok({ complete: false, gained: true }, 0);
+    w.atlas.pendingLlm = choose("build_shelter");
+    for (let i = 0; i < 6; i++) await w.tick();
+    expect(w.atlas.chosen).toBeDefined();
+    expect(await receipt(w)).toContain("in progress, not finished yet");
+    nextResult = () => ok({ complete: true, persisted: true }, 0);
+    w.atlas.pendingLlm = choose("build_shelter");
+    await w.tick();
+    expect(await receipt(w)).toMatch(/— completed$/);
+  });
+});
+
 describe("an action that throws", () => {
   it("is told as a failure, not as the step in progress before it", async () => {
     const w = world(community);

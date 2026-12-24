@@ -245,6 +245,7 @@ export function recordActionReceipts(
   plan: PlannedTask,
   modelDriven: boolean,
   unfinished = false,
+  stopped?: string,
 ): ActionReceipts {
   const receipt = {
     task: outcome.task,
@@ -253,6 +254,7 @@ export function recordActionReceipts(
     code: outcome.code,
     collected: outcome.collected,
     ...(unfinished && outcome.success ? { unfinished } : {}),
+    ...(stopped ? { stopped } : {}),
   };
   if (modelDriven && plan.source === "llm" && !plan.directiveId) {
     return { lastChosenActionOutcome: receipt };
@@ -294,6 +296,7 @@ function validatedActionReceipts(value: unknown): ActionReceipts | undefined {
       code: typeof row.code === "string" ? row.code : undefined,
       collected: typeof row.collected === "number" ? row.collected : undefined,
       ...(row.unfinished === true ? { unfinished: true } : {}),
+      ...(typeof row.stopped === "string" ? { stopped: row.stopped } : {}),
     };
   };
   const chosen = read(raw.lastChosenActionOutcome);

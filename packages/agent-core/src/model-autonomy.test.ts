@@ -436,6 +436,10 @@ describe("ongoing activities stand, one-off goals end", () => {
     await ticks(w, 5);
     expect(executed).toHaveLength(3);
     expect(w.displaced().at(-1)!.payload).toMatchObject({ goal: "gather_wood", action: "drop" });
+    expect(w.atlas.lastOutcome?.promptReceipts?.lastChosenActionOutcome).toMatchObject({
+      success: false,
+      stopped: "damage interrupted it 3 times",
+    });
   });
 });
 
