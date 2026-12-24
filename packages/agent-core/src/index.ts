@@ -33,6 +33,7 @@ export {
   isDeferredGoal,
   deferredCapabilityResult,
 } from "./goal-dispatch.js";
+export { acquireRunLock } from "./run-lock.js";
 export { runReport } from "./run-report.js";
 export { addOperatorNote } from "./run-record.js";
 export { OperationTracker, type DrainResult } from "./lifecycle.js";
