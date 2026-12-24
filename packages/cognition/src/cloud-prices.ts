@@ -14,7 +14,7 @@ export const OPENAI_ALLOWED_MODELS = [
   "gpt-4o-mini-2024-07-18",
   "gpt-4o",
   "gpt-4o-2024-08-06",
-  "gpt-4.1-mini",
+  "gpt-6-luna",
   "gpt-4.1",
 ] as const;
 
@@ -25,7 +25,11 @@ export const OPENAI_MODEL_PRICES: Record<string, CloudModelPrice> = {
   "gpt-4o-mini-2024-07-18": { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.6 },
   "gpt-4o": { inputPerMillionUsd: 2.5, outputPerMillionUsd: 10 },
   "gpt-4o-2024-08-06": { inputPerMillionUsd: 2.5, outputPerMillionUsd: 10 },
-  "gpt-4.1-mini": { inputPerMillionUsd: 0.4, outputPerMillionUsd: 1.6 },
+  // Deliberately above list price (checked 2026-12-24, developers.openai.com/api/docs/pricing): $0.10 input,
+  // $0.125 cache write, $0.01 cached read, $0.50 output. Input is charged here at the cache-write rate, and both
+  // rates carry the 10% regional-processing premium, so an estimate cannot sit below the charge. Short context
+  // only; OpenAiResponsesProvider refuses an input limit that could reach the long-context rates.
+  "gpt-6-luna": { inputPerMillionUsd: 0.1375, outputPerMillionUsd: 0.55 },
   "gpt-4.1": { inputPerMillionUsd: 2.0, outputPerMillionUsd: 8.0 },
 };
 

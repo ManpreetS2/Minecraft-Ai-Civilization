@@ -47,7 +47,7 @@ export type CitizenAssignment = {
   maxInputTokens: number;
   maxOutputTokens: number;
   maxRetries: number;
-  /** Claude only. The allowlisted GPT models take no reasoning setting. */
+  /** Claude only. GPT citizens take no effort setting; the adapter sends gpt-6-luna with reasoning off. */
   effort?: ClaudeEffort;
   limits?: CitizenBudgetLimits;
   fallback?: CitizenFallback;

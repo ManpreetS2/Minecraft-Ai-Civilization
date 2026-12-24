@@ -148,7 +148,7 @@ describe("1v1 technical trial", () => {
   it.each<[string, (raw: Raw) => void, RegExp]>([
     [
       "two of one family",
-      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-4.1-mini" }),
+      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-6-luna" }),
       /exactly 1 gpt/,
     ],
     ["both in one community", (r) => (r.communities[1]!.memberIds = ["citizen_atlas"]), /one each/],
@@ -184,7 +184,7 @@ describe("solo run", () => {
 
   it("accepts a GPT citizen too, and refuses a community", () => {
     const gpt = edited((r) => {
-      Object.assign(r.citizens[0]!, { family: "gpt", model: "gpt-4.1-mini", effort: undefined });
+      Object.assign(r.citizens[0]!, { family: "gpt", model: "gpt-6-luna", effort: undefined });
     }, solo);
     expect(parseDemoConfig(gpt).citizens[0]!.family).toBe("gpt");
     const grouped = edited(
