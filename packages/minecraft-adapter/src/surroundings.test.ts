@@ -2,12 +2,13 @@ import { createRequire } from "node:module";
 import type { Bot } from "mineflayer";
 import { Vec3 } from "vec3";
 import { describe, expect, it } from "vitest";
-import { directionTo, lookAround, SIGHT_RANGE } from "./surroundings.js";
+import { DARK_RANGE, directionTo, lookAround, SIGHT_RANGE, skyDimming } from "./surroundings.js";
 
 /** The world and chunk code a live body runs on, filled by hand. */
 const require = createRequire(createRequire(import.meta.url).resolve("mineflayer"));
 const registry = require("prismarine-registry")("1.21.11");
 const Chunk = require("prismarine-chunk")(registry);
+const Block = require("prismarine-block")(registry);
 const World = require("prismarine-world")(registry);
 
 const GROUND = 63;
@@ -35,6 +36,8 @@ function world(over: Record<string, unknown> = {}) {
       for (let y = 32; y < 128; y += 4)
         for (let x = 0; x < 16; x += 4)
           for (let z = 0; z < 16; z += 4) chunk.setBiome(new Vec3(x, y, z), plains);
+      // Daylight from the surface up to y 79, nothing sent above, as a server does, and no light below.
+      chunk._loadSkyLightNibbles(4, Buffer.alloc(2048, 0xff));
       sync.setColumn(cx, cz, chunk, false);
     }
   const set = (name: string, x: number, y: number, z: number, variant = 0) =>
@@ -55,6 +58,23 @@ function world(over: Record<string, unknown> = {}) {
     isRaining: false,
     thunderState: 0,
     ...over,
+  };
+  /** Replaces the light in every loaded chunk between y 64 and 79, as if deep underground or lit by lamps. */
+  const light = (kind: "Sky" | "Block", level: number) => {
+    for (let cx = -2; cx <= 2; cx += 1)
+      for (let cz = -2; cz <= 2; cz += 1)
+        sync.getColumn(cx, cz)[`_load${kind}LightNibbles`](4, Buffer.alloc(2048, level * 17));
+  };
+  const standIn = (name: string, props: Record<string, unknown>, y = 65) => {
+    const { minStateId, maxStateId } = registry.blocksByName[name];
+    for (let state = minStateId; state <= maxStateId; state += 1) {
+      const has = Block.fromStateId(state, 0).getProperties();
+      if (Object.entries(props).every(([key, value]) => has[key] === value)) {
+        sync.setBlockStateId(new Vec3(0, y, 0), state);
+        return;
+      }
+    }
+    throw new Error(`no such state of ${name}`);
   };
   let next = 1;
   const spawn = ({ at, ...rest }: Entity) => {
@@ -81,7 +101,18 @@ function world(over: Record<string, unknown> = {}) {
     for (let y = 64; y < 69; y += 1) set("oak_log", x, y, z, 1);
     set("oak_leaves", x, 69, z);
   };
-  return { sync, set, spawn, join, wall, tree, look: () => lookAround(bot as unknown as Bot)! };
+  return {
+    bot,
+    sync,
+    light,
+    standIn,
+    set,
+    spawn,
+    join,
+    wall,
+    tree,
+    look: () => lookAround(bot as unknown as Bot)!,
+  };
 }
 
 const names = (seen: Array<{ name: string }>) => seen.map(({ name }) => name);
@@ -226,6 +257,109 @@ describe("what a citizen sees of others", () => {
   });
 });
 
+describe("standing inside part of a block", () => {
+  it("does not see through the closed door it stands in, but sees the other way", () => {
+    const w = world();
+    // Facing north, the closed panel fills the southern edge of the cell.
+    w.standIn("oak_door", { half: "upper", facing: "north", open: false });
+    w.tree(0, 10);
+    w.join("Maya", [0.5, 64, 6.5]);
+    w.join("Orion", [0.5, 65, -6.5]);
+    expect(names(w.look().citizens)).toEqual(["Orion"]);
+    expect(names(w.look().blocks)).toEqual(["oak_door"]);
+  });
+
+  it("does not see up through the closed trapdoor over its head", () => {
+    const w = world();
+    w.standIn("oak_trapdoor", { half: "top", open: false });
+    for (let x = -3; x <= 3; x += 1) for (let z = -3; z <= 3; z += 1) w.set("coal_ore", x, 72, z);
+    w.tree(0, -10);
+    expect(names(w.look().blocks)).toEqual(["oak_trapdoor", "oak_log", "oak_leaves"]);
+  });
+
+  it("still sees out from under a top slab", () => {
+    const w = world();
+    // Raised half a block, with the slab's lower half free around the eyes.
+    w.standIn("oak_slab", { type: "top" }, 66);
+    w.bot.entity.position.y = 64.5;
+    w.tree(0, -10);
+    expect(names(w.look().blocks)).toContain("oak_log");
+  });
+});
+
+describe("in the dark", () => {
+  const scene = (time = 1_000) => {
+    const w = world({ time: { timeOfDay: time } });
+    w.tree(0, -10);
+    w.join("Maya", [6.5, 64, 0.5]);
+    w.spawn({ name: "zombie", at: [-6.5, 64, 0.5] });
+    return w;
+  };
+
+  it("makes out neither blocks nor creatures, except very close by, and says so", () => {
+    const w = scene();
+    w.light("Sky", 0);
+    w.set("chest", 2, 64, 0);
+    w.spawn({ name: "creeper", at: [0.5, 64, 2.5] });
+    const seen = w.look();
+    expect(names(seen.blocks)).toEqual(["chest"]);
+    expect([names(seen.hostiles), names(seen.citizens)]).toEqual([["creeper"], []]);
+    expect(seen.unlit).toBe("dark");
+    expect(world().look().unlit).toBeUndefined();
+    expect(DARK_RANGE).toBe(3);
+  });
+
+  it("sees open ground by moonlight, but not what is shaded at night", () => {
+    const w = scene(18_000);
+    expect([names(w.look().hostiles), names(w.look().citizens)]).toEqual([["zombie"], ["Maya"]]);
+    w.light("Sky", 14);
+    expect(w.look()).toMatchObject({ hostiles: [], citizens: [], unlit: "dark" });
+    w.bot.time.timeOfDay = 6_000;
+    expect(names(w.look().hostiles)).toEqual(["zombie"]);
+  });
+
+  it("sees what lamps light, whether the server sent that light or a torch was only just placed", () => {
+    const w = scene();
+    w.light("Sky", 0);
+    w.light("Block", 4);
+    expect(names(w.look().citizens)).toEqual(["Maya"]);
+    w.light("Block", 3);
+    expect(names(w.look().citizens)).toEqual([]);
+    w.set("torch", 10, 64, 0);
+    const seen = w.look();
+    expect(names(seen.citizens)).toEqual(["Maya"]);
+    expect(names(seen.hostiles)).toEqual([]);
+    // The torch itself is seen from the dark.
+    expect(names(seen.blocks)).toEqual(["torch"]);
+  });
+
+  it("does not guess where the server sent no light", () => {
+    const w = scene();
+    for (let cx = -2; cx <= 2; cx += 1)
+      for (let cz = -2; cz <= 2; cz += 1) w.sync.getColumn(cx, cz).skyLightSections.fill(null);
+    expect(w.look()).toMatchObject({ blocks: [], hostiles: [], citizens: [], unlit: "unknown" });
+  });
+
+  it("dims the sky as the game does", () => {
+    expect(skyDimming(6_000, false, false)).toBe(0);
+    expect(skyDimming(18_000, false, false)).toBe(11);
+    expect(skyDimming(18_000, true, true)).toBe(11);
+    expect(skyDimming(6_000, true, false)).toBe(3);
+    expect(skyDimming(undefined, false, false)).toBe(11);
+  });
+});
+
+it("does not name a hidden coating, and lists a campfire as light only while it burns", () => {
+  const w = world();
+  w.set("waxed_copper_door", 3, 64, 0);
+  w.set("campfire", -3, 64, 0, 0);
+  w.set("campfire", -5, 64, 0, 4);
+  const seen = w.look().blocks;
+  expect(names(seen).sort()).toEqual(["campfire", "copper_door", "unlit campfire"]);
+  expect(seen.find(({ name }) => name === "campfire")!.group).toBe("light sources");
+  expect(seen.find(({ name }) => name === "unlit campfire")!.group).toBe("building blocks");
+});
+
 describe("the sky", () => {
   it("gives the weather only where open sky can be seen", () => {
     expect(world().look().weather).toBe("clear");
@@ -264,26 +398,38 @@ it("names rough directions", () => {
   expect(directionTo(here, { x: 0, y: 60, z: 0 })).toBe("below you");
 });
 
-it("reads a bounded number of blocks, however open or crowded the place is", () => {
+it("does a bounded amount of work, however open or crowded the place is", () => {
   const w = world();
   let reads = 0;
-  const getColumn = w.sync.getColumn.bind(w.sync);
-  const wrapped = new Map<unknown, unknown>();
-  w.sync.getColumn = (cx: number, cz: number) => {
-    const column = getColumn(cx, cz);
-    if (!column) return column;
-    if (!wrapped.has(column))
-      wrapped.set(column, {
-        getBlockStateId: (at: Vec3) => {
+  for (let cx = -2; cx <= 2; cx += 1)
+    for (let cz = -2; cz <= 2; cz += 1) {
+      const column = w.sync.getColumn(cx, cz);
+      for (const method of ["getBlockStateId", "getSkyLight", "getBlockLight"] as const) {
+        const original = column[method].bind(column);
+        column[method] = (at: Vec3) => {
           reads += 1;
-          return column.getBlockStateId(at);
-        },
-      });
-    return wrapped.get(column);
-  };
+          return original(at);
+        };
+      }
+    }
   for (let i = 0; i < 1_500; i += 1)
     w.spawn({ name: "cow", at: [(i % 50) - 25 + 0.5, 64, Math.floor(i / 50) - 15 + 0.5] });
-  w.look();
-  // One read per cell of the volume in sight, and the separate limit for finding the sky.
-  expect(reads).toBeLessThan((SIGHT_RANGE * 2 + 3) ** 3 + 20_001);
+  expect(w.look().animals).toHaveLength(200);
+  expect(reads).toBeLessThan(100_000);
+
+  // Afloat in open water, where nothing stops any line of sight.
+  const deep = new Chunk({ minY: -64, worldHeight: 384 });
+  for (let y = 16; y < 112; y += 1)
+    for (let x = 0; x < 16; x += 1)
+      for (let z = 0; z < 16; z += 1)
+        deep.setBlockStateId(new Vec3(x, y, z), registry.blocksByName.water.defaultState);
+  const read = deep.getBlockStateId.bind(deep);
+  deep.getBlockStateId = (at: Vec3) => {
+    reads += 1;
+    return read(at);
+  };
+  w.sync.getColumn = () => deep;
+  reads = 0;
+  expect(names(w.look().blocks)).toEqual(["water"]);
+  expect(reads).toBeLessThan(120_000);
 });

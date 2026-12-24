@@ -87,6 +87,11 @@ export function formatSurroundings(seen: Surroundings): string {
     `What you see now (every direction, up to ${seen.range} blocks, only what is in line of sight; nearest first):`,
     `- Time of day: ${timeText(seen.timeOfDay)}`,
     `- Weather: ${seen.weather ? WEATHER[seen.weather] : "not seen from here"}`,
+    seen.unlit === "dark"
+      ? "- Light: some places in line of sight are too dark to make out"
+      : seen.unlit === "unknown"
+        ? "- Light: not known in some places in line of sight, so what is there is not listed"
+        : "",
     `- Hostile mobs: ${oneByOne(seen.hostiles)}`,
     `- Animals: ${byKind(seen.animals)}`,
     seen.otherCreatures.length ? `- Other creatures: ${byKind(seen.otherCreatures)}` : "",

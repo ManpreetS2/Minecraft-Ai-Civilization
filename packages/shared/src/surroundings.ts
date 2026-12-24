@@ -25,6 +25,8 @@ export type Surroundings = {
   range: number;
   /** World clock, 0 to 23999. Absent when it is unknown or this dimension has no day. */
   timeOfDay?: number;
+  /** Set when something in line of sight was left out for want of light, or because the light there is not known. */
+  unlit?: "dark" | "unknown";
   /** Absent when no open sky is in sight. */
   weather?: "clear" | "rain" | "snow" | "overcast" | "wet" | "thunderstorm";
   hostiles: Sighting[];

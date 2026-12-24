@@ -321,6 +321,10 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       getColumn: (cx: number, cz: number) => ({
         getBlockStateId: ({ x, y, z }: { x: number; y: number; z: number }) =>
           states.blocksByName[blockNameAt(cx * 16 + x, y, cz * 16 + z)]?.defaultState ?? 0,
+        // Open sky everywhere; no lamps.
+        skyLightSections: [{}],
+        getSkyLight: () => 15,
+        getBlockLight: () => 0,
       }),
       getBiome: () => states.biomesByName["plains"]!.id,
     },
