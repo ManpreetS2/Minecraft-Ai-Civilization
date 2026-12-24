@@ -1,6 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { AgentManager, applyCommunityConfig, CivilizationStore } from "@civ/agent-core";
+import {
+  acquireRunLock,
+  AgentManager,
+  applyCommunityConfig,
+  CivilizationStore,
+} from "@civ/agent-core";
 import type { AgentManagerHooks } from "@civ/agent-core";
 import {
   CitizenProviderRegistry,
@@ -11,7 +16,6 @@ import {
   preflightCitizenAssignments,
 } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
-import { BodyLock, DuplicateBodyError } from "@civ/minecraft-adapter";
 import { loadConfig, type AppConfig } from "@civ/shared";
 import type { DemoConfig } from "./config.js";
 
@@ -102,22 +106,8 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
 
   const runDir = join(options.dataDir, demo.runId);
   const config = demoAppConfig(demo, env, runDir);
-  const lock = new BodyLock("demo-run", runDir);
-  try {
-    lock.acquire();
-  } catch (error) {
-    if (!(error instanceof DuplicateBodyError)) throw error;
-    throw new Error(`run '${demo.runId}' is already running on this database`, { cause: error });
-  }
-  // BodyLock lets its own process take a lock twice, which is right for a body and wrong here.
-  if (heldRuns.has(lock.filePath)) {
-    throw new Error(`run '${demo.runId}' is already running on this database`);
-  }
-  heldRuns.add(lock.filePath);
-  const release = (): void => {
-    heldRuns.delete(lock.filePath);
-    lock.release();
-  };
+  const release = acquireRunLock(join(runDir, "run.lock"));
+  if (!release) throw new Error(`run '${demo.runId}' is already running on this database`);
 
   let store: CivilizationStore | undefined;
   try {
@@ -172,8 +162,6 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
     throw error;
   }
 }
-
-const heldRuns = new Set<string>();
 
 function readRunRecord(store: CivilizationStore): RunRecord | undefined {
   const raw = store.getMeta(RUN_META_KEY);
