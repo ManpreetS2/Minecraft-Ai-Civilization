@@ -35,6 +35,18 @@ copy demo\demo.example.json demo\demo.json
 `maxRequests` counts every attempt by all four citizens. Set `expiresAt` (UTC) about 90 minutes
 after you plan to start: no request is sent after it.
 
+**The 1v1 trial.** `project.md` puts one GPT against one Claude before the four-citizen demo. It is also the
+smallest first paid run. Copy its file instead and name it in every command:
+
+```bat
+copy demo\demo-1v1.example.json demo\demo-1v1.json
+pnpm demo:place demo/demo-1v1.json
+start-demo.bat demo/demo-1v1.json
+```
+
+Its citizens are Atlas (site A) and Theo (site B); skip Maya and Ava below. It runs 20 minutes, with at
+most 80 requests and $2. Those three limits were our choice; `project.md` gives no numbers. Its `runId` is `trial-1v1-1`: use that in `CIV_APPROVE_PAID_RUN`.
+
 Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
 Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
 
