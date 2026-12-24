@@ -31,6 +31,7 @@ import {
   findBlock,
   fishAtShore,
   gatherSeeds,
+  gatherWool,
   flee,
   mineBlock,
   mineKnownOre,
@@ -69,7 +70,8 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { knownChest } from "./workstations.js";
+import { chestOutOfSight, knownChest } from "./workstations.js";
+import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
 import {
@@ -248,8 +250,17 @@ export async function executePlan(
       let chest = knownChest(ctx, store);
       if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
         const placed = await withScopedGather(ctx, store, placeHeldChest);
-        if (!placed.success) {
+        if (!placed.success && !chestOutOfSight(ctx, store)) {
           result = placed;
+          break;
+        }
+        chest = knownChest(ctx, store);
+      }
+      if (plan.source === "llm") {
+        const own = chest ?? chestOutOfSight(ctx, store);
+        const notThere = own && (await walkBackTo(ctx, own, "chest"));
+        if (notThere) {
+          result = notThere;
           break;
         }
         chest = knownChest(ctx, store);
@@ -274,10 +285,17 @@ export async function executePlan(
         result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
         break;
       }
+      // Only the item that was named. A word that is no item, or the chest itself, names nothing: then everything.
+      const wanted = plan.item && minecraftKnowledge().normalizeItemName(plan.item);
+      const named =
+        wanted && wanted !== "chest" && minecraftKnowledge().getItem(wanted) ? wanted : undefined;
+      const held = named && heldCounts(ctx)[named];
+      // Naming more than it holds stores what it holds.
+      const count = held && plan.count ? Math.min(plan.count, held) : undefined;
       try {
         result = await withMembershipAbort(ctx, store, (scopedCtx) =>
           withScopedContainer(scopedCtx, store, chest, (containerCtx) =>
-            depositItems(containerCtx, undefined, chest),
+            depositItems(containerCtx, named, chest, count),
           ),
         );
       } finally {
@@ -436,6 +454,11 @@ export async function executePlan(
             .filter((item) => item.name === named)
             .reduce((sum, item) => sum + item.count, plan.count ?? 1)
         : 1;
+      const gathered = named ? await gatherUncraftable(ctx, store, named, total) : undefined;
+      if (gathered && (!gathered.success || !named?.endsWith("_bed"))) {
+        result = gathered;
+        break;
+      }
       result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedCraft(scopedCtx, plan, store, events, named, total),
@@ -471,10 +494,16 @@ export async function executePlan(
             : Promise.resolve(
                 fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false),
               );
-      const farm = () =>
-        plan.source === "llm" && !plan.target
-          ? workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }))
-          : work(plan);
+      // A plot of its own is walked back to. One too far for that must not keep it from starting another.
+      const plot =
+        plan.source !== "llm" || (plan.target && blocksAway(ctx, plan.target) <= WALK_BACK_BLOCKS)
+          ? plan.target
+          : undefined;
+      const farm = async () => {
+        if (plan.source !== "llm") return work(plan);
+        if (!plot) return workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }));
+        return (await walkBackTo(ctx, plot, "farm plot")) ?? work({ ...plan, target: plot });
+      };
       result = await farm();
       // The plot and hoe are there and only seeds are missing: the citizen's own body gets them, as it gets wood for a
       // shelter. Nothing else offered to it can.
@@ -1020,15 +1049,23 @@ async function withScopedGather(
         return false;
       }
     };
-    const placedChests: Vec3[] = [];
+    const placedAssets: Array<{ kind: "chest" | "crafting_table"; position: Vec3 }> = [];
+    const placedTable = ({ x, y, z }: Vec3) =>
+      placedAssets.some(
+        ({ kind, position: p }) => kind === "crafting_table" && p.x === x && p.y === y && p.z === z,
+      );
     try {
       const result = await run({
         ...memberCtx,
         signal: abort.signal,
         authorizeGatherBlock: permitted,
         authorizePlacement: placementPermitted,
+        authorizeCraftingTable:
+          memberCtx.authorizeCraftingTable &&
+          ((position) => placedTable(position) || memberCtx.authorizeCraftingTable!(position)),
         onBlockPlaced: (name, position) => {
-          if (name === "chest") placedChests.push(position);
+          if (name === "chest" || name === "crafting_table")
+            placedAssets.push({ kind: name, position });
         },
       });
       return abort.signal.aborted && result.success
@@ -1038,11 +1075,11 @@ async function withScopedGather(
       unsubscribe();
       memberCtx.signal?.removeEventListener("abort", relay);
       // Registered only now: the change notice would otherwise cancel the work that placed it.
-      for (const position of placedChests) {
+      for (const { kind, position } of placedAssets) {
         try {
-          if (dimension) physical.registerAsset("chest", dimension, position);
+          if (dimension) physical.registerAsset(kind, dimension, position);
         } catch {
-          /* Membership changed or the store closed: the chest stays unregistered. */
+          /* Membership changed or the store closed: the block stays unregistered. */
         }
       }
     }
@@ -1731,11 +1768,16 @@ async function executeScopedCraft(
       if (!placed.success) continue;
       let recorded = false;
       try {
-        recorded = physical.registerAsset(
-          "crafting_table",
-          dimension.replace(/^minecraft:/, ""),
-          dest,
-        );
+        const where = dimension.replace(/^minecraft:/, "");
+        // Placing it has already recorded it, unless the citizen's membership changed meanwhile.
+        recorded =
+          physical.registerAsset("crafting_table", where, dest) ||
+          physical
+            .accessibleAssets()
+            .some(
+              (asset) =>
+                asset.kind === "crafting_table" && asset.key === physicalBlockKey(where, dest),
+            );
       } catch {
         return fail(
           "ACCESS_DENIED",
@@ -1784,6 +1826,30 @@ function plannedFootprint(
       (x === doorstep.x && z === doorstep.z),
     outside: { x: site.x - 2, y: site.y, z: site.z + 1 },
   };
+}
+
+/**
+ * What a named item needs that no recipe gives and no digging finds: seeds come from grass, and a bed's wool from sheep.
+ * Undefined when nothing of the kind is missing.
+ */
+async function gatherUncraftable(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  item: string,
+  total: number,
+): Promise<ActionResult | undefined> {
+  const run = (work: (scoped: SkillContext) => Promise<ActionResult>) =>
+    store.hasScopedOwnership() ? withScopedGather(ctx, store, work) : work(ctx);
+  const held = heldCounts(ctx);
+  if (item === "wheat_seeds") return run(gatherSeeds);
+  const bed = item.endsWith("_bed");
+  const wool = bed ? item.replace(/_bed$/, "_wool") : item;
+  if (!wool.endsWith("_wool")) return undefined;
+  const wanted = bed ? 3 * (total - (held[item] ?? 0)) : total;
+  // Four string make a wool, and a bed of another colour can be dyed: a citizen holding those crafts.
+  if ((held[wool] ?? 0) >= wanted || (held.string ?? 0) >= 4) return undefined;
+  if (bed && (held.white_bed ?? 0) > 0 && item !== "white_bed") return undefined;
+  return run((scoped) => gatherWool(scoped, wool, wanted));
 }
 
 async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {

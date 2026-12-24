@@ -214,3 +214,4 @@ export {
   closeDoor,
 } from "./library.js";
 export { getClearOfDanger } from "./danger.js";
+export { gatherWool } from "./wool.js";

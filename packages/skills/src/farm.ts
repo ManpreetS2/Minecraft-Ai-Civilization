@@ -345,7 +345,8 @@ export function evaluateFarmPreconditions(
     return { ok: false, code: "MISSING_TOOL", error: "Need a hoe to till this farm" };
   }
   const needSeeds = inspection.empty + inspection.untilled;
-  if (needSeeds > 0 && bag.seeds < 1 && !bag.seedStorage) {
+  // Ripe crops can be harvested without a seed, and give some.
+  if (needSeeds > 0 && bag.seeds < 1 && !bag.seedStorage && inspection.mature === 0) {
     return { ok: false, code: "ITEM_NOT_FOUND", error: "No seeds and no designated seed storage" };
   }
   if (bag.seedStorage && bag.storagePresent === false) {
@@ -529,7 +530,8 @@ export async function findTillablePlot(
 ): Promise<ActionResult<{ origin: Vec3; cells: Vec3[]; water: Vec3 }>> {
   const started = Date.now();
   const size = opts?.size ?? 3;
-  const maxDistance = opts?.maxDistance ?? 16;
+  // As far as a citizen is told of water it sees.
+  const maxDistance = opts?.maxDistance ?? 32;
   const bot = ctx.bot;
   const waters = bot.findBlocks({
     matching: (block) => Boolean(block && block.name === "water"),
@@ -544,15 +546,24 @@ export async function findTillablePlot(
       true,
     );
   }
-  const soils = bot.findBlocks({
-    matching: (block) => Boolean(block && TILLABLE_SOIL.has(block.name)),
-    maxDistance,
-    count: 80,
-  });
-  const openSoils = soils.filter((pos) => {
-    const above = bot.blockAt(new Vec3Class(pos.x, pos.y + 1, pos.z));
-    return !above || REPLACEABLE_ABOVE.has(above.name) || Boolean(cropKindFromBlock(above.name));
-  });
+  // The soil is looked for around the water: on a meadow the soil nearest the citizen is all under its feet.
+  const around = new Map<string, Vec3Class>();
+  for (const water of waters)
+    for (let dx = -4; dx <= 4; dx += 1)
+      for (let dz = -4; dz <= 4; dz += 1)
+        for (const dy of [0, -1]) {
+          const cell = new Vec3Class(water.x + dx, water.y + dy, water.z + dz);
+          around.set(`${cell.x},${cell.y},${cell.z}`, cell);
+        }
+  const here = bot.entity.position;
+  const away = (cell: Vec3Class) => Math.hypot(cell.x - here.x, cell.y - here.y, cell.z - here.z);
+  const openSoils = [...around.values()]
+    .filter((cell) => {
+      if (!TILLABLE_SOIL.has(bot.blockAt(cell)?.name ?? "")) return false;
+      const above = bot.blockAt(cell.offset(0, 1, 0));
+      return !above || REPLACEABLE_ABOVE.has(above.name) || Boolean(cropKindFromBlock(above.name));
+    })
+    .sort((a, b) => away(a) - away(b));
   const selected = selectHydratedPlot(openSoils, waters, size);
   if (!selected) {
     return fail(

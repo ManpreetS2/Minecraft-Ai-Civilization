@@ -47,6 +47,7 @@ import { communityPhysicalState, physicalBlockKey } from "./community-physical-s
 import type { SettlementProject } from "./projects.js";
 import { scopedHome } from "./scoped-home-binding.js";
 import type { CivilizationStore } from "./store.js";
+import { walkBackTo } from "./walk-back.js";
 
 const SIGHT = 32;
 /** As far as attackHostile goes after a mob. */
@@ -366,13 +367,17 @@ export async function sleepInBed(
   const away = (cell: Vec3) => Math.hypot(cell.x - here.x, cell.y - here.y, cell.z - here.z);
   const own = (physical?.accessibleAssets() ?? [])
     .filter((asset) => asset.kind === "bed" && mayUse(asset.position))
+    .filter((asset) => asset.key === physicalBlockKey(dimension, asset.position))
     .map((asset) => asset.position)
-    .filter((cell) => away(cell) <= OWN_BED_REACH)
     .filter((cell) => blockName(cell)?.endsWith("_bed") ?? true)
     .sort((a, b) => away(a) - away(b))[0];
-  if (own) return sleepAt(own);
+  const backToBed = async (cell: Vec3) =>
+    (await walkBackTo(ctx, cell, "bed")) ?? (await sleepAt(cell));
+  if (own && away(own) <= OWN_BED_REACH) return backToBed(own);
 
   const bed = ctx.bot.inventory.items().find((item) => item.name.endsWith("_bed"))?.name;
+  // With no other bed to lie down in, the way back is worth trying however far it is.
+  if (!bed && own) return backToBed(own);
   if (!bed) return fail("BED_MISSING", "You have no bed of your own and hold none", 0, false);
   let refused: ActionResult = fail("PLACE_FAILED", "No free cell for a bed nearby", 0, true);
   const base = { x: Math.floor(here.x), y: Math.floor(here.y), z: Math.floor(here.z) };
