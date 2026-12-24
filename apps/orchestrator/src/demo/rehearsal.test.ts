@@ -12,7 +12,12 @@
  * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
  *
  * The pretend land has what those choices need (trees, grass, ponds, stone, bushes, animals), walking takes as long as
- * in the game, and mobs come from 24 blocks away. Nothing is given to a citizen.
+ * in the game. Nothing is given to a citizen. Zombies come at night from 24 blocks away and burn by day; blocks and
+ * closed doors stop them, and they cannot hit through a wall. REHEARSAL_ZOMBIES=always|none is a diagnostic.
+ *
+ * REHEARSAL_CHOOSER=sensible replaces the random picks with a fixed order of needs, read only from the prompt and the
+ * goals offered, so that a run gets through a whole day. It says nothing about what a model would choose, and must
+ * never become citizen behaviour or advice in the prompt.
  *
  * REHEARSAL_EXCLUDE (comma-separated goals, default none) is a diagnostic only: it removes goals from what the
  * stand-in picks, to reach code that random play rarely reaches. A run using it is not a rehearsal result.
@@ -161,6 +166,58 @@ const bump = (map: Record<string, number>, key: string, by = 1) => {
 };
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** What the sensible stand-in remembers between its own prompts. */
+type Mind = { sheltered?: boolean; last?: string; again?: number };
+
+/**
+ * REHEARSAL_CHOOSER=sensible: the first thing on a fixed list of needs that this prompt gives reason for, among the
+ * goals offered. Test code only (see the top of this file).
+ */
+function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
+  const line = (start: string) =>
+    prompt
+      .split("\n")
+      .find((text) => text.startsWith(start))
+      ?.slice(start.length) ?? "";
+  const holds = (name: RegExp) => name.test(line("Inventory: "));
+  const sees = (name: RegExp) => name.test(line("- Blocks: "));
+  const hunger = Number(/Hunger: (\d+)/.exec(prompt)?.[1] ?? 20);
+  const night = line("- Time of day: ").includes("night");
+  const receipt = line("Your last chosen action receipt: ");
+  if (/^build_shelter .*— completed/.test(receipt) || prompt.includes("Completed build_shelter"))
+    mind.sheltered = true;
+  const food = holds(/bread|apple|berries|beef|porkchop|mutton|chicken|carrot|potato/);
+  const mob = Number(/^\w+ (\d+) block/.exec(line("- Hostile mobs: "))?.[1] ?? 99);
+  const needs: Array<[wanted: boolean, goal: string, item?: string]> = [
+    [mob < 12 && holds(/_sword|_axe/), "defend"],
+    [hunger <= 14 && food, "eat"],
+    [hunger <= 14 || !food, "gather_food"],
+    [night && (holds(/_bed/) || sees(/_bed/)), "sleep"],
+    [!mind.sheltered, "build_shelter"],
+    [!holds(/_pickaxe/), "craft_tools"],
+    [holds(/_wool x([3-9]|\d\d)/) && !holds(/_bed/) && !sees(/_bed/), "craft_tools", "white_bed"],
+    [!holds(/_sword/), "craft_tools", "wooden_sword"],
+    [!holds(/_hoe/), "craft_tools", "wooden_hoe"],
+    [holds(/_hoe/) && sees(/water|farmland|wheat/), "farm"],
+    [holds(/_log x\d\d|cobblestone x\d\d/) && sees(/chest/), "deposit"],
+    [holds(/_pickaxe/) && !holds(/cobblestone x\d\d/), "mine_stone"],
+    [!holds(/_log x\d\d/), "gather_wood"],
+    [true, "explore"],
+  ];
+  // What has just failed is left alone for one choice, and so is what has been chosen five times running.
+  const failed = receipt.includes("did not complete") && !receipt.includes("INTERRUPTED");
+  const [, goal, item] = needs.find(
+    ([wanted, name, what]) =>
+      wanted &&
+      offered.includes(name) &&
+      !(mind.last === `${name} ${what ?? ""}` && (failed || (mind.again ?? 0) >= 5)),
+  ) ?? [true, "rest"];
+  const chosen = `${goal} ${item ?? ""}`;
+  mind.again = mind.last === chosen ? (mind.again ?? 0) + 1 : 1;
+  mind.last = chosen;
+  return { goal, item };
+}
+
 describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const TICKS = Number(process.env.REHEARSAL_TICKS ?? 120);
   const PACE = Number(process.env.REHEARSAL_PACE_MS ?? 500);
@@ -168,6 +225,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const SEED = Number(process.env.REHEARSAL_SEED ?? 1);
   const DURATION = TICKS * PACE;
   const DAYS = SCRIPT?.days ?? 2;
+  const ZOMBIES = process.env.REHEARSAL_ZOMBIES ?? "night";
+  const CHOOSER = process.env.REHEARSAL_CHOOSER ?? "random";
 
   it(
     `runs ${IDS.length} through the demo launcher`,
@@ -349,6 +408,70 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         if (bot.health <= 0) die(id, "combat");
       };
 
+      /** What a mob cannot walk or hit through. An open door is no wall. */
+      const solid = (x: number, y: number, z: number) => {
+        for (const bot of bots()) {
+          const found = bot.blockAt(new bot.entity.position.constructor(x, y, z)) as
+            (Block & { boundingBox?: string; getProperties(): { open?: boolean } }) | null;
+          // Loaded for this citizen; what is loaded for nobody stops a mob.
+          if (found) return found.boundingBox === "block" && found.getProperties().open !== true;
+        }
+        return true;
+      };
+      /** Where a mob coming from height `y` can stand in this column: up one block or down three, as in the game. */
+      const footing = (x: number, y: number, z: number) =>
+        [y, y + 1, y - 1, y - 2, y - 3].find(
+          (h) => solid(x, h - 1, z) && !solid(x, h, z) && !solid(x, h + 1, z),
+        );
+      /** The cells from here to the one nearest `to` that can be reached on foot, found best first. */
+      const route = (from: Pos, to: Pos): Array<[x: number, y: number, z: number]> => {
+        type Node = { at: [number, number, number]; steps: number; left: number; back?: Node };
+        const left = (x: number, z: number) => Math.hypot(x + 0.5 - to.x, z + 0.5 - to.z);
+        const [x0, z0] = [Math.floor(from.x), Math.floor(from.z)];
+        const first: Node = { at: [x0, Math.round(from.y), z0], steps: 0, left: left(x0, z0) };
+        const open = [first];
+        const seen = new Set([`${x0},${z0}`]);
+        let best = first;
+        for (let looked = 0; open.length && looked < 600 && best.left > 1; looked++) {
+          let next = 0;
+          for (let i = 1; i < open.length; i++)
+            if (open[i]!.steps + open[i]!.left < open[next]!.steps + open[next]!.left) next = i;
+          const [node] = open.splice(next, 1) as [Node];
+          if (node.left < best.left) best = node;
+          const [x, y, z] = node.at;
+          for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const key = `${x + dx},${z + dz}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const h = footing(x + dx, y, z + dz);
+            if (h === undefined) continue;
+            open.push({
+              at: [x + dx, h, z + dz],
+              steps: node.steps + 1,
+              left: left(x + dx, z + dz),
+              back: node,
+            });
+          }
+        }
+        const cells: Node["at"][] = [];
+        for (let node: Node | undefined = best; node?.back; node = node.back)
+          cells.unshift(node.at);
+        return cells;
+      };
+      /** No wall between two bodies, at the height of their heads. */
+      const inTheOpen = (a: Pos, b: Pos) => {
+        for (let i = 0; i <= 8; i++) {
+          const between = (p: "x" | "y" | "z") => Math.floor(a[p] + ((b[p] - a[p]) * i) / 8);
+          if (solid(between("x"), between("y") + 1, between("z"))) return false;
+        }
+        return true;
+      };
+
       const mobs = new Map<number, Entity & { until: number }>();
       const addMob = (name: string, type: string, x: number, z: number, lifeMs: number) => {
         const Vec = fx.get(IDS[0]!)!.bot.entity.position.constructor;
@@ -426,6 +549,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         world.entities[String(index + 1)] = bot.entity;
         const bareBlockAt = bot.blockAt.bind(bot);
         const blockAt = (position: Pos) => {
+          const { x, z } = bot.entity.position;
+          // Paper's usual view distance, ten chunks: what is further off is not loaded.
+          if (Math.max(Math.abs(position.x - x), Math.abs(position.z - z)) > 160)
+            return null as unknown as Block;
           const found = bareBlockAt(position);
           return found.name === "wheat" ? { ...found, metadata: wheatAge(found.position) } : found;
         };
@@ -584,12 +711,28 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       ] as const)
         for (const cx of [3, 33]) addMob(name, kind, cx + random() * 4 - 2, 15, 1e12);
 
-      /** Walking takes as long as it does in the game, or a wandering citizen is far away in seconds. */
-      const walkingTime = async (blocks: number, signal?: AbortSignal) => {
-        const until = Date.now() + (blocks / 4.3) * 1000;
-        while (Date.now() < until && !signal?.aborted)
-          await sleep(Math.min(50, Math.max(1, until - Date.now())));
-        return !signal?.aborted;
+      /**
+       * Walking takes as long as it does in the game, or a wandering citizen is far away in seconds. The body moves
+       * all the way along, so a walk cut short still got somewhere and a fleeing citizen leaves its zombie behind.
+       */
+      const walk = async (
+        at: Pos,
+        aim: { x: number; z: number },
+        { signal, timeoutMs = 20_000 }: { signal?: AbortSignal; timeoutMs?: number },
+      ) => {
+        let last = Date.now();
+        const until = last + timeoutMs;
+        while (!signal?.aborted && last < until) {
+          const gap = Math.hypot(aim.x - at.x, aim.z - at.z);
+          if (gap < 2.01) return true;
+          await sleep(Math.min(50, Math.max(1, ((gap - 2) / 4.3) * 1000)));
+          const step = Math.min(gap - 2, ((Date.now() - last) / 1000) * 4.3);
+          last = Date.now();
+          if (signal?.aborted) break;
+          at.x += (step * (aim.x - at.x)) / gap;
+          at.z += (step * (aim.z - at.z)) / gap;
+        }
+        return false;
       };
       for (const [name, x, y, z] of SCRIPT?.blocks ?? []) block(x, y, z, name);
       for (const [name, x, z] of SCRIPT?.animals ?? []) addMob(name, "animal", x, z, 1e12);
@@ -633,14 +776,15 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const point = { x: Math.floor(aim.x), y: aim.y, z: Math.floor(aim.z) };
             const rest = args.slice(1);
             const at = mine.bot.entity.position;
-            const gap = Math.max(0, Math.hypot(point.x + 0.5 - at.x, point.z + 0.5 - at.z) - 2);
-            const signal = args
-              .map((arg) => (arg as { signal?: AbortSignal })?.signal)
-              .find(Boolean);
-            return walkingTime(gap, signal).then((arrived) =>
+            const options = (args.find(
+              (arg) => arg && typeof arg === "object" && ("signal" in arg || "timeoutMs" in arg),
+            ) ?? {}) as { signal?: AbortSignal; timeoutMs?: number };
+            return walk(at, { x: point.x + 0.5, z: point.z + 0.5 }, options).then((arrived) =>
               arrived
                 ? nav[key]!.call(mine.nav, bot, point, ...rest)
-                : fail("CANCELLED", "Walk cancelled", 1, false),
+                : options.signal?.aborted
+                  ? fail("CANCELLED", "Walk cancelled", 1, false)
+                  : fail("TIMEOUT", "Walk not finished in time", 1, true),
             );
           },
         });
@@ -781,7 +925,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         if (event.type === "ConstructionStarted") built.started.push(`${id} ${text.slice(0, 200)}`);
         if (id && plan[id] && event.type === current(id)?.until) followScript(id, event);
         if (event.type === "ConstructionCompleted")
-          built.completed.push(`${id} ${text.slice(0, 200)}`);
+          built.completed.push(`${id} at ${Math.round(elapsed() / 1000)} s ${text.slice(0, 200)}`);
         if (!id || !perCitizen[id]) return;
         const c = perCitizen[id];
         if (event.type === "LLMDecisionMade") {
@@ -869,6 +1013,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       );
       const offered = new Set<string>();
       const excluded = (process.env.REHEARSAL_EXCLUDE ?? "").split(",").filter(Boolean);
+      const minds: Record<string, Mind> = {};
       let samplePrompt = "";
       let sampleRequest: unknown;
       let messages = 0;
@@ -904,6 +1049,20 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             targetCitizenId: step.target ?? null,
             targetResource: step.resource ?? null,
             targetCount: step.count ?? null,
+            communication: null,
+          });
+        }
+        if (CHOOSER === "sensible") {
+          const answer = sensibleChoice(prompt, enumerated, (minds[id] ??= {}));
+          s.answered += 1;
+          bump(s.goals, answer.goal);
+          return JSON.stringify({
+            goal: answer.goal,
+            priority: 0.5,
+            reason: `WHY~${id}~ ${answer.goal}`,
+            targetCitizenId: null,
+            targetResource: answer.item ?? null,
+            targetCount: null,
             communication: null,
           });
         }
@@ -1152,15 +1311,17 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               )
                 addMob(name, "animal", cx + random() * 4 - 2, 15, 1e12);
           }
-          if (tick % 20 === 10 && (!SCRIPT || SCRIPT.zombies)) {
+          // As in the game: monsters come in the dark, and zombies burn once the sun is up.
+          const dark = ZOMBIES === "always" || (timeOfDay >= 13_188 && timeOfDay <= 23_460);
+          if (tick % 20 === 10 && dark && ZOMBIES !== "none" && (!SCRIPT || SCRIPT.zombies)) {
             const near = fx.get(pick(IDS))!.bot.entity.position;
             truth.zombies += 1;
-            // As in the game, not closer than 24 blocks.
+            // Not closer than 24 blocks.
             addMob("zombie", "hostile", near.x + 24, near.z, 60_000);
           }
           for (const mob of [...mobs.values()]) {
             if (mob.type !== "hostile") continue;
-            if (t > mob.until) {
+            if (t > mob.until || !dark) {
               removeMob(mob.id, false);
               continue;
             }
@@ -1172,14 +1333,18 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             if (!victim) continue;
             const at = fx.get(victim)!.bot.entity.position;
             const d = mob.position.distanceTo(at);
-            if (d > 2.5) {
-              const step = Math.min(d - 1, (2.3 * PACE) / 1000);
-              mob.position.x += (step * (at.x - mob.position.x)) / d;
-              mob.position.z += (step * (at.z - mob.position.z)) / d;
-            } else if (tick % 3 === 0) {
+            if (d <= 2.5 && inTheOpen(mob.position, at)) {
+              if (tick % 3 !== 0) continue;
               truth.zombieHits += 1;
               hurt(victim, 1);
+              continue;
             }
+            const stop = route(mob.position, at).slice(
+              0,
+              Math.floor((2.3 * PACE) / 1000 + random()),
+            );
+            const [x, y, z] = stop.at(-1) ?? [];
+            if (x !== undefined) Object.assign(mob.position, { x: x + 0.5, y, z: z! + 0.5 });
           }
           // Natural regeneration when fed.
           if (tick % 8 === 0)
@@ -1366,7 +1531,16 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           }),
         );
         const summary = {
-          settings: { TICKS, PACE, COOLDOWN, SEED, excluded, minutes: DURATION / 60_000 },
+          settings: {
+            TICKS,
+            PACE,
+            COOLDOWN,
+            SEED,
+            ZOMBIES,
+            CHOOSER,
+            excluded,
+            minutes: DURATION / 60_000,
+          },
           wallSeconds: Math.round(elapsed() / 1000),
           exitCodes,
           stopMs,
