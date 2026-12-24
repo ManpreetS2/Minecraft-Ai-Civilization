@@ -25,8 +25,8 @@ query.port=25565
 server-ip=127.0.0.1
 server-port=25565
 simulation-distance=10
-# Non-ops cannot place/break within this radius of world spawn.
-# If citizens cannot mine near spawn, op them from the Paper console or set this to 0 and restart.
-spawn-protection=16
+# Non-ops cannot place/break within this radius of world spawn. 0 turns that off, so citizens
+# can build and mine anywhere. The demo runbook needs 0.
+spawn-protection=0
 view-distance=10
 white-list=false

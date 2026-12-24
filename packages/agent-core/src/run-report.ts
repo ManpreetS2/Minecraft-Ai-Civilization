@@ -159,15 +159,16 @@ const hasTable = (db: Database.Database, name: string): boolean =>
   undefined;
 
 /** How each citizen stood before the first decision of the run's first full start. */
-function starts(
-  db: Database.Database,
-  segments: Segment[],
-  citizens: RunManifest["citizens"],
-): string[] {
+function starts(db: Database.Database, segments: Segment[]): string[] {
   const query = hasTable(db, "citizen_starts")
     ? db.prepare(`SELECT citizen_id, state FROM citizen_starts WHERE segment_id = ?`)
     : undefined;
-  const rows = segments.map((s) => (query?.all(s.id) ?? []) as Row[]).find((r) => r.length) ?? [];
+  const read = segments.map((s) => ({
+    rows: (query?.all(s.id) ?? []) as Row[],
+    citizens: s.manifest.citizens,
+  }));
+  // The groups of that same start: by a later one, citizens may have left or changed theirs.
+  const { rows, citizens } = read.find((r) => r.rows.length) ?? { rows: [], citizens: [] };
   const states = new Map(
     rows.map((r) => [str(r.citizen_id), JSON.parse(str(r.state)) as CitizenStart]),
   );
@@ -273,6 +274,8 @@ function report(db: Database.Database): string {
   const community = new Map<string, string>();
   for (const s of segments)
     for (const c of s.manifest.citizens) if (c.community) community.set(c.id, c.community);
+  // Every group of the run, also one that everybody had left by the last start: its shelter still stands.
+  const groups = segments.flatMap((s) => s.manifest.citizens.flatMap((c) => c.community ?? []));
   const names = new Map(manifest.citizens.map((c) => [c.id, c.name]));
 
   const notes = hasTable(db, "operator_notes")
@@ -298,7 +301,7 @@ function report(db: Database.Database): string {
     ...usage(calls),
     "",
     "## Start conditions",
-    ...starts(db, segments, manifest.citizens),
+    ...starts(db, segments),
     "",
     "## Interventions",
     `Human directives: ${directives.length}`,
@@ -310,7 +313,7 @@ function report(db: Database.Database): string {
     "",
     "## Contact between communities",
     ...contact(events, distances, community),
-    ...(community.size ? ["", "## Shelters", ...shelters(db, community.values())] : []),
+    ...(groups.length ? ["", "## Shelters", ...shelters(db, groups)] : []),
   ];
 
   for (const citizen of manifest.citizens) {
