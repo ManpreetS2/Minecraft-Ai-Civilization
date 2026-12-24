@@ -30,6 +30,7 @@ import {
   emptyTelemetry,
   keepalivePolicy,
   armShutdownClient,
+  connectionLossReason,
   type ConnectionTelemetry,
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
@@ -62,6 +63,8 @@ export type BodyEvents = {
 
 /** Waits before each resend of a respawn request that brought nothing. */
 const RESPAWN_RETRY_MS = [5_000, 10_000, 20_000];
+/** New connections tried in a row for a body whose respawn requests all went unanswered. */
+const RESPAWN_RECONNECTS = 3;
 /** A death message older than this belongs to something else. */
 const DEATH_NOTICE_MS = 5_000;
 
@@ -159,6 +162,9 @@ export class MinecraftBody extends EventEmitter {
   private recentDeaths: number[] = [];
   private death?: DeathCause & { at: number; respawnRequests: number };
   private respawnTimer?: ReturnType<typeof setTimeout>;
+  /** This connection shows the death screen and waits for a respawn. */
+  private onDeathScreen = false;
+  private respawnReconnects = 0;
   private reconnecting = false;
   private telemetry: ConnectionTelemetry = emptyTelemetry();
   private readonly eventLoopLag?: () => number;
@@ -291,12 +297,14 @@ export class MinecraftBody extends EventEmitter {
       const timeout = setTimeout(() => {
         if (settled) return;
         settled = true;
+        const dead = this.onDeathScreen;
         this.teardownBot("timeout");
         resolve(
           fail("TIMEOUT", `Connect timed out for ${this.username}`, Date.now() - started, true),
         );
         // The teardown removed the "end" listener that normally asks for the next attempt.
-        this.scheduleReconnect();
+        if (dead) this.respawnUnanswered();
+        else this.scheduleReconnect();
       }, 45_000);
 
       const bot = mineflayer.createBot(options);
@@ -382,16 +390,8 @@ export class MinecraftBody extends EventEmitter {
         this.telemetry.keepaliveTimeouts += 1;
         this.telemetry.reconnectReason = error instanceof Error ? error.message : String(error);
         this.spawned = false;
-        const message = error instanceof Error ? error.message : String(error);
-        const code =
-          error && typeof error === "object" && "code" in error
-            ? String((error as { code?: unknown }).code ?? "")
-            : "";
         try {
-          bot.emit(
-            "end",
-            /ECONNRESET/i.test(`${code} ${message}`) ? "transport-reset" : "keepalive-timeout",
-          );
+          bot.emit("end", connectionLossReason(error));
         } catch {
           // ignore
         }
@@ -743,6 +743,8 @@ export class MinecraftBody extends EventEmitter {
     bot.on("spawn", () => {
       if (this.deceased) return;
       alive = true;
+      this.onDeathScreen = false;
+      this.respawnReconnects = 0;
       this.spawned = true;
       try {
         loadPathfinder(bot);
@@ -825,13 +827,7 @@ export class MinecraftBody extends EventEmitter {
         );
         try {
           // Observable disconnect — must not become an unhandled EventEmitter error.
-          bot.emit(
-            "end",
-            error.message.includes("ECONNRESET") ||
-              (error as NodeJS.ErrnoException).code === "ECONNRESET"
-              ? "transport-reset"
-              : "keepalive-timeout",
-          );
+          bot.emit("end", connectionLossReason(error));
         } catch {
           // ignore
         }
@@ -854,7 +850,11 @@ export class MinecraftBody extends EventEmitter {
       }
     });
 
+    // One lost connection ends more than once: for its error, then for the closed socket. The first says why.
+    let ended = false;
     bot.on("end", (reason) => {
+      if (ended) return;
+      ended = true;
       // Nothing can be sent on an ended connection.
       clearTimeout(this.respawnTimer);
       this.spawned = false;
@@ -895,6 +895,7 @@ export class MinecraftBody extends EventEmitter {
    * cannot become a tight loop. The citizen is never given up on: that would be permanent death.
    */
   private scheduleRespawn(bot: Bot): void {
+    this.onDeathScreen = true;
     clearTimeout(this.respawnTimer);
     const now = Date.now();
     this.recentDeaths = this.recentDeaths.filter((at) => now - at < QUICK_DEATH_WINDOW_MS);
@@ -905,7 +906,42 @@ export class MinecraftBody extends EventEmitter {
     this.respawnTimer.unref?.();
   }
 
-  /** The request can be lost: send it again a few times, then stop and say so. */
+  /** No request on this connection brought the body back: try a new connection, a few times, and say so. */
+  private respawnUnanswered(): void {
+    const retry = this.shouldReconnect && this.respawnReconnects < RESPAWN_RECONNECTS;
+    const next = retry
+      ? `reconnecting, try ${this.respawnReconnects + 1} of ${RESPAWN_RECONNECTS}`
+      : "giving up; restart the run to try again";
+    this.events?.emit(
+      createEvent(
+        "ErrorOccurred",
+        {
+          username: this.username,
+          code: "RESPAWN_FAILED",
+          error: `The server did not answer the respawn requests; ${next}`,
+        },
+        this.citizenId,
+      ),
+    );
+    if (!retry) return;
+    this.respawnReconnects += 1;
+    if (this.bot) {
+      this.teardownBot("respawn-failed");
+      // The teardown removed the listener that normally reports this.
+      this.telemetry.disconnects += 1;
+      this.emit("disconnected", "respawn-failed");
+      this.events?.emit(
+        createEvent(
+          "CitizenDisconnected",
+          { username: this.username, reason: "respawn-failed" },
+          this.citizenId,
+        ),
+      );
+    }
+    this.scheduleReconnect();
+  }
+
+  /** The request can be lost: send it again a few times, then try a new connection. */
   private requestRespawn(bot: Bot, attempt: number): void {
     try {
       bot.respawn();
@@ -916,17 +952,7 @@ export class MinecraftBody extends EventEmitter {
     this.respawnTimer = setTimeout(
       () => {
         if (attempt < RESPAWN_RETRY_MS.length) return this.requestRespawn(bot, attempt + 1);
-        this.events?.emit(
-          createEvent(
-            "ErrorOccurred",
-            {
-              username: this.username,
-              code: "RESPAWN_FAILED",
-              error: `No respawn after ${attempt + 1} requests; reconnect to try again`,
-            },
-            this.citizenId,
-          ),
-        );
+        this.respawnUnanswered();
       },
       RESPAWN_RETRY_MS[attempt] ?? RESPAWN_RETRY_MS.at(-1),
     );
@@ -935,6 +961,7 @@ export class MinecraftBody extends EventEmitter {
 
   private teardownBot(reason: string): void {
     clearTimeout(this.respawnTimer);
+    this.onDeathScreen = false;
     const bot = this.bot;
     this.bot = null;
     this.spawned = false;

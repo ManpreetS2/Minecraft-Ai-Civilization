@@ -95,7 +95,7 @@ First, the free placement check. It calls no model, needs no key and costs nothi
    stands still. In the Paper window, `data get entity Atlas Pos` shows where.
 6. Press Ctrl+C in the second window. That ends the check.
 
-If it prints `Atlas did not spawn: Disconnected before spawn: keepalive-timeout`, Paper is usually not ready yet.
+If it prints `Atlas did not spawn: Disconnected before spawn: connection-refused`, Paper is usually not ready yet.
 Wait for its `Done` line, then repeat step 4.
 
 For the real, paid run later, use `demo/demo-solo.json` in the 1v1 commands above, with `solo-1` as the run id. Only

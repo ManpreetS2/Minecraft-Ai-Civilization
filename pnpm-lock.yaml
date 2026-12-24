@@ -143,6 +143,9 @@ importers:
       '@civ/shared':
         specifier: workspace:*
         version: link:../shared
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
       mineflayer:
         specifier: ^4.39.1
         version: 4.39.1
@@ -155,6 +158,10 @@ importers:
       vec3:
         specifier: ^0.2.0
         version: 0.2.0
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^7.6.13
+        version: 7.6.13
 
   packages/minecraft-knowledge:
     dependencies:
