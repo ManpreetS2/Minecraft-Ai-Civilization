@@ -4,13 +4,26 @@ This is not an authorization. A real Paper run needs the owner's go-ahead for th
 
 ## When
 
-After smoke test 6 has run on main and the reviewed two-day fixes are merged. Read smoke test 6 first: if the shelter
-did not build, repeat that test on the merged code and leave the steps below for later.
+When the owner has authorized this version on issue #81. Smoke test 6 was never run; this test takes its place.
 
 ## Setup
 
 Same throwaway local server and rules as `scripts/smoke/README.md`: `127.0.0.1`, no paid model, delete the world after.
-A fresh database. The script issues the goals, so this shows the body works, not that citizens choose well.
+A fresh database. Nothing else may use port 25621, and no demo may be running.
+
+On Windows, open **Git Bash** (it comes with Git) in the project folder. Java 21 must work there (`java -version`):
+
+```bash
+pnpm install --frozen-lockfile
+scripts/smoke/run-smoke.sh server/paper.jar 25621 /tmp/smoke7
+```
+
+`server/paper.jar` is the Paper file from section 0 of `docs/DEMO-RUNBOOK.md`; the script works on a copy of it. The script
+accepts the Minecraft EULA for that copy, so run it only if you agree to the EULA. It prints nothing until it ends, at most
+about 50 minutes later. In Git Bash, `/tmp/smoke7` is the work folder; `explorer "$(cygpath -w /tmp/smoke7)"` opens it.
+Delete it when the results are saved.
+
+The script issues the goals, so this shows the body works, not that citizens choose well.
 
 Atlas and Bravo are set up as in the solo demo: private ownership, no community, normal respawning. The script only names
 a goal; the demo's own planner and executor turn it into an action, and a citizen in danger flees first, as in the demo.
@@ -64,7 +77,7 @@ can outlast a Minecraft day. So the run does not show a citizen building through
 Steps 1 and 2 are required. Steps 3 to 7 are reported one by one as passed, failed or not reached; one failure there
 does not hide the others. No unexplained death, and no block broken that should not have been.
 
-Run the report afterwards: `npx tsx apps/orchestrator/src/smoke-report.ts <work>/fixture-events.jsonl`.
+Run the report afterwards: `npx tsx apps/orchestrator/src/smoke-report.ts /tmp/smoke7/fixture-events.jsonl`.
 
 ## What it proves, and what it does not
 
