@@ -934,6 +934,12 @@ export class MinecraftBody extends EventEmitter {
     } catch {
       // plugin may already be gone
     }
+    try {
+      // A dig waits for an event that nobody hears once the listeners below are gone.
+      bot.stopDigging();
+    } catch {
+      // not digging, or the client is already gone
+    }
     const client = (
       bot as unknown as {
         _client?: {
