@@ -21,6 +21,20 @@ export async function runDemo(deps: DemoDeps): Promise<void> {
   const report = (): void =>
     logger.log(`Model accounting: ${JSON.stringify(prepared.registry.accounting())}`);
   const stop = prepared.manager.stop.bind(prepared.manager);
+  // A refused or failed model request leaves a citizen idle, so the console says why: once per reason,
+  // and again if it comes back after a real decision. Amounts that change do not make a new reason; an HTTP status does.
+  const told = new Map<string, string>();
+  prepared.manager.events.on(({ type, citizenId, payload }) => {
+    if (!citizenId) return;
+    if (type === "LLMDecisionMade") told.delete(citizenId);
+    if (type !== "LLMSkipped") return;
+    const why = String(payload.error);
+    const reason = why.replace(/(?<!HTTP )\b\d[\d.,]*/g, "#");
+    if (told.get(citizenId) === reason) return;
+    told.set(citizenId, reason);
+    const name = demo.citizens.find((c) => c.citizenId === citizenId)?.citizenName ?? citizenId;
+    logger.log(`${name} got no decision from its model: ${why}`);
+  });
   prepared.manager.stop = async () => {
     clearTimeout(timer);
     try {

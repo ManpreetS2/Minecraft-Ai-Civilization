@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
-import { runReport } from "@civ/agent-core";
+import { runReport, type AgentManager } from "@civ/agent-core";
 import { boundCloudAttemptCostUsd } from "@civ/cognition";
-import { BLOCK_GROUPS, fail, ok, resolveFromRoot, VIEW_PARTS } from "@civ/shared";
+import { BLOCK_GROUPS, createEvent, fail, ok, resolveFromRoot, VIEW_PARTS } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
 import { placeCitizens } from "./place.js";
@@ -266,28 +266,29 @@ describe("solo run", () => {
     },
   );
 
+  const quick = edited((r) => {
+    r.runMinutes = 0.1;
+    r.decisionCooldownSeconds = 1;
+  }, solo);
+  const present = (options: MinecraftBodyOptions) => {
+    const body = bodies().bodyFactory(options);
+    const seen = body.observe();
+    return Object.assign(body, {
+      observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+      lookAround: () => ({
+        range: 32,
+        incomplete: [],
+        hostiles: [],
+        animals: [],
+        otherCreatures: [],
+        citizens: [],
+        blocks: [],
+      }),
+    });
+  };
+
   it("asks its model without mentioning a community or giving it settlement targets", async () => {
     const asked: string[] = [];
-    const quick = edited((r) => {
-      r.runMinutes = 0.1;
-      r.decisionCooldownSeconds = 1;
-    }, solo);
-    const present = (options: MinecraftBodyOptions) => {
-      const body = bodies().bodyFactory(options);
-      const seen = body.observe();
-      return Object.assign(body, {
-        observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
-        lookAround: () => ({
-          range: 32,
-          incomplete: [],
-          hostiles: [],
-          animals: [],
-          otherCreatures: [],
-          citizens: [],
-          blocks: [],
-        }),
-      });
-    };
     const { proc, running } = launch(undefined, solo, {
       demo: parseDemoConfig(quick),
       env: soloEnv,
@@ -307,6 +308,51 @@ describe("solo run", () => {
       expect(prompt).toContain("What you see now");
       expect(prompt).not.toMatch(/community|non-member|NEED_|\bgroups?\b/);
     }
+  }, 20_000);
+
+  it("says on the console, once, why the model gave no decision", async () => {
+    let asked = 0;
+    const { proc, lines, running } = launch(undefined, solo, {
+      demo: parseDemoConfig(quick),
+      env: soloEnv,
+      bodyFactory: present,
+      claudeTransports: () => () =>
+        createScriptedClaudeTransport(() => {
+          asked += 1;
+          return { status: 401 };
+        }),
+    });
+    await running;
+    expect(await proc.exited).toBe(0);
+    expect(asked).toBeGreaterThan(1);
+    const said = lines.filter((line) => line.startsWith("Atlas got no decision"));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/401/);
+  }, 20_000);
+
+  it("ignores amounts that change between two reasons, but not the HTTP status", async () => {
+    const reasons = [
+      "spend allowance cannot cover it ($0.002624 needed, $0.001200 available)",
+      "spend allowance cannot cover it ($0.002624 needed, $0.000071 available)",
+      "cloud request input bound 16010 exceeds the input limit 16000",
+      "cloud request input bound 17500 exceeds the input limit 16000",
+      "Claude HTTP 401 (authentication_error)",
+      "Claude HTTP 429 (rate_limit_error)",
+      "Claude HTTP 429",
+      "Claude HTTP 500",
+    ];
+    const { proc, lines, running } = launch(undefined, solo, { env: soloEnv }, (manager) => {
+      for (const error of reasons)
+        manager.events.emit(createEvent("LLMSkipped", { error }, "citizen_atlas"));
+    });
+    await running;
+    await proc.exited;
+    const said = lines.filter((line) => line.startsWith("Atlas got no decision"));
+    expect(said).toEqual(
+      reasons
+        .filter((_, i) => i !== 1 && i !== 3)
+        .map((why) => `Atlas got no decision from its model: ${why}`),
+    );
   }, 20_000);
 });
 
@@ -748,7 +794,12 @@ class FakeProcess extends EventEmitter implements ProcessLike {
   }
 }
 
-function launch(failing?: string, from = example, over: Partial<PrepareOptions> = {}) {
+function launch(
+  failing?: string,
+  from = example,
+  over: Partial<PrepareOptions> = {},
+  onManager: (manager: AgentManager) => void = () => undefined,
+) {
   const world = bodies(failing);
   const proc = new FakeProcess();
   const lines: string[] = [];
@@ -771,7 +822,10 @@ function launch(failing?: string, from = example, over: Partial<PrepareOptions> 
       keptRunning: false,
       stop: async () => undefined,
     }),
-    startDashboard: async () => ({ url: "test", close: async () => undefined }),
+    startDashboard: async (manager) => {
+      onManager(manager);
+      return { url: "test", close: async () => undefined };
+    },
   });
   return { world, proc, lines, running };
 }
@@ -791,6 +845,6 @@ describe("demo run", () => {
     await running;
     expect(await proc.exited).toBe(1);
     expect(world.connected.size).toBe(0);
-    expect(lines.join("\n")).toMatch(/did not spawn: Theo/);
+    expect(lines.join("\n")).toMatch(/did not spawn: Theo \(no spawn\)/);
   }, 20_000);
 });
