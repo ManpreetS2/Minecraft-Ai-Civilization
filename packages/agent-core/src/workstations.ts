@@ -125,7 +125,7 @@ export function scopedStorageCandidate(
 ): Vec3 | undefined {
   if (!rawDimension || !store.getCommunityDirectory().communityOf(citizenId)) return undefined;
   const dimension = rawDimension.replace(/^minecraft:/, "");
-  const assets = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets();
+  const assets = communityPhysicalState(store).forCitizen(citizenId).usableChests();
   return assets.find(
     (asset) =>
       asset.kind === "chest" &&
@@ -151,7 +151,8 @@ function scopedKnownWorkstation(
   )
     return undefined;
   const dimension = rawDimension.replace(/^minecraft:/, "");
-  const assets = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets();
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  const assets = kind === "chest" ? physical.usableChests() : physical.accessibleAssets();
   for (const asset of assets) {
     if (asset.kind !== kind || asset.key !== physicalBlockKey(dimension, asset.position)) continue;
     if (kind === "chest" && !usableSettlementChest(store, asset.position)) continue;

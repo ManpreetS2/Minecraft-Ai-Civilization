@@ -1,7 +1,11 @@
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import type { CivilizationStore } from "./store.js";
 import { isTestFixtureChest } from "./test-fixtures.js";
-import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import {
+  communityPhysicalState,
+  physicalBlockKey,
+  unshareChest,
+} from "./community-physical-state.js";
 import { scopedHome } from "./scoped-home-binding.js";
 import type {
   CitizenHome,
@@ -127,6 +131,10 @@ export function claimHome(
   }
 
   try {
+    // A home's chest is personal or household property from now on, never a group chest again.
+    for (const cell of [personalChest, request.householdChest]) {
+      if (cell) unshareChest(store, request.dimension ?? "overworld", cell);
+    }
     store.writeHomeClaim({
       home: {
         id: homeId,
@@ -309,8 +317,8 @@ export function assertChestAccess(
       const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), cell);
       const permitted = communityPhysicalState(store)
         .forCitizen(citizenId)
-        .accessibleAssets()
-        .some((a) => a.kind === "chest" && a.key === key);
+        .usableChests()
+        .some((a) => a.key === key);
       return permitted ? ok({ position: cell, access: purpose }, 0) : denied();
     }
     // Legacy identity-only queries omit dimension; physical use must call assertMayUseChest with a dimension.

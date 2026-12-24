@@ -1008,7 +1008,8 @@ async function withScopedGather(
       // Registered only now: the change notice would otherwise cancel the work that placed it.
       for (const position of placedChests) {
         try {
-          if (dimension) physical.registerAsset("chest", dimension, position);
+          if (dimension && physical.registerAsset("chest", dimension, position))
+            physical.shareWithGroup(physicalBlockKey(dimension, position));
         } catch {
           /* Membership changed or the store closed: the chest stays unregistered. */
         }
