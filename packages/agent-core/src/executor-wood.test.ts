@@ -9,7 +9,12 @@ import {
   type NavigationBackend,
 } from "@civ/minecraft-adapter";
 import type { SkillContext } from "@civ/skills";
-import { executePlan, finalizeWoodGather, shouldSearchForAnotherTree } from "./executor.js";
+import {
+  completionMemoryForTask,
+  executePlan,
+  finalizeWoodGather,
+  shouldSearchForAnotherTree,
+} from "./executor.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
@@ -256,6 +261,22 @@ describe("gather_wood succeeds only on verified log gain", () => {
     expect(events.getRecent().some((e) => e.type === "ActionCompleted")).toBe(true);
     store.close();
   });
+
+  it("does not call tools crafted when only a log towards them was gathered", async () => {
+    setNavigationBackend(inReachNav());
+    const store = new CivilizationStore(":memory:");
+    const plan: PlannedTask = {
+      ...gatherWoodPlan,
+      goal: "craft_tools",
+      task: "craft_tools",
+      action: "craftItem",
+    };
+    const result = await executePlan(woodCtx([], true), plan, store, new EventBus());
+    store.close();
+    expect(result).toMatchObject({ success: true, data: { logsGained: 1, unfinished: true } });
+    expect(completionMemoryForTask("craft_tools", result)).toBeUndefined();
+  });
+
   it("picks up a log whose drop lands a short walk away (drop pickup, #87 rule)", async () => {
     const inventory: InvItem[] = [];
     const { ctx, bot } = woodWorldCtx({

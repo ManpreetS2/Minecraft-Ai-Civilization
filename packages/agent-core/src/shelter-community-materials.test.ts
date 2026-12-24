@@ -86,8 +86,21 @@ describe("community shelter from an empty inventory", () => {
       const saved = communityPhysicalState(w.store).forCitizen("gpt-a").loadConstructionProject();
       return saved ? (JSON.parse(saved) as { status: string }).status : undefined;
     };
-    for (let t = 0; t < 240 && status() !== "COMPLETED"; t++) await tick();
+    const receipt = () =>
+      w.manager.list().find((c) => c.record.id === "gpt-a")!.lastOutcome?.promptReceipts
+        ?.lastChosenActionOutcome;
+    let steps = 0;
+    for (let t = 0; t < 240 && status() !== "COMPLETED"; t++) {
+      await tick();
+      if (status() === "COMPLETED" || !receipt()?.success) continue;
+      steps++;
+      // Gathering, crafting and placing are steps: none may be told as a completed shelter.
+      expect(receipt()).toMatchObject({ task: "build_shelter", unfinished: true });
+    }
     expect(status()).toBe("COMPLETED");
+    expect(steps).toBeGreaterThan(5);
+    expect(receipt()).toMatchObject({ task: "build_shelter", success: true });
+    expect(receipt()?.unfinished).toBeUndefined();
     expect(fx.stats.digs.filter((name) => name === "oak_log").length).toBeGreaterThanOrEqual(10);
     expect(w.store.getCommunityDirectory().communityOf("gpt-a")).toBeUndefined();
   }, 120_000);

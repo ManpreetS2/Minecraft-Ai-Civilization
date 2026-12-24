@@ -75,6 +75,22 @@ describe("the prompt's own last-action receipt", () => {
     );
   });
 
+  it("presents a step of unfinished work as neither completed nor failed", () => {
+    expect(
+      formatPrompt({
+        ...base,
+        lastChosenActionOutcome: {
+          task: "build_shelter",
+          action: "buildShelter",
+          success: true,
+          unfinished: true,
+        },
+      }),
+    ).toContain(
+      "Your last chosen action receipt: build_shelter / buildShelter — in progress, not finished yet\n",
+    );
+  });
+
   it("keeps receipt labels on one bounded line", () => {
     const prompt = formatPrompt({
       ...base,

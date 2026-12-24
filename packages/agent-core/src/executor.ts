@@ -147,6 +147,7 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
     }
     return "Completed build_shelter";
   }
+  if ((result.data as { unfinished?: unknown } | undefined)?.unfinished === true) return undefined;
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
   return undefined;
@@ -1830,7 +1831,11 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
   if (has(PICKAXES)) {
     return { success: true, data: { item: "already_equipped" }, durationMs: 0 };
   }
-  return gatherWood(ctx);
+  // Wood towards a tool is a step: no tool was made.
+  const wood = await gatherWood(ctx);
+  return wood.success
+    ? ok({ ...(wood.data as object | undefined), unfinished: true }, wood.durationMs)
+    : wood;
 }
 
 function heldCounts(ctx: SkillContext): Record<string, number> {
