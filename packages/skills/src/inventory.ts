@@ -426,6 +426,49 @@ async function returnInventoryLeftovers(bot: SkillContext["bot"]): Promise<void>
   await syncInventory(bot);
 }
 
+/** How long the server must have sent no further full inventory before the last one is taken as current. */
+const INVENTORY_QUIET_MS = 400;
+const INVENTORY_QUIET_MAX_MS = 1_500;
+
+/**
+ * syncInventory() returns on the first full inventory that arrives, which can be the answer to an
+ * earlier click. Wait until no newer one follows.
+ */
+async function syncInventoryFully(bot: SkillContext["bot"]): Promise<void> {
+  const events = bot as unknown as {
+    on?: (event: string, listener: () => void) => unknown;
+    removeListener?: (event: string, listener: () => void) => unknown;
+  };
+  let last = Date.now();
+  const seen = () => {
+    last = Date.now();
+  };
+  events.on?.("setWindowItems:0", seen);
+  try {
+    await syncInventory(bot);
+    if (!events.on) return;
+    const deadline = Date.now() + INVENTORY_QUIET_MAX_MS;
+    while (Date.now() - last < INVENTORY_QUIET_MS && Date.now() < deadline) await wait(50);
+  } finally {
+    events.removeListener?.("setWindowItems:0", seen);
+  }
+}
+
+/**
+ * #114: Mineflayer shows what its clicks should have done. When something is picked up in the middle
+ * of a 2x2 craft, a click can land on a slot that is no longer empty, and the server then still holds
+ * a log or planks on the cursor or in the grid while the client shows none. Ask what the server
+ * really holds before the craft counts as done, and put back what is stuck.
+ */
+async function settleInventoryCraft(bot: SkillContext["bot"]): Promise<void> {
+  for (let round = 0; round < 3; round += 1) {
+    await syncInventoryFully(bot);
+    const { stuck, cursor } = inventoryGrid(bot);
+    if (stuck.length === 0 && !cursor) return;
+    await returnInventoryLeftovers(bot);
+  }
+}
+
 async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
   const safe = bot.inventory
     .items()
@@ -906,7 +949,7 @@ export async function craftItem(
     }
     await returnCraftLeftovers(bot);
     await closeCraftWindow(bot);
-    if (!tableContext) await returnInventoryLeftovers(bot);
+    if (!tableContext) await settleInventoryCraft(bot);
     // The server's inventory update can arrive late: wait for it (bounded) before calling the
     // craft a failure, instead of reading the count once and giving up.
     let gainedNow = await waitForItemGain(ctx, name, beforeNow, 600);
