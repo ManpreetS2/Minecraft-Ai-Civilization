@@ -532,12 +532,41 @@ describe("an error that quotes a key", () => {
     expect(kept(w, [])).not.toContain("0123456789");
   });
 
-  it("does not quote the password of a local Ollama address", async () => {
-    vi.stubGlobal("fetch", async (url: string) => {
-      new Request(url);
-      throw new Error("the address should have been refused");
-    });
-    const provider = new OllamaProvider("http://owner:fake-password@127.0.0.1:11434", "local");
+  it.each(["gpt-a", "claude-a"])(
+    "keeps the record and the hold of a sent %s request whose error loops",
+    async (id) => {
+      const fails = async () => {
+        const a = new Error("a");
+        a.cause = new Error("b", { cause: a });
+        throw a;
+      };
+      const w = world({}, OFFLINE_2V2_ASSIGNMENTS, undefined, {
+        fetchImpl: fails,
+        claudeTransportFor: () => ({ create: fails }),
+      });
+      w.begin();
+      await w.tick(id);
+      expect(w.rows("SELECT ok, error FROM llm_calls")).toEqual([{ ok: 0, error: "a" }]);
+      const [call] = w.rows("SELECT * FROM model_calls");
+      expect(call).toMatchObject({ citizen_id: id, ok: 0, not_sent: 0 });
+      expect(call!.unverified_hold_usd).toBeGreaterThan(0);
+      const { citizens } = w.fixture.registry.accounting();
+      expect(citizens[id]!.unverifiedHoldUsd).toBe(call!.unverified_hold_usd);
+      expect(citizens[id]!.reservedUsd).toBe(0);
+    },
+  );
+
+  it.each([
+    "http://owner:fakepw@127.0.0.1:11434",
+    "http://owner:100%fakepw@127.0.0.1:11434",
+    "http://owner:fakepw@127.0.0.1:99999",
+    "http://fakepw@127.0.0.1:11434",
+    "http://o:x@fakepw@127.0.0.1:11434/",
+    "http://o:x/fakepw@127.0.0.1:11434",
+    "http://o:x fakepw@127.0.0.1:99999",
+  ])("does not quote the login in the local Ollama address %s", async (address) => {
+    // The real fetch refuses each of these addresses before it connects.
+    const provider = new OllamaProvider(address, "local");
     const error = await provider
       .decide({
         citizenName: "Atlas",
@@ -547,8 +576,9 @@ describe("an error that quotes a key", () => {
         nearbyCitizens: [],
       })
       .catch((thrown: unknown) => thrown);
-    expect(String(error)).toContain("[REDACTED]");
-    expect(inspect(error)).not.toContain("fake-password");
+    expect(error).toBeInstanceOf(Error);
+    expect(inspect(error, { showHidden: true, depth: 10 })).toContain("[REDACTED]");
+    expect(inspect(error, { showHidden: true, depth: 10 })).not.toContain("fakepw");
   });
 });
 

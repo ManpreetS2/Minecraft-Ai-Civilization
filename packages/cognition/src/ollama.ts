@@ -63,8 +63,8 @@ export class OllamaProvider implements CognitionProvider {
       ok = true;
       return decision;
     } catch (error) {
-      // fetch quotes an address it cannot use, password included.
-      throw redactError(error, passwordsIn(this.host));
+      // fetch quotes an address it cannot use, login included. A login may itself hold a "/" or a space.
+      throw redactError(error, [this.host.slice(0, this.host.lastIndexOf("@") + 1)]);
     } finally {
       clearTimeout(timer);
       this.ledger?.push({
@@ -80,15 +80,6 @@ export class OllamaProvider implements CognitionProvider {
         ok,
       });
     }
-  }
-}
-
-function passwordsIn(address: string): string[] {
-  try {
-    const { password } = new URL(address);
-    return [password, decodeURIComponent(password)];
-  } catch {
-    return [];
   }
 }
 

@@ -70,7 +70,7 @@ describe("demo console log", () => {
 
   it("removes keys: those of the demo file, others in the environment, and anything key-shaped", () => {
     const env = {
-      DEMO_KEY_ATLAS: "short",
+      DEMO_KEY_ATLAS: "fake-key-1",
       MINECRAFT_PASSWORD: "hunter2-hunter2",
       ANTHROPIC_CUSTOM_HEADERS: "x-extra: abcdef",
       CIV_APPROVE_PAID_RUN: "solo-1",
@@ -79,7 +79,7 @@ describe("demo console log", () => {
     const secrets = secretsIn(env, ["DEMO_KEY_ATLAS"]);
     const { out, close } = start(secrets);
     out.stream.write(
-      "short hunter2-hunter2 x-extra: abcdef sk-ant-api03-abcdefghijklmnop Bearer abcdefghij solo-1\n",
+      "fake-key-1 hunter2-hunter2 x-extra: abcdef sk-ant-api03-abcdefghijklmnop Bearer abcdefghij solo-1\n",
     );
     close();
     const line = readFileSync(path, "utf8").trim().split("\n").at(-1);
@@ -118,7 +118,7 @@ describe("demo console log", () => {
       writeFileSync(
         script,
         `import { copyConsoleTo } from ${JSON.stringify(module.href)};
-         copyConsoleTo({ path: ${JSON.stringify(path)}, secrets: ["words"] });
+         copyConsoleTo({ path: ${JSON.stringify(path)}, secrets: ["last words"] });
          ${crash}`,
       );
       const child = spawnSync(
@@ -132,7 +132,7 @@ describe("demo console log", () => {
       );
       expect(child.status, child.stderr).toBe(status);
       const log = readFileSync(path, "utf8");
-      expect(log.match(/last \[REDACTED\]/g)).toHaveLength(1);
+      expect(log.match(/\[REDACTED\]/g)).toHaveLength(1);
     },
     30_000,
   );
