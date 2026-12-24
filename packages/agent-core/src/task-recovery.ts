@@ -255,8 +255,9 @@ export function recordActionReceipts(
   if (modelDriven && plan.source === "llm" && !plan.directiveId) {
     return { lastChosenActionOutcome: receipt };
   }
-  const source =
-    plan.directiveId ? "human directive" : plan.source === "reflex" ? "reflex" : "planner";
+  let source: "reflex" | "planner" | "human directive" = "planner";
+  if (plan.directiveId) source = "human directive";
+  else if (plan.source === "reflex") source = "reflex";
   return {
     ...previous,
     lastAutomaticActionOutcome: {
