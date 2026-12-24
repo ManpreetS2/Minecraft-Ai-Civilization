@@ -19,6 +19,7 @@ import {
   type BodyObservation,
   type SimEvent,
 } from "@civ/shared";
+import { inviteByChoice, joinByChoice, leaveByChoice } from "./community-config.js";
 import { AgentManager } from "./manager.js";
 import { addOperatorNote } from "./run-record.js";
 import { runReport } from "./run-report.js";
@@ -397,6 +398,29 @@ describe("start conditions and operator notes", () => {
     expect(report).toMatch(/Bo: at 160,64,-4, unknown biome .*NOT EMPTY, carrying iron_helmet x1/);
     expect(report).toContain("World: difficulty easy, time of day 40");
     expect(report).toContain("Between communities: 150 blocks");
+  });
+
+  it("measures the distance between the first groups, also when a citizen left before a restart", async () => {
+    const path = dbPath();
+    const first = await startAt(path, { Ada: { x: 10 }, Bo: { x: 160 } });
+    expect(leaveByChoice(first.store, "gpt-b")).toBe("south");
+    await first.stop();
+    await (await startAt(path, { Ada: { x: 900 }, Bo: { x: 901 } })).stop();
+
+    expect(runReport(path)).toContain("Between communities: 150 blocks");
+  });
+
+  it("still lists the shelter of a group whose last member joined the other before a restart", async () => {
+    const path = dbPath();
+    const first = await startAt(path, { Ada: { x: 10 }, Bo: { x: 160 } });
+    inviteByChoice(first.store, "gpt-a", "gpt-b");
+    leaveByChoice(first.store, "gpt-b");
+    joinByChoice(first.store, "gpt-b", "gpt-a");
+    expect(first.store.getCommunityDirectory().communityOf("gpt-b")).toBe("north");
+    await first.stop();
+    await (await startAt(path, { Ada: { x: 900 }, Bo: { x: 901 } })).stop();
+
+    expect(runReport(path)).toContain("## Shelters\nnorth: none\nsouth: none\n");
   });
 
   it("takes an operator's note while the run is going, for that run's report only", async () => {
