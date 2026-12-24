@@ -293,6 +293,8 @@ export class MinecraftBody extends EventEmitter {
         resolve(
           fail("TIMEOUT", `Connect timed out for ${this.username}`, Date.now() - started, true),
         );
+        // The teardown removed the "end" listener that normally asks for the next attempt.
+        this.scheduleReconnect();
       }, 45_000);
 
       const bot = mineflayer.createBot(options);
