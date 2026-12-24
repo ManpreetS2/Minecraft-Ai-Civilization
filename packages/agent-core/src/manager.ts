@@ -42,6 +42,7 @@ import {
   HUNGER_REFLEX_TASKS,
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
+import { impossibleGoals } from "./chosen-actions.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
@@ -803,6 +804,9 @@ export class AgentManager {
         community: this.store.hasCommunities()
           ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
           : undefined,
+        unavailableGoals: modelDriven
+          ? impossibleGoals(this.store, citizen.record.id, this.citizens.size)
+          : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
@@ -1219,10 +1223,16 @@ export class AgentManager {
   /** Private to the invited citizen: it goes into that citizen's prompt only. */
   private invitationLines(citizenId: string): string[] {
     const names = new Map(this.store.getCitizens().map((c) => [c.id, c.name]));
+    const member = this.store.getCommunityDirectory().communityOf(citizenId) !== undefined;
+    // A member is not offered join_community, so it is told what stands in the way.
+    const how = (inviter: string) =>
+      member
+        ? "you cannot join while you belong to another community"
+        : `join_community, naming ${inviter}`;
     return standingInvitations(this.store, citizenId).map((invitation) => {
       const minutes = Math.ceil((invitation.expiresAt - Date.now()) / 60_000);
       const inviter = names.get(invitation.inviterId) ?? invitation.inviterId;
-      return `${inviter} invited you to join community ${invitation.communityId}. The invitation stands for ${minutes} more minutes (join_community, naming ${inviter}).`;
+      return `${inviter} invited you to join community ${invitation.communityId}. The invitation stands for ${minutes} more minutes (${how(inviter)}).`;
     });
   }
 

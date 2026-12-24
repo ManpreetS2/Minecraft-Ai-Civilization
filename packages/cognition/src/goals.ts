@@ -33,12 +33,15 @@ export type Goal = (typeof GOALS)[number];
 
 export const GOAL_SET = new Set<string>(GOALS);
 
+const NON_MEMBER_FACT =
+  "A non-member can still gather, mine, craft, farm and build alone, but cannot use community storage or homes, and needs an invitation to join a community.";
+
 /** What some goals do, as facts. No advice for or against. */
 const GOAL_FACTS = [
   "rest: do nothing.",
   "invite_citizen: invite the citizen in targetCitizenId, whom you can see, to your community.",
   "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member.",
-  "leave_community: you stop being a member and lose the use of what you placed as one. A non-member can still gather, mine, craft, farm and build alone, but cannot use community storage or homes, and needs an invitation to join a community.",
+  `leave_community: you stop being a member and lose the use of what you placed as one. ${NON_MEMBER_FACT}`,
 ];
 
 export const MODEL_GOAL_FACTS = GOAL_FACTS.join(" ");
@@ -148,13 +151,16 @@ export const PRIVILEGED_FIELDS = new Set([
 ]);
 
 /**
- * The reply schema for one prompt. Where there are no communities, the community goals, their rules and community speech
- * are left out: "a non-member cannot gather" is false there, and a solo citizen would believe it.
+ * The reply schema for one prompt. Goals the runtime found impossible for this citizen now are left out with their
+ * facts. Where there are no communities, so are the community goals, their rules and community speech: "a non-member
+ * cannot gather" is false there, and a solo citizen would believe it.
  */
 export function decisionSchemaFor<
   S extends { properties: { goal: object; communication: object } },
->(schema: S, prompt: { community?: string }): S {
-  if (prompt.community !== undefined) return schema;
+>(schema: S, prompt: { community?: string; unavailableGoals?: readonly string[] }): S {
+  const solo = prompt.community === undefined;
+  const without = new Set([...(prompt.unavailableGoals ?? []), ...(solo ? COMMUNITY_GOALS : [])]);
+  if (without.size === 0) return schema;
   const copy = structuredClone(schema) as S & {
     properties: {
       goal: { enum: string[]; description: string };
@@ -162,10 +168,12 @@ export function decisionSchemaFor<
     };
   };
   const { goal, communication } = copy.properties;
-  goal.enum = goal.enum.filter((name) => !COMMUNITY_GOALS.includes(name));
-  goal.description = GOAL_FACTS.filter(
-    (fact) => !COMMUNITY_GOALS.some((name) => fact.startsWith(`${name}:`)),
-  ).join(" ");
+  goal.enum = goal.enum.filter((name) => !without.has(name));
+  const facts = GOAL_FACTS.filter((fact) => !without.has(fact.slice(0, fact.indexOf(":"))));
+  // The rule still holds for a citizen that has already left and is no longer offered to.
+  if (!solo && without.has("leave_community")) facts.push(NON_MEMBER_FACT);
+  goal.description = facts.join(" ");
+  if (!solo) return copy;
   // Claude nests the object inside anyOf; OpenAI does not.
   const speech = ((communication.anyOf as unknown[] | undefined)?.[0] ?? communication) as {
     properties: { kind: { enum: string[] } };

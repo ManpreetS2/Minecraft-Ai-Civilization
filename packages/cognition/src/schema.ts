@@ -71,6 +71,8 @@ export type CognitionPrompt = {
   hunger?: number;
   /** The citizen's own community id, or "none". Absent where there are no communities. */
   community?: string;
+  /** Goals that cannot succeed for this citizen as things stand, whatever it does with them: not offered. */
+  unavailableGoals?: readonly string[];
   occupation?: string;
   inventory: string[];
   settlementNeeds: string[];

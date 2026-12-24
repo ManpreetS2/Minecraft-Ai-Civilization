@@ -27,14 +27,68 @@ import {
   type SkillContext,
 } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
-import { inviteByChoice, joinByChoice, leaveByChoice } from "./community-config.js";
+import type { Goal } from "@civ/cognition";
+import {
+  inviteByChoice,
+  joinByChoice,
+  leaveByChoice,
+  standingInvitations,
+} from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import type { SettlementProject } from "./projects.js";
 import { scopedHome } from "./scoped-home-binding.js";
 import type { CivilizationStore } from "./store.js";
 
 const SIGHT = 32;
 const PICKUP_WAIT_MS = 4_000;
 const OWN_BED_REACH = 96;
+
+export type OwnedProject = SettlementProject & { ownerCitizenId?: string; cancelled?: boolean };
+
+/** Whether this citizen may work on the saved project by choosing contribute_to_project. */
+export function mayContribute(
+  project: OwnedProject | undefined,
+  citizenId: string,
+): project is OwnedProject & { site: Vec3; blueprintId: string } {
+  return Boolean(
+    project &&
+    project.type === "STRUCTURE_BUILD" &&
+    project.ownerCitizenId === citizenId &&
+    project.site &&
+    [project.site.x, project.site.y, project.site.z].every(Number.isFinite) &&
+    typeof project.blueprintId === "string" &&
+    project.blueprintId &&
+    !project.cancelled &&
+    ["PLANNED", "PROCURING", "READY_TO_BUILD", "BUILDING", "BLOCKED"].includes(project.status),
+  );
+}
+
+/**
+ * The goals that cannot succeed for this citizen, whatever it targets, until its membership, invitations, project or the
+ * roster change. Anything it could still bring about, or could learn by trying (no food, no bed, nobody in sight), stays
+ * offered.
+ */
+export function impossibleGoals(
+  store: CivilizationStore,
+  citizenId: string,
+  rosterSize: number,
+): Goal[] {
+  const goals = new Set<Goal>();
+  const member = store.getCommunityDirectory().communityOf(citizenId) !== undefined;
+  if (!member) goals.add("leave_community").add("invite_citizen");
+  if (member || standingInvitations(store, citizenId).length === 0) goals.add("join_community");
+  // The whole roster, dead or alive, so the offer never tells that someone died.
+  if (rosterSize < 2) goals.add("give_item").add("attack_citizen").add("invite_citizen");
+  let project: OwnedProject | undefined;
+  try {
+    const saved = communityPhysicalState(store).forCitizen(citizenId).loadConstructionProject();
+    project = saved ? (JSON.parse(saved) as OwnedProject) : undefined;
+  } catch {
+    /* No scope of its own: the executor refuses it as well. */
+  }
+  if (!mayContribute(project, citizenId)) goals.add("contribute_to_project");
+  return [...goals];
+}
 
 type Perceived = { record: CitizenRecord; username: string; position: Vec3 };
 
