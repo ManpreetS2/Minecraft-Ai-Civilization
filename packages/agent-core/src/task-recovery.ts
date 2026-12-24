@@ -1,4 +1,5 @@
 import { classifySkill, type SkillStatus } from "@civ/skills";
+import type { CognitionPrompt } from "@civ/cognition";
 import { fail, ok, type ActionResult } from "@civ/shared";
 import { isTestControlIdentity } from "./available-homes.js";
 import type { LastOutcome, PlannedTask } from "./planner.js";
@@ -232,6 +233,84 @@ export function lastOutcomeFrom(
   };
 }
 
+export type ActionReceipts = Pick<
+  CognitionPrompt,
+  "lastChosenActionOutcome" | "lastAutomaticActionOutcome"
+>;
+
+/** Preserve the chosen receipt independently of reflexes; a new chosen result resets the automatic count. */
+export function recordActionReceipts(
+  previous: ActionReceipts | undefined,
+  outcome: LastOutcome,
+  plan: PlannedTask,
+  modelDriven: boolean,
+): ActionReceipts {
+  const receipt = {
+    task: outcome.task,
+    action: outcome.action,
+    success: outcome.success,
+    code: outcome.code,
+    collected: outcome.collected,
+  };
+  if (modelDriven && plan.source === "llm" && !plan.directiveId) {
+    return { lastChosenActionOutcome: receipt };
+  }
+  let source: "reflex" | "planner" | "human directive" = "planner";
+  if (plan.directiveId) source = "human directive";
+  else if (plan.source === "reflex") source = "reflex";
+  return {
+    ...previous,
+    lastAutomaticActionOutcome: {
+      ...receipt,
+      source,
+      count: Math.min(
+        Number.MAX_SAFE_INTEGER,
+        (previous?.lastAutomaticActionOutcome?.count ?? 0) + 1,
+      ),
+    },
+  };
+}
+
+/** Legacy and malformed receipt metadata must never be attributed to a model choice. */
+function validatedActionReceipts(value: unknown): ActionReceipts | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const read = (entry: unknown) => {
+    if (!entry || typeof entry !== "object") return undefined;
+    const row = entry as Record<string, unknown>;
+    if (
+      typeof row.task !== "string" ||
+      typeof row.action !== "string" ||
+      typeof row.success !== "boolean"
+    ) {
+      return undefined;
+    }
+    return {
+      task: row.task,
+      action: row.action,
+      success: row.success,
+      code: typeof row.code === "string" ? row.code : undefined,
+      collected: typeof row.collected === "number" ? row.collected : undefined,
+    };
+  };
+  const chosen = read(raw.lastChosenActionOutcome);
+  const automatic = read(raw.lastAutomaticActionOutcome);
+  const details = raw.lastAutomaticActionOutcome as Record<string, unknown> | undefined;
+  const source = details?.source;
+  const count = details?.count;
+  return {
+    lastChosenActionOutcome: chosen,
+    lastAutomaticActionOutcome:
+      automatic &&
+      (source === "reflex" || source === "planner" || source === "human directive") &&
+      typeof count === "number" &&
+      Number.isSafeInteger(count) &&
+      count > 0
+        ? { ...automatic, source, count }
+        : undefined,
+  };
+}
+
 export function persistCitizenLastOutcome(
   store: CivilizationStore,
   citizenId: string,
@@ -253,6 +332,7 @@ export function loadCitizenLastOutcome(
     // older / damaged records may lack a usable streak: treat it as 0 rather than letting NaN poison the count
     return {
       ...parsed,
+      promptReceipts: validatedActionReceipts(parsed.promptReceipts),
       streak:
         typeof parsed.streak === "number" && Number.isFinite(parsed.streak) && parsed.streak >= 0
           ? parsed.streak
