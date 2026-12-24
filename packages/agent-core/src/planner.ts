@@ -27,6 +27,7 @@ import {
 import {
   shouldBackoffToObserve,
   suppressedHomeIds,
+  type ActionReceipts,
   type UnresolvedBlock,
 } from "./task-recovery.js";
 import {
@@ -95,6 +96,8 @@ export type LastOutcome = {
   skillStatus?: string;
   collected?: number;
   unresolved?: UnresolvedBlock[];
+  /** Prompt-only receipts. The planner still uses the latest overall result above. */
+  promptReceipts?: ActionReceipts;
 };
 
 export type PlannerInput = {
