@@ -154,7 +154,7 @@ To use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
 - `paid requests are OFF (...)`: nothing was sent. The reason is in the brackets: step 4 was not saved, the time in
   `expiresAt` has passed, or `CIV_APPROVE_PAID_RUN` was not set in this window or does not match `runId`.
 - `Paper is not reachable`: start `server\start.bat`, wait for `Done`, then start again.
-- `EADDRINUSE`: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` and start again; the dashboard is
+- `already in use` with a port number: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` and start again; the dashboard is
   then at http://127.0.0.1:3988.
 - Atlas still does nothing after two minutes: look at the events on the dashboard. `could not get a high-level decision`
   comes with the reason. `401` means the key is wrong. `400` can mean there is no credit. `budget exhausted` means the
