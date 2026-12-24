@@ -157,7 +157,7 @@ To use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
 - `already in use` with a port number: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` and start again; the dashboard is
   then at http://127.0.0.1:3988.
 - Atlas still does nothing after two minutes: look at the events on the dashboard. `could not get a high-level decision`
-  comes with the reason. `401` means the key is wrong. `400` can mean there is no credit. `budget exhausted` means the
+  comes with the reason. Once pull request #204 is in, the demo window shows the reason too. `401` means the key is wrong. `400` can mean there is no credit. `budget exhausted` means the
   requests are used up. The run does not stop by itself for these, so press Ctrl+C. Starting the same `solo-1` again within
   its 20 minutes resumes it, with the requests already used still counted.
 
