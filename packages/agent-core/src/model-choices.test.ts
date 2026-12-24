@@ -831,6 +831,13 @@ describe("a citizen in a run without communities", () => {
     expect(w.store.hasCommunities()).toBe(false);
   });
 
+  it("sleeps in its bed in the open, as the game allows", async () => {
+    const w = world(true);
+    w.give("red_bed", 1);
+    expect(code(await w.run("sleep"))).toBe("ok");
+    expect(kinds(w)).toEqual(["bed", "bed"]);
+  });
+
   it("uses no bed it did not place, whether another's or nobody's", async () => {
     const w = world(true);
     w.blocks.set("3,64,0", "red_bed");

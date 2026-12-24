@@ -12,6 +12,18 @@ function grid(
 }
 
 describe("semantic functional placement", () => {
+  it("lets a citizen put down the bed it chose to sleep in without a roof, on solid ground only", () => {
+    const at = (cells: Record<string, string>) =>
+      evaluateFunctionalPlacement({
+        item: "red_bed",
+        purpose: "chosen_sleep",
+        position: { x: 0, y: 64, z: 0 },
+        getBlock: grid(cells),
+      }).ok;
+    expect(at({ "0,63,0": "grass_block", "1,63,0": "grass_block" })).toBe(true);
+    expect(at({})).toBe(false);
+  });
+
   it("rejects a bed in an open field even with a sleeping purpose", () => {
     const getBlock = grid({
       "0,63,0": "grass_block",

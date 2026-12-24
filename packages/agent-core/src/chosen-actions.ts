@@ -284,7 +284,7 @@ export async function sleepInBed(
     ].map(([sx, sz]) => ({ x: cell.x + sx!, y: cell.y, z: cell.z + sz! }));
     const already = new Set(parts.filter((part) => blockName(part)?.endsWith("_bed")));
     const placed = await run.place((scoped) =>
-      placeBlock(scoped, bed, cell, { purpose: "sleeping_berth", item: bed }),
+      placeBlock(scoped, bed, cell, { purpose: "chosen_sleep", item: bed }),
     );
     if (!placed.success) {
       refused = placed;
