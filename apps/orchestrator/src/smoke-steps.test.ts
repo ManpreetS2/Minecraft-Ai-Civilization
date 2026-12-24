@@ -12,6 +12,10 @@ function setup(
     fail?: string;
     silent?: RegExp;
     noNightSkip?: boolean;
+    /** How many times the two lie down too far apart for the night to pass. */
+    apart?: number;
+    /** A hostile mob comes near once it can: it is only seen, or it also hurts the citizen. */
+    visitor?: "seen" | "bites";
     noRespawn?: boolean;
     stop?: () => string | undefined;
     frozen?: string;
@@ -38,8 +42,11 @@ function setup(
     ["Bravo", 5],
   ]);
   let mostAtOnce = 0;
+  let nights = 0;
+  let hunger = false;
   let difficulty = "easy";
   const fights: string[] = [];
+  const eatenAt: string[] = [];
   const citizen = (name: string): SmokeCitizen => {
     const own = state.get(name)!;
     return {
@@ -62,11 +69,16 @@ function setup(
           inFlight -= 1;
         }
         if (goal === "gather_food") own.inv.beef = 2;
-        if (goal === "eat") own.food += 3;
+        if (goal === "eat") {
+          if (own.food >= 20) return { success: false, code: "NOT_HUNGRY" };
+          eatenAt.push(difficulty);
+          own.food = Math.min(20, own.food + 3);
+          if (options.visitor === "bites") own.health -= 3;
+        }
         if (goal === "sleep") {
           // As in the demo: only a bed of its own.
           if (!own.inv.red_bed) return { success: false, code: "BED_MISSING" };
-          if (!options.noNightSkip) time = 0;
+          if (name === "Bravo" && !options.noNightSkip && ++nights > (options.apart ?? 0)) time = 0;
         }
         if (goal === "defend") {
           fights.push(difficulty);
@@ -78,6 +90,7 @@ function setup(
       inventory: () => own.inv,
       food: () => own.food,
       health: () => own.health,
+      hostiles: () => (options.visitor && difficulty !== "peaceful" ? ["skeleton"] : []),
       timeOfDay: () => time,
       sleeping: () => false,
       respawns: () => own.respawns,
@@ -92,9 +105,10 @@ function setup(
         reply = `Summoned new ${line.includes("zombie") ? "Zombie" : "Cow"}`;
       if (line.includes("instant_health")) reply = "Applied effect Instant Health to Atlas";
       if (line.includes("minecraft:hunger")) {
-        state.get("Atlas")!.food = 10;
+        hunger = true;
         reply = "Applied effect Hunger to Atlas";
       }
+      if (line.startsWith("effect clear")) hunger = false;
       if (line.startsWith("effect clear")) reply = "Removed every effect from Atlas";
       if (line.startsWith("difficulty")) {
         difficulty = line.split(" ")[1]!;
@@ -126,6 +140,14 @@ function setup(
     out: (_kind, data) => rows.push(data),
     wait: async (ms) => {
       clock += ms;
+      // As a server: peaceful feeds and heals, and hunger does nothing on it.
+      for (const [name, own] of state)
+        if (difficulty === "peaceful") {
+          own.food = Math.min(20, own.food + Math.floor(ms / 500));
+          own.health = Math.min(20, own.health + Math.floor(ms / 1_000));
+        } else if (hunger && name === "Atlas") {
+          own.food = Math.max(0, own.food - Math.round((ms / 1_000) * 1.6));
+        }
     },
     now: () => clock,
     deadline: 45 * 60_000,
@@ -140,6 +162,7 @@ function setup(
     ran,
     rows,
     fights,
+    eatenAt,
     died,
     mostAtOnce: () => mostAtOnce,
     difficulty: () => difficulty,
@@ -186,6 +209,40 @@ describe("smoke test 7 later steps", () => {
     expect(outcomes[4]!.detail).toMatch(/did not respawn/);
   });
 
+  it("makes the citizen hungry and lets it eat at easy, where peaceful cannot fill it", async () => {
+    const t = setup();
+    expect(statuses(await t.run())).toEqual(ALL);
+    expect(t.eatenAt).toEqual(["easy"]);
+    const easy = t.commands.indexOf("difficulty easy");
+    const hungry = t.commands.findIndex((c) => c.includes("minecraft:hunger"));
+    expect(hungry).toBe(easy + 1);
+    // Peaceful again before the next step.
+    expect(t.commands.indexOf("difficulty peaceful", hungry)).toBeLessThan(
+      t.commands.indexOf("time set 13000"),
+    );
+  });
+
+  it("reports a mob that came near during the meal, and fails the meal when it did harm", async () => {
+    const seen = await setup({ visitor: "seen" }).run();
+    expect(seen[1]).toMatchObject({ status: "passed" });
+    expect(seen[1]!.detail).toMatch(/hostile mobs near: skeleton/);
+    const bitten = await setup({ visitor: "bites" }).run();
+    expect(bitten[1]).toMatchObject({ status: "failed" });
+    expect(bitten[1]!.detail).toMatch(/Atlas was hurt .*skeleton/);
+  });
+
+  it("lets both lie down again when they were too far apart, at most three times", async () => {
+    const twice = setup({ apart: 2 });
+    expect(statuses(await twice.run())).toEqual(ALL);
+    expect(twice.ran.filter((r) => r === "Bravo sleep")).toHaveLength(3);
+    expect(twice.ran.filter((r) => r === "Atlas sleep")).toHaveLength(3);
+    const never = setup({ apart: 3 });
+    const outcomes = await never.run();
+    expect(statuses(outcomes)).toEqual(except(2));
+    expect(outcomes[2]!.detail).toMatch(/not skipped .*3 tries/);
+    expect(never.ran.filter((r) => r === "Bravo sleep")).toHaveLength(3);
+  });
+
   it("fails a step whose console command is not confirmed, without going on with it", async () => {
     const t = setup({ silent: /summon minecraft:cow/ });
     const outcomes = await t.run();
@@ -209,7 +266,7 @@ describe("smoke test 7 later steps", () => {
     const t = setup();
     const outcomes = await t.run();
     expect(outcomes[3]).toMatchObject({ step: "6 combat", status: "passed" });
-    expect(outcomes[3]!.detail).toMatch(/6 hits \(health 20 to 15\)/);
+    expect(outcomes[3]!.detail).toMatch(/6 swings \(health 20 to 15\)/);
     expect(t.fights).toEqual(["easy"]);
     expect(t.commands.filter((c) => c.includes("summon minecraft:zombie"))).toHaveLength(1);
     const easy = t.commands.indexOf("difficulty easy");

@@ -22,14 +22,20 @@ failed or not reached. The fixture helps with console commands: it sets day and 
 cow and the zombie, makes Atlas hungry, lays a stone floor and roof, gives each citizen a bed and Atlas a stone sword,
 teleports them under the roof, sets the time to night and kills Bravo.
 
+Difficulty: easy during the build, the meal and the fight, as in the demos; peaceful for the rest. On peaceful a real
+server lets nobody get hungry and refills food and health. The build is kept in daylight with `time set day`, because it
+can outlast a Minecraft day. So the run does not show a citizen building through a night.
+
 ## What it should show, in order (stop the list at 45 minutes)
 
 1. Both citizens connect on dry ground. The setup commands are all accepted.
 2. Atlas gathers wood and builds the shelter with the builder the demos use. All 46 cells (45 placed blocks and the upper
    half of the door) are checked against the site in Atlas's own project. Without a torch in hand none is planned.
 3. Both citizens craft at the same time. Neither may use the other's crafting table.
-4. One citizen gets food from an animal or a ripe berry bush and eats it.
+4. One citizen gets food from an animal or a ripe berry bush. Then, at easy, it is made hungry and eats. If either citizen
+   is hurt meanwhile the step fails; hostile mobs that only came near are named in its result.
 5. At night, both put down their own bed and lie in it. Does the server skip the night, and do both get up?
+   They must lie down within about a second of each other, so both try up to 3 times, for at most 2 minutes.
 6. Atlas defends itself against one zombie at easy difficulty, by day. Then the difficulty goes back to peaceful, whatever
    happened. If anyone dies, the step has failed and the death is named.
 7. Kill one citizen once with a console command. It respawns, and the other keeps working.

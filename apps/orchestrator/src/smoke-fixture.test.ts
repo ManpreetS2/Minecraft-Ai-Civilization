@@ -28,8 +28,13 @@ type Fx = {
   };
   nav: NavigationBackend;
   items: Item[];
+  stats: { placed: unknown[] };
 };
-type World = { blocks: Map<string, string>; entities: Record<string, unknown> };
+type World = {
+  blocks: Map<string, string>;
+  entities: Record<string, unknown>;
+  dropped: unknown[];
+};
 
 /** Shared with the mocked modules. */
 const game = vi.hoisted(() => ({
@@ -75,6 +80,38 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
   const buses = new Map<string, EventBus>();
   const commands: string[] = [];
   let mobId = 5_000;
+  let difficulty = "easy";
+  let hungry: string | undefined;
+  /** What a server does by itself. One turn is about a second of the shortened run. */
+  let sunset = false;
+  const live = () => {
+    for (const [name, { bot }] of fx) {
+      if (difficulty === "peaceful") {
+        bot.food = Math.min(20, bot.food + 1);
+        bot.health = Math.min(20, bot.health + 1);
+      } else if (hungry === name) bot.food = Math.max(0, bot.food - 1);
+    }
+  };
+  /** Seen each time a citizen looks around, so that it does not depend on how fast the test runs. */
+  const evening = () => {
+    const atlas = fx.get("Atlas")!;
+    // Evening comes during the build. A night at easy brings a zombie that a builder can only run from.
+    if (!sunset && atlas.stats.placed.length >= 15) {
+      sunset = true;
+      for (const { bot } of fx.values()) bot.time.timeOfDay = 11_900;
+    }
+    const night = atlas.bot.time.timeOfDay >= 11_900;
+    if (night && difficulty !== "peaceful" && atlas.stats.placed.length >= 25)
+      world.entities["1"] = {
+        id: 1,
+        name: "zombie",
+        type: "hostile",
+        position: atlas.bot.entity.position.clone().offset(3, 0, 0),
+        health: 20,
+        metadata: [],
+      };
+  };
+  const living = setInterval(live, 5);
 
   const give = (name: string, item: string, count: number) => {
     const { bot, items } = fx.get(name)!;
@@ -91,7 +128,7 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
     bot.health = 20;
     bot.food = 20;
     buses.get(name)!.emit(createEvent("CitizenBodyDied", { cause }, id));
-    buses.get(name)!.emit(createEvent("CitizenRespawned", {}, id));
+    setTimeout(() => buses.get(name)!.emit(createEvent("CitizenRespawned", {}, id)), 50);
   };
 
   const connectBody = class {
@@ -108,6 +145,7 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
     async connect() {
       const made = createMineflayerCraftFixture({
         sharedWorld: world,
+        pickupDelayMs: 500,
         start: { x: this.name === "Atlas" ? 0.5 : 6.5, y: 64, z: 0.5 },
         // Wood in hand keeps the test short; gathering for a shelter is tested in solo-ownership.test.ts.
         inventory: [{ name: "oak_log", count: 30 }],
@@ -129,17 +167,20 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
         removeListener: emitter.removeListener.bind(emitter),
         sleep: async () => {
           made.bot.isSleeping = true;
-          // The night passes once everyone is in bed.
+          // The night passes once everyone has been in bed together for 100 ticks.
           if (![...fx.values()].every((f) => f.bot.isSleeping)) return;
           setTimeout(() => {
+            if (![...fx.values()].every((f) => f.bot.isSleeping)) return;
             for (const { bot } of fx.values()) {
               bot.time.timeOfDay = 0;
               bot.isSleeping = false;
               bot.emit("wake");
             }
-          }, 20);
+          }, 5_000);
         },
-        wake: async () => undefined,
+        wake: async () => {
+          made.bot.isSleeping = false;
+        },
         attack: (target: Mob) => {
           if (options.zombieKills && target.name === "zombie") {
             target.health = 0;
@@ -147,9 +188,25 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
             return die(this.name, "zombie");
           }
           target.health -= 5;
+          // It hits back.
+          if (target.name === "zombie") made.bot.health -= 2;
           if (target.health > 0) return;
           delete world.entities[String(target.id)];
-          if (target.name === "cow") give(this.name, "beef", 2);
+          if (target.name !== "cow") return;
+          // Meat falls to the ground, and cannot be picked up at once.
+          const id = mobId++;
+          const drop = {
+            id,
+            name: "item",
+            type: "other",
+            objectType: "Item",
+            position: target.position,
+            item: { name: "beef", count: 2 },
+            since: Date.now(),
+            getDroppedItem: () => ({ name: "beef", count: drop.item.count }),
+          };
+          world.dropped.push(drop);
+          world.entities[String(id)] = drop;
         },
       });
       fx.set(this.name, made);
@@ -181,6 +238,7 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
     trackEntity() {}
     clearTrackedEntity() {}
     observe() {
+      if (this.name === "Atlas") evening();
       const { bot, items } = this.mine;
       return {
         username: this.name,
@@ -234,6 +292,7 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
       return "The nearest minecraft:forest is at [0, ~, 0] (3 blocks away)";
     if (words[0] === "spreadplayers") return "Spread 2 players around 0.0, 0.0";
     if (words[0] === "difficulty") {
+      difficulty = words[1]!;
       if (words[1] === "peaceful")
         for (const e of Object.values(world.entities) as Mob[])
           if (e.name === "zombie") delete world.entities[String(e.id)];
@@ -267,19 +326,25 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
     }
     if (words[0] === "summon") {
       const name = words[1]!.replace("minecraft:", "");
+      // Peaceful removes a zombie at once, and daylight burns one without a helmet.
+      const gone =
+        name === "zombie" && (difficulty === "peaceful" || !rest!.includes("iron_helmet"));
       const id = mobId++;
-      world.entities[String(id)] = {
-        id,
-        name,
-        type: name === "cow" ? "animal" : "hostile",
-        position: at!.clone().offset(Number(words[2]!.slice(1)), 0, 0),
-        health: name === "cow" ? 10 : 20,
-        metadata: [],
-      };
+      if (!gone)
+        world.entities[String(id)] = {
+          id,
+          name,
+          type: name === "cow" ? "animal" : "hostile",
+          position: at!.clone().offset(Number(words[2]!.slice(1)), 0, 0),
+          health: name === "cow" ? 10 : 20,
+          metadata: [],
+        };
       return `Summoned new ${name === "cow" ? "Cow" : "Zombie"}`;
     }
     if (words[0] === "effect") {
-      if (words[1] === "give" && words[3] === "minecraft:hunger") fx.get(words[2]!)!.bot.food = 10;
+      if (words[1] === "clear") hungry = undefined;
+      else if (words[3] === "minecraft:hunger") hungry = words[2];
+      else fx.get(words[2]!)!.bot.health = 20;
       return words[1] === "give" ? "Applied effect" : "Removed every effect";
     }
     if (words[0] === "execute")
@@ -330,6 +395,7 @@ async function runFixture(options: { zombieKills?: boolean } = {}) {
   });
   await import(/* @vite-ignore */ COPY);
   const code = await exit;
+  clearInterval(living);
   const rows = readFileSync(join(dir, "fixture-events.jsonl"), "utf8")
     .trim()
     .split("\n")
@@ -377,7 +443,7 @@ describe("the Paper smoke fixture, offline", () => {
     expect(of("setup_command").map((c) => c.command)).toEqual(
       expect.arrayContaining(["seed", "mspt"]),
     );
-  }, 120_000);
+  }, 300_000);
 
   it("reports a citizen killed by the zombie as a failed step and an unplanned death", async () => {
     const { of } = await runFixture({ zombieKills: true });
@@ -385,5 +451,5 @@ describe("the Paper smoke fixture, offline", () => {
     expect(combat).toMatchObject({ status: "failed" });
     expect(combat!.detail).toMatch(/a citizen died: citizen_atlas \(zombie\)/);
     expect(of("death")[0]).toEqual({ citizen: "citizen_atlas", planned: false, cause: "zombie" });
-  }, 120_000);
+  }, 300_000);
 });

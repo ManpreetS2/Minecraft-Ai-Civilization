@@ -234,6 +234,13 @@ async function main(): Promise<void> {
     })().catch((e) => out("guard_error", { error: String(e) }));
     const mayBuild = () => Date.now() < deadline && !stopReason();
     let built = false;
+    // The build can outlast a Minecraft day (10 minutes of light), and at night a citizen without a shelter mostly runs.
+    // This step is about building, so it stays day. The difficulty is not touched: mobs from caves can still come.
+    const keepDay = async (first = false) => {
+      const time = atlas.getBot()?.time.timeOfDay ?? 0;
+      if (first || time >= 11_000) await command("time set day", /Set the time to/i, 20);
+    };
+    await keepDay(true);
     for (let i = 0; i < 6 && mayBuild(); i++) await run(`gather_wood#${i + 1}`, "Atlas", "gather_wood");
     // Each call does one step (place, craft or gather): 45 cells plus wood and recipes needs well over 40.
     for (let i = 0; i < 250 && !built && mayBuild(); i++) {
@@ -243,6 +250,7 @@ async function main(): Promise<void> {
       sameFailureCount = failure && failure === sameFailure ? sameFailureCount + 1 : failure ? 1 : 0;
       sameFailure = failure;
       await sample();
+      await keepDay();
     }
     building = false;
     await guard;
@@ -264,6 +272,7 @@ async function main(): Promise<void> {
       inventory: () => inv(b),
       food: () => b.getBot()?.food ?? 0,
       health: () => b.getBot()?.health ?? 0,
+      hostiles: () => b.nearbyEntities(16).filter((e) => e.hostile).map((e) => e.name),
       timeOfDay: () => b.getBot()?.time.timeOfDay ?? 0,
       sleeping: () => b.getBot()?.isSleeping ?? false,
       respawns: () => respawns.get(smokeCitizenId(name)) ?? 0,
