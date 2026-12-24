@@ -13,6 +13,8 @@ import {
   type ActionResult,
   type BodyObservation,
 } from "@civ/shared";
+import { inviteByChoice, joinByChoice, leaveByChoice } from "./community-config.js";
+import { communityPhysicalState } from "./community-physical-state.js";
 import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
 import { AgentManager } from "./manager.js";
 import { rememberedText } from "./memory-age.js";
@@ -465,5 +467,80 @@ describe("a repeated memory", () => {
   ])("%i times, %i minutes ago", (times, minutes, text) => {
     const createdAt = new Date(0).toISOString();
     expect(rememberedText({ content: "x", times, createdAt }, minutes * 60_000)).toBe(text);
+  });
+});
+
+describe("goals that cannot succeed for this citizen now are not offered", () => {
+  const without = async (w: ReturnType<typeof world>) =>
+    [...((await ask(w)).unavailableGoals ?? [])].sort();
+
+  it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
+    const w = world(community);
+    w.add("citizen_maya", "Maya");
+    expect(await without(w)).toEqual(["contribute_to_project", "join_community"]);
+
+    leaveByChoice(w.store, "citizen_atlas");
+    expect(await without(w)).toEqual([
+      "contribute_to_project",
+      "invite_citizen",
+      "join_community",
+      "leave_community",
+    ]);
+
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    const invited = await ask(w);
+    expect(invited.unavailableGoals).not.toContain("join_community");
+    expect(invited.memories.join()).toContain("(join_community, naming Maya)");
+
+    joinByChoice(w.store, "citizen_atlas", "citizen_maya");
+    expect(await without(w)).toEqual(["contribute_to_project", "join_community"]);
+  });
+
+  it("tells a member with an invitation what stands in the way of accepting it", async () => {
+    const w = world(community);
+    w.add("citizen_maya", "Maya");
+    await w.tick();
+    inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
+    const prompt = await ask(w);
+    expect(prompt.unavailableGoals).toContain("join_community");
+    expect(prompt.memories.join()).toContain(
+      "you cannot join while you belong to another community",
+    );
+  });
+
+  it("offers contribute_to_project only with a project the executor would accept", async () => {
+    const w = world(community);
+    w.add("citizen_maya", "Maya");
+    await w.tick();
+    const save = (over: object) =>
+      communityPhysicalState(w.store)
+        .forCitizen("citizen_atlas")
+        .saveConstructionProject(
+          JSON.stringify({
+            type: "STRUCTURE_BUILD",
+            ownerCitizenId: "citizen_atlas",
+            status: "BUILDING",
+            blueprintId: "workshop_cabin",
+            site: { x: 0, y: 64, z: 0 },
+            ...over,
+          }),
+        );
+    save({});
+    expect(await without(w)).not.toContain("contribute_to_project");
+    // build_shelter's own project: the executor refuses it, build_shelter carries it on.
+    for (const over of [{ type: "STARTER_SHELTER" }, { status: "COMPLETED" }]) {
+      save(over);
+      expect(await without(w)).toContain("contribute_to_project");
+    }
+  });
+
+  it("offers a citizen that is the only one no goal that needs another, and keeps the rest", async () => {
+    const w = world();
+    expect(await without(w)).toEqual(expect.arrayContaining(["attack_citizen", "give_item"]));
+    w.add("citizen_maya", "Maya");
+    const both = await without(w);
+    // Out of sight, or holding nothing, is not impossible: trying says so.
+    for (const goal of ["attack_citizen", "give_item", "eat", "sleep", "deposit", "farm"])
+      expect(both).not.toContain(goal);
   });
 });

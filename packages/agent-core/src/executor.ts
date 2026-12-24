@@ -53,6 +53,8 @@ import {
   inviteNamedCitizen,
   joinCommunity,
   leaveCommunity,
+  mayContribute,
+  type OwnedProject,
   sleepInBed,
   workChosenFarm,
 } from "./chosen-actions.js";
@@ -1525,12 +1527,7 @@ async function executeConstruction(
         JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]),
       );
       const saved = physical.loadConstructionProject();
-      const project = saved
-        ? (JSON.parse(saved) as SettlementProject & {
-            ownerCitizenId?: string;
-            cancelled?: boolean;
-          })
-        : undefined;
+      const project = saved ? (JSON.parse(saved) as OwnedProject) : undefined;
       if (
         shelter &&
         project &&
@@ -1545,19 +1542,7 @@ async function executeConstruction(
           false,
         );
       if (plan.goal === "contribute_to_project") {
-        if (
-          !project ||
-          project.type !== "STRUCTURE_BUILD" ||
-          project.ownerCitizenId !== ctx.citizenId ||
-          !project.site ||
-          ![project.site.x, project.site.y, project.site.z].every(Number.isFinite) ||
-          typeof project.blueprintId !== "string" ||
-          !project.blueprintId ||
-          project.cancelled ||
-          !["PLANNED", "PROCURING", "READY_TO_BUILD", "BUILDING", "BLOCKED"].includes(
-            project.status,
-          )
-        )
+        if (!mayContribute(project, ctx.citizenId))
           return fail(
             "ACCESS_DENIED",
             "No authorized active community project is assigned to this citizen",

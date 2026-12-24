@@ -46,6 +46,30 @@ describe("goals where there are no communities", () => {
   );
 });
 
+describe("goals the runtime found impossible", () => {
+  it.each([
+    ["openai", OPENAI_DECISION_SCHEMA],
+    ["claude", CLAUDE_DECISION_SCHEMA],
+  ])("%s: leaves them and their facts out, and keeps everything else", (_n, schema) => {
+    const unavailableGoals = ["leave_community", "invite_citizen", "contribute_to_project"];
+    const left = decisionSchemaFor(schema, { community: "none", unavailableGoals });
+    expect(left.properties.goal.enum).toEqual(
+      MODEL_GOALS.filter((goal) => !unavailableGoals.includes(goal)),
+    );
+    expect(left.properties.goal.description).not.toMatch(/leave_community|invite_citizen/);
+    // The rules for a non-member are still stated.
+    expect(left.properties.goal.description).toMatch(
+      /can still gather, mine, craft, farm and build alone.*needs an invitation/,
+    );
+    expect(left.properties.communication).toEqual(schema.properties.communication);
+    expect(schema.properties.goal.enum).toEqual([...MODEL_GOALS]);
+
+    const solo = decisionSchemaFor(schema, { unavailableGoals: ["give_item"] });
+    expect(solo.properties.goal.enum).not.toContain("give_item");
+    expect(JSON.stringify(solo)).not.toMatch(/community|member/);
+  });
+});
+
 /** The control condition of the framing experiment. A neutral wording must be added beside it, not replace it. */
 it("keeps the original survival wording unchanged", () => {
   expect(DECISION_SYSTEM_PROMPT).toMatch(
