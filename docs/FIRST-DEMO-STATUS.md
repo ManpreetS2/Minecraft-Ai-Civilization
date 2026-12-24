@@ -66,6 +66,10 @@ one of them after dying partway; the run report said two complete per community.
 before the restart. It shows the builder works when chosen, not that a model will choose it, and it is not a rehearsal
 result.
 
+That check left about 1 second between decisions. Slower decisions finished fewer shelters. With 20 seconds between
+decisions, two of the four citizens finished one. With 60 seconds, the demo's pace, no shelter project was seen in about
+4 minutes; that run was incomplete.
+
 ## Not proven without a live run
 
 - Movement, digging, placing, doors, beds, farming, item pickup and combat on Paper 1.21.11.

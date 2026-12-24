@@ -90,10 +90,11 @@ Everything newer (four routed citizens, two communities, private memory, communi
 
 ### Remaining release gates
 
-1. Show on a real Paper server that citizens can move, gather, craft, build, eat, sleep and respawn.
-2. Try the start-site steps in the [demo runbook](docs/DEMO-RUNBOOK.md) on the Windows machine.
-3. Verify independent live GPT/Claude model sessions with explicit, bounded API spending.
-4. Run and instrument the **1v1** technical gate, then the **2v2 / 60-minute** demo with no rescue.
+1. Independently verify cross-community information boundaries, legitimate speech and memory provenance, including historical SQLite recovery. The proof so far is offline only.
+2. Show on a real Paper server that citizens can move, gather, craft, build, eat, sleep and respawn.
+3. Try the start-site steps in the [demo runbook](docs/DEMO-RUNBOOK.md) on the Windows machine.
+4. Verify independent live GPT/Claude model sessions with explicit, bounded API spending.
+5. Run and instrument the **1v1** technical gate, then the **2v2 / 60-minute** demo with no rescue.
 
 Each needs the owner's go-ahead for that run.
 
