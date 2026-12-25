@@ -51,6 +51,7 @@ import {
   SAFE_FALL_MAX_DROP,
   retreatFromHazard,
 } from "./hazard-nav.js";
+import { planLandRoutes, type RoutePlanner } from "./land-movements.js";
 import { installModernMovement } from "./movement-sync.js";
 import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
 
@@ -201,12 +202,15 @@ export function configureMovements(
     "cactus",
     "campfire",
     "soul_campfire",
+    "powder_snow",
+    "wither_rose",
   ];
   for (const name of hazards) {
     const id = bot.registry.blocksByName[name]?.id;
     if (typeof id === "number") movements.blocksToAvoid?.add(id);
   }
   protectFromPathfinder(bot, movements);
+  planLandRoutes(bot, movements as unknown as RoutePlanner);
   const api = botPathfinder(bot);
   api.setMovements(movements);
   configured.set(bot, { api, key });
