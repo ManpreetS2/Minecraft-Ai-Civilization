@@ -230,7 +230,8 @@ export function applyWorldReconcileToSession(
     session.extras ?? ["chest", "lighting", "crafting_table"],
     session.materials,
   );
-  session.placed = remaining.correct;
+  // Counted as the total is: a door's upper half comes with the lower one.
+  session.placed = Object.values(remaining.alreadySatisfied).reduce((sum, n) => sum + n, 0);
   session.total = Object.values(remaining.billOfMaterials).reduce((sum, n) => sum + n, 0);
   const complete =
     remaining.missing === 0 &&
