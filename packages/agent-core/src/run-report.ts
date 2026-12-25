@@ -8,7 +8,7 @@ import { SAMPLE_INTERVAL_MS, type CitizenStart, type RunManifest } from "./run-r
 
 type Row = Record<string, unknown>;
 type Segment = { id: number; from: string; to: string; ended: boolean; manifest: RunManifest };
-type Event = { type: string; citizen: string; payload: Row };
+type Event = { type: string; at: string; citizen: string; payload: Row };
 
 const OPEN_END = "9999";
 
@@ -78,6 +78,57 @@ function usage(all: Row[], repairs: Row[]): string[] {
         ]
       : []),
   ];
+}
+
+const CAUSE_FROM: Record<string, string> = {
+  server: "the server's message",
+  surroundings: "seen around the body",
+};
+
+/** Who started a task. The planner marks every provider answer "llm", including a fallback's. */
+const startedBy = (event: Event): string => {
+  const source = str(event.payload.source) || "unknown";
+  return source === "llm" ? "decision (model or fallback)" : source;
+};
+
+/** One line for each death of one citizen, from what the game reported and its own task record. */
+function deathLines(events: Event[], citizenId: string): string[] {
+  const lines: string[] = [];
+  let doing: Event | undefined;
+  let ended: Event | undefined;
+  for (const event of events) {
+    // A new start of the program carries on no task.
+    if (event.type === "SimulationStarted") doing = ended = undefined;
+    if (event.citizen !== citizenId) continue;
+    if (event.type === "TaskStarted") doing = event;
+    if (event.type === "TaskCompleted" || event.type === "TaskFailed") {
+      doing = undefined;
+      ended = event;
+    }
+    if (event.type !== "CitizenDied" && event.type !== "CitizenBodyDied") continue;
+    const p = event.payload;
+    const number = (value: unknown) =>
+      typeof value === "number" ? String(Math.round(value * 10) / 10) : "unknown";
+    const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
+    const spot = p.position as { x?: unknown; y?: unknown; z?: unknown } | null | undefined;
+    const at = [spot?.x, spot?.y, spot?.z];
+    const cause = str(p.cause) || "unknown";
+    const from = CAUSE_FROM[str(p.causeSource)];
+    lines.push(
+      `- ${event.at} at ${at.every((v) => typeof v === "number") ? at.map((v) => Math.floor(v as number)).join(" ") : "an unknown place"}: ` +
+        [
+          `cause ${cause}${from ? ` (${from}${str(p.messageNames) ? `, which names ${str(p.messageNames)}` : ""})` : ""}`,
+          `last hit ${typeof p.lastHitMsAgo === "number" ? `by ${str(p.lastHitBy) || "unknown"}, ${seconds(p.lastHitMsAgo)} before` : "unknown"}`,
+          `last health above zero ${number(p.healthBefore)}`,
+          `food ${number(p.food)}`,
+          doing
+            ? `doing ${str(doing.payload.task)}, started ${seconds(ms(event.at) - ms(doing.at))} before by ${startedBy(doing)}`
+            : `no task running${ended ? `, ${str(ended.payload.task)} ended ${seconds(ms(event.at) - ms(ended.at))} before` : ""}`,
+        ].join("; "),
+    );
+    doing = undefined;
+  }
+  return lines;
 }
 
 /** Actions that change nothing in the world: looking, talking, bookkeeping, or nothing attempted. */
@@ -298,7 +349,7 @@ function report(db: Database.Database): string {
 
   const inRun = (): Row[] => {
     const query = db.prepare(
-      `SELECT * FROM events WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp`,
+      `SELECT * FROM events WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp, rowid`,
     );
     return segments.flatMap((s) => query.all(s.from, s.to) as Row[]);
   };
@@ -309,6 +360,7 @@ function report(db: Database.Database): string {
 
   const events: Event[] = inRun().map((row) => ({
     type: str(row.type),
+    at: str(row.timestamp),
     citizen: str(row.citizen_id),
     payload: JSON.parse(str(row.payload)) as Row,
   }));
@@ -410,18 +462,13 @@ function report(db: Database.Database): string {
           ]
         : []),
       `Tasks started, by who chose them: ${counted(
-        mine
-          .filter((e) => e.type === "TaskStarted")
-          .map((e) => {
-            const source = str(e.payload.source) || "unknown";
-            // The planner marks every provider answer "llm", including a fallback's.
-            return source === "llm" ? "decision (model or fallback)" : source;
-          }),
+        mine.filter((e) => e.type === "TaskStarted").map(startedBy),
       )}`,
       `Physical actions succeeded: ${counted(actions("ActionCompleted").map((e) => str(e.payload.action)))}`,
       `Physical actions failed, by code: ${counted(actions("ActionFailed").map((e) => str(e.payload.code) || "UNKNOWN"))}`,
       ...(others.length ? [`Not physical, left out above: ${tally(others)}`] : []),
       `Deaths: ${deaths.length ? `${deaths.length} (${tally(deaths.map((e) => str(e.payload.cause) || "cause unknown"))})` : "none observed"}`,
+      ...deathLines(events, citizen.id),
       `Conversations started: ${
         chosen.length
           ? `${chosen.length}${heardBy.length ? `; heard by ${tally(heardBy.map((id) => names.get(id) ?? id))}` : ""}`
