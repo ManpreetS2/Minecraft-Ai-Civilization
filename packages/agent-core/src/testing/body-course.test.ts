@@ -202,6 +202,33 @@ describe("the stations", () => {
 });
 
 describe("the page to post", () => {
+  it("shows the time of each station against its limit, and which ones were close", () => {
+    const stations = ["quick", "near", "late", "never"].map((name) =>
+      station(name, fine, { limitMs: 25_000 }),
+    );
+    const result = (name: string, status: "passed" | "failed" | "not reached", ms: number) => ({
+      station: name,
+      status,
+      ms,
+      reason: "why",
+      evidence: [],
+    });
+    const page = courseReport(
+      stations,
+      [
+        result("quick", "passed", 3_400),
+        result("near", "passed", 20_100),
+        result("late", "failed", 25_000),
+        result("never", "not reached", 45_000),
+      ],
+      { commit: "abc", minutes: 1, finished: true },
+    );
+    expect(page).toContain("| passed | 3.4 of 25 s | why |");
+    expect(page).toContain("| passed | 20.1 of 25 s, **close** | why |");
+    expect(page).toContain("| **failed** | 25.0 of 25 s | why |");
+    expect(page).toContain("| **not reached** | - | why |");
+  });
+
   it("lists every station, also those that never ran, and fits in one comment", () => {
     const stations = [station("one", fine), station("two", fine), station("three", fine)];
     const evidence = Array.from({ length: 60 }, () => "x".repeat(2_000));
@@ -215,7 +242,7 @@ describe("the page to post", () => {
       { commit: "abc", minutes: 1, finished: false },
     );
     expect(page).toContain("0 passed, 2 failed, 1 not reached. Commit abc, 1.0 minutes.");
-    expect(page).toContain("| 1 | one | one | **failed** | 1.2 s | a / b c |");
+    expect(page).toContain("| 1 | one | one | **failed** | 1.2 of 0.2 s | a / b c |");
     expect(page).toContain(
       "| 3 | three | three | **not reached** | - | the course is still running |",
     );

@@ -757,7 +757,7 @@ async function runGotoWithRecovery(
     recoveryLock.add(bot);
     try {
       haltPathfinder(bot, configureMovements(bot));
-      await waitUntilOnGround(bot, 6);
+      await waitUntilOnGround(bot, 6, options.signal);
       const memory = terrainMemory(bot);
       memory.observeVisible(bot);
       const here = bot.entity?.position;
@@ -1057,8 +1057,10 @@ async function runGotoOnce(
   }
   const pf = configureMovements(bot);
   if (!bot.entity.onGround) {
-    await waitUntilOnGround(bot, 8);
+    await waitUntilOnGround(bot, 8, options.signal);
   }
+  // Called off, or dead, while it came down. Nobody would hear of that later, and the walk would begin all the same.
+  if (options.signal?.aborted) return abortedResult(Date.now() - started);
   terrainMemory(bot).observeVisible(bot);
   let pathStatus = "running";
   routeEnds.delete(bot);
