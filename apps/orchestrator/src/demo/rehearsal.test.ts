@@ -230,13 +230,23 @@ function socialChoice(prompt: string, offered: string[], mind: Mind): Answer | u
     social.gave = social.turn;
     return { goal: "give_item", target: seen[0], item: spare, count: 2 };
   }
-  const ask = seen.find((name) => social.turn - (social.asked[name] ?? -99) >= 15);
+  const members = membersNamed(prompt) ?? [];
+  const ask = seen.find(
+    (name) => !members.includes(name) && social.turn - (social.asked[name] ?? -99) >= 15,
+  );
   if (ask && offered.includes("invite_citizen")) {
     social.asked[ask] = social.turn;
     return { goal: "invite_citizen", target: ask };
   }
   return undefined;
 }
+
+/** The names on the prompt's own line about its group, or undefined without one. */
+const membersNamed = (prompt: string) =>
+  /^Other members of your community: (.*)$/m
+    .exec(prompt)?.[1]
+    ?.split(", ")
+    .filter((name) => name !== "none");
 
 const citizensSeen = (prompt: string) =>
   [...(/^- Other citizens: (.*)$/m.exec(prompt)?.[1] ?? "").matchAll(/(\w+) (\d+) blocks?\b/g)].map(
@@ -1242,6 +1252,12 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             if (other === id) s.ownSecretSeen += 1;
             else bump(leaks, `${id} read ${marker}`);
           }
+        const own = manager!["store"].getCommunityDirectory().communityOf(id);
+        const fellows = own
+          ? membersOf(own).flatMap((other) => (other === id ? [] : [NAMES[other]!]))
+          : undefined;
+        if (String(membersNamed(prompt)?.sort()) !== String(fellows?.sort()))
+          bump(leaks, `${id} was told the wrong members: ${String(membersNamed(prompt))}`);
         const heard = prompt.match(/M~[a-z_]+~[a-z_]+~\d+~/g) ?? [];
         if (heard.some((m) => !m.includes(`~${id}~`))) s.promptsWithOthersSpeech += 1;
         for (const marker of heard)

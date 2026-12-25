@@ -304,6 +304,15 @@ export function leaveCommunity(
   return ok({ left }, 0);
 }
 
+/** The other current members of this citizen's own community, by name. Undefined for a citizen in none. */
+export function fellowMembers(store: CivilizationStore, citizenId: string): string[] | undefined {
+  const directory = store.getCommunityDirectory();
+  const own = directory.communityOf(citizenId);
+  if (!own) return undefined;
+  const others = directory.membersOf(own).filter((id) => id !== citizenId);
+  return others.map((id) => nameOf(store, id)).sort();
+}
+
 /** A member invites a citizen it can actually see. Only that citizen is told. */
 export function inviteNamedCitizen(
   ctx: SkillContext,

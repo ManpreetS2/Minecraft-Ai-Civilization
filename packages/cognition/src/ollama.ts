@@ -118,6 +118,18 @@ function formatInventory(inventory: string[]): string {
   );
 }
 
+const MAX_PROMPT_MEMBERS = 12;
+
+/** Who else is in the citizen's own community now, and how many more. Nothing for a citizen in none. */
+function formatMembers({ community, communityMembers: names }: CognitionPrompt): string {
+  if (!community || community === "none" || !names) return "";
+  const more = names.length - MAX_PROMPT_MEMBERS;
+  const listed = names
+    .slice(0, MAX_PROMPT_MEMBERS)
+    .map((name) => sanitizePromptText(name).slice(0, 32));
+  return `Other members of your community: ${listed.join(", ") || "none"}${more > 0 ? ` (and ${more} more not listed)` : ""}`;
+}
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
@@ -126,6 +138,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
+    formatMembers(prompt),
     `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
     prompt.surroundings
