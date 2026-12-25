@@ -52,7 +52,9 @@ import {
   retreatFromHazard,
   type HazardKind,
 } from "./hazard-nav.js";
-import { planLandRoutes, type RoutePlanner } from "./land-movements.js";
+import { shuttingDoors } from "./doors.js";
+import { planLandRoutes } from "./land-movements.js";
+import type { RoutePlanner } from "./route-move.js";
 import { installModernMovement } from "./movement-sync.js";
 import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
 
@@ -301,6 +303,9 @@ export function installSharedNavigator(bot: Bot): PathfinderApi {
   return configureMovements(bot);
 }
 
+/** Doors that were opened on the way and could not be shut again are listed in the result. */
+type Arrival = ActionResult<{ position: Vec3; distance: number; doorsLeftOpen?: string[] }>;
+
 type MoveOptions = {
   range?: number;
   timeoutMs?: number;
@@ -315,7 +320,11 @@ export async function moveToPosition(
   bot: Bot,
   target: Vec3,
   options: MoveOptions = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
+  return shuttingDoors(bot, () => travelTo(bot, target, options));
+}
+
+async function travelTo(bot: Bot, target: Vec3, options: MoveOptions): Promise<Arrival> {
   const started = Date.now();
   const budget = options.timeoutMs ?? 22_000;
   const recover = options.recover !== false;
@@ -458,7 +467,7 @@ export async function moveToLookAtBlock(
   bot: Bot,
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal; reach?: number } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
   const started = Date.now();
   if (!bot.entity?.position) {
     return fail("NOT_CONNECTED", "Bot is not spawned", Date.now() - started);
@@ -468,11 +477,13 @@ export async function moveToLookAtBlock(
     bot.world,
     { reach: options.reach ?? 4.5 },
   );
-  return runGoto(
-    bot,
-    goal,
-    { ...block, range: options.reach ?? 4.5 },
-    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  return shuttingDoors(bot, () =>
+    runGoto(
+      bot,
+      goal,
+      { ...block, range: options.reach ?? 4.5 },
+      { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+    ),
   );
 }
 
@@ -480,17 +491,19 @@ export async function moveToGetToBlock(
   bot: Bot,
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
   const goal = new goals.GoalGetToBlock(
     Math.floor(block.x),
     Math.floor(block.y),
     Math.floor(block.z),
   );
-  return runGoto(
-    bot,
-    goal,
-    { ...block, range: 2 },
-    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  return shuttingDoors(bot, () =>
+    runGoto(
+      bot,
+      goal,
+      { ...block, range: 2 },
+      { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+    ),
   );
 }
 
@@ -1176,6 +1189,14 @@ export async function followPlayer(
   bot: Bot,
   username: string,
   options: { range?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<ActionResult<{ username: string; position: Vec3; doorsLeftOpen?: string[] }>> {
+  return shuttingDoors(bot, () => follow(bot, username, options));
+}
+
+async function follow(
+  bot: Bot,
+  username: string,
+  options: { range?: number; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ActionResult<{ username: string; position: Vec3 }>> {
   const started = Date.now();
   const range = options.range ?? 3;

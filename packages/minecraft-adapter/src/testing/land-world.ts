@@ -75,9 +75,26 @@ const CLICK_ANSWER_MS = 200;
 
 let bodies = 0;
 
-export function landWorld(terrain: Terrain, at: [number, number, number]): LandWorld {
-  const cells = new Map<string, AnyBlock | null>();
-  const changed = new Map<string, BlockSpec>();
+/** What bodies in the same world have in common. */
+type Shared = {
+  cells: Map<string, AnyBlock | null>;
+  changed: Map<string, BlockSpec>;
+  bodies: Array<EventEmitter & { username: string; entity: { id: number } }>;
+};
+const worlds = new WeakMap<LandWorld, Shared>();
+
+/** `beside`: a world this body is in too. */
+export function landWorld(
+  terrain: Terrain,
+  at: [number, number, number],
+  beside?: LandWorld,
+): LandWorld {
+  const shared: Shared = (beside && worlds.get(beside)) ?? {
+    cells: new Map(),
+    changed: new Map(),
+    bodies: [],
+  };
+  const { cells, changed } = shared;
   const blockAt = (point: Vec3) => {
     const p = point.floored();
     const key = `${p.x},${p.y},${p.z}`;
@@ -103,11 +120,12 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
     blockAt,
     _client: client,
     entities: {} as Record<string, unknown>,
-    players: {},
+    players: {} as Record<string, unknown>,
     isAlive: true,
     food: 20,
     entity: {
-      id: 1,
+      id: bodies,
+      type: "player",
       position: new Vec3(...at),
       velocity: new Vec3(0, 0, 0),
       onGround: true,
@@ -190,7 +208,7 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
       const key = `${x},${y},${z}`;
       changed.set(key, spec);
       cells.delete(key);
-      bot.emit("blockUpdate", old, blockAt(p));
+      for (const body of shared.bodies) body.emit("blockUpdate", old, blockAt(p));
     },
     teleport(x, y, z) {
       client.emit("position", { x, y, z, yaw: 0, pitch: 0, flags: 0, teleportId: 1 });
@@ -207,6 +225,17 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
       bot.emit("end");
     },
   };
+  for (const other of shared.bodies as unknown as (typeof bot)[]) {
+    for (const [me, them] of [
+      [bot, other],
+      [other, bot],
+    ] as const) {
+      me.players[them.username] = { entity: them.entity };
+      me.entities[them.entity.id] = them.entity;
+    }
+  }
+  shared.bodies.push(bot);
+  worlds.set(world, shared);
   bot.emit("login");
   world.teleport(...at);
   return world;

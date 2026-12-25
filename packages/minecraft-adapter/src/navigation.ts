@@ -11,29 +11,32 @@ import {
   rankedInteractionPositions,
 } from "./interaction.js";
 
+/** Doors opened on the way that could not be shut again are listed. */
+type Arrived = { position: Vec3; distance: number; doorsLeftOpen?: string[] };
+
 export type NavigationBackend = {
   readonly name: string;
   navigateToPosition(
     bot: Bot,
     target: Vec3,
     options?: { range?: number; timeoutMs?: number; signal?: AbortSignal; recover?: boolean },
-  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  ): Promise<ActionResult<Arrived>>;
   navigateNear(
     bot: Bot,
     target: Vec3,
     range?: number,
     options?: { timeoutMs?: number; signal?: AbortSignal },
-  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  ): Promise<ActionResult<Arrived>>;
   navigateToInteractWithBlock(
     bot: Bot,
     block: Vec3,
     options?: { timeoutMs?: number; signal?: AbortSignal },
-  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  ): Promise<ActionResult<Arrived>>;
   navigateToPlaceBlock(
     bot: Bot,
     target: Vec3,
     options?: { timeoutMs?: number; signal?: AbortSignal },
-  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  ): Promise<ActionResult<Arrived>>;
   followEntity(
     bot: Bot,
     username: string,
@@ -44,7 +47,7 @@ export type NavigationBackend = {
     from: Vec3,
     distance?: number,
     options?: { timeoutMs?: number; signal?: AbortSignal },
-  ): Promise<ActionResult<{ position: Vec3; distance: number }>>;
+  ): Promise<ActionResult<Arrived>>;
   /**
    * Step into a neighbouring cell, only where every cell the body may touch is safe to stand in. A walk "near" a point
    * may end a cell short of it. False: it did not move.

@@ -2,8 +2,10 @@ import {
   MinecraftBody,
   activePathCount,
   lastPathDurationMs,
+  setHomeRecords,
   type MinecraftBodyOptions,
 } from "@civ/minecraft-adapter";
+import { homeRecords } from "./home-records.js";
 import {
   CloudDecisionLedger,
   createCognition,
@@ -434,6 +436,9 @@ export class AgentManager {
           // Normal respawning for tests and the demo; permanent death is the later experiment.
           allowRespawn: !this.config.SIM_PERMADEATH_ENABLED,
         });
+        setHomeRecords(identity.name, () =>
+          homeRecords(this.store, identity.id, body.getBot()?.game?.dimension ?? "overworld"),
+        );
         if (record.status === "dead") {
           body.markDeceased();
         }
