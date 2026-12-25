@@ -373,6 +373,16 @@ export async function unequip(
     destination === "hand"
       ? ctx.bot.heldItem?.name
       : slotStack(ctx.bot, equipmentSlot(ctx.bot, destination))?.name;
+  // Without a free slot Mineflayer throws what it takes off on the ground.
+  if (before && ctx.bot.inventory.emptySlotCount?.() === 0) {
+    return fail(
+      "INVENTORY_FULL",
+      `No free slot to put the ${before} away; it stays where it is`,
+      Date.now() - started,
+      true,
+      { item: before },
+    );
+  }
   try {
     await ctx.bot.unequip(destination);
   } catch (error) {

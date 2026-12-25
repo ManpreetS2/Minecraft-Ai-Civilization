@@ -63,6 +63,9 @@ const HARMFUL_FOOD = new Set([
   "chorus_fruit",
 ]);
 
+/** Eating takes 1.6 s; a slow server takes longer. */
+const EAT_WAIT_MS = 5_000;
+
 export async function eatFood(
   ctx: SkillContext,
 ): Promise<ActionResult<{ item: string; food: number; consumed: boolean }>> {
@@ -87,9 +90,23 @@ export async function eatFood(
       .reduce((sum, item) => sum + item.count, 0);
   const beforeHunger = hunger;
   const beforeCount = countHeld();
+  const eaten = () => countHeld() < beforeCount || (ctx.bot.food ?? 0) > beforeHunger;
+  // Mineflayer ends consume() at any change to the held item, such as something picked up into the
+  // bar, and before the hunger update that follows a real meal: the server's counts decide.
+  const answersFromServer = typeof (ctx.bot as Partial<typeof ctx.bot>).on === "function";
   try {
     await ctx.bot.equip(food, "hand");
-    await ctx.bot.consume();
+    const eating = Date.now();
+    try {
+      await ctx.bot.consume();
+    } catch (error) {
+      // A slow server can finish the meal after Mineflayer stopped waiting for it.
+      if (!answersFromServer || !/timed out/i.test(String(error))) throw error;
+    }
+    while (answersFromServer && !eaten() && Date.now() - eating < EAT_WAIT_MS) {
+      if (ctx.bot.heldItem?.name !== food.name) break;
+      await wait(50);
+    }
   } catch (error) {
     return fail(
       "EAT_FAILED",
@@ -98,11 +115,23 @@ export async function eatFood(
       true,
     );
   }
-  const afterHunger = ctx.bot.food ?? 0;
+  const consumed = eaten();
+  if (answersFromServer && !consumed) {
+    const holding = ctx.bot.heldItem?.name;
+    ctx.bot.deactivateItem?.();
+    return fail(
+      "VERIFY_FAILED",
+      holding === food.name
+        ? `The server did not count the ${food.name} as eaten`
+        : `The ${food.name} was no longer in hand before it was eaten`,
+      Date.now() - started,
+      true,
+      { item: food.name },
+    );
+  }
   // consume() resolving is this branch's success signal (lifecycle drain tests rely on it); the observed
   // consumption is reported truthfully so callers can distinguish verified eating from an unverified one.
-  const consumed = countHeld() < beforeCount || afterHunger > beforeHunger;
-  return ok({ item: food.name, food: afterHunger, consumed }, Date.now() - started);
+  return ok({ item: food.name, food: ctx.bot.food ?? 0, consumed }, Date.now() - started);
 }
 
 export type ContainerTarget = Vec3;

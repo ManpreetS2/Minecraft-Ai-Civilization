@@ -34,6 +34,7 @@ import {
   type ConnectionTelemetry,
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
+import { installSurfaceReflex } from "./surface-reflex.js";
 import { lookAround } from "./surroundings.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { loadPathfinder } from "./pathing.js";
@@ -763,6 +764,7 @@ export class MinecraftBody extends EventEmitter {
     });
 
     installModernMovement(bot);
+    installSurfaceReflex(bot);
 
     bot.on("spawn", () => {
       if (this.deceased) return;
