@@ -12,6 +12,7 @@ import {
   type CitizenRegistryOptions,
   type CitizenSessionStore,
   createJsonFileCitizenSessionStore,
+  DamagedRunError,
   type LocalCitizenAssignment,
   LocalModelRouter,
   PAID_RUN_APPROVAL_ENV,
@@ -29,7 +30,8 @@ type RunRecord = {
   /** Who is in the run. Spending is saved per citizen id, so another id would start from zero. */
   roster: string;
   startedAt?: string;
-  endsAt?: string;
+  /** Null until the clock starts, so that a lost end time is not taken for a run that has not begun. */
+  endsAt: string | null;
 };
 
 export type PrepareOptions = {
@@ -168,7 +170,7 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
     assertMayResume(prior, demo, now(), existsSync(sessionsPath), sessions);
     const registry = buildRegistry(sessions);
     applyCommunityConfig(store, config);
-    const record: RunRecord = prior ?? { runId: demo.runId, roster: rosterOf(demo) };
+    const record: RunRecord = prior ?? { runId: demo.runId, roster: rosterOf(demo), endsAt: null };
     const openStore = store;
     openStore.setMeta(RUN_META_KEY, JSON.stringify(record));
 
@@ -187,7 +189,10 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
           const started = now();
           record.startedAt = started.toISOString();
           record.endsAt = new Date(started.getTime() + demo.runMinutes * 60_000).toISOString();
+          // Flushed to the disk: a power cut that lost this would give the run its full time again.
+          openStore.db.pragma("synchronous = FULL");
           openStore.setMeta(RUN_META_KEY, JSON.stringify(record));
+          openStore.db.pragma("synchronous = NORMAL");
         }
         return Math.max(0, Date.parse(record.endsAt) - now().getTime());
       },
@@ -196,13 +201,48 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
   } catch (error) {
     store?.close();
     release();
-    throw error;
+    throw plainStartError(error, demo, runDir);
   }
 }
 
+/** Says what is wrong with the saved run and what to do about it, instead of a raw parser or database error. */
+function plainStartError(error: unknown, demo: DemoConfig, runDir: string): unknown {
+  const code = String((error as { code?: unknown } | undefined)?.code ?? "");
+  if (/^SQLITE_(BUSY|LOCKED|CANTOPEN|READONLY|PERM|FULL|IOERR)/.test(code)) {
+    return new Error(
+      `run '${demo.runId}' cannot start now: civilization.sqlite cannot be opened or written (${code}).\n` +
+        `Close other programs that use ${runDir}, check that the disk is not full, then start again.`,
+      { cause: error },
+    );
+  }
+  let problem: string;
+  if (error instanceof DamagedRunError) problem = error.message;
+  else if (code.startsWith("SQLITE_"))
+    problem = "civilization.sqlite is damaged and cannot be read";
+  else return error;
+  const unknown = error instanceof LostEndTimeError ? "the time it has left" : "its spending";
+  const advice = demo.local
+    ? "Then choose a new runId."
+    : "Check the real spending in the provider's Console first. Then choose a new runId: it needs its own approval and has its own spending cap.";
+  return new Error(
+    `run '${demo.runId}' cannot continue: ${problem}, so ${unknown} is unknown.\n` +
+      `Keep the folder ${runDir} as it is. ${advice}`,
+    { cause: error },
+  );
+}
+
+class LostEndTimeError extends DamagedRunError {}
+
 function readRunRecord(store: CivilizationStore): RunRecord | undefined {
   const raw = store.getMeta(RUN_META_KEY);
-  return raw ? (JSON.parse(raw) as RunRecord) : undefined;
+  if (raw === undefined) return undefined;
+  try {
+    const record = JSON.parse(raw) as RunRecord | null;
+    if (typeof record?.runId === "string" && typeof record.roster === "string") return record;
+  } catch {
+    // Reported below.
+  }
+  throw new DamagedRunError("the run's own record in civilization.sqlite is garbled");
 }
 
 function rosterOf(demo: DemoConfig): string {
@@ -223,8 +263,8 @@ function assertMayResume(
   if (!prior) {
     // A session file without its matching run metadata is not evidence of a fresh spending allowance.
     if (hasSessions)
-      throw new Error(
-        `run '${demo.runId}' has sessions.json but no run metadata, so its spending is unknown; choose a new runId`,
+      throw new DamagedRunError(
+        "there is a sessions.json but civilization.sqlite has no record of the run",
       );
     return;
   }
@@ -236,13 +276,15 @@ function assertMayResume(
       `run '${demo.runId}' was started with different citizens (${prior.roster}); choose a new runId`,
     );
   }
+  const notStarted = prior.endsAt === null && prior.startedAt === undefined;
+  if (!notStarted && !Number.isFinite(Date.parse(String(prior.endsAt)))) {
+    throw new LostEndTimeError("its saved end time is missing or damaged");
+  }
   if (prior.endsAt && now.getTime() >= Date.parse(prior.endsAt)) {
     throw new Error(`run '${demo.runId}' has already ended; choose a new runId for a new run`);
   }
   if (!hasSessions) {
-    throw new Error(
-      `run '${demo.runId}' has no sessions.json, so its spending is unknown; choose a new runId`,
-    );
+    throw new DamagedRunError("sessions.json is missing");
   }
   // The registry initializes missing or foreign-run records as fresh accounts. On a demo relaunch,
   // that would forgive previously paid requests or dollars, even when sessions.json is valid JSON.
@@ -255,9 +297,7 @@ function assertMayResume(
       record.citizenId !== citizen.citizenId ||
       record.citizenName !== citizen.citizenName
     ) {
-      throw new Error(
-        `run '${demo.runId}' has missing or mismatched session accounting for '${citizen.citizenId}', so its spending is unknown; choose a new runId`,
-      );
+      throw new DamagedRunError(`sessions.json has no matching record for '${citizen.citizenId}'`);
     }
   }
 }
