@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { courseReport, runCourse, type CourseHost, type Station } from "./body-course.js";
 import { killOwnServer } from "./body-course-run.js";
-import { smokeSevenPond } from "../../../minecraft-adapter/src/testing/real-physics.js";
+import { smokeSevenPond } from "@civ/minecraft-adapter/testing";
 import { pickStations, STATIONS } from "./body-course-stations.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
