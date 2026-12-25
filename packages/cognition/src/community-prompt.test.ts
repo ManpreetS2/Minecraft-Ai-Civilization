@@ -14,6 +14,28 @@ describe("the prompt's community line", () => {
     expect(formatPrompt({ ...base, community: "north" })).toContain("Your community: north");
     expect(formatPrompt(base)).not.toContain("Your community");
   });
+
+  const members = (names: string[], community = "north") =>
+    formatPrompt({ ...base, community, communityMembers: names })
+      .split("\n")
+      .find((line) => line.startsWith("Other members of your community: "));
+
+  it("names the other members, or says there are none", () => {
+    expect(members(["Maya", "Nia"])).toBe("Other members of your community: Maya, Nia");
+    expect(members([])).toBe("Other members of your community: none");
+  });
+
+  it("keeps the names short: one line, a limited number, and how many were left out", () => {
+    const line = members(Array.from({ length: 200 }, (_, i) => `N${i}\n${"x".repeat(200)}`))!;
+    expect(line).toMatch(/ \(and 188 more not listed\)$/);
+    expect(line.length).toBeLessThan(500);
+  });
+
+  it("says nothing of members to a citizen with no group", () => {
+    expect(members(["Maya"], "none")).toBeUndefined();
+    expect(formatPrompt({ ...base, communityMembers: ["Maya"] })).toBe(formatPrompt(base));
+    expect(formatPrompt({ ...base, community: "none" })).not.toMatch(/member/i);
+  });
 });
 
 describe("the prompt's inventory line", () => {

@@ -43,7 +43,7 @@ import {
   HUNGER_REFLEX_TASKS,
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
-import { impossibleGoals } from "./chosen-actions.js";
+import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
 import { describeOwnPlaces, ownPlaces } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
@@ -819,6 +819,7 @@ export class AgentManager {
         community: this.store.hasCommunities()
           ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
           : undefined,
+        communityMembers: fellowMembers(this.store, citizen.record.id),
         unavailableGoals: modelDriven
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),

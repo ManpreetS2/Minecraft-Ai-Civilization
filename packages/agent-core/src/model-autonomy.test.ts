@@ -280,6 +280,28 @@ describe("a model citizen's choice is kept until it completes, fails or is repla
     expect(told("Nia")).toBe(false);
   });
 
+  it("names the current members of its own group to a citizen, and nobody else's", async () => {
+    const w = world({ LLM_COOLDOWN_MS: "0" });
+    communities(w);
+    const nia = w.add("citizen_nia", "Nia");
+    w.add("citizen_maya", "Maya");
+    const audit = { actor: "orchestrator-config" as const, reason: "test" };
+    const known = async (citizen: typeof nia) => {
+      citizen.lastLlmAt = 0;
+      citizen.busy = false;
+      await w.tick(citizen);
+      return w.prompts.at(-1)!;
+    };
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    expect((await known(w.atlas)).communityMembers).toEqual(["Nia"]);
+    expect((await known(nia)).communityMembers).toEqual(["Atlas"]);
+    w.store.removeCommunityMember("north", "citizen_nia", audit);
+    expect((await known(w.atlas)).communityMembers).toEqual([]);
+    const alone = await known(nia);
+    expect(alone.community).toBe("none");
+    expect(alone.communityMembers).toBeUndefined();
+  });
+
   const dies = (
     w: ReturnType<typeof world>,
     id: string,
