@@ -40,7 +40,7 @@ const NON_MEMBER_FACT =
 /** What some goals do, as facts. No advice for or against. */
 const GOAL_FACTS = [
   "rest: do nothing.",
-  "withdraw: take targetCount of targetResource back out of a chest you may use.",
+  "withdraw: take targetCount of targetResource back out of your own chest.",
   "invite_citizen: invite the citizen in targetCitizenId, whom you can see, to your community.",
   "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member.",
   `leave_community: you stop being a member and lose the use of what you placed as one. ${NON_MEMBER_FACT}`,

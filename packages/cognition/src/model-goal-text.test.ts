@@ -20,6 +20,13 @@ describe("model goal text", () => {
     expect(goal.description).not.toMatch(/should|avoid|recommend|careful|best|prefer/i);
   });
 
+  it("says a citizen takes items out of its own chest, the only one it can", () => {
+    const { description } = OPENAI_DECISION_SCHEMA.properties.goal as { description?: string };
+    expect(description).toContain(
+      "withdraw: take targetCount of targetResource back out of your own chest.",
+    );
+  });
+
   it("says idle rest is allowed", () => {
     const source = buildDeliberationMessages.toString();
     expect(source).toContain("Idle rest is allowed when nothing urgent is happening.");
