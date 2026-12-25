@@ -22,7 +22,7 @@ type RouteBlock = {
   position?: Vec3;
   name?: string;
   shapes?: number[][];
-  getProperties?: () => { open?: boolean; half?: string };
+  getProperties?: () => { open?: boolean; half?: string; facing?: string };
 };
 type Direction = { x: number; z: number };
 
@@ -188,6 +188,33 @@ function aimThroughDoorways(bot: Bot, path: Vec3[]): void {
   }
 }
 
+/** How far from the middle of its cell the body climbs down a ladder. Closer, it touches the rungs. */
+const CLEAR_OF_RUNGS = 0.15;
+const LADDER_FRONT: Record<string, { x: number; z: number }> = {
+  west: { x: -1, z: 0 },
+  east: { x: 1, z: 0 },
+  north: { x: 0, z: -1 },
+  south: { x: 0, z: 1 },
+};
+
+/**
+ * Walking against a ladder climbs it, and a body in the middle of the cell is already next to the rungs:
+ * on the way down it kept climbing back up. So the way down runs a little further from the wall.
+ */
+function aimDownLadders(bot: Bot, path: Vec3[]): void {
+  path.forEach((node, index) => {
+    const next = path[index + 1];
+    const previous = path[index - 1];
+    if (!(next && next.y < node.y) && !(previous && previous.y > node.y)) return;
+    const cell = new Vec3Class(Math.floor(node.x), Math.floor(node.y), Math.floor(node.z));
+    const block = bot.blockAt(cell) as unknown as RouteBlock | null;
+    const front = block?.name === "ladder" && LADDER_FRONT[block.getProperties?.().facing ?? ""];
+    if (!front) return;
+    node.x = cell.x + 0.5 + front.x * CLEAR_OF_RUNGS;
+    node.z = cell.z + 0.5 + front.z * CLEAR_OF_RUNGS;
+  });
+}
+
 const prepared = new WeakSet<Bot>();
 const CLICK_ANSWER_MS = 2_000;
 const STUBBORN_MS = 20_000;
@@ -235,9 +262,10 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
     prepared.add(bot);
     waitForDoors(bot);
     // Heard before the pathfinder takes the first step along the route.
-    (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) =>
-      aimThroughDoorways(bot, route.path ?? []),
-    );
+    (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) => {
+      aimThroughDoorways(bot, route.path ?? []);
+      aimDownLadders(bot, route.path ?? []);
+    });
   }
   const neighbors = planner.getNeighbors.bind(planner);
   planner.getNeighbors = (node) => {
