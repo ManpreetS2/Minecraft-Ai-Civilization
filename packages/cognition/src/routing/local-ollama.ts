@@ -93,6 +93,8 @@ function post(
   path: "/api/chat" | "/api/show",
   body: object,
   signal: AbortSignal,
+  /** Called when the connection opens. Until then, nothing has left this program. */
+  onConnected?: () => void,
 ): Promise<Reply> {
   const address = localAddress(assignment.host);
   if (!address) return Promise.reject(new Error("the Ollama address is not on this PC"));
@@ -128,6 +130,7 @@ function post(
         });
       },
     );
+    request.on("socket", (socket) => socket.on("connect", () => onConnected?.()));
     request.on("error", (error: NodeJS.ErrnoException) =>
       reject(
         error.code === "ECONNREFUSED"
@@ -197,6 +200,8 @@ class LocalOllamaProvider implements CognitionProvider {
     private readonly assignment: LocalCitizenAssignment,
     /** Counts the request, or says why there may not be another. */
     private readonly takeRequest: () => string | undefined,
+    /** Takes one back that was dropped before it left. */
+    private readonly returnRequest: () => void,
     private readonly used: (inputTokens: number, outputTokens: number) => void,
     private readonly ledger: CloudDecisionLedger,
   ) {}
@@ -239,6 +244,7 @@ class LocalOllamaProvider implements CognitionProvider {
     };
     const controller = new AbortController();
     let timedOut = false;
+    let connected = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (this.closedFor) throw new Error(this.closedFor);
@@ -282,6 +288,7 @@ class LocalOllamaProvider implements CognitionProvider {
           ],
         },
         controller.signal,
+        () => (connected = true),
       );
       record.httpStatus = reply.status;
       assertLocalReply(reply, model);
@@ -306,6 +313,12 @@ class LocalOllamaProvider implements CognitionProvider {
         : controller.signal.aborted
           ? new Error("the local model request was cancelled")
           : redactError(thrown);
+      // A run can stop in the moment between making a request and opening its connection.
+      if (controller.signal.aborted && !connected) {
+        record.notSent = true;
+        this.returnRequest();
+        this.ledger.notSent({ id, citizenName: prompt.citizenName });
+      }
       record.failureReason = error instanceof Error ? error.message : String(error);
       throw error;
     } finally {
@@ -396,6 +409,10 @@ export class LocalModelRouter {
         save();
         return undefined;
       },
+      () => {
+        this.account.requests -= 1;
+        save();
+      },
       (inputTokens, outputTokens) => {
         this.account.inputTokens += inputTokens;
         this.account.outputTokens += outputTokens;
@@ -410,7 +427,9 @@ export class LocalModelRouter {
           sending: (prompt) => {
             for (const observer of this.promptObservers) observer.sending({ ...prompt, citizenId });
           },
-          notSent: () => undefined,
+          notSent: (prompt) => {
+            for (const observer of this.promptObservers) observer.notSent({ ...prompt, citizenId });
+          },
         },
       ),
     );

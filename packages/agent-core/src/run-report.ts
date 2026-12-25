@@ -50,6 +50,10 @@ function usage(all: Row[], repairs: Row[]): string[] {
   const local = calls.length > 0 && calls.every((c) => c.provider === "ollama-local");
   const ids = new Set(calls.map((c) => c.id));
   const repaired = repairs.filter((r) => ids.has(r.call_id));
+  // A local request can also be dropped, when the run stops, before its connection opens.
+  const notSent = all.every((c) => c.provider === "ollama-local")
+    ? "Not sent (a local limit, or stopped first)"
+    : "Refused before sending (local limits)";
   const nothing = refused ? "no call was sent" : "no model call was recorded";
   return [
     known.length
@@ -66,7 +70,7 @@ function usage(all: Row[], repairs: Row[]): string[] {
     calls.length
       ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
       : `Model calls: ${refused ? "none sent" : "none recorded"}`,
-    ...(refused ? [`Refused before sending (local limits): ${refused}`] : []),
+    ...(refused ? [`${notSent}: ${refused}`] : []),
     ...(repaired.length
       ? [
           `Replies repaired: ${new Set(repaired.map((r) => r.call_id)).size} of ${calls.length} ` +

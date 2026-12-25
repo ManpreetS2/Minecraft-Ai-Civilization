@@ -1462,13 +1462,15 @@ describe("what is not the citizen's", () => {
 
   it("lets a citizen that left its community still farm, sleep and eat with its own things", async () => {
     const w = world();
-    communityPhysicalState(w.store)
-      .forCitizen("citizen_atlas")
-      .registerAsset("chest", "overworld", { x: 30, y: 64, z: 30 });
+    const member = communityPhysicalState(w.store).forCitizen("citizen_atlas");
+    const chest = { x: 30, y: 64, z: 30 };
+    member.registerAsset("chest", "overworld", chest);
+    member.registerAsset("crafting_table", "overworld", { x: 31, y: 64, z: 30 });
     await w.run("leave_community");
     const alone = () => communityPhysicalState(w.store).forCitizen("citizen_atlas");
-    // What it placed as a member stays behind.
-    expect(alone().accessibleAssets()).toEqual([]);
+    // What it placed as a member stays behind, except its own chest.
+    const kept = [expect.objectContaining({ kind: "chest", position: chest })];
+    expect(alone().accessibleAssets()).toEqual(kept);
 
     for (let x = -3; x <= 3; x += 1)
       for (let z = -3; z <= 3; z += 1) w.blocks.set(`${x},66,${z}`, "oak_planks");
@@ -1486,8 +1488,8 @@ describe("what is not the citizen's", () => {
     expect(
       alone()
         .accessibleAssets()
-        .some((asset) => asset.kind === "chest"),
-    ).toBe(false);
+        .filter((asset) => asset.kind === "chest"),
+    ).toEqual(kept);
     expect((await w.run("contribute_to_project")).success).toBe(false);
   });
 
