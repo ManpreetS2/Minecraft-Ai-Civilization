@@ -12,13 +12,15 @@ import {
   type CitizenRegistryOptions,
   type CitizenSessionStore,
   createJsonFileCitizenSessionStore,
+  type LocalCitizenAssignment,
+  LocalModelRouter,
   PAID_RUN_APPROVAL_ENV,
   PaidRequestGate,
   preflightCitizenAssignments,
 } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import { loadConfig, type AppConfig } from "@civ/shared";
-import type { DemoConfig } from "./config.js";
+import { rosterFor, type DemoConfig } from "./config.js";
 
 const RUN_META_KEY = "demo_run";
 
@@ -48,7 +50,7 @@ export type PrepareOptions = {
 export type PreparedDemo = {
   config: AppConfig;
   manager: AgentManager;
-  registry: CitizenProviderRegistry;
+  registry: CitizenProviderRegistry | LocalModelRouter;
   /** Call once every citizen has spawned. Returns how long the run still has, in milliseconds. */
   beginClock(): number;
   release(): void;
@@ -63,8 +65,8 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
     DEMO_PROFILE: "none",
     DEMO_RUN_MINUTES: String(Math.ceil(demo.runMinutes)),
     SIM_RUN_ID: demo.runId,
-    SIM_CITIZEN_COUNT: String(demo.citizens.length),
-    SIM_PRIVATE_OWNERSHIP: String(demo.citizens.length === 1),
+    SIM_CITIZEN_COUNT: String(rosterFor(demo).length),
+    SIM_PRIVATE_OWNERSHIP: String(rosterFor(demo).length === 1),
     SIM_PERMADEATH_ENABLED: "false",
     SIM_ASSIGN_WORK_ROLES: "false",
     HUMAN_DIRECTIVES_ENABLED: "false",
@@ -75,10 +77,11 @@ function demoAppConfig(demo: DemoConfig, env: PrepareOptions["env"], runDir: str
   });
 }
 
-/** Throws, having connected nothing, when this launch may not run. */
-export function prepareDemo(options: PrepareOptions): PreparedDemo {
+type RegistryBuilder = (sessions: CitizenSessionStore) => PreparedDemo["registry"];
+
+/** Throws when paid requests may not be sent or a citizen could not send one. */
+function paidRegistry(options: PrepareOptions, now: () => Date): RegistryBuilder {
   const { demo, env } = options;
-  const now = options.now ?? (() => new Date());
   const gate = PaidRequestGate.fromApproval(
     demo.paidRequests ? { ...demo.paidRequests, runId: demo.runId } : undefined,
     { env: { [PAID_RUN_APPROVAL_ENV]: options.paidApproval }, now },
@@ -106,18 +109,7 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
   problems.push(...preflight.problems);
   if (problems.length > 0) throw new Error(problems.join("\n"));
 
-  const runDir = join(options.dataDir, demo.runId);
-  const config = demoAppConfig(demo, env, runDir);
-  const release = acquireRunLock(join(runDir, "run.lock"));
-  if (!release) throw new Error(`run '${demo.runId}' is already running on this database`);
-
-  let store: CivilizationStore | undefined;
-  try {
-    store = new CivilizationStore(config.DATABASE_PATH);
-    const sessionsPath = join(runDir, "sessions.json");
-    const prior = readRunRecord(store);
-    const sessions = createJsonFileCitizenSessionStore(sessionsPath);
-    assertMayResume(prior, demo, now(), existsSync(sessionsPath), sessions);
+  return (sessions) => {
     const registry = new CitizenProviderRegistry({
       runId: demo.runId,
       assignments: demo.citizens,
@@ -133,6 +125,47 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
     // The registry has just restored the count of earlier launches.
     const usedUp = refusal === undefined ? gate.refusal() : undefined;
     if (usedUp) throw new Error(`paid requests are OFF (${usedUp})`);
+    return registry;
+  };
+}
+
+/** Free: nothing here knows a key, a paid provider or the paid gate, so there is nothing to approve. */
+function localRegistry(
+  demo: DemoConfig,
+  assignment: LocalCitizenAssignment,
+  now: () => Date,
+): RegistryBuilder {
+  return (store) =>
+    new LocalModelRouter({
+      runId: demo.runId,
+      assignment,
+      maxRequests: demo.spend.maxRequestsPerRun,
+      store,
+      now,
+    });
+}
+
+/** Throws, having connected nothing, when this launch may not run. */
+export function prepareDemo(options: PrepareOptions): PreparedDemo {
+  const { demo, env } = options;
+  const now = options.now ?? (() => new Date());
+  const buildRegistry = demo.local
+    ? localRegistry(demo, demo.local, now)
+    : paidRegistry(options, now);
+
+  const runDir = join(options.dataDir, demo.runId);
+  const config = demoAppConfig(demo, env, runDir);
+  const release = acquireRunLock(join(runDir, "run.lock"));
+  if (!release) throw new Error(`run '${demo.runId}' is already running on this database`);
+
+  let store: CivilizationStore | undefined;
+  try {
+    store = new CivilizationStore(config.DATABASE_PATH);
+    const sessionsPath = join(runDir, "sessions.json");
+    const prior = readRunRecord(store);
+    const sessions = createJsonFileCitizenSessionStore(sessionsPath);
+    assertMayResume(prior, demo, now(), existsSync(sessionsPath), sessions);
+    const registry = buildRegistry(sessions);
     applyCommunityConfig(store, config);
     const record: RunRecord = prior ?? { runId: demo.runId, roster: rosterOf(demo) };
     const openStore = store;
@@ -140,7 +173,7 @@ export function prepareDemo(options: PrepareOptions): PreparedDemo {
 
     const manager = new AgentManager(config, openStore, {
       cognitionRouter: registry,
-      roster: demo.citizens.map((c) => ({ id: c.citizenId, name: c.citizenName })),
+      roster: rosterFor(demo).map((c) => ({ id: c.citizenId, name: c.citizenName })),
       requireAllSpawned: true,
       bodyFactory: options.bodyFactory,
     });
@@ -172,7 +205,7 @@ function readRunRecord(store: CivilizationStore): RunRecord | undefined {
 }
 
 function rosterOf(demo: DemoConfig): string {
-  return demo.citizens
+  return rosterFor(demo)
     .map((c) => `${c.citizenId}=${c.citizenName}`)
     .sort()
     .join(", ");
@@ -212,7 +245,7 @@ function assertMayResume(
   }
   // The registry initializes missing or foreign-run records as fresh accounts. On a demo relaunch,
   // that would forgive previously paid requests or dollars, even when sessions.json is valid JSON.
-  for (const citizen of demo.citizens) {
+  for (const citizen of rosterFor(demo)) {
     const record = sessions.load(citizen.citizenId);
     if (
       !record ||

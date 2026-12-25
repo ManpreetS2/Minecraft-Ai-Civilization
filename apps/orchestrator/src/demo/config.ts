@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { parseCitizenAssignments, type CitizenAssignment } from "@civ/cognition/routing";
+import {
+  localCitizenSchema,
+  parseCitizenAssignments,
+  type CitizenAssignment,
+  type LocalCitizenAssignment,
+} from "@civ/cognition/routing";
 import { isMechanicsProbeUsername } from "@civ/shared";
 
 /** One run. It names the data folder, so a new run needs a new id. */
@@ -48,10 +53,46 @@ const demoSchema = z
 
 export type DemoConfig = Omit<z.infer<typeof demoSchema>, "citizens"> & {
   citizens: CitizenAssignment[];
+  /** Set for a free solo run on this PC's Ollama. `citizens` is then empty: there is nobody a paid provider could serve. */
+  local?: LocalCitizenAssignment;
 };
+
+/** Everyone in the run, paid or local. */
+export function rosterFor(demo: DemoConfig): Array<CitizenAssignment | LocalCitizenAssignment> {
+  return demo.local ? [demo.local] : demo.citizens;
+}
+
+function nameProblem(name: string): string | undefined {
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(name))
+    return `'${name}' is not a legal Minecraft user name (3-16 letters, digits or _)`;
+  return isMechanicsProbeUsername(name) ? `'${name}' is reserved for test probes` : undefined;
+}
+
+function isLocal(citizen: unknown): boolean {
+  return (citizen as { family?: unknown } | null)?.family === "ollama";
+}
+
+/** A local run is one citizen, and its file may hold nothing that could allow spending. */
+function parseLocalDemo(raw: z.infer<typeof demoSchema>): DemoConfig {
+  const problems: string[] = [];
+  if (raw.citizens.length !== 1)
+    problems.push("a local model can only be used in a solo run, with no other citizen");
+  if (raw.communities.length > 0) problems.push("a solo citizen has no communities: use []");
+  if (raw.paidRequests !== null)
+    problems.push('a local run is free: "paidRequests" must stay null');
+  if (raw.spend.spendAllowanceUsd !== 0)
+    problems.push("a local run is free: spend.spendAllowanceUsd must be 0");
+  if (raw.spend.maxConcurrency !== 1) problems.push("a local run needs spend.maxConcurrency 1");
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  const local = localCitizenSchema.parse(raw.citizens[0]);
+  const problem = nameProblem(local.citizenName);
+  if (problem) throw new Error(problem);
+  return { ...raw, citizens: [], local };
+}
 
 export function parseDemoConfig(json: string): DemoConfig {
   const raw = demoSchema.parse(JSON.parse(json));
+  if (raw.citizens.some(isLocal)) return parseLocalDemo(raw);
   const citizens = parseCitizenAssignments(JSON.stringify(raw.citizens));
   const problems: string[] = [];
   const count = citizens.length;
@@ -63,9 +104,8 @@ export function parseDemoConfig(json: string): DemoConfig {
     problems.push("the citizenName values must be different (ignoring case)");
   for (const citizen of citizens) {
     const name = citizen.citizenName;
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(name))
-      problems.push(`'${name}' is not a legal Minecraft user name (3-16 letters, digits or _)`);
-    else if (isMechanicsProbeUsername(name)) problems.push(`'${name}' is reserved for test probes`);
+    const problem = nameProblem(name);
+    if (problem) problems.push(problem);
     if (citizen.limits?.maxRequests === undefined || citizen.limits.spendAllowanceUsd === undefined)
       problems.push(`${name}: set limits.maxRequests and limits.spendAllowanceUsd`);
     // A fallback would make decisions that are not this citizen's model's.

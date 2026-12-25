@@ -41,16 +41,20 @@ function usage(all: Row[]): string[] {
   const unknown = calls.length - known.length;
   const unpriced = calls.length - priced.length;
   const held = sum(calls, "unverified_hold_usd");
+  // Only the provider that talks to this PC's own Ollama uses this name (local-ollama.ts).
+  const local = calls.length > 0 && calls.every((c) => c.provider === "ollama-local");
   const nothing = refused ? "no call was sent" : "no model call was recorded";
   return [
     known.length
       ? `Tokens: ${sum(known, "input_tokens")} in, ${sum(known, "output_tokens")} out` +
         (unknown ? ` (${unknown} more call(s) reported no usage)` : "")
       : `Tokens: not measured (${calls.length ? "no call reported usage" : nothing})`,
-    (priced.length
-      ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices` +
-        (unpriced ? ` (${unpriced} call(s) had no price)` : "")
-      : `Cost: not measured (${calls.length ? "no call had a price" : nothing})`) +
+    (local
+      ? "Cost: $0 (a local model on this PC; nothing is billed)"
+      : priced.length
+        ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices` +
+          (unpriced ? ` (${unpriced} call(s) had no price)` : "")
+        : `Cost: not measured (${calls.length ? "no call had a price" : nothing})`) +
       (held ? `; plus $${held.toFixed(6)} held for calls whose billing is unknown` : ""),
     calls.length
       ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
