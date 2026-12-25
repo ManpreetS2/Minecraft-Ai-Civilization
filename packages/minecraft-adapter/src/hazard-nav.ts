@@ -139,7 +139,7 @@ export function hazardAhead(bot: Bot, goal?: Vec3): HazardSighting | undefined {
       const named = kind === "water" ? "fall" : kind;
       const cell =
         below && classifyHazardName(below.name) ? { x: step.x, y: step.y - 1, z: step.z } : step;
-      return { kind: named, cell, name: below?.name ?? "air" };
+      return { kind: named, cell, name: below?.name ?? "unloaded" };
     }
   }
   const landing = { x: x + heading.dx, y: y + 1, z: z + heading.dz };
@@ -161,7 +161,7 @@ export function hazardAhead(bot: Bot, goal?: Vec3): HazardSighting | undefined {
       return {
         kind: classifyHazardName(down?.name) ?? "fall",
         cell: landing,
-        name: down?.name ?? "air",
+        name: down?.name ?? "unloaded",
       };
     }
   }
@@ -453,7 +453,8 @@ export function planHazardRecovery(
   target: Vec3,
   hazard: HazardSighting,
 ): HazardRecoveryPlan {
-  const blockedReason = `${hazard.kind} at ${hazard.cell.x},${hazard.cell.y},${hazard.cell.z}; no verified standing bypass; will not teleport or break structures`;
+  const what = hazard.name === "unloaded" ? "ground that has not loaded yet" : hazard.kind;
+  const blockedReason = `${what} at ${hazard.cell.x},${hazard.cell.y},${hazard.cell.z}; no verified standing bypass; will not teleport or break structures`;
 
   const adjacent = adjacentSameLevel(bot, origin, [hazard.cell]);
   const laterals = adjacent.filter((cell) => !towardHazardColumn(origin, cell, hazard));

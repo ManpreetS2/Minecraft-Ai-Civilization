@@ -6,6 +6,7 @@
 # BODY_COURSE_PORT: another port than 25631. BODY_COURSE_RESULT: another file for the result.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$REPO/scripts/smoke/local-only.sh"
 MAIN=packages/agent-core/src/testing/body-course-run.ts
 # Git Bash: Node needs C:/..., not /c/...
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
@@ -61,6 +62,7 @@ printf 'eula=true\n' > "$COURSE_DIR/server/eula.txt"
 printf '%s\n' server-ip=127.0.0.1 "server-port=$COURSE_PORT" online-mode=false level-name=course-world \
   level-type=minecraft:flat generate-structures=false spawn-protection=0 enable-rcon=false enable-query=false \
   white-list=false max-players=2 view-distance=6 simulation-distance=6 > "$COURSE_DIR/server/server.properties"
+keep_server_local "$COURSE_DIR/server"
 
 # The course stops itself after 17.5 minutes; `timeout` is for a program that hangs.
 LIMIT=()

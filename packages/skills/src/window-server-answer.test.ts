@@ -130,12 +130,17 @@ describe("what a chest move is counted from", () => {
     const client = server.client as unknown as { emit(name: string, ...rest: unknown[]): boolean };
     const emit = client.emit.bind(client);
     let window = 0;
+    let opened = 0;
     client.emit = (name, ...rest) => {
       const packet = rest[0] as { windowId?: number };
-      if (name === "open_window") window = packet.windowId!;
+      if (name === "open_window") {
+        window = packet.windowId!;
+        opened = server.sent.length;
+      }
       const answer = name === "set_slot" || name === "window_items";
-      if (answer && packet.windowId === window && server.sent.at(-1)?.name === "window_click")
-        return true;
+      // What the chest held when it opened still arrives; other packets are sent all the time.
+      const clicked = server.sent.slice(opened).some((sent) => sent.name === "window_click");
+      if (answer && packet.windowId === window && clicked) return true;
       return emit(name, ...rest);
     };
     return () => void (client.emit = emit);
@@ -319,6 +324,20 @@ describe("furnace", () => {
     const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", 3, at);
     expect(result).toMatchObject({ success: true, data: { produced: 3 } });
     await expectHeld({ coal: 1, iron_ingot: 3 });
+  }, 15_000);
+
+  it("goes on while the server has told of the used ore, but not yet of the ingot", async () => {
+    await start("furnace", ore);
+    server.rules.cookMs = 400;
+    const client = server.client as unknown as { emit(name: string, ...rest: unknown[]): boolean };
+    const emit = client.emit.bind(client);
+    client.emit = (name, ...rest) => {
+      const { windowId, slot } = rest[0] as { windowId?: number; slot?: number };
+      if (name !== "set_slot" || !windowId || slot !== 2) return emit(name, ...rest);
+      return Boolean(setTimeout(() => emit(name, ...rest), 300));
+    };
+    const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", 3, at);
+    expect(result).toMatchObject({ success: true, data: { produced: 3 } });
   }, 15_000);
 
   it("takes its items back when interrupted just as it closes", async () => {
