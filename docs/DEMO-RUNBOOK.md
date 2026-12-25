@@ -101,6 +101,8 @@ First, the free placement check. It calls no model, needs no key and costs nothi
 If it prints `Atlas did not spawn: Disconnected before spawn: connection-refused`, Paper is usually not ready yet.
 Wait for its `Done` line, then repeat step 4.
 
+For a free run with a model on your own PC, go to [FREE-SOLO-RUN.md](FREE-SOLO-RUN.md) instead of the next part.
+
 **The real solo run. This spends money.** At one decision a minute it makes about 20 requests. By the prices in the code,
 even all 40 requests at their full size cost about $0.11. Do every step in one Command Prompt window, in the project
 folder (not PowerShell, where `set` does nothing).

@@ -1,0 +1,24 @@
+{
+  "runId": "solo-free-1",
+  "runMinutes": 20,
+  "decisionCooldownSeconds": 60,
+  "paidRequests": null,
+  "spend": {
+    "maxConcurrency": 1,
+    "maxRequestsPerRun": 40,
+    "spendAllowanceUsd": 0
+  },
+  "communities": [],
+  "citizens": [
+    {
+      "citizenId": "citizen_atlas",
+      "citizenName": "Atlas",
+      "family": "ollama",
+      "model": "qwen3.5:9b",
+      "host": "http://127.0.0.1:11434",
+      "timeoutMs": 45000,
+      "maxInputTokens": 16000,
+      "maxOutputTokens": 512
+    }
+  ]
+}

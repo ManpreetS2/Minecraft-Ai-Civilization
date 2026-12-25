@@ -30,6 +30,13 @@ export {
   type ProviderFamily,
 } from "./citizen-registry.js";
 export {
+  checkLocalModel,
+  localCitizenSchema,
+  localContextTokens,
+  LocalModelRouter,
+  type LocalCitizenAssignment,
+} from "./local-ollama.js";
+export {
   createScriptedClaudeTransport,
   createScriptedOpenAiFetch,
   OFFLINE_2V2_ASSIGNMENTS,
