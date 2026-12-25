@@ -67,7 +67,11 @@ export type LandWorld = {
   /** Knockback, in blocks per tick. */
   push(x: number, y: number, z: number): void;
   close(): void;
+  /** The server ignores every click on a door or gate. */
+  doorsStuck: boolean;
 };
+
+const CLICK_ANSWER_MS = 200;
 
 let bodies = 0;
 
@@ -121,9 +125,8 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
     supportFeature: (name: string) => registry.supportFeature(name),
     async activateBlock(block: AnyBlock) {
       stats.clicked.push(block.name);
-      await new Promise((resolve) => setTimeout(resolve, 50));
       const { open, half, facing } = block.getProperties();
-      if (open === undefined || block.name.startsWith("iron_")) return;
+      if (open === undefined || block.name.startsWith("iron_") || world.doorsStuck) return;
       const p = block.position;
       const flip = (q: Vec3) => {
         const old = blockAt(q);
@@ -132,9 +135,12 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
         const list = Object.entries(props).map(([key, value]) => `${key}=${String(value)}`);
         world.set(q.x, q.y, q.z, `${block.name}[${list.join(",")}]`);
       };
-      flip(p);
-      if (half === "lower" && facing) flip(p.offset(0, 1, 0));
-      if (half === "upper" && facing) flip(p.offset(0, -1, 0));
+      // As in the game: the click is over once it is sent, and the server's answer comes later.
+      setTimeout(() => {
+        flip(p);
+        if (half === "lower" && facing) flip(p.offset(0, 1, 0));
+        if (half === "upper" && facing) flip(p.offset(0, -1, 0));
+      }, CLICK_ANSWER_MS);
     },
     async dig(block: AnyBlock) {
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -177,6 +183,7 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
   const world: LandWorld = {
     bot: bot as unknown as Bot,
     stats,
+    doorsStuck: false,
     set(x, y, z, spec) {
       const p = new Vec3(x, y, z);
       const old = blockAt(p);
