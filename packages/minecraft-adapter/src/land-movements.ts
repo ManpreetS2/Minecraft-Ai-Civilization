@@ -137,6 +137,89 @@ function stepDown(planner: RoutePlanner, node: RouteMove, dir: Direction): Route
   return new Move(node.x + dir.x, node.y - 1, node.z + dir.z, node.remainingBlocks, cost);
 }
 
+/** Every cell around a column. The body is 0.6 wide, and sways on its way down. */
+const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => ({ x, z })));
+/** Longer ones are not climbed down: nobody would look that far. */
+const LONGEST_CLIMB = 64;
+
+/**
+ * What is wrong with the way down from a cell with a ladder or vine, looked at before the first step on it: every cell
+ * that the body can touch, down to the ground or to the first ledge where it can get off.
+ */
+function whatStopsClimb(bot: Bot, planner: RoutePlanner, top: Vec3): string | undefined {
+  for (let y = top.y; y > top.y - LONGEST_CLIMB; y -= 1) {
+    const feet = { x: top.x, y, z: top.z };
+    for (const level of [y, y + 1]) {
+      for (const side of AROUND) {
+        const name = nameAt(bot, top.x + side.x, level, top.z + side.z);
+        if (name === undefined) return "is not loaded yet";
+        if (HARMS_ON_TOUCH.has(name)) return `passes ${name}`;
+      }
+    }
+    const below = planner.getBlock(feet, 0, -1, 0);
+    const here = planner.getBlock(feet, 0, 0, 0);
+    if (here.liquid) return below.physical ? undefined : "ends in deep water";
+    if (below.climbable) {
+      if (y < top.y && DIRECTIONS.some((dir) => canGetOff(bot, planner, feet, dir)))
+        return undefined;
+      continue;
+    }
+    if (cellIsUnsafeToEnter(bot, feet)) return "ends above a drop or something that burns";
+    // Otherwise one block further down, off the last rung or over a missing one.
+    if (below.physical) {
+      const floor = nameAt(bot, top.x, y - 1, top.z) ?? "";
+      return HARMS_ON_TOUCH.has(floor) ? `ends on ${floor}` : undefined;
+    }
+  }
+  return "is too long";
+}
+
+function canGetOff(bot: Bot, planner: RoutePlanner, from: Vec3, dir: Direction): boolean {
+  const to = { x: from.x + dir.x, y: from.y, z: from.z + dir.z };
+  return (
+    planner.getBlock(to, 0, -1, 0).physical &&
+    !HARMS_ON_TOUCH.has(nameAt(bot, to.x, to.y - 1, to.z) ?? "") &&
+    planner.getBlock(to, 0, 0, 0).safe &&
+    planner.getBlock(to, 0, 1, 0).safe &&
+    !cellIsUnsafeToEnter(bot, to)
+  );
+}
+
+/** Any step, level or down, that leaves the body hanging on a ladder or vine: from there it slides on down. */
+function startsUnsafeClimb(bot: Bot, planner: RoutePlanner, from: Vec3, to: Vec3): boolean {
+  if (to.y > from.y) return false;
+  const here = planner.getBlock(to, 0, 0, 0);
+  const below = planner.getBlock(to, 0, -1, 0);
+  if (!below.climbable && !(here.climbable && !below.physical)) return false;
+  return !isSafeClimb(bot, planner, here.climbable ? to : { x: to.x, y: to.y - 1, z: to.z });
+}
+
+type Climbs = { at: number; known: Map<string, string | undefined>; refused?: string };
+const climbs = new WeakMap<Bot, Climbs>();
+/** Blocks change, so what was seen of a way down is not kept for long. */
+const CLIMB_MEMORY_MS = 250;
+
+function isSafeClimb(bot: Bot, planner: RoutePlanner, cell: Vec3): boolean {
+  let memory = climbs.get(bot);
+  if (!memory || Date.now() - memory.at > CLIMB_MEMORY_MS) {
+    memory = { ...memory, at: Date.now(), known: new Map() };
+    climbs.set(bot, memory);
+  }
+  const key = `${cell.x} ${cell.y} ${cell.z}`;
+  if (!memory.known.has(key)) memory.known.set(key, whatStopsClimb(bot, planner, cell));
+  const why = memory.known.get(key);
+  if (why) memory.refused ??= `the way down at ${key} ${why}`;
+  return !why;
+}
+
+/** Why a ladder or vine was not climbed down since this was last asked, for the reason a failed trip gives. */
+export function refusedClimb(bot: Bot): string | undefined {
+  const memory = climbs.get(bot);
+  const refused = memory?.refused;
+  if (memory) delete memory.refused;
+  return refused;
+}
+
 /**
  * Down a ladder or vine, and onto the top of one. The pathfinder only knows the way up. Below the
  * last rung the check for a drop applies as anywhere else.
@@ -206,6 +289,8 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
       const down = stepDown(planner, node, dir);
       if (down) moves.push(down);
     }
-    return moves.filter((move) => isSafeMove(bot, node, move));
+    return moves.filter(
+      (move) => isSafeMove(bot, node, move) && !startsUnsafeClimb(bot, planner, node, move),
+    );
   };
 }
