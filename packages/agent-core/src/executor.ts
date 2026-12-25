@@ -157,8 +157,14 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
   }
   if ((result.data as { unfinished?: unknown } | undefined)?.unfinished === true) return undefined;
   if (task === "withdraw") {
-    const { item, collected } = result.data as { item?: string; collected?: number };
-    return item && collected ? `Took ${collected} ${item} out of your own chest` : undefined;
+    const { item, collected, whose } = result.data as {
+      item?: string;
+      collected?: number;
+      whose?: string;
+    };
+    return item && collected
+      ? `Took ${collected} ${item} out of your ${whose ?? "own"} chest`
+      : undefined;
   }
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
@@ -314,7 +320,7 @@ export async function executePlan(
     }
     case "withdrawItems": {
       if (plan.source === "llm") {
-        // A choice reaches the citizen's own chests only. Every check is made again while the chest is used.
+        // Its own chests, then its current group's. Every check is made again while the chest is used.
         result = await takeFromOwnChest(ctx, store, plan.item, plan.count, async (chest, take) => {
           const key = cellClaimKey(chest.x, chest.y, chest.z);
           const claim = () =>

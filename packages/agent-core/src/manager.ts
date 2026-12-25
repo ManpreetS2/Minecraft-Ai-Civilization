@@ -44,6 +44,7 @@ import {
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
+import { groupChests } from "./own-chest.js";
 import { describeOwnPlaces, ownPlaces } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
@@ -812,6 +813,12 @@ export class AgentManager {
       const places = bot
         ? ownPlaces({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
         : [];
+      // Its own, or one its group lets it use: the second is offered for use, and not told as a place of its own.
+      const hasChest =
+        places.some((place) => place.kind === "chest") ||
+        (bot != null &&
+          groupChests({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
+            .length > 0);
       const prompt = {
         citizenName: citizen.record.name,
         health: observation.health,
@@ -823,7 +830,7 @@ export class AgentManager {
         unavailableGoals: modelDriven
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
-              ...(places.some((place) => place.kind === "chest") ? [] : (["withdraw"] as const)),
+              ...(hasChest ? [] : (["withdraw"] as const)),
             ]
           : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.

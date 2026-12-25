@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventBus, loadConfig, type ActionResult } from "@civ/shared";
 import { cellClaimKey } from "./claims.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { executePlan } from "./executor.js";
+import { completionMemoryForTask, executePlan } from "./executor.js";
+import { groupChests } from "./own-chest.js";
 import type { PlannedTask } from "./planner.js";
 import { SettlementRuntime } from "./settlement-runtime.js";
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
@@ -68,11 +69,10 @@ function setup() {
     return executePlan(
       ctx,
       {
-        goal: "deposit",
+        goal: action === "depositItems" ? "deposit" : "withdraw",
         task: action === "depositItems" ? "deposit" : "withdraw",
         action,
-        // No goal a model can choose takes items out yet.
-        source: action === "depositItems" ? "llm" : "planner",
+        source: "llm",
         reason: "chosen",
         priority: 1,
         item: "oak_log",
@@ -196,5 +196,45 @@ describe("using the group's chest", () => {
         .usableChests()
         .map((asset) => asset.key),
     ).toEqual([key]);
+  });
+
+  it("takes out of a member's own chest first, and out of the group's when its own has none", async () => {
+    const t = setup();
+    const own = { x: -10, y: 64, z: -6 };
+    t.place("gpt-b", own);
+    t.inside(own).oak_log = 5;
+    t.inside().oak_log = 9;
+    expect(await t.act("gpt-b", "withdrawItems")).toMatchObject({ data: { whose: "own" } });
+    expect([t.inside(own).oak_log, t.inside().oak_log]).toEqual([0, 9]);
+    const second = await t.act("gpt-b", "withdrawItems");
+    expect(second).toMatchObject({ success: true, data: { whose: "group's", count: 5 } });
+    expect(completionMemoryForTask("withdraw", second)).toBe(
+      "Took 5 oak_log out of your group's chest",
+    );
+    expect([t.inside().oak_log, t.held("gpt-b")]).toEqual([4, 10]);
+  });
+
+  it("lets nobody take out of a member's chest that is not shared", async () => {
+    const t = setup();
+    const own = { x: -10, y: 64, z: -6 };
+    t.place("gpt-b", own);
+    t.inside(own).oak_log = 5;
+    expect(code(await t.act("gpt-a", "withdrawItems"))).toBe("ITEM_NOT_FOUND");
+    expect(t.inside(own)).toEqual({ oak_log: 5 });
+  });
+
+  it("does not try a group chest again that it found gone, until it stands there again", async () => {
+    const t = setup();
+    const { ctx } = t.w.bodies.get("gpt-b")!;
+    ctx.citizenId = "gpt-b";
+    const cell = `${chest.x},${chest.y},${chest.z}`;
+    expect(groupChests(ctx, t.w.store)).toEqual([chest]);
+    t.w.world.blocks.delete(cell);
+    expect(await t.act("gpt-b", "withdrawItems")).toMatchObject({
+      error: "Your group's chest is no longer there",
+    });
+    expect(groupChests(ctx, t.w.store)).toEqual([]);
+    t.w.world.blocks.set(cell, "chest");
+    expect(groupChests(ctx, t.w.store)).toEqual([chest]);
   });
 });
