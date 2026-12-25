@@ -754,6 +754,83 @@ async function takeOut(
   } as unknown as Parameters<Bot["transfer"]>[0]);
 }
 
+/** How long to look into a chest again after a move that was not confirmed. */
+const LOOK_AGAIN_MS = 3_000;
+/** For how long a move that stayed unconfirmed counts towards the next try. */
+const UNCONFIRMED_MS = 120_000;
+
+type Chest = Awaited<ReturnType<Bot["openContainer"]>>;
+type ChestBlock = NonNullable<ReturnType<Bot["blockAt"]>>;
+
+/** Open the chest once more and read what the server says is in it. Undefined when that fails. */
+async function lookAgain(
+  ctx: SkillContext,
+  block: ChestBlock,
+): Promise<Record<string, number> | undefined> {
+  if (ctx.authorizeContainer && !ctx.authorizeContainer(block.position)) return undefined;
+  let session: WindowSession<Chest> | undefined;
+  try {
+    session = await WindowSession.open(
+      // What was moved must be known, also when the citizen is stopped now.
+      { ...ctx, signal: undefined },
+      block.name,
+      () => ctx.bot.openContainer(block),
+      LOOK_AGAIN_MS,
+    );
+    return containerCounts(session.window);
+  } catch {
+    return undefined;
+  } finally {
+    await session?.finish();
+  }
+}
+
+type Unconfirmed = { at: number; citizen: number; container: number };
+const unconfirmedMoves = new WeakMap<object, Map<string, Unconfirmed>>();
+
+/**
+ * The counts a move starts from. When the last try of the same move was never confirmed, it may
+ * have happened: then count from before that one, so that a new try does not move it twice.
+ */
+function countsBefore(
+  bot: Bot,
+  key: string,
+  now: { citizen: number; container: number },
+  moves: "in" | "out",
+): { citizen: number; container: number } {
+  const pending = unconfirmedMoves.get(bot);
+  const last = pending?.get(key);
+  pending?.delete(key);
+  if (!last || Date.now() - last.at > UNCONFIRMED_MS) return now;
+  const sign = moves === "in" ? 1 : -1;
+  const moved = Math.min(
+    sign * (now.container - last.container),
+    sign * (last.citizen - now.citizen),
+  );
+  if (moved <= 0) return now;
+  return { citizen: now.citizen + sign * moved, container: now.container - sign * moved };
+}
+
+function rememberUnconfirmed(
+  bot: Bot,
+  key: string,
+  before: { citizen: number; container: number },
+): void {
+  const pending = unconfirmedMoves.get(bot) ?? new Map<string, Unconfirmed>();
+  pending.set(key, { at: Date.now(), ...before });
+  unconfirmedMoves.set(bot, pending);
+}
+
+/** Whether the last try to move this item was never confirmed: how much is still to move is then open. */
+function hasUnconfirmed(bot: Bot, moves: "in" | "out", name: string): boolean {
+  return [...(unconfirmedMoves.get(bot) ?? [])].some(
+    ([key, { at }]) => key.startsWith(`${moves} ${name} `) && Date.now() - at <= UNCONFIRMED_MS,
+  );
+}
+
+const moveKey = (moves: "in" | "out", name: string, { x, y, z }: Vec3) =>
+  `${moves} ${name} ${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+
 export async function depositItem(
   ctx: SkillContext,
   itemName: string,
@@ -771,11 +848,12 @@ export async function depositItem(
   const started = Date.now();
   const name = normalizeName(itemName);
   const want = count ?? availableUnreservedCount(ctx, name);
-  if (want <= 0) {
-    return fail("ITEM_NOT_FOUND", `No unreserved ${name} to deposit`, Date.now() - started, true);
+  if (!hasUnconfirmed(ctx.bot, "in", name)) {
+    if (want <= 0)
+      return fail("ITEM_NOT_FOUND", `No unreserved ${name} to deposit`, Date.now() - started, true);
+    const reserved = assertUnreserved(ctx, name, want);
+    if (reserved) return { ...reserved, durationMs: Date.now() - started };
   }
-  const reserved = assertUnreserved(ctx, name, want);
-  if (reserved) return { ...reserved, durationMs: Date.now() - started };
   const found = await resolveContainer(ctx, container);
   if (!found.success) return found;
   const access = containerAccessFailure(ctx, found.data.position, started);
@@ -790,8 +868,7 @@ export async function depositItem(
   if (!block) {
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
-  const citizenBefore = countItem(ctx, name);
-  let session: WindowSession<Awaited<ReturnType<Bot["openContainer"]>>> | undefined;
+  let session: WindowSession<Chest> | undefined;
   // Every way out closes the window: a left-open chest blocks later crafting and storage.
   const close = async () => session?.finish();
   try {
@@ -802,9 +879,21 @@ export async function depositItem(
       await close();
       return afterOpen;
     }
-    const containerBefore = containerCounts(chest)[name] ?? 0;
+    const key = moveKey("in", name, found.data.position);
+    const now = { citizen: countItem(ctx, name), container: containerCounts(chest)[name] ?? 0 };
+    const before = countsBefore(ctx.bot, key, now, "in");
+    const { citizen: citizenBefore, container: containerBefore } = before;
+    /** What an earlier try that was never confirmed turns out to have moved. */
+    const already = Math.abs(now.container - containerBefore);
+    // Without a number, all of what is held now is meant.
+    const left = count === undefined ? want : want - already;
+    const reserved = left > 0 ? assertUnreserved(ctx, name, left) : undefined;
+    if (reserved) {
+      await close();
+      return { ...reserved, durationMs: Date.now() - started };
+    }
     const stack = ctx.bot.inventory.items().find((item) => item.name === name);
-    if (!stack) {
+    if (!stack && already === 0) {
       await close();
       return fail("ITEM_NOT_FOUND", `No ${name} in inventory`, Date.now() - started, true);
     }
@@ -816,23 +905,28 @@ export async function depositItem(
     // A transfer can fail after moving part of the items: count what moved before judging it.
     let moveError: unknown;
     try {
-      await chest.deposit(stack.type, null, Math.min(want, stack.count));
+      if (stack && left > 0) await chest.deposit(stack.type, null, Math.min(left, stack.count));
     } catch (error) {
       moveError = error;
       await returnCursor(ctx, chest as unknown as CursorWindow, "inventory");
     }
     const confirmed = await session.confirm();
-    let containerAfter = containerCounts(chest)[name] ?? 0;
+    let contents = confirmed ? containerCounts(chest) : undefined;
     await close();
-    if (!confirmed && !session.closedByServer)
+    // The clicks may have worked all the same: only the chest itself can tell.
+    contents ??= await lookAgain(ctx, block);
+    if (!contents) {
+      rememberUnconfirmed(ctx.bot, key, before);
       return fail(
         "DEPOSIT_FAILED",
         `The server has not confirmed whether the ${name} went into the ${block.name}`,
         Date.now() - started,
         true,
       );
-    // After a failed transfer there may be nothing to wait for: an abort ends it.
+    }
+    const containerAfter = contents[name] ?? 0;
     if (session.closedByServer) moveError ??= new Error(`The ${block.name} was closed meanwhile`);
+    // After a failed transfer there may be nothing to wait for: an abort ends it.
     const citizenAfter = await waitForCount(
       ctx,
       name,
@@ -840,9 +934,6 @@ export async function depositItem(
       undefined,
       moveError ? ctx.signal : undefined,
     );
-    // Of a chest the server closed only our own side is known.
-    if (session.closedByServer)
-      containerAfter = containerBefore + Math.max(0, citizenBefore - citizenAfter);
     // Never claim more than the chest actually gained.
     const depositedCitizen = Math.min(
       citizenBefore - citizenAfter,
@@ -899,7 +990,7 @@ export async function withdrawItem(
 > {
   const started = Date.now();
   const name = normalizeName(itemName);
-  if (!canReceive(ctx, name, count)) {
+  if (!hasUnconfirmed(ctx.bot, "out", name) && !canReceive(ctx, name, count)) {
     return fail(
       "INVENTORY_FULL",
       `Cannot withdraw ${count} ${name}; not enough capacity`,
@@ -921,8 +1012,7 @@ export async function withdrawItem(
   if (!block) {
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
-  const citizenBefore = countItem(ctx, name);
-  let session: WindowSession<Awaited<ReturnType<Bot["openContainer"]>>> | undefined;
+  let session: WindowSession<Chest> | undefined;
   // Every way out closes the window: a left-open chest blocks later crafting and storage.
   const close = async () => session?.finish();
   try {
@@ -933,9 +1023,24 @@ export async function withdrawItem(
       await close();
       return afterOpen;
     }
-    const containerBefore = containerCounts(chest)[name] ?? 0;
+    const key = moveKey("out", name, found.data.position);
+    const now = { citizen: countItem(ctx, name), container: containerCounts(chest)[name] ?? 0 };
+    const before = countsBefore(ctx.bot, key, now, "out");
+    const { citizen: citizenBefore, container: containerBefore } = before;
+    /** What an earlier try that was never confirmed turns out to have moved. */
+    const already = Math.abs(now.container - containerBefore);
+    const left = count - already;
+    if (left > 0 && !canReceive(ctx, name, left)) {
+      await close();
+      return fail(
+        "INVENTORY_FULL",
+        `Cannot withdraw ${left} ${name}; not enough capacity`,
+        Date.now() - started,
+        true,
+      );
+    }
     const stack = chest.containerItems().find((item) => item.name === name);
-    if (!stack) {
+    if (!stack && already === 0) {
       await close();
       return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true, {
         contents: containerCounts(chest),
@@ -949,21 +1054,26 @@ export async function withdrawItem(
     // A transfer can fail after moving part of the items: count what moved before judging it.
     let moveError: unknown;
     try {
-      await takeOut(ctx.bot, chest, stack.type, Math.min(count, stack.count));
+      if (stack && left > 0) await takeOut(ctx.bot, chest, stack.type, Math.min(left, stack.count));
     } catch (error) {
       moveError = error;
       await returnCursor(ctx, chest as unknown as CursorWindow, "container");
     }
     const confirmed = await session.confirm();
-    let containerAfter = containerCounts(chest)[name] ?? 0;
+    let contents = confirmed ? containerCounts(chest) : undefined;
     await close();
-    if (!confirmed && !session.closedByServer)
+    // The clicks may have worked all the same: only the chest itself can tell.
+    contents ??= await lookAgain(ctx, block);
+    if (!contents) {
+      rememberUnconfirmed(ctx.bot, key, before);
       return fail(
         "WITHDRAW_FAILED",
         `The server has not confirmed whether the ${name} came out of the ${block.name}`,
         Date.now() - started,
         true,
       );
+    }
+    const containerAfter = contents[name] ?? 0;
     if (session.closedByServer) moveError ??= new Error(`The ${block.name} was closed meanwhile`);
     // After a failed transfer there may be nothing to wait for: an abort ends it.
     const citizenAfter = await waitForCount(
@@ -973,9 +1083,6 @@ export async function withdrawItem(
       undefined,
       moveError ? ctx.signal : undefined,
     );
-    // Of a chest the server closed only our own side is known.
-    if (session.closedByServer)
-      containerAfter = containerBefore - Math.max(0, citizenAfter - citizenBefore);
     const removed = containerBefore - containerAfter;
     const gained = Math.min(citizenAfter - citizenBefore, removed);
     if (gained <= 0 || removed <= 0) {

@@ -115,6 +115,93 @@ describe("chest", () => {
   }, 15_000);
 });
 
+describe("what a chest move is counted from", () => {
+  const logs = { 36: { name: "oak_log", count: 10 } };
+  const deposit = (count = 6) => depositItem(server.ctx, "oak_log", count, at);
+  /** From now on the server gets no clicks at all, so nothing moves and nothing is answered. */
+  const loseClicks = () => {
+    const client = server.client as unknown as { write(name: string, packet: unknown): void };
+    const write = client.write;
+    client.write = (name, packet) => (name === "window_click" ? undefined : write(name, packet));
+    return () => void (client.write = write);
+  };
+  /** The server handles the clicks, but its answers in the window never arrive. */
+  const loseAnswers = () => {
+    const client = server.client as unknown as { emit(name: string, ...rest: unknown[]): boolean };
+    const emit = client.emit.bind(client);
+    let window = 0;
+    client.emit = (name, ...rest) => {
+      const packet = rest[0] as { windowId?: number };
+      if (name === "open_window") window = packet.windowId!;
+      const answer = name === "set_slot" || name === "window_items";
+      if (answer && packet.windowId === window && server.sent.at(-1)?.name === "window_click")
+        return true;
+      return emit(name, ...rest);
+    };
+    return () => void (client.emit = emit);
+  };
+
+  it("claims nothing when the first chest of a connection never answers", async () => {
+    await start("chest", logs);
+    loseClicks();
+    const result = await deposit();
+    expect(result).toMatchObject({ success: false });
+    expect(server.chest(at)).toEqual({});
+    expect(server.held()).toEqual({ oak_log: 10 });
+  }, 20_000);
+
+  it("looks again and counts what really moved when the answers were lost", async () => {
+    await start("chest", logs);
+    loseAnswers();
+    expect(await deposit()).toMatchObject({ success: true, data: { deposited: 6 } });
+    expect(server.chest(at)).toEqual({ oak_log: 6 });
+  }, 20_000);
+
+  it("a second try after an unconfirmed one moves only what is still missing", async () => {
+    await start("chest", logs);
+    const heal = loseAnswers();
+    server.client.once("open_window", () => (server.rules.ignoreOpen = true));
+    const first = await deposit();
+    expect(first).toMatchObject({
+      success: false,
+      code: "DEPOSIT_FAILED",
+      error: "The server has not confirmed whether the oak_log went into the chest",
+    });
+    heal();
+    server.rules.ignoreOpen = false;
+    expect(await deposit()).toMatchObject({ success: true, data: { deposited: 6 } });
+    expect(server.chest(at)).toEqual({ oak_log: 6 });
+    await expectHeld({ oak_log: 4 });
+  }, 30_000);
+
+  it("a second withdrawal takes only what is still missing", async () => {
+    await start("chest", {});
+    server.fill(at, { 0: { name: "oak_log", count: 10 } });
+    const heal = loseAnswers();
+    server.client.once("open_window", () => (server.rules.ignoreOpen = true));
+    const first = await withdrawItem(server.ctx, "oak_log", 4, at);
+    expect(first).toMatchObject({ success: false, code: "WITHDRAW_FAILED" });
+    heal();
+    server.rules.ignoreOpen = false;
+    const second = await withdrawItem(server.ctx, "oak_log", 4, at);
+    expect(second).toMatchObject({ success: true, data: { count: 4 } });
+    expect(server.chest(at)).toEqual({ oak_log: 6 });
+    await expectHeld({ oak_log: 4 });
+  }, 30_000);
+
+  it("does not take logs from the ground for logs from a chest that closed", async () => {
+    await start("chest", { 36: { name: "oak_log", count: 1 } });
+    server.fill(at, { 0: { name: "oak_log", count: 10 } });
+    server.rules.closeAtClick = 1;
+    server.client.once("close_window", () =>
+      setTimeout(() => server.give(37, { name: "oak_log", count: 4 }), 20),
+    );
+    const result = await withdrawItem(server.ctx, "oak_log", 4, at);
+    expect(result).toMatchObject({ success: false, error: "The chest was closed meanwhile" });
+    expect(server.chest(at)).toEqual({ oak_log: 10 });
+  }, 20_000);
+});
+
 describe("crafting table", () => {
   const planks = { 36: { name: "oak_planks", count: 10 } };
 
@@ -182,6 +269,33 @@ describe("furnace", () => {
     expect((held.raw_iron ?? 0) + (held.iron_ingot ?? 0)).toBe(3);
     await expectHeld(held);
   }, 15_000);
+
+  it.each<Record<number, { name: string; count: number }>>([
+    { 0: { name: "raw_gold", count: 8 }, 1: { name: "charcoal", count: 5 } },
+    { 0: { name: "raw_iron", count: 8 }, 1: { name: "coal", count: 5 } },
+    { 0: { name: "raw_iron", count: 2 }, 1: { name: "coal", count: 1 } },
+    { 2: { name: "iron_ingot", count: 5 } },
+  ])(
+    "takes nothing when someone emptied the furnace and used it: %j",
+    async (theirs) => {
+      await start("furnace", ore);
+      server.rules.cookMs = 60_000;
+      setTimeout(() => {
+        server.closeFromServer();
+        server.fill(at, theirs);
+      }, 700);
+      const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", 3, at);
+      expect(result).toMatchObject({
+        success: false,
+        error: "The furnace no longer holds what was put in; taking nothing",
+      });
+      const bag: Record<string, number> = {};
+      for (const { name, count } of Object.values(theirs)) bag[name] = count;
+      expect(server.chest(at)).toEqual(bag);
+      await expectHeld({ coal: 1 });
+    },
+    15_000,
+  );
 
   it("does not wait for food the furnace never took", async () => {
     await start("furnace", ore);

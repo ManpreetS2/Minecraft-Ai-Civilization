@@ -63,6 +63,12 @@ type FurnaceWindow = {
 /** How long a stopped citizen waits for the furnace to open again to take its items back. */
 const RECOVER_WAIT_MS = 2_000;
 
+class NotOursError extends Error {
+  constructor(furnace: string) {
+    super(`The ${furnace} no longer holds what was put in; taking nothing`);
+  }
+}
+
 export function preferredFuel(ctx: SkillContext): string | undefined {
   return FUELS.find((name) => countItem(ctx, name) > 0);
 }
@@ -159,10 +165,34 @@ export async function smeltItem(
   };
   let ownFuel = false;
   let loaded = false;
+  const inputBefore = countItem(ctx, inName);
+  const fuelBefore = countItem(ctx, fuel);
+  /** What the server confirmed is ours in the furnace: the input, cooked or not, and the fuel. */
+  let put: { input: number; fuel: number } | undefined;
+  /**
+   * Others can use the furnace too, above all while it is closed. It is ours only as long as it holds
+   * exactly what was put in, some of it cooked, and no more fuel than that.
+   */
+  const checkOurs = () => {
+    if (!furnace) return;
+    // Never confirmed: what the citizen no longer holds is what went in.
+    put ??= {
+      input: inputBefore - countItem(ctx, inName),
+      fuel: ownFuel ? fuelBefore - countItem(ctx, fuel) : 0,
+    };
+    const [raw, cooked, burning] = [furnace.inputItem(), furnace.outputItem(), furnace.fuelItem()];
+    const ours =
+      (!raw || raw.name === inName) &&
+      (!cooked || cooked.name === outName) &&
+      (raw?.count ?? 0) + (cooked?.count ?? 0) === put.input &&
+      (!ownFuel || !burning || (burning.name === fuel && burning.count <= put.fuel));
+    if (!ours) throw new NotOursError(block.name);
+  };
   // Take back only what this citizen put in (and what was cooked from it).
   const recover = async () => {
     if (!furnace || !loaded) return;
     if (session?.closedByServer) await reopen(ctx.signal?.aborted);
+    checkOurs();
     // Input first, so nothing more can cook into the output after it has been emptied.
     if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
     if (furnace.outputItem()) await furnace.takeOutput();
@@ -186,11 +216,15 @@ export async function smeltItem(
       ownFuel = true;
       await furnace.putFuel(fuelType, null, units);
     }
-    if ((await session?.confirm()) && !furnace.inputItem() && !furnace.outputItem())
-      throw new Error(`The ${block.name} did not take the ${inName}`);
+    if (await session?.confirm()) {
+      const input = (furnace.inputItem()?.count ?? 0) + (furnace.outputItem()?.count ?? 0);
+      put = { input, fuel: furnace.fuelItem()?.count ?? 0 };
+      if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
+    }
     const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {
       if (session?.closedByServer) await reopen();
+      checkOurs();
       const out = furnace.outputItem();
       if (out && out.count >= count) break;
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -214,8 +248,13 @@ export async function smeltItem(
     let left = "";
     try {
       await recover();
-    } catch {
-      left = `; the ${inName} and fuel may still be in the ${block.name}`;
+    } catch (reason) {
+      left =
+        reason instanceof NotOursError
+          ? error instanceof NotOursError
+            ? ""
+            : `. ${reason.message}`
+          : `; the ${inName} and fuel may still be in the ${block.name}`;
     }
     try {
       await session?.finish();

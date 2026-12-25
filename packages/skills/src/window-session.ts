@@ -33,9 +33,6 @@ export class WindowOpenError extends Error {
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Bots whose server has answered a request for the whole window at least once. */
-const answering = new WeakSet<object>();
-
 /** The newest open request per bot: a window that arrives late may only be closed if nobody else wants one. */
 const requests = new WeakMap<object, number>();
 
@@ -129,8 +126,8 @@ export class WindowSession<T extends OpenedWindow> {
 
   /**
    * Mineflayer shows what its clicks should have done. Ask what the server holds and wait for the
-   * answer, so that a count read afterwards is the server's. False when it did not answer, unless it
-   * never has: a server that does not answer this at all says nothing about the clicks.
+   * answer, so that a count read afterwards is the server's. False when it did not answer: Paper
+   * always answers this for a window that is still open.
    */
   async confirm(): Promise<boolean> {
     const { bot, window } = this;
@@ -150,8 +147,7 @@ export class WindowSession<T extends OpenedWindow> {
       // The first full answer can still be to an earlier click: wait until no newer one follows.
       const quiet = Math.min(1_500, Math.max(100, 2 * (last - started)));
       while (last && !this.closedByServer && Date.now() - last < quiet) await wait(20);
-      if (last) answering.add(bot);
-      return (last > 0 || !answering.has(bot)) && !this.closedByServer;
+      return last > 0 && !this.closedByServer;
     } finally {
       bot.removeListener?.(event, seen);
     }
