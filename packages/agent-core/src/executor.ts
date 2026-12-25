@@ -2,7 +2,14 @@ import {
   alreadyInsideClaimedHome,
   cellCenter,
   executeReturnHome,
+  findRefuge,
+  floatsSafely,
+  floatTo,
+  isStranded,
+  isSurfacing,
   navigationBackend,
+  onSurfacing,
+  waitUntilAshore,
   type MinecraftBody,
 } from "@civ/minecraft-adapter";
 import {
@@ -49,6 +56,7 @@ import {
 } from "@civ/skills";
 import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
 import { plankForLog } from "./recipes.js";
+import { stepOutOfWater } from "./water-step.js";
 import {
   attackNamedCitizen,
   defendAgainstHostile,
@@ -177,12 +185,109 @@ const RIPE_BERRY_AGE = 2;
 const MAX_HUNT_CANDIDATES = 3;
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
+/** How long an action waits for a body that is on its way out of the water. */
+const ASHORE_WAIT_MS = 20_000;
+
+/** What flees goes this far. */
+const FLEE_BLOCKS = 18;
+const FLOAT_AWAY_MS = 20_000;
+
+const threatNear = (ctx: SkillContext) => ctx.body.nearbyEntities(12).find((e) => e.hostile);
+
+/** Eating, or swimming away from a mob, can be done afloat. Everything else needs the ground. */
+function worksAfloat(ctx: SkillContext, plan: PlannedTask): boolean {
+  if (!floatsSafely(ctx.bot)) return false;
+  if (plan.action === "eatFood") return true;
+  const threat = plan.action === "flee" ? threatNear(ctx) : undefined;
+  return Boolean(threat && findRefuge(ctx.bot, threat.position, FLEE_BLOCKS));
+}
+
+async function fleeAfloat(ctx: SkillContext, from: Vec3): Promise<ActionResult> {
+  const started = Date.now();
+  const refuge = findRefuge(ctx.bot, from, FLEE_BLOCKS);
+  const there = refuge && (await floatTo(ctx.bot, refuge, FLOAT_AWAY_MS, ctx.signal));
+  const spent = Date.now() - started;
+  return there
+    ? ok({ position: refuge }, spent)
+    : fail("INTERRUPTED", "Did not get further away in the water", spent, true);
+}
+
+/**
+ * Nothing once the body is ashore, or floats safely and can do this action there. A body that found no shore to climb
+ * gets one try at a step per call.
+ */
+async function waitForDryLand(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  runtime: SettlementRuntime,
+): Promise<ActionResult | undefined> {
+  const started = Date.now();
+  let tried = false;
+  let why = "";
+  while (isSurfacing(ctx.bot)) {
+    const spent = Date.now() - started;
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Stopped while getting out of the water", spent, false);
+    if (spent >= ASHORE_WAIT_MS)
+      return fail("INTERRUPTED", `Still in the water${why}`, spent, true);
+    if (worksAfloat(ctx, plan)) return undefined;
+    // First the breath that eating or swimming away needs: both come before a step.
+    const breathing = ["eatFood", "flee"].includes(plan.action) && !floatsSafely(ctx.bot);
+    if (!tried && !breathing && isStranded(ctx.bot)) {
+      tried = true;
+      const refused = await stepOutOfWater(ctx, plan, store, runtime, (work) =>
+        store.hasScopedOwnership() ? withScopedGather(ctx, store, work) : work(ctx),
+      );
+      if (refused) {
+        why = `: ${refused}`;
+        console.log(`[diag water] no step out of the water: ${refused}`);
+      }
+      continue;
+    }
+    await waitUntilAshore(ctx.bot, Math.min(250, ASHORE_WAIT_MS - spent), ctx.signal);
+  }
+  return undefined;
+}
+
+/**
+ * Every action of a citizen starts here. None starts while its body comes up for air, but for what `worksAfloat`
+ * allows, and one that runs when that begins is stopped: nothing it does would work, and starting it again is how
+ * Atlas drowned.
+ */
 export async function executePlan(
   ctx: SkillContext,
   plan: PlannedTask,
   store: CivilizationStore,
   events: EventBus,
   runtime = new SettlementRuntime(),
+): Promise<ActionResult> {
+  const inWater = await waitForDryLand(ctx, plan, store, runtime);
+  if (inWater) return inWater;
+  const water = new AbortController();
+  const stopListening = onSurfacing(ctx.bot, () => water.abort());
+  try {
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, water.signal]) : water.signal;
+    const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    return !result.success && water.signal.aborted && !ctx.signal?.aborted
+      ? {
+          ...result,
+          code: "INTERRUPTED",
+          error: "Was under water and swam up for air",
+          retryable: true,
+        }
+      : result;
+  } finally {
+    stopListening();
+  }
+}
+
+async function runPlan(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  events: EventBus,
+  runtime: SettlementRuntime,
 ): Promise<ActionResult> {
   if (isAllowlistedExecutorAction(plan.action)) plan = enforceModelOriginatedPlan(plan);
   events.emit(
@@ -230,9 +335,11 @@ export async function executePlan(
       break;
     }
     case "flee": {
-      const hostile = ctx.body.nearbyEntities(12).find((e) => e.hostile);
+      const hostile = threatNear(ctx);
       const from = hostile?.position ?? ctx.body.position() ?? { x: 0, y: 64, z: 0 };
-      result = await flee(ctx, from, 18);
+      result = isStranded(ctx.bot)
+        ? await fleeAfloat(ctx, from)
+        : await flee(ctx, from, FLEE_BLOCKS);
       break;
     }
     case "attack": {

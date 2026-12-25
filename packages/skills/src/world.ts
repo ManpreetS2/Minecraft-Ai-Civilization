@@ -62,6 +62,57 @@ async function waitInBed(bot: SkillContext["bot"], signal?: AbortSignal): Promis
   });
 }
 
+/** Mineflayer waits 3 s for the server to lay the citizen down; a slow one takes longer. */
+const LATE_SLEEP_MS = 5_000;
+const GET_UP_MS = 5_000;
+
+const getUpWhenLate = new WeakMap<object, () => void>();
+
+/** Poll until the bot is (or is no longer) in bed. False when that did not happen in time. */
+async function bedState(
+  bot: SkillContext["bot"],
+  asleep: boolean,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Boolean(bot.isSleeping) !== asleep) {
+    if (Date.now() >= deadline || signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+/** Lie down. When the attempt is given up, a late answer must not leave the citizen lying in bed. */
+async function lieDown(
+  bot: SkillContext["bot"],
+  bed: Parameters<SkillContext["bot"]["sleep"]>[0],
+  signal?: AbortSignal,
+): Promise<void> {
+  getUpWhenLate.get(bot)?.();
+  try {
+    await bot.sleep(bed);
+  } catch (error) {
+    const unanswered = error instanceof Error && error.message === "bot is not sleeping";
+    if (!unanswered || typeof bot.once !== "function") throw error;
+    if (await bedState(bot, true, LATE_SLEEP_MS, signal)) return;
+    const getUp = () => {
+      forget();
+      bot.wake().catch(() => undefined);
+    };
+    const timer = setTimeout(() => forget(), 60_000);
+    timer.unref?.();
+    const forget = () => {
+      clearTimeout(timer);
+      bot.removeListener("sleep", getUp);
+      getUpWhenLate.delete(bot);
+    };
+    getUpWhenLate.set(bot, forget);
+    bot.once("sleep", getUp);
+    throw error;
+  }
+}
+
 /** A bed explodes when used in the Nether or the End, so it is neither used nor put down there, or where that is not known. */
 function refuseBedHere(bot: SkillContext["bot"]) {
   if (bot.game?.dimension?.replace(/^minecraft:/, "") === "overworld") return undefined;
@@ -198,7 +249,7 @@ export async function sleep(
   if (ctx.authorizeBed && !ctx.authorizeBed(target.position))
     return fail("ACCESS_DENIED", "Bed access is no longer authorized", Date.now() - started, false);
   try {
-    await bot.sleep(bed);
+    await lieDown(bot, bed, ctx.signal);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const lower = message.toLowerCase();
@@ -235,6 +286,14 @@ export async function sleep(
   } catch {
     // already awake is fine
   }
+  if (!(await bedState(bot, false, GET_UP_MS)))
+    return fail(
+      "INTERACTION_FAILED",
+      "Still in bed: the server has not let the citizen get up",
+      Date.now() - started,
+      true,
+      { designated, position: target.position },
+    );
   if (ctx.signal?.aborted) {
     return fail("CANCELLED", "Got out of bed: rest cancelled", Date.now() - started, false);
   }
@@ -300,6 +359,47 @@ export async function attack(
   }
   ctx.body.clearTrackedEntity();
   return ok({ entityId: resolved.id }, Date.now() - started);
+}
+
+/** Mineflayer waits 5 s for the answer to a placement; a slow server takes longer. */
+const LATE_PLACE_MS = 6_000;
+/** A door's upper half and a bed's head are separate block updates. */
+const SECOND_HALF_MS = 2_000;
+
+const answersFromServer = (bot: SkillContext["bot"]): boolean =>
+  typeof (bot as Partial<typeof bot>).on === "function";
+
+const poll = async (done: () => boolean, ms: number, signal?: AbortSignal): Promise<boolean> => {
+  const deadline = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() >= deadline || signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+};
+
+/** The server neither placed the block nor refused: it can still appear, so do not place another. */
+export class PlacementUnansweredError extends Error {}
+
+/** Place against `support`. A block the server confirms late still counts, so that it is known as placed. */
+export async function placeAgainst(
+  ctx: SkillContext,
+  support: Parameters<SkillContext["bot"]["placeBlock"]>[0],
+  dest: Vec3Class,
+  name: string,
+  face: Vec3Class,
+): Promise<void> {
+  try {
+    await ctx.bot.placeBlock(support, face);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/did not (answer|fire)/.test(message)) throw error;
+    const there = () => ctx.bot.blockAt(dest)?.name === name;
+    if (!(await poll(there, LATE_PLACE_MS, ctx.signal)))
+      throw new PlacementUnansweredError(
+        `The server has not answered whether the ${name} was placed`,
+      );
+  }
 }
 
 export async function placeBlock(
@@ -427,12 +527,17 @@ export async function placeBlock(
       true,
     );
   }
-  const beforeCount = bot.inventory
-    .items()
-    .filter((i) => i.name === name)
-    .reduce((n, i) => n + i.count, 0);
+  // The walk takes time: the stack may have been used, moved or split since.
+  const inHand = bot.inventory.items().find((i) => i.name === name);
+  if (!inHand)
+    return fail(
+      "ITEM_NOT_FOUND",
+      `Cannot place ${name}; none left in inventory after the walk`,
+      Date.now() - started,
+      true,
+    );
   try {
-    await bot.equip(item, "hand");
+    await bot.equip(inHand, "hand");
   } catch (error) {
     return fail(
       "EQUIP_FAILED",
@@ -472,10 +577,15 @@ export async function placeBlock(
     if (!nb || knowledge.isReplaceable(nb.name) || nb.name === "air" || nb.name === "cave_air")
       continue;
     try {
-      await bot.placeBlock(nb, dest.minus(n));
+      await placeAgainst(ctx, nb, dest, expectedName, dest.minus(n));
       placed = true;
       break;
     } catch (error) {
+      if (error instanceof PlacementUnansweredError)
+        return fail("PLACE_FAILED", error.message, Date.now() - started, true, {
+          item: name,
+          position,
+        });
       lastError = error instanceof Error ? error.message : String(error);
     }
   }
@@ -515,7 +625,9 @@ export async function placeBlock(
   }
   // Doors: require upper half in world when Mineflayer reports properties (else leave unverified to caller).
   if (expectedName.endsWith("_door")) {
-    const upper = bot.blockAt(dest.offset(0, 1, 0));
+    const above = () => bot.blockAt(dest.offset(0, 1, 0));
+    if (answersFromServer(bot)) await poll(() => above()?.name === after.name, SECOND_HALF_MS);
+    const upper = above();
     const upperName = upper?.name?.replace(/^minecraft:/, "");
     if (!upper || upperName !== expectedName) {
       return fail(
@@ -535,10 +647,12 @@ export async function placeBlock(
       dest.offset(0, 0, 1),
       dest.offset(0, 0, -1),
     ];
-    const twin = offsets.some((p) => {
-      const b = bot.blockAt(p);
-      return b?.name?.replace(/^minecraft:/, "") === expectedName;
-    });
+    const hasTwin = () =>
+      offsets.some((p) => {
+        const b = bot.blockAt(p);
+        return b?.name?.replace(/^minecraft:/, "") === expectedName;
+      });
+    const twin = answersFromServer(bot) ? await poll(hasTwin, SECOND_HALF_MS) : hasTwin();
     if (!twin) {
       return fail(
         "VERIFY_FAILED",
@@ -549,7 +663,6 @@ export async function placeBlock(
       );
     }
   }
-  void beforeCount; // inventory decrement is Mineflayer-side; progress counting is session/reconcile responsibility
   ctx.onBlockPlaced?.(afterName, { x: dest.x, y: dest.y, z: dest.z });
   return ok({ name: after.name, position }, Date.now() - started);
 }
