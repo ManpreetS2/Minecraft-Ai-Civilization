@@ -109,6 +109,7 @@ function launch(timeoutMs = 45_000, address = host) {
         };
       },
       lookAround: () => undefined,
+      getBot: () => undefined,
       inventory: () => [],
       reconnectAttempts: () => 0,
       disconnect: async () => void (body.connected = false),
