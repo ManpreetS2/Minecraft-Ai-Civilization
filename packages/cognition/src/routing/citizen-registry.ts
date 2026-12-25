@@ -8,7 +8,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { CloudBudgetGate } from "../cloud-budget.js";
 import {
   CloudDecisionLedger,
@@ -140,15 +140,31 @@ export function createInMemoryCitizenSessionStore(): CitizenSessionStore {
   };
 }
 
+/** What a run saved about its requests and spending cannot be trusted, so the run must not continue. */
+export class DamagedRunError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DamagedRunError";
+  }
+}
+
 /**
  * One JSON file, replaced atomically, so a crash leaves the previous complete state. The new state is flushed to the disk
  * before save returns, because a paid request is sent right after it and must not be forgotten if the power fails.
  */
 export function createJsonFileCitizenSessionStore(filePath: string): CitizenSessionStore {
-  const read = (): Record<string, CitizenSessionRecord> =>
-    existsSync(filePath)
-      ? (JSON.parse(readFileSync(filePath, "utf8")) as Record<string, CitizenSessionRecord>)
-      : {};
+  const read = (): Record<string, CitizenSessionRecord> => {
+    if (!existsSync(filePath)) return {};
+    const text = readFileSync(filePath, "utf8");
+    try {
+      const all: unknown = JSON.parse(text);
+      if (typeof all === "object" && all !== null && !Array.isArray(all))
+        return all as Record<string, CitizenSessionRecord>;
+    } catch {
+      // Reported below: a parser's message means nothing to the person starting the run.
+    }
+    throw new DamagedRunError(`${basename(filePath)} is cut short or garbled`);
+  };
   return {
     load: (citizenId) => read()[citizenId],
     save: (record) => {
@@ -393,7 +409,7 @@ export class CitizenProviderRegistry {
         const closure: unknown = prior.experimentClosedReason;
         if (closure !== undefined) {
           if (typeof closure !== "string" || !closure.trim())
-            throw new Error("stored budget closure is malformed");
+            throw new DamagedRunError("the saved reason why spending was stopped is malformed");
           this.gate.close(closure);
         }
         prior.account.unverifiedHoldUsd += prior.account.reservedUsd;
@@ -413,7 +429,7 @@ export class CitizenProviderRegistry {
       ...restored.map(({ prior }) => {
         const taken: unknown = prior?.paidRequestsTaken === undefined ? 0 : prior.paidRequestsTaken;
         if (typeof taken !== "number" || !Number.isSafeInteger(taken) || taken < 0)
-          throw new Error("stored paid request count is malformed");
+          throw new DamagedRunError("the saved count of paid requests is malformed");
         return taken;
       }),
     );
@@ -449,8 +465,8 @@ export class CitizenProviderRegistry {
             prior && prior.account.requests > 0 && prior.paidRequestsTaken === undefined,
         )
       )
-        throw new Error(
-          `run '${options.runId}' already made requests but its paid request count is missing; choose a new runId`,
+        throw new DamagedRunError(
+          "requests were already made but the saved count of paid requests is missing",
         );
       gate.persistTo(paidCarried, savePaidCount);
       paidGate = gate;
@@ -594,14 +610,14 @@ export class CitizenProviderRegistry {
 }
 
 /** A number that is missing or damaged could hide money already spent, so the run does not continue. */
-function assertReadableAccount({ citizenId, runId, account }: CitizenSessionRecord): void {
+function assertReadableAccount({ citizenId, account }: CitizenSessionRecord): void {
   const saved = account as Record<string, unknown> | null | undefined;
   for (const field of Object.keys(emptyCitizenAccount())) {
     const value = saved?.[field];
     // Subtracting reservations can leave a rounding error just below zero.
     if (typeof value !== "number" || !Number.isFinite(value) || value < -1e-9)
-      throw new Error(
-        `run '${runId}' has damaged session accounting for '${citizenId}' (${field}), so its spending is unknown; choose a new runId`,
+      throw new DamagedRunError(
+        `the saved number '${field}' of '${citizenId}' is missing or damaged`,
       );
   }
 }

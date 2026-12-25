@@ -19,6 +19,7 @@ export {
   CitizenRoutingError,
   createInMemoryCitizenSessionStore,
   createJsonFileCitizenSessionStore,
+  DamagedRunError,
   type CitizenAssignment,
   type CitizenFallback,
   type CitizenRegistryOptions,

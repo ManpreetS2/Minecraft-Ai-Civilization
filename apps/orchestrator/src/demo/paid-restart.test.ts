@@ -230,13 +230,66 @@ describe("a paid run that is started again", () => {
 });
 
 describe("a damaged record of a paid run", () => {
-  it("stops the launch when the end time cannot be read", async () => {
+  /** The message must say what is wrong and what to do, never a raw parser or database error. */
+  function expectPlainRefusal(what: RegExp) {
+    let message = "";
+    try {
+      launch({ maxRequests: 5 });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/^run 'solo-1' cannot continue: /);
+    expect(message).toMatch(what);
+    expect(message).toMatch(/so (its spending|the time it has left) is unknown/);
+    expect(message).toMatch(/Console/);
+    expect(message).toMatch(/Keep the folder .*solo-1/);
+    expect(message).toMatch(/new runId.*own approval.*own spending cap/);
+    expect(message).not.toMatch(/JSON at position|Unexpected|SQLITE|not a database/);
+  }
+
+  it.each([
+    ["unreadable", "json_set(value, '$.endsAt', 'x')"],
+    ["missing", "json_remove(value, '$.endsAt')"],
+    ["missing with the start", "json_remove(value, '$.endsAt', '$.startedAt')"],
+    ["empty", "json_set(value, '$.endsAt', null)"],
+  ])("gives no extra time when the end time is %s", async (_name, sql) => {
     const run = launch();
     run.beginClock();
-    const { db } = run.manager.store;
-    db.exec(`UPDATE sim_meta SET value = json_set(value, '$.endsAt', 'x') WHERE key = 'demo_run'`);
+    run.manager.store.db.exec(`UPDATE sim_meta SET value = ${sql} WHERE key = 'demo_run'`);
     await stop(run);
-    expect(() => launch()).toThrow(/damaged end time/);
+    expectPlainRefusal(/end time/);
+  });
+
+  it("still gives the full time to a run whose clock never started", async () => {
+    await stop(launch());
+    const run = launch();
+    expect(run.beginClock()).toBe(20 * 60_000);
+    await stop(run);
+  });
+
+  it.each(["{", "null", "[]", "{}"])("explains a run record that reads %s", async (value) => {
+    const run = launch();
+    run.manager.store.setMeta("demo_run", value);
+    await stop(run);
+    expectPlainRefusal(/civilization\.sqlite/);
+  });
+
+  it.each<[string, (bytes: Buffer) => Buffer]>([
+    ["is not a database", () => Buffer.from("not a database ".repeat(500))],
+    ["is cut short", (bytes) => bytes.subarray(0, 6_000)],
+    [
+      "has garbled pages",
+      (bytes) => Buffer.concat([bytes.subarray(0, 100), bytes.subarray(100).fill(7)]),
+    ],
+  ])("explains a database that %s, and leaves it alone", async (_name, damage) => {
+    await killedMidRequest(launch());
+    const path = join(dataDir, "solo-1", "civilization.sqlite");
+    for (const end of ["-wal", "-shm"]) rmSync(path + end, { force: true });
+    const damaged = damage(readFileSync(path));
+    writeFileSync(path, damaged);
+    expectPlainRefusal(/civilization\.sqlite/);
+    expect(readFileSync(path).equals(damaged)).toBe(true);
+    expect(sent).toBe(1);
   });
 
   it.each(["sessions.json", "civilization.sqlite"])(
@@ -245,7 +298,7 @@ describe("a damaged record of a paid run", () => {
       await killedMidRequest(launch());
       for (const end of ["", "-wal", "-shm"])
         rmSync(join(dataDir, "solo-1", file + end), { force: true });
-      expect(() => launch()).toThrow(/spending is unknown/);
+      expectPlainRefusal(/sessions\.json/);
       expect(sent).toBe(1);
     },
   );
@@ -284,10 +337,13 @@ describe("a damaged record of a paid run", () => {
       [`with ${field} below zero`, atlas((r) => void (r.account[field] = -1))],
     ]),
     ["without the approved count", atlas((r) => void delete r.paidRequestsTaken)],
+    ["with the approved count below zero", atlas((r) => void (r.paidRequestsTaken = -1))],
+    ["with the approved count as text", atlas((r) => void (r.paidRequestsTaken = "1"))],
+    ["with a stop reason that is not text", atlas((r) => void (r.experimentClosedReason = 1))],
     ["with the approved count null", atlas((r) => void (r.paidRequestsTaken = null))],
   ])("stops the launch when it is %s", async (_name, edit) => {
     await damagedBy(edit);
-    expect(() => launch({ maxRequests: 5 })).toThrow();
+    expectPlainRefusal(/./);
     expect(sent).toBe(1);
   });
 });
