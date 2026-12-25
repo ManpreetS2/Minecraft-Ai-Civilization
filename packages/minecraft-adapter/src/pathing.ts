@@ -83,6 +83,7 @@ type MovementSettings = {
   dontMineUnderFallingBlock: boolean;
   blocksCantBreak: Set<number>;
   blocksToAvoid?: Set<number>;
+  climbables?: Set<number>;
   canOpenDoors?: boolean;
   entityCost?: number;
   liquidCost?: number;
@@ -219,6 +220,8 @@ export function configureMovements(
     const id = bot.registry.blocksByName[name]?.id;
     if (typeof id === "number") movements.blocksToAvoid?.add(id);
   }
+  const vine = bot.registry.blocksByName["vine"]?.id;
+  if (typeof vine === "number") movements.climbables?.add(vine);
   refuseJumpsOverHarm(bot, movements);
   protectFromPathfinder(bot, movements);
   planLandRoutes(bot, movements as unknown as RoutePlanner);

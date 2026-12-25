@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
 import type { Bot } from "mineflayer";
 import { Vec3 as Vec3Class } from "vec3";
@@ -10,10 +11,18 @@ type RouteMove = Vec3 & {
   cost: number;
   remainingBlocks: number;
   toBreak: unknown[];
-  toPlace: Array<{ useOne?: boolean }>;
+  toPlace: Array<Vec3 & { dx: number; dy: number; dz: number; useOne?: boolean }>;
   parkour?: boolean;
 };
-type RouteBlock = { physical: boolean; safe: boolean; liquid: boolean; position?: Vec3 };
+type RouteBlock = {
+  physical: boolean;
+  safe: boolean;
+  liquid: boolean;
+  climbable?: boolean;
+  position?: Vec3;
+  name?: string;
+  getProperties?: () => { facing?: string };
+};
 type Direction = { x: number; z: number };
 
 /** The parts of the pathfinder's Movements that are used or replaced here. */
@@ -30,6 +39,8 @@ const Move = require("mineflayer-pathfinder/lib/move") as new (
   z: number,
   remainingBlocks: number,
   cost: number,
+  toBreak?: unknown[],
+  toPlace?: RouteMove["toPlace"],
 ) => RouteMove;
 
 const DIRECTIONS: Direction[] = [
@@ -95,13 +106,70 @@ function stepDown(planner: RoutePlanner, node: RouteMove, dir: Direction): Route
 }
 
 /**
+ * Down a ladder or vine, and onto the top of one. The pathfinder only knows the way up. Below the
+ * last rung the check for a drop applies as anywhere else.
+ */
+function climbDown(planner: RoutePlanner, node: RouteMove): RouteMove[] {
+  const moves: RouteMove[] = [];
+  const add = (dir: Direction, dy: number) => {
+    let cost = 1;
+    for (const level of dy === 0 ? [0, 1] : [dy]) {
+      cost += planner.safeOrBreak(planner.getBlock(node, dir.x, level, dir.z), []);
+    }
+    if (cost > 100) return;
+    moves.push(new Move(node.x + dir.x, node.y + dy, node.z + dir.z, node.remainingBlocks, cost));
+  };
+  if (planner.getBlock(node, 0, -1, 0).climbable) add({ x: 0, z: 0 }, -1);
+  for (const dir of DIRECTIONS) {
+    const top = planner.getBlock(node, dir.x, -1, dir.z);
+    if (top.climbable && !top.physical) add(dir, 0);
+  }
+  return moves;
+}
+
+/** How far from the middle of its cell the body climbs down a ladder. Closer, it touches the rungs. */
+const CLEAR_OF_RUNGS = 0.15;
+const LADDER_FRONT: Record<string, { x: number; z: number }> = {
+  west: { x: -1, z: 0 },
+  east: { x: 1, z: 0 },
+  north: { x: 0, z: -1 },
+  south: { x: 0, z: 1 },
+};
+
+/**
+ * Walking against a ladder climbs it, and a body in the middle of the cell is already next to the rungs:
+ * on the way down it kept climbing back up. So the way down runs a little further from the wall.
+ */
+function aimDownLadders(bot: Bot, path: Vec3[]): void {
+  path.forEach((node, index) => {
+    const next = path[index + 1];
+    const previous = path[index - 1];
+    if (!(next && next.y < node.y) && !(previous && previous.y > node.y)) return;
+    const cell = new Vec3Class(Math.floor(node.x), Math.floor(node.y), Math.floor(node.z));
+    const block = bot.blockAt(cell) as unknown as RouteBlock | null;
+    const front = block?.name === "ladder" && LADDER_FRONT[block.getProperties?.().facing ?? ""];
+    if (!front) return;
+    node.x = cell.x + 0.5 + front.x * CLEAR_OF_RUNGS;
+    node.z = cell.z + 0.5 + front.z * CLEAR_OF_RUNGS;
+  });
+}
+
+const prepared = new WeakSet<Bot>();
+/**
  * Keeps the hazards that would stop a trip half-way out of its route, so that a way round is found
  * if there is one. The checks during the trip stay as they are.
  */
 export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
+  if (!prepared.has(bot)) {
+    prepared.add(bot);
+    // Heard before the pathfinder takes the first step along the route.
+    (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) => {
+      aimDownLadders(bot, route.path ?? []);
+    });
+  }
   const neighbors = planner.getNeighbors.bind(planner);
   planner.getNeighbors = (node) => {
-    const moves = neighbors(node);
+    const moves = [...neighbors(node), ...climbDown(planner, node)];
     for (const dir of DIRECTIONS) {
       const down = stepDown(planner, node, dir);
       if (down) moves.push(down);
