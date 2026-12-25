@@ -1,6 +1,6 @@
 /** Ways a trip on land used to go wrong or end without a usable reason, with the installed physics. */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { moveToPosition } from "./pathing.js";
+import { moveToGetToBlock, moveToLookAtBlock, moveToPosition } from "./pathing.js";
 import { arrivalAccepted, evaluateStepJump } from "./step-jump.js";
 import { corridor, field, landWorld, type LandWorld, type Terrain } from "./testing/land-world.js";
 
@@ -70,6 +70,40 @@ describe.concurrent("blocks that have not loaded", () => {
     expect(result).toMatchObject({ success: true });
   }, 20_000);
 
+  it.each<[string, (x: number, z: number) => boolean, Spot]>([
+    ["behind the body", (x) => x < 0, [8, 64, 0]],
+    ["behind a diagonal way", (x, z) => x < 0 || z < 0, [6, 64, 6]],
+  ])(
+    "does not wait for what is %s",
+    async (_name, missing, to) => {
+      const { result } = await trip(
+        (x, y, z) => (missing(x, z) ? undefined : y < 64 ? "grass_block" : "air"),
+        START,
+        to,
+      );
+      expect(result).toMatchObject({ success: true });
+      expect(result.durationMs).toBeLessThan(3_000);
+    },
+    20_000,
+  );
+
+  it.each<[string, (x: number) => boolean]>([
+    ["underfoot", (x) => x === 0],
+    ["ahead", (x) => x > 0],
+  ])(
+    "still waits for what is %s",
+    async (_name, missing) => {
+      const { result } = await trip(
+        (x, y) => (missing(x) ? undefined : y < 64 ? "grass_block" : "air"),
+        START,
+        [8, 64, 0],
+      );
+      expect(result).toMatchObject({ success: false, retryable: true });
+      expect(result.success ? "" : result.error).toContain("has not loaded yet");
+    },
+    20_000,
+  );
+
   it("says so when they never come, and that trying again makes sense", async () => {
     const { result } = await trip(() => undefined, START, [8, 64, 0]);
     expect(result).toMatchObject({
@@ -110,6 +144,71 @@ describe("a trip that cannot go on", () => {
     );
     expect(result).toMatchObject({ success: false, code: "DEAD" });
     expect(result.durationMs).toBeLessThan(2_000);
+  }, 20_000);
+
+  /** The body dies `afterMs` into the trip and comes back somewhere else half a second later. */
+  const dies = (afterMs: number) => (world: LandWorld) => {
+    setTimeout(() => world.bot.emit("death"), afterMs);
+    setTimeout(() => world.teleport(-10.5, 64, 0.5), afterMs + 500);
+  };
+
+  it.concurrent.each([100, 200, 400, 600, 800])(
+    "ends when the body dies %i ms into hopping out of a dip",
+    async (afterMs) => {
+      const dip = field((x, y, z) => (x === 0 && y === 63 && z === 0 ? "air" : undefined));
+      const { result } = await trip(dip, [0.5, 63, 0.5], [12, 64, 0], dies(afterMs));
+      expect(result).toMatchObject({ success: false, code: "DEAD", retryable: false });
+      expect(result.durationMs).toBeLessThan(afterMs + 1_500);
+    },
+    20_000,
+  );
+
+  it("ends when the body dies while it waits for the ground", async () => {
+    const { result } = await trip(
+      () => undefined,
+      START,
+      [8, 64, 0],
+      (world) => {
+        setTimeout(() => world.bot.emit("death"), 1_000);
+      },
+    );
+    expect(result).toMatchObject({ success: false, code: "DEAD", retryable: false });
+    expect(result.durationMs).toBeLessThan(2_000);
+  }, 20_000);
+
+  it.concurrent.each<[string, (world: LandWorld) => ReturnType<typeof moveToPosition>]>([
+    ["to look at a block", ({ bot }) => moveToLookAtBlock(bot, { x: 5, y: 65, z: 0 })],
+    ["to stand by a block", ({ bot }) => moveToGetToBlock(bot, { x: 5, y: 65, z: 0 })],
+  ])(
+    "ends when the body dies while it looks for another way %s",
+    async (_name, go) => {
+      // A closed box: the trip only tries again and again.
+      const box = field((x, y, z) =>
+        Math.max(Math.abs(x), Math.abs(z)) === 2 && y < 68 ? "stone" : undefined,
+      );
+      for (const afterMs of [300, 900, 1_500]) {
+        const world = landWorld(box, START);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        dies(afterMs)(world);
+        const result = await go(world);
+        world.close();
+        if (result.durationMs < afterMs) continue;
+        expect(result).toMatchObject({ success: false, code: "DEAD" });
+        expect(result.durationMs).toBeLessThan(afterMs + 1_500);
+      }
+    },
+    60_000,
+  );
+
+  it("leaves no listener behind", async () => {
+    const world = landWorld(
+      field(() => undefined),
+      START,
+    );
+    const before = world.bot.listenerCount("death");
+    await moveToPosition(world.bot, target([4, 64, 0]), { range: 1, timeoutMs: 10_000 });
+    expect(world.bot.listenerCount("death")).toBe(before);
+    world.close();
   }, 20_000);
 
   it("does not call the wall of a tunnel an obstacle ahead", () => {

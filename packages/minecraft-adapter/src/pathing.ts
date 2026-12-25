@@ -309,16 +309,56 @@ type MoveOptions = {
 
 const recoveryLock = new WeakSet<Bot>();
 
+type Arrival = ActionResult<{ position: Vec3; distance: number }>;
+
+/**
+ * Runs a trip that ends when the body dies, whatever the trip is busy with at that moment: walking, a hop, a wait or
+ * a way round. A respawned body stands somewhere else, and nobody asked for a trip from there.
+ */
+async function untilDeath(
+  bot: Bot,
+  target: Vec3,
+  signal: AbortSignal | undefined,
+  trip: (signal: AbortSignal) => Promise<Arrival>,
+): Promise<Arrival> {
+  const started = Date.now();
+  const stop = new AbortController();
+  let died = false;
+  const onAbort = () => stop.abort();
+  const onDeath = () => {
+    died = true;
+    stop.abort();
+  };
+  if (signal?.aborted) onAbort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  bot.once("death", onDeath);
+  try {
+    const result = await trip(stop.signal);
+    if (!died || signal?.aborted) return result;
+    releaseMovementControls(bot);
+    return fail("DEAD", `the body died on the way to ${fmt(target)}`, Date.now() - started, false);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    bot.removeListener("death", onDeath);
+  }
+}
+
 export async function moveToPosition(
   bot: Bot,
   target: Vec3,
   options: MoveOptions = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
+  return untilDeath(bot, target, options.signal, (signal) =>
+    travelTo(bot, target, { ...options, signal }),
+  );
+}
+
+async function travelTo(bot: Bot, target: Vec3, options: MoveOptions): Promise<Arrival> {
   const started = Date.now();
   const budget = options.timeoutMs ?? 22_000;
   const recover = options.recover !== false;
   const waitStart = Date.now();
-  while (activePaths >= 3 && Date.now() - waitStart < 4_000) {
+  while (activePaths >= 3 && Date.now() - waitStart < 4_000 && !options.signal?.aborted) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
@@ -376,10 +416,8 @@ export async function moveToPosition(
       );
       continue;
     }
-    if (last.code === "CANCELLED" || last.code === "NOT_CONNECTED" || last.code === "DEAD") {
-      return last;
-    }
-    if (bot.entity?.position && !groundIsLoaded(bot)) {
+    if (last.code === "CANCELLED" || last.code === "NOT_CONNECTED") return last;
+    if (bot.entity?.position && !groundIsLoaded(bot, target)) {
       // The server moved the body somewhere it has no blocks of yet, and the trip stopped there.
       const left = budget - (Date.now() - started);
       const missing = await waitForGround(bot, target, Math.min(3_000, left), options.signal);
@@ -406,19 +444,19 @@ export async function moveToPosition(
   return failed;
 }
 
-/** The blocks at the feet and below, here and on all four sides. */
-function groundIsLoaded(bot: Bot): boolean {
+/** The blocks at the feet and below, here and one step towards the target. What lies behind does not matter. */
+function groundIsLoaded(bot: Bot, target: Vec3): boolean {
   const at = bot.entity?.position;
   if (!at) return false;
-  const sides = [
-    [0, 0],
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  return sides.every(([dx, dz]) =>
-    [0, -1].every((dy) => bot.blockAt(new Vec3Class(at.x + dx!, at.y + dy, at.z + dz!).floored())),
+  const dx = Math.floor(target.x) + 0.5 - at.x;
+  const dz = Math.floor(target.z) + 0.5 - at.z;
+  const away = Math.max(1, Math.hypot(dx, dz));
+  return [0, 1].every((step) =>
+    [0, -1].every((dy) =>
+      bot.blockAt(
+        new Vec3Class(at.x + (dx / away) * step, at.y + dy, at.z + (dz / away) * step).floored(),
+      ),
+    ),
   );
 }
 
@@ -430,7 +468,7 @@ async function waitForGround(
   signal?: AbortSignal,
 ): Promise<ActionFailure | undefined> {
   const started = Date.now();
-  while (bot.entity?.position && !groundIsLoaded(bot)) {
+  while (bot.entity?.position && !groundIsLoaded(bot, target)) {
     const waited = Date.now() - started;
     if (signal?.aborted) return fail("CANCELLED", "Operation cancelled", waited, false);
     if (waited >= waitMs) {
@@ -518,11 +556,13 @@ export async function moveToLookAtBlock(
     bot.world,
     { reach: options.reach ?? 4.5 },
   );
-  return runGoto(
-    bot,
-    goal,
-    { ...block, range: options.reach ?? 4.5 },
-    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  return untilDeath(bot, block, options.signal, (signal) =>
+    runGoto(
+      bot,
+      goal,
+      { ...block, range: options.reach ?? 4.5 },
+      { timeoutMs: options.timeoutMs ?? 12_000, signal },
+    ),
   );
 }
 
@@ -536,11 +576,8 @@ export async function moveToGetToBlock(
     Math.floor(block.y),
     Math.floor(block.z),
   );
-  return runGoto(
-    bot,
-    goal,
-    { ...block, range: 2 },
-    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  return untilDeath(bot, block, options.signal, (signal) =>
+    runGoto(bot, goal, { ...block, range: 2 }, { timeoutMs: options.timeoutMs ?? 12_000, signal }),
   );
 }
 
@@ -612,7 +649,6 @@ async function runGotoWithRecovery(
     if (
       last.code === "CANCELLED" ||
       last.code === "NOT_CONNECTED" ||
-      last.code === "DEAD" ||
       (last.code === "HAZARD_BLOCKED" && last.retryable === false) ||
       (last.code === "PATH_BLOCKED" && last.retryable === false)
     ) {
@@ -1024,9 +1060,6 @@ async function runGotoOnce(
     if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
       return abortedResult(duration);
     }
-    if (message === "DEAD") {
-      return fail("DEAD", `the body died on the way to ${fmt(target)}`, duration, false);
-    }
     if (message === "NOT_CONNECTED" || !bot.entity?.position) {
       return fail("NOT_CONNECTED", `lost body heading to ${fmt(target)}`, duration);
     }
@@ -1153,15 +1186,10 @@ function startStallWatch(
     if (stall) clearInterval(stall);
     bot.removeListener("end", onLost);
     bot.removeListener("kicked", onLost);
-    bot.removeListener("death", onDeath);
   };
   const onLost = () => {
     cancel();
     rejectLost(new Error("NOT_CONNECTED"));
-  };
-  const onDeath = () => {
-    cancel();
-    rejectLost(new Error("DEAD"));
   };
   let rejectLost: (error: Error) => void = () => undefined;
   const promise = new Promise<never>((_, reject) => {
@@ -1177,7 +1205,6 @@ function startStallWatch(
     }, timeoutMs);
     bot.once("end", onLost);
     bot.once("kicked", onLost);
-    bot.once("death", onDeath);
     stall = setInterval(() => {
       const reason = unsafe?.();
       if (reason) {
