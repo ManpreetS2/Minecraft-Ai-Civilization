@@ -250,7 +250,10 @@ describe("run-body-course.sh", () => {
       program,
       `import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const settings = readFileSync("server.properties", "utf8");
-writeFileSync(${JSON.stringify(started)}, JSON.stringify({ pid: process.pid, cwd: process.cwd(), settings, jar: existsSync("paper.jar") }));
+const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+const updates = read("config/paper-global.yml");
+const statistics = read("plugins/bStats/config.yml");
+writeFileSync(${JSON.stringify(started)}, JSON.stringify({ pid: process.pid, cwd: process.cwd(), settings, updates, statistics, jar: existsSync("paper.jar") }));
 console.log("Done (1.0s)!");
 setInterval(() => undefined, 1000);
 ${server}
@@ -274,6 +277,8 @@ ${server}
         pid: number;
         cwd: string;
         settings: string;
+        updates: string;
+        statistics: string;
         jar: boolean;
       };
     return { args: [...via, script, jar, "walk", "pond"], env, result, started, seen, port };
@@ -302,9 +307,14 @@ ${server}
     const page = readFileSync(result, "utf8");
     expect(page).toContain("0 passed, 0 failed, 2 not reached");
     expect(page).toContain("The course could not run: the body could not join");
-    const { pid, cwd, settings, jar } = seen();
+    const { pid, cwd, settings, updates, statistics, jar } = seen();
     expect(jar).toBe(true);
     expect(settings).toContain(`server-ip=127.0.0.1\nserver-port=${port}\n`);
+    // Paper looks for updates and sends statistics unless told not to.
+    expect(updates).toBe("_version: 31\nupdate-checker:\n  enabled: false\n");
+    expect(statistics).toBe("enabled: false\n");
+    const smoke = readFileSync(join(script, "..", "run-smoke.sh"), "utf8");
+    expect(smoke).toContain('keep_server_local "$WORK/server"');
     expect(running(pid)).toBe(false);
     expect(existsSync(cwd)).toBe(false);
   }, 120_000);

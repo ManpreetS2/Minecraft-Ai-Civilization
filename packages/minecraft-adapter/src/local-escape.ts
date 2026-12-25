@@ -9,6 +9,7 @@ import {
   isWalkableStanding,
   isWalkSurface,
 } from "./interaction.js";
+import { cellIsUnsafeToEnter } from "./hazard-nav.js";
 import { nearbyOffsets } from "./path-recovery.js";
 
 export type TerrainKind = "open" | "depression" | "walled_pit" | "deep_pit" | "clipped";
@@ -258,7 +259,18 @@ function leftWalkableCell(bot: Bot, start: Vec3): boolean {
   });
 }
 
-async function centerInCell(bot: Bot): Promise<void> {
+/** Waits, but no longer than the trip lasts: a body that died or was called off must not finish the hop. */
+async function waitTicksOf(bot: Bot, n: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  let stop: () => void = () => undefined;
+  const stopped = new Promise<void>((resolve) => (stop = resolve));
+  signal?.addEventListener("abort", stop, { once: true });
+  await Promise.race([waitTicks(bot, n), stopped]);
+  signal?.removeEventListener("abort", stop);
+  signal?.throwIfAborted();
+}
+
+async function centerInCell(bot: Bot, signal?: AbortSignal): Promise<void> {
   const start = bot.entity?.position;
   if (!start) return;
   const cx = Math.floor(start.x) + 0.5;
@@ -268,12 +280,38 @@ async function centerInCell(bot: Bot): Promise<void> {
   bot.setControlState("forward", true);
   bot.setControlState("sprint", false);
   bot.setControlState("jump", false);
-  await waitTicks(bot, 3);
+  await waitTicksOf(bot, 3, signal);
   bot.clearControlStates();
-  await waitTicks(bot, 1);
+  await waitTicksOf(bot, 1, signal);
 }
 
-async function walkToward(bot: Bot, dest: Vec3): Promise<boolean> {
+/** How far a sprinting hop can carry the body past the cell it aims for. */
+const RUN_OUT_BLOCKS = 2.5;
+
+/**
+ * The hops below hold the keys for a fixed time, so the body does not stop on the cell that was chosen.
+ * Everything it can reach in that direction has to be safe too, up to a wall that would stop it.
+ */
+function runOutIsSafe(bot: Bot, dest: Vec3): boolean {
+  const start = bot.entity?.position;
+  if (!start) return false;
+  const dx = Math.floor(dest.x) + 0.5 - start.x;
+  const dz = Math.floor(dest.z) + 0.5 - start.z;
+  const length = Math.hypot(dx, dz) || 1;
+  for (let at = 0.5; at <= length + RUN_OUT_BLOCKS; at += 0.25) {
+    const cell = {
+      x: Math.floor(start.x + (dx / length) * at),
+      y: Math.floor(dest.y),
+      z: Math.floor(start.z + (dz / length) * at),
+    };
+    if (cell.x === Math.floor(start.x) && cell.z === Math.floor(start.z)) continue;
+    if (at > length && !(canOccupyFeet(bot, cell) && hasHeadroom(bot, cell))) return true;
+    if (cellIsUnsafeToEnter(bot, cell)) return false;
+  }
+  return true;
+}
+
+async function walkToward(bot: Bot, dest: Vec3, signal?: AbortSignal): Promise<boolean> {
   const start = bot.entity?.position;
   if (!start) return false;
   const tx = Math.floor(dest.x) + 0.5;
@@ -287,21 +325,26 @@ async function walkToward(bot: Bot, dest: Vec3): Promise<boolean> {
   bot.clearControlStates();
   bot.setControlState("forward", true);
   bot.setControlState("sprint", (bot.food ?? 20) > 6);
-  await waitTicks(bot, 10);
+  await waitTicksOf(bot, 10, signal);
   bot.clearControlStates();
-  await waitTicks(bot, 2);
+  await waitTicksOf(bot, 2, signal);
   return leftWalkableCell(bot, start);
 }
 
-async function jumpToward(bot: Bot, dest: Vec3, mode: 0 | 1 = 0): Promise<boolean> {
+async function jumpToward(
+  bot: Bot,
+  dest: Vec3,
+  mode: 0 | 1,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const start = bot.entity?.position;
   if (!start) return false;
   if (!hasHeadroom(bot, { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }))
     return false;
-  await centerInCell(bot);
+  await centerInCell(bot, signal);
   const grounded = bot.entity?.onGround;
   if (!grounded) {
-    await waitTicks(bot, 6);
+    await waitTicksOf(bot, 6, signal);
   }
   const from = bot.entity?.position ?? start;
   const tx = Math.floor(dest.x) + 0.5;
@@ -334,34 +377,50 @@ async function jumpToward(bot: Bot, dest: Vec3, mode: 0 | 1 = 0): Promise<boolea
     // Sprint must already be on when the jump tick fires so prismarine applies the 0.2 sprint-jump boost.
     bot.setControlState("sprint", true);
     writeInput({ sprint: true });
-    await waitTicks(bot, 1);
+    await waitTicksOf(bot, 1, signal);
     bot.setControlState("jump", true);
     bot.setControlState("forward", true);
     bot.setControlState("sprint", true);
     writeInput({ jump: true, forward: true, sprint: true });
-    await waitTicks(bot, 2);
+    await waitTicksOf(bot, 2, signal);
     bot.setControlState("jump", false);
-    await waitTicks(bot, 10);
+    await waitTicksOf(bot, 10, signal);
   } else {
     bot.setControlState("jump", true);
     writeInput({ jump: true });
-    await waitTicks(bot, 2);
+    await waitTicksOf(bot, 2, signal);
     bot.setControlState("forward", true);
     bot.setControlState("sprint", true);
     writeInput({ jump: true, forward: true, sprint: true });
-    await waitTicks(bot, 2);
+    await waitTicksOf(bot, 2, signal);
     bot.setControlState("jump", false);
-    await waitTicks(bot, 10);
+    await waitTicksOf(bot, 10, signal);
   }
   bot.clearControlStates();
-  await waitTicks(bot, 2);
+  await waitTicksOf(bot, 2, signal);
   return leftWalkableCell(bot, from);
 }
+
+type Escape = ActionResult<{ position: Vec3; distance: number; kind: TerrainKind }>;
 
 export async function localEscape(
   bot: Bot,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number; kind: TerrainKind }>> {
+): Promise<Escape> {
+  const started = Date.now();
+  try {
+    return await hopOut(bot, options);
+  } catch (error) {
+    if (!options.signal?.aborted) throw error;
+    bot.clearControlStates();
+    return fail("CANCELLED", "local escape cancelled", Date.now() - started, true);
+  }
+}
+
+async function hopOut(
+  bot: Bot,
+  options: { timeoutMs?: number; signal?: AbortSignal },
+): Promise<Escape> {
   const started = Date.now();
   const budget = options.timeoutMs ?? 6_000;
   const before = inspectLocalTerrain(bot);
@@ -393,16 +452,17 @@ export async function localEscape(
   } catch {
     // ignore
   }
-  await waitTicks(bot, 2);
+  await waitTicksOf(bot, 2, options.signal);
   for (const cell of cells) {
+    if (!runOutIsSafe(bot, cell)) continue;
     if (options.signal?.aborted)
       return fail("CANCELLED", "local escape cancelled", Date.now() - started, true);
     if (Date.now() - started > budget - 400) break;
     const sameY = cell.y === Math.floor(start.y);
     for (let hop = 0; hop < 3; hop += 1) {
       const hopped = sameY
-        ? await walkToward(bot, cell)
-        : await jumpToward(bot, cell, hop % 2 === 0 ? 0 : 1);
+        ? await walkToward(bot, cell, options.signal)
+        : await jumpToward(bot, cell, hop % 2 === 0 ? 0 : 1, options.signal);
       const now = bot.entity?.position;
       if (!now) break;
       const moved = Math.hypot(now.x - start.x, now.y - start.y, now.z - start.z);

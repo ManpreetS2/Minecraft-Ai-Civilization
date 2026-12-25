@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { workspaceRoot } from "@civ/shared";
 import { acquireRunLock } from "./run-lock.js";
@@ -56,5 +57,24 @@ describe("run lock", () => {
     } finally {
       await Promise.all(starters.map((s) => s.kill()));
     }
+  }, 60_000);
+
+  it("is not refused because another starter was only looking at the file", async () => {
+    acquireRunLock(path)!();
+    // What a starter that is about to lose does for a moment: it reads the file, and holds nothing.
+    const code =
+      `const db = new (require("better-sqlite3"))(process.argv[1]); db.exec("BEGIN"); ` +
+      `db.prepare("SELECT * FROM sqlite_master").all(); console.log("reading"); ` +
+      `setTimeout(() => db.close(), 200);`;
+    const reader = spawn(process.execPath, ["-e", code, path], {
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const gone = once(reader, "exit");
+    await once(reader.stdout, "data");
+    const release = acquireRunLock(path);
+    await gone;
+    expect(release).toBeDefined();
+    release!();
   }, 60_000);
 });

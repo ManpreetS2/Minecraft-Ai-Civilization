@@ -151,7 +151,9 @@ describe("crafting beside a neighbour's table", () => {
     const assets = communityPhysicalState(t.w.store).forCitizen("gpt-a").accessibleAssets();
     for (const cell of theirs) {
       expect(t.w.world.blocks.get(cell)).toBe("crafting_table");
-      expect(assets.map((asset) => asset.key).filter((key) => key.endsWith(`,${cell}]`))).toEqual([]);
+      expect(assets.map((asset) => asset.key).filter((key) => key.endsWith(`,${cell}]`))).toEqual(
+        [],
+      );
     }
   }, 30_000);
 
