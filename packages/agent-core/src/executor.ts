@@ -257,8 +257,9 @@ export async function executePlan(
         chest = knownChest(ctx, store);
       }
       if (plan.source === "llm") {
-        const own = chest ?? chestOutOfSight(ctx, store);
-        const notThere = own && (await walkBackTo(ctx, own, "chest"));
+        const own = chest ? { position: chest, groupOnly: undefined } : chestOutOfSight(ctx, store);
+        const notThere =
+          own && (await walkBackTo(ctx, own.position, own.groupOnly ? "group's chest" : "chest"));
         if (notThere) {
           result = notThere;
           break;
@@ -295,7 +296,7 @@ export async function executePlan(
       try {
         result = await withMembershipAbort(ctx, store, (scopedCtx) =>
           withScopedContainer(scopedCtx, store, chest, (containerCtx) =>
-            depositItems(containerCtx, named, chest, count),
+            depositItems(keepingClaim(containerCtx, runtime, key), named, chest, count),
           ),
         );
       } finally {
@@ -349,7 +350,7 @@ export async function executePlan(
       try {
         result = await withMembershipAbort(ctx, store, (scopedCtx) =>
           withScopedContainer(scopedCtx, store, chest, (containerCtx) =>
-            withdrawItems(containerCtx, plan.item!, plan.count!, chest),
+            withdrawItems(keepingClaim(containerCtx, runtime, key), plan.item!, plan.count!, chest),
           ),
         );
       } finally {
@@ -541,8 +542,11 @@ export async function executePlan(
       result =
         (await getClearOfDanger(ctx)) ??
         (store.hasScopedOwnership()
-          ? await withScopedGather(ctx, store, (scopedCtx) =>
-              executeConstruction(scopedCtx, plan, store, runtime, events),
+          ? await withScopedGather(
+              ctx,
+              store,
+              (scopedCtx) => executeConstruction(scopedCtx, plan, store, runtime, events),
+              GROUP_BUILD,
             )
           : await executeConstruction(ctx, plan, store, runtime, events));
       break;
@@ -551,8 +555,11 @@ export async function executePlan(
       result =
         (await getClearOfDanger(ctx)) ??
         (store.hasScopedOwnership()
-          ? await withScopedGather(ctx, store, (scopedCtx) =>
-              buildScopedShelter(scopedCtx, plan, store, runtime, events),
+          ? await withScopedGather(
+              ctx,
+              store,
+              (scopedCtx) => buildScopedShelter(scopedCtx, plan, store, runtime, events),
+              GROUP_BUILD,
             )
           : await buildShelter(ctx, store));
       break;
@@ -982,10 +989,14 @@ async function withMembershipAbort(
   }
 }
 
+/** A chest placed by this work is the group's. One a citizen puts down for its own things is not. */
+const GROUP_BUILD = { groupChest: true };
+
 async function withScopedGather(
   ctx: SkillContext,
   store: CivilizationStore,
   run: (ctx: SkillContext) => Promise<ActionResult>,
+  { groupChest = false } = {},
 ): Promise<ActionResult> {
   const rawDimension = ctx.bot.game?.dimension;
   if (!ctx.citizenId)
@@ -1077,13 +1088,28 @@ async function withScopedGather(
       // Registered only now: the change notice would otherwise cancel the work that placed it.
       for (const { kind, position } of placedAssets) {
         try {
-          if (dimension) physical.registerAsset(kind, dimension, position);
+          if (!dimension || !physical.registerAsset(kind, dimension, position)) continue;
+          if (groupChest && kind === "chest")
+            physical.shareWithGroup(physicalBlockKey(dimension, position));
         } catch {
           /* Membership changed or the store closed: the block stays unregistered. */
         }
       }
     }
   });
+}
+
+/**
+ * Several transfers can outlast the claim on a chest. It is renewed at every check, and lost for good once another
+ * citizen holds it, so two members never move items in one chest at the same time.
+ */
+function keepingClaim(ctx: SkillContext, runtime: SettlementRuntime, key: string): SkillContext {
+  return {
+    ...ctx,
+    authorizeContainer: (position) =>
+      runtime.claims.tryClaim("container", key, ctx.citizenId!, 30_000) &&
+      (ctx.authorizeContainer?.(position) ?? false),
+  };
 }
 
 async function withScopedContainer(
