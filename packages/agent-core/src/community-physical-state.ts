@@ -54,9 +54,8 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
-      CREATE TABLE IF NOT EXISTS physical_group_chests (
-        resource_key TEXT NOT NULL, owner_id TEXT NOT NULL,
-        PRIMARY KEY(resource_key,owner_id)
+      CREATE TABLE IF NOT EXISTS community_building_chests (
+        resource_key TEXT PRIMARY KEY, community_id TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS community_home_bindings (
         citizen_id TEXT PRIMARY KEY, home_id TEXT NOT NULL, community_id TEXT NOT NULL,
@@ -123,10 +122,10 @@ export function physicalBlockKey(dimension: string, pos: Vec3): string {
 
 /** Drop the group mark from a cell, whoever placed the chest there. Safe on a database without the table. */
 export function unshareChest(store: CivilizationStore, dimension: string, position: Vec3): void {
-  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='physical_group_chests'").get())
+  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='community_building_chests'").get())
     return;
   const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), position);
-  store.db.prepare("DELETE FROM physical_group_chests WHERE resource_key=?").run(key);
+  store.db.prepare("DELETE FROM community_building_chests WHERE resource_key=?").run(key);
 }
 
 function emptyState(communityId: string): SettlementState {
@@ -398,26 +397,52 @@ export class CitizenPhysicalState {
     });
   }
 
+  /** What it placed belongs to the scope it was in then, but a personal chest stays with its owner; a home's does not. */
   accessibleAssets(): PhysicalAsset[] {
     return this.transaction(() => {
       const rows = this.store.db
         .prepare(
-          `SELECT a.* FROM physical_assets a WHERE
-        (a.owner_id=? AND a.community_id=?) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
+          `SELECT a.*, (a.community_id<>? AND NOT EXISTS(SELECT 1 FROM physical_asset_grants h
+          WHERE h.resource_key=a.resource_key AND h.citizen_id=?)) AS moved FROM physical_assets a WHERE
+        (a.owner_id=? AND (a.community_id=? OR (a.kind='chest' AND NOT EXISTS(
+          SELECT 1 FROM community_building_chests b WHERE b.resource_key=a.resource_key)))) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
         )
-        .all(this.citizenId, this.communityId, this.citizenId) as Array<{
+        .all(
+          this.communityId,
+          this.citizenId,
+          this.citizenId,
+          this.communityId,
+          this.citizenId,
+        ) as Array<{
         resource_key: string;
         kind: PhysicalAssetKind;
         owner_id: string;
         position_json: string;
+        moved: number;
       }>;
-      return rows.map((r) => ({
-        key: r.resource_key,
-        kind: r.kind,
-        ownerId: r.owner_id,
-        position: JSON.parse(r.position_json) as Vec3,
-      }));
+      return rows
+        .map((r) => ({
+          key: r.resource_key,
+          kind: r.kind,
+          ownerId: r.owner_id,
+          position: JSON.parse(r.position_json) as Vec3,
+          moved: r.moved === 1,
+        }))
+        .filter(({ moved, position }) => !moved || !this.belongsToAHome(position))
+        .map(({ moved: _moved, ...asset }) => asset);
     });
+  }
+
+  /** Whoever claimed the home, and whether or not they still live there: its chest goes with the home. */
+  private belongsToAHome({ x, y, z }: Vec3): boolean {
+    return Boolean(
+      this.store.db
+        .prepare(
+          `SELECT 1 FROM home_memberships WHERE personal_chest_x=@x AND personal_chest_y=@y AND personal_chest_z=@z
+           UNION SELECT 1 FROM homes WHERE household_chest_x=@x AND household_chest_y=@y AND household_chest_z=@z`,
+        )
+        .get({ x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }),
+    );
   }
 
   /** What this citizen has found gone. It is what it believes, not ownership: the record itself stays. */
@@ -444,7 +469,10 @@ export class CitizenPhysicalState {
       .run(key, this.citizenId);
   }
 
-  /** The placer marks its own chest as one its group may use. A claimed home chest stays personal. */
+  /**
+   * The placer marks a chest it placed in a building made for its group. Nothing calls this while playing yet: no
+   * project records that it is the group's and not its builder's own, and until one does every chest is personal.
+   */
   shareWithGroup(key: string): boolean {
     return this.transaction(() => {
       const asset = this.store.db
@@ -457,16 +485,16 @@ export class CitizenPhysicalState {
       if (!asset || this.store.personalChestOwner(JSON.parse(asset.position_json) as Vec3))
         return false;
       this.store.db
-        .prepare("INSERT OR IGNORE INTO physical_group_chests VALUES (?,?)")
-        .run(key, this.citizenId);
+        .prepare("INSERT OR IGNORE INTO community_building_chests VALUES (?,?)")
+        .run(key, this.communityId);
       this.audit("share_chest", key);
       return true;
     });
   }
 
   /**
-   * Chests this citizen may open: its own and those granted to it, then group chests whose placer is still in this
-   * group. Use only: digging, replacing, granting and abandoning stay with accessibleAssets and the owner.
+   * Chests this citizen may open: its own and those granted to it, then those of its current group's buildings, also
+   * once the one who placed them has left. Use only: digging, replacing, granting and abandoning stay with the owner.
    */
   usableChests(): PhysicalAsset[] {
     return this.transaction(() => {
@@ -474,8 +502,7 @@ export class CitizenPhysicalState {
       const rows = this.store.db
         .prepare(
           `SELECT a.resource_key, a.owner_id, a.position_json FROM physical_assets a
-           JOIN physical_group_chests g ON g.resource_key=a.resource_key AND g.owner_id=a.owner_id
-           JOIN community_members m ON m.citizen_id=a.owner_id AND m.community_id=a.community_id
+           JOIN community_building_chests g ON g.resource_key=a.resource_key AND g.community_id=a.community_id
            WHERE a.kind='chest' AND a.community_id=? AND a.owner_id<>?`,
         )
         .all(this.communityId, this.citizenId) as Array<{
@@ -528,7 +555,7 @@ export class CitizenPhysicalState {
         .get(key, this.citizenId, this.communityId) as { kind: PhysicalAssetKind } | undefined;
       if (!asset) return false;
       this.store.db.prepare("DELETE FROM physical_asset_grants WHERE resource_key=?").run(key);
-      this.store.db.prepare("DELETE FROM physical_group_chests WHERE resource_key=?").run(key);
+      this.store.db.prepare("DELETE FROM community_building_chests WHERE resource_key=?").run(key);
       this.store.db
         .prepare(
           "DELETE FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?",

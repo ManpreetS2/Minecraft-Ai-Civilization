@@ -1,4 +1,7 @@
 /** A chest a citizen placed for its group: members may use it, and nothing more. */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { assertChestAccess, claimHome } from "./homes.js";
@@ -10,11 +13,11 @@ const chest = { x: 12, y: 64, z: 8 };
 const key = physicalBlockKey("overworld", chest);
 const stores: CivilizationStore[] = [];
 afterEach(() => {
-  for (const store of stores.splice(0)) store.close();
+  for (const store of stores.splice(0)) if (store.isOpen()) store.close();
 });
 
-function setup() {
-  const store = new CivilizationStore(":memory:");
+function setup(path = ":memory:") {
+  const store = new CivilizationStore(path);
   stores.push(store);
   for (const [community, ...members] of [
     ["north", "citizen_atlas", "citizen_maya"],
@@ -63,7 +66,7 @@ describe("a group chest", () => {
     expect(mate.abandonAsset(key)).toBe(false);
   });
 
-  it("closes to a member who leaves, and to everyone else once the placer leaves", () => {
+  it("closes to whoever leaves, the placer too, and stays open to those who remain", () => {
     const t = setup();
     t.placer.shareWithGroup(key);
     t.store.removeCommunityMember("north", "citizen_maya", audit);
@@ -71,7 +74,36 @@ describe("a group chest", () => {
     t.store.addCommunityMember("north", "citizen_maya", audit);
     expect(t.may("citizen_maya")).toBe(true);
     t.store.removeCommunityMember("north", "citizen_atlas", audit);
-    expect(t.may("citizen_maya")).toBe(false);
+    expect(t.may("citizen_maya")).toBe(true);
+    expect(t.may("citizen_atlas")).toBe(false);
+    t.store.addCommunityMember("south", "citizen_atlas", audit);
+    for (const id of ["citizen_atlas", "citizen_theo"]) expect(t.may(id), id).toBe(false);
+  });
+
+  it("is only made by a mark for its building: saved data from before shares nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-chest-"));
+    try {
+      const path = join(dir, "civ.sqlite");
+      const before = setup(path);
+      // Before the change there was no record of a group's chest; a draft of it marked every shelter's.
+      before.store.db.exec("DROP TABLE IF EXISTS community_building_chests");
+      before.store.db.exec(`CREATE TABLE IF NOT EXISTS physical_group_chests (
+        resource_key TEXT NOT NULL, owner_id TEXT NOT NULL, PRIMARY KEY(resource_key,owner_id))`);
+      before.store.db
+        .prepare("INSERT OR IGNORE INTO physical_group_chests VALUES (?,?)")
+        .run(key, "citizen_atlas");
+      before.store.close();
+      const store = new CivilizationStore(path);
+      stores.push(store);
+      const usable = (id: string) => communityPhysicalState(store).forCitizen(id).usableChests();
+      expect(usable("citizen_maya")).toEqual([]);
+      expect(usable("citizen_atlas").map((a) => a.key)).toEqual([key]);
+      communityPhysicalState(store).forCitizen("citizen_atlas").shareWithGroup(key);
+      expect(usable("citizen_maya").map((a) => a.key)).toEqual([key]);
+    } finally {
+      for (const store of stores.splice(0)) if (store.isOpen()) store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("is not shared while a private chest stands beside it, where the two could be one", () => {
@@ -128,4 +160,13 @@ describe("a group chest that becomes someone's home chest", () => {
       expect(t.of("citizen_maya").usableChests()).toEqual([]);
     },
   );
+
+  it("does not follow someone who leaves the group", () => {
+    const t = setup();
+    const bed = { x: 40, y: 64, z: 40 };
+    const home = { citizenId: "citizen_atlas", dimension: "overworld", bed, origin: bed };
+    expect(claimHome(t.store, { ...home, personalChest: chest }).success).toBe(true);
+    t.store.removeCommunityMember("north", "citizen_atlas", audit);
+    expect(t.of("citizen_atlas").usableChests()).toEqual([]);
+  });
 });

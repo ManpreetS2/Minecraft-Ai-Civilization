@@ -42,8 +42,8 @@ const GOAL_FACTS = [
   "rest: do nothing.",
   "withdraw: take targetCount of targetResource back out of a chest you may use.",
   "invite_citizen: invite the citizen in targetCitizenId, whom you can see, to your community.",
-  "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member.",
-  `leave_community: you stop being a member and lose the use of what you placed as one. ${NON_MEMBER_FACT}`,
+  "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member, except your own chests.",
+  `leave_community: you stop being a member and lose the use of what you placed as one, except your own chests. ${NON_MEMBER_FACT}`,
 ];
 
 export const MODEL_GOAL_FACTS = GOAL_FACTS.join(" ");

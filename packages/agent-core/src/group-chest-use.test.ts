@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventBus, loadConfig, type ActionResult } from "@civ/shared";
 import { cellClaimKey } from "./claims.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import { leaveByChoice } from "./community-config.js";
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import { groupChests } from "./own-chest.js";
 import type { PlannedTask } from "./planner.js";
@@ -111,23 +112,56 @@ describe("using the group's chest", () => {
     expect(t.inside()).toEqual({ oak_log: 9 });
   });
 
-  it.each([
-    ["the member leaves", "gpt-b"],
-    ["the one who placed it leaves", "gpt-a"],
-  ])("checks again at the open chest: nothing moves when %s meanwhile", async (_what, leaver) => {
+  it("checks again at the open chest: nothing moves when the member leaves meanwhile", async () => {
     const t = setup();
     t.inside().oak_log = 9;
     const bot = t.w.bodies.get("gpt-b")!.ctx.bot;
     const open = bot.openContainer.bind(bot);
     const opened = vi.fn(async (...args: Parameters<typeof open>) => {
       const window = await open(...args);
-      t.w.store.removeCommunityMember("north", leaver, audit);
+      t.w.store.removeCommunityMember("north", "gpt-b", audit);
       return window;
     });
     Object.assign(bot, { openContainer: opened });
     expect((await t.act("gpt-b", "withdrawItems")).success).toBe(false);
     expect(opened).toHaveBeenCalledOnce();
     expect([t.inside().oak_log, t.held("gpt-b")]).toEqual([9, 0]);
+  });
+
+  it("stays open to the members when the one who placed it leaves, and closes to that one", async () => {
+    const t = setup();
+    t.inside().oak_log = 9;
+    leaveByChoice(t.w.store, "gpt-a");
+    expect(code(await t.act("gpt-b", "withdrawItems"))).toBe("ok");
+    expect([t.inside().oak_log, t.held("gpt-b")]).toEqual([4, 5]);
+    t.give("gpt-a", 5);
+    expect(code(await t.act("gpt-a", "withdrawItems"))).toBe("CONTAINER_NOT_FOUND");
+    expect(code(await t.act("gpt-a", "depositItems"))).toBe("CONTAINER_NOT_FOUND");
+    expect(t.inside()).toEqual({ oak_log: 4 });
+  });
+
+  it("leaves a personal chest with its owner, who leaves the group, and with nobody else", async () => {
+    const t = setup();
+    const own = { x: -10, y: 64, z: -6 };
+    t.place("gpt-b", own);
+    t.inside(own).oak_log = 5;
+    for (const joins of [undefined, "south"]) {
+      const from = t.w.store.getCommunityDirectory().communityOf("gpt-b");
+      if (from) leaveByChoice(t.w.store, "gpt-b");
+      if (joins) t.w.store.addCommunityMember(joins, "gpt-b", audit);
+      expect(
+        t
+          .of("gpt-b")
+          .usableChests()
+          .map((a) => a.position),
+      ).toEqual([own]);
+      for (const other of ["gpt-a", "claude-a"]) {
+        expect((await t.act(other, "withdrawItems")).success).toBe(false);
+        expect(t.inside(own)).toEqual({ oak_log: 5 });
+      }
+    }
+    expect(code(await t.act("gpt-b", "withdrawItems"))).toBe("ok");
+    expect(t.inside(own).oak_log).toBe(0);
   });
 
   it("serves one member at a time, with nothing lost or duplicated", async () => {

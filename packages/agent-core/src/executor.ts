@@ -582,11 +582,8 @@ export async function executePlan(
       result =
         (await getClearOfDanger(ctx)) ??
         (store.hasScopedOwnership()
-          ? await withScopedGather(
-              ctx,
-              store,
-              (scopedCtx) => executeConstruction(scopedCtx, plan, store, runtime, events),
-              GROUP_BUILD,
+          ? await withScopedGather(ctx, store, (scopedCtx) =>
+              executeConstruction(scopedCtx, plan, store, runtime, events),
             )
           : await executeConstruction(ctx, plan, store, runtime, events));
       break;
@@ -595,11 +592,8 @@ export async function executePlan(
       result =
         (await getClearOfDanger(ctx)) ??
         (store.hasScopedOwnership()
-          ? await withScopedGather(
-              ctx,
-              store,
-              (scopedCtx) => buildScopedShelter(scopedCtx, plan, store, runtime, events),
-              GROUP_BUILD,
+          ? await withScopedGather(ctx, store, (scopedCtx) =>
+              buildScopedShelter(scopedCtx, plan, store, runtime, events),
             )
           : await buildShelter(ctx, store));
       break;
@@ -1032,14 +1026,10 @@ async function withMembershipAbort(
   }
 }
 
-/** A chest placed by this work is the group's. One a citizen puts down for its own things is not. */
-const GROUP_BUILD = { groupChest: true };
-
 async function withScopedGather(
   ctx: SkillContext,
   store: CivilizationStore,
   run: (ctx: SkillContext) => Promise<ActionResult>,
-  { groupChest = false } = {},
 ): Promise<ActionResult> {
   const rawDimension = ctx.bot.game?.dimension;
   if (!ctx.citizenId)
@@ -1131,9 +1121,7 @@ async function withScopedGather(
       // Registered only now: the change notice would otherwise cancel the work that placed it.
       for (const { kind, position } of placedAssets) {
         try {
-          if (!dimension || !physical.registerAsset(kind, dimension, position)) continue;
-          if (groupChest && kind === "chest")
-            physical.shareWithGroup(physicalBlockKey(dimension, position));
+          if (dimension) physical.registerAsset(kind, dimension, position);
         } catch {
           /* Membership changed or the store closed: the block stays unregistered. */
         }
