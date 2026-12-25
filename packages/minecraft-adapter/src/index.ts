@@ -7,6 +7,7 @@ export {
 } from "./server-commands.js";
 export { directionTo, lookAround, SIGHT_RANGE } from "./surroundings.js";
 export { patchMineflayerCrafting } from "./craft-patch.js";
+export { patchMineflayerDigging } from "./dig-patch.js";
 export { acquireRunLock } from "./run-lock.js";
 export { BodyLock, DuplicateBodyError, pidAlive } from "./body-lock.js";
 export {
@@ -124,6 +125,9 @@ export {
   onSurfacing,
   waitUntilAshore,
   whilePlacingStep,
+  findRefuge,
+  floatsSafely,
+  floatTo,
   type WaterStep,
 } from "./surface-reflex.js";
 export {
