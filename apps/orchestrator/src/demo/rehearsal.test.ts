@@ -11,6 +11,11 @@
  * REHEARSAL_CLOCK=fast jumps from one timer to the next, and REHEARSAL_DAYS (2) is how many days the ticks spread
  * over. Several days: 4000 ticks, 1500 ms, 60 s, 5 days, fast, takes about two minutes.
  *
+ * REHEARSAL_START="x,z,time" starts the citizens on ordinary land away from the usual, replenished start.
+ *
+ * REHEARSAL_DIFFICULTY=easy gives zombies the health and blows they have in the game on easy, and a
+ * citizen's blows need the time to recharge that they need there.
+ *
  * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
  *
  * The pretend land has what those choices need (trees, grass, ponds, stone, bushes, animals), walking takes as long as
@@ -159,6 +164,31 @@ const START_X: Record<string, number> = {
   citizen_theo: 30,
   citizen_ava: 36,
 };
+/**
+ * REHEARSAL_START="x,z" or "x,z,time": everybody begins that far from the usual start (and at that time of day), on
+ * ordinary land, where nothing grows back and no animals are added.
+ */
+const [SHIFT_X = 0, SHIFT_Z = 0, FIRST_TIME = 1000] = (process.env.REHEARSAL_START ?? "")
+  .split(",")
+  .filter(Boolean)
+  .map(Number);
+const startOf = (id: string) => ({ x: START_X[id]! + SHIFT_X + 0.5, y: 64, z: SHIFT_Z + 0.5 });
+/** REHEARSAL_DIFFICULTY=easy: zombies hit and last as in the game on easy, where the default ones only scratch. */
+const EASY = process.env.REHEARSAL_DIFFICULTY === "easy";
+/** Damage and swings a second of what a citizen may hit with, as in Java Edition. */
+const weapon = (held = ""): [damage: number, speed: number] => {
+  const [, material = "", tool = ""] = /^(\w+?)_(sword|axe|pickaxe)$/.exec(held) ?? [];
+  const tier = { stone: 1, iron: 2, diamond: 3 }[material] ?? 0;
+  if (tool === "sword") return [4 + tier, 1.6];
+  if (tool === "axe") return [tier ? 9 : 7, material === "iron" ? 0.9 : tier === 3 ? 1 : 0.8];
+  if (tool === "pickaxe") return [2 + tier, 1.2];
+  return [1, 4];
+};
+/** The share of its damage a blow does, this many ticks after the last one. */
+const charged = (ticks: number, speed: number) =>
+  0.2 + 0.8 * Math.min(1, ((ticks + 0.5) * speed) / 20) ** 2;
+/** A body that was just hit takes nothing for this long, except what a harder blow adds. */
+const IMMUNE_MS = 500;
 const HEARING = 8;
 
 class FakeProcess extends EventEmitter implements ProcessLike {
@@ -525,9 +555,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const stands = bed && world.blocks.get(`${bed.x},${bed.y},${bed.z}`)?.endsWith("_bed");
         return Object.assign(
           bot.entity.position,
-          stands
-            ? { x: bed.x + 0.5, y: 64, z: bed.z + 1.5 }
-            : { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
+          stands ? { x: bed.x + 0.5, y: 64, z: bed.z + 1.5 } : startOf(id),
         );
       };
       const dead = new Set<string>();
@@ -539,18 +567,45 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         count(id, "deaths");
         truth[how === "injected" ? "injectedDeaths" : "combatDeaths"] += 1;
         bot.health = 0;
+        // The death message the server sends: /kill for the planned deaths, else a zombie's blow.
+        const text = (value: string) => ({ type: "string", value });
+        (bot["_client"] as EventEmitter).emit("death_combat_event", {
+          message: {
+            type: "compound",
+            value:
+              how === "injected"
+                ? { translate: text("death.attack.genericKill") }
+                : {
+                    translate: text("death.attack.mob"),
+                    with: { type: "list", value: [{ translate: text("entity.minecraft.zombie") }] },
+                  },
+          },
+        });
         bot.emit("death");
         broadcast("entityDead", bot.entity);
+        // As in the game, the pack lies where the citizen died for five minutes.
+        const { x, y, z } = bot.entity.position;
+        const Vec = bot.entity.position.constructor;
+        for (const stack of items) {
+          const drop = dropItem(stack.name, stack.count, new Vec(x, y + 0.25, z));
+          setTimeout(() => {
+            const at = world.dropped.indexOf(drop);
+            if (at < 0) return;
+            world.dropped.splice(at, 1);
+            delete world.entities[String(drop.id)];
+            broadcast("entityGone", drop);
+          }, 300_000);
+        }
         items.splice(0);
         bot.inventory.slots.fill(null);
         bot.heldItem = null;
         return true;
       };
-      const hurt = (id: string, damage: number) => {
+      const hurt = (id: string, damage: number, by: unknown) => {
         const { bot } = fx.get(id)!;
         if (dead.has(id)) return;
         bot.health = Math.max(0, bot.health - damage);
-        broadcast("entityHurt", bot.entity);
+        broadcast("entityHurt", bot.entity, by);
         bot.emit("health");
         if (bot.health <= 0) die(id, "combat");
       };
@@ -629,13 +684,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           position: new Vec(x, 64, z),
           height: 1.4,
           width: 0.9,
-          health: 10,
+          health: EASY && type === "hostile" ? 20 : 10,
           metadata: [],
           until: elapsed() + lifeMs,
         };
         mobs.set(mob.id, mob);
         world.entities[String(mob.id)] = mob;
       };
+      const lastBlow = new Map<number, { at: number; damage: number }>();
       const removeMob = (id: number, killed: boolean) => {
         const mob = mobs.get(id);
         if (!mob) return;
@@ -668,13 +724,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         };
         world.dropped.push(drop);
         world.entities[String(drop.id)] = drop;
+        return drop;
       };
 
       // Wheat ripens in about 1.4 days, as it does on wet soil.
       /** Ticks of night that sleeping has skipped. Crops do not grow in them, as in the game. */
       let skipped = 0;
       const timeOfDayNow = () =>
-        SCRIPT?.timeOfDay ?? Math.floor(1000 + worldTicks() + skipped) % 24_000;
+        SCRIPT?.timeOfDay ?? Math.floor(FIRST_TIME + worldTicks() + skipped) % 24_000;
       const worldTicks = () => (elapsed() / DURATION) * DAYS * 24_000;
       const planted = new Map<string, number>();
       const wheatAge = ({ x, y, z }: Pos) =>
@@ -684,7 +741,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const fixture = fixtures.createMineflayerCraftFixture({
           sharedWorld: world,
           pickupDelayMs: 500,
-          start: { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
+          start: startOf(id),
         });
         fx.set(id, fixture);
         bodiesByName.set(NAMES[id]!, fixture);
@@ -711,6 +768,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const activate = bot.activateBlock.bind(bot);
         const dig = bot["dig"] as (target: Block) => Promise<void>;
         const consume = bot["consume"] as () => Promise<void>;
+        let lastSwing = 0;
         const craft = bot["craft"] as (...args: unknown[]) => Promise<void>;
         Object.assign(bot, EventEmitter.prototype, {
           blockAt,
@@ -831,11 +889,23 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const victim = IDS.find((other) => fx.get(other)!.bot.entity.id === target.id);
             if (victim) {
               bump(truth.attacksOnCitizens, `${id}->${victim}`);
-              return void hurt(victim, 3);
+              return void hurt(victim, 3, bot.entity);
             }
             const mob = mobs.get(target.id);
             if (!mob) return;
-            mob.health = (mob.health ?? 10) - 5;
+            let damage = 5;
+            if (EASY) {
+              const [full, speed] = weapon(bot.heldItem?.name);
+              damage = full * charged((Date.now() - lastSwing) / 50, speed);
+              lastSwing = Date.now();
+              const last = lastBlow.get(mob.id);
+              if (last && Date.now() - last.at < IMMUNE_MS) {
+                if (damage <= last.damage) return;
+                lastBlow.set(mob.id, { at: last.at, damage });
+                damage -= last.damage;
+              } else lastBlow.set(mob.id, { at: Date.now(), damage });
+            }
+            mob.health = (mob.health ?? 10) - damage;
             broadcast("entityHurt", mob);
             if (mob.health <= 0) removeMob(mob.id, true);
           },
@@ -877,6 +947,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         }, 100);
       };
       IDS.forEach(wireBot);
+      if (process.env.REHEARSAL_START) layOutLand();
       for (const [id, begin] of Object.entries(SCRIPT?.start ?? {})) {
         const { bot } = fx.get(id)!;
         for (const [name, n] of Object.entries(begin.items ?? {})) give(id, name, n);
@@ -1597,9 +1668,9 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const at = fx.get(victim)!.bot.entity.position;
             const d = mob.position.distanceTo(at);
             if (d <= 2.5 && inTheOpen(mob.position, at)) {
-              if (tick % 3 !== 0) continue;
+              if (!EASY && tick % 3 !== 0) continue;
               truth.zombieHits += 1;
-              hurt(victim, 1);
+              hurt(victim, EASY ? 2.5 : 1, mob);
               continue;
             }
             const stop = route(mob.position, at).slice(
@@ -1613,7 +1684,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           if (tick % 8 === 0)
             for (const bot of bots())
               if (bot.health > 0 && bot.health < 20 && bot.food > 10) {
-                bot.health += 1;
+                bot.health = Math.min(20, bot.health + 1);
                 bot.emit("health");
               }
           while (injections.length && t >= injections[0]![0] * DURATION) {
