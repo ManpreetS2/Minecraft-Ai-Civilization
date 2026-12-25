@@ -287,6 +287,24 @@ describe("a decision", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("does not count a request that was dropped before it left", async () => {
+    const store = createInMemoryCitizenSessionStore();
+    const { made, calls, atlas: session } = router({}, store);
+    const unsent: string[] = [];
+    // The run stops in the same moment: the request exists, but its connection is not open yet.
+    made.onPrompt({
+      sending: () => queueMicrotask(() => session.cancel()),
+      notSent: ({ id }) => unsent.push(id),
+    });
+    await expect(session.decide(prompt)).rejects.toThrow(/cancelled/);
+    // Time for the server to read it, had it been sent.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent).toHaveLength(0);
+    expect(made.accounting().experiment.requestsUsed).toBe(0);
+    expect(store.load("citizen_atlas")!.account.requests).toBe(0);
+    expect(calls).toMatchObject([{ ok: false, notSent: true, id: unsent[0] }]);
+  });
+
   it("counts requests across a restart and stops at the limit", async () => {
     const store = createInMemoryCitizenSessionStore();
     await router({}, store, 2).atlas.decide(prompt);
