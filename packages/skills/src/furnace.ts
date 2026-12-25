@@ -6,6 +6,7 @@ import type { SkillContext } from "./context.js";
 import { findBlock } from "./observe.js";
 import { countItem } from "./inventory-service.js";
 import { lookAtPosition } from "./look.js";
+import { WindowOpenError, WindowSession } from "./window-session.js";
 
 const FURNACES = ["furnace", "smoker", "blast_furnace"];
 const FUELS = [
@@ -58,6 +59,9 @@ type FurnaceWindow = {
   takeFuel?: () => Promise<unknown>;
   close: () => void;
 };
+
+/** How long a stopped citizen waits for the furnace to open again to take its items back. */
+const RECOVER_WAIT_MS = 2_000;
 
 export function preferredFuel(ctx: SkillContext): string | undefined {
   return FUELS.find((name) => countItem(ctx, name) > 0);
@@ -135,21 +139,39 @@ export async function smeltItem(
   if (inType === undefined || fuelType === undefined) {
     return fail("UNKNOWN_ITEM", "Missing item ids for smelt", Date.now() - started, true);
   }
+  let session: WindowSession<FurnaceWindow> | undefined;
   let furnace: FurnaceWindow | undefined;
+  const open = async (stopped = false) => {
+    session = await WindowSession.open(
+      // Our items are worth one quick look into the furnace, even when stopped.
+      stopped ? { ...ctx, signal: undefined } : ctx,
+      block.name,
+      () => ctx.bot.openFurnace(block) as unknown as Promise<FurnaceWindow>,
+      stopped ? RECOVER_WAIT_MS : undefined,
+    );
+    furnace = session.window;
+    return furnace;
+  };
+  /** The server can close the window while the food cooks: open it again, or our items stay inside. */
+  const reopen = async (stopped = false) => {
+    await session?.finish();
+    await open(stopped);
+  };
   let ownFuel = false;
   let loaded = false;
   // Take back only what this citizen put in (and what was cooked from it).
   const recover = async () => {
     if (!furnace || !loaded) return;
+    if (session?.closedByServer) await reopen(ctx.signal?.aborted);
     // Input first, so nothing more can cook into the output after it has been emptied.
     if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
     if (furnace.outputItem()) await furnace.takeOutput();
     if (ownFuel && furnace.fuelItem() && furnace.takeFuel) await furnace.takeFuel();
   };
   try {
-    furnace = (await ctx.bot.openFurnace(block)) as unknown as FurnaceWindow;
+    furnace = await open();
     if (furnace.inputItem() || furnace.outputItem()) {
-      furnace.close();
+      await session?.finish();
       return fail(
         "WORKSTATION_UNAVAILABLE",
         "The furnace holds someone's items; leaving them alone",
@@ -164,15 +186,18 @@ export async function smeltItem(
       ownFuel = true;
       await furnace.putFuel(fuelType, null, units);
     }
+    if ((await session?.confirm()) && !furnace.inputItem() && !furnace.outputItem())
+      throw new Error(`The ${block.name} did not take the ${inName}`);
     const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {
+      if (session?.closedByServer) await reopen();
       const out = furnace.outputItem();
       if (out && out.count >= count) break;
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
     const produced = furnace.outputItem()?.count ?? 0;
     await recover();
-    furnace.close();
+    await session?.finish();
     if (ctx.signal?.aborted) {
       return fail("CANCELLED", "Cooking cancelled", Date.now() - started, false);
     }
@@ -186,19 +211,22 @@ export async function smeltItem(
       );
     }
   } catch (error) {
+    let left = "";
     try {
       await recover();
     } catch {
-      // the furnace may already be unusable
+      left = `; the ${inName} and fuel may still be in the ${block.name}`;
     }
     try {
-      furnace?.close();
+      await session?.finish();
     } catch {
       // ignore
     }
+    if (error instanceof WindowOpenError && error.cancelled)
+      return fail("CANCELLED", error.message + left, Date.now() - started, false);
     return fail(
       "SMELT_FAILED",
-      error instanceof Error ? error.message : String(error),
+      (error instanceof Error ? error.message : String(error)) + left,
       Date.now() - started,
       true,
     );

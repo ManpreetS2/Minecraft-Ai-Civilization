@@ -29,6 +29,7 @@ import { expectedDropItems } from "./drop-mapping.js";
 import { lookAtPosition } from "./look.js";
 import { moveTo } from "./movement.js";
 import { findBlock } from "./observe.js";
+import { WindowOpenError, WindowSession } from "./window-session.js";
 
 export type EquipDestination = "hand" | "head" | "torso" | "legs" | "feet" | "off-hand";
 export type ContainerTarget = Vec3;
@@ -733,6 +734,26 @@ async function returnCursor(
   }
 }
 
+/** Mineflayer's withdraw() refuses without an empty slot, even when a stack has room to join. */
+async function takeOut(
+  bot: Bot,
+  chest: Awaited<ReturnType<Bot["openContainer"]>>,
+  type: number,
+  count: number,
+): Promise<void> {
+  if (bot.inventory.emptySlotCount?.() !== 0) return chest.withdraw(type, null, count);
+  await bot.transfer({
+    window: chest,
+    itemType: type,
+    metadata: null,
+    count,
+    sourceStart: 0,
+    sourceEnd: chest.inventoryStart,
+    destStart: chest.inventoryStart,
+    destEnd: chest.inventoryEnd,
+  } as unknown as Parameters<Bot["transfer"]>[0]);
+}
+
 export async function depositItem(
   ctx: SkillContext,
   itemName: string,
@@ -770,30 +791,26 @@ export async function depositItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
-  let close: (() => void) | undefined;
+  let session: WindowSession<Awaited<ReturnType<Bot["openContainer"]>>> | undefined;
+  // Every way out closes the window: a left-open chest blocks later crafting and storage.
+  const close = async () => session?.finish();
   try {
-    const chest = await ctx.bot.openContainer(block);
-    let open = true;
-    // Every way out closes the window: a left-open chest blocks later crafting and storage.
-    close = () => {
-      if (!open) return;
-      open = false;
-      chest.close();
-    };
+    session = await WindowSession.open(ctx, block.name, () => ctx.bot.openContainer(block));
+    const chest = session.window;
     const afterOpen = containerAccessFailure(ctx, found.data.position, started);
     if (afterOpen) {
-      close();
+      await close();
       return afterOpen;
     }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = ctx.bot.inventory.items().find((item) => item.name === name);
     if (!stack) {
-      close();
+      await close();
       return fail("ITEM_NOT_FOUND", `No ${name} in inventory`, Date.now() - started, true);
     }
     const beforeDeposit = containerAccessFailure(ctx, found.data.position, started);
     if (beforeDeposit) {
-      close();
+      await close();
       return beforeDeposit;
     }
     // A transfer can fail after moving part of the items: count what moved before judging it.
@@ -804,9 +821,18 @@ export async function depositItem(
       moveError = error;
       await returnCursor(ctx, chest as unknown as CursorWindow, "inventory");
     }
-    const containerAfter = containerCounts(chest)[name] ?? 0;
-    close();
+    const confirmed = await session.confirm();
+    let containerAfter = containerCounts(chest)[name] ?? 0;
+    await close();
+    if (!confirmed && !session.closedByServer)
+      return fail(
+        "DEPOSIT_FAILED",
+        `The server has not confirmed whether the ${name} went into the ${block.name}`,
+        Date.now() - started,
+        true,
+      );
     // After a failed transfer there may be nothing to wait for: an abort ends it.
+    if (session.closedByServer) moveError ??= new Error(`The ${block.name} was closed meanwhile`);
     const citizenAfter = await waitForCount(
       ctx,
       name,
@@ -814,6 +840,9 @@ export async function depositItem(
       undefined,
       moveError ? ctx.signal : undefined,
     );
+    // Of a chest the server closed only our own side is known.
+    if (session.closedByServer)
+      containerAfter = containerBefore + Math.max(0, citizenBefore - citizenAfter);
     // Never claim more than the chest actually gained.
     const depositedCitizen = Math.min(
       citizenBefore - citizenAfter,
@@ -847,6 +876,8 @@ export async function depositItem(
       Date.now() - started,
     );
   } catch (error) {
+    if (error instanceof WindowOpenError && error.cancelled)
+      return fail("CANCELLED", error.message, Date.now() - started, false);
     return fail(
       "CONTAINER_BUSY",
       error instanceof Error ? error.message : String(error),
@@ -854,7 +885,7 @@ export async function depositItem(
       true,
     );
   } finally {
-    close?.();
+    await close();
   }
 }
 
@@ -891,44 +922,49 @@ export async function withdrawItem(
     return fail("CONTAINER_NOT_FOUND", "Container vanished", Date.now() - started, true);
   }
   const citizenBefore = countItem(ctx, name);
-  let close: (() => void) | undefined;
+  let session: WindowSession<Awaited<ReturnType<Bot["openContainer"]>>> | undefined;
+  // Every way out closes the window: a left-open chest blocks later crafting and storage.
+  const close = async () => session?.finish();
   try {
-    const chest = await ctx.bot.openContainer(block);
-    let open = true;
-    // Every way out closes the window: a left-open chest blocks later crafting and storage.
-    close = () => {
-      if (!open) return;
-      open = false;
-      chest.close();
-    };
+    session = await WindowSession.open(ctx, block.name, () => ctx.bot.openContainer(block));
+    const chest = session.window;
     const afterOpen = containerAccessFailure(ctx, found.data.position, started);
     if (afterOpen) {
-      close();
+      await close();
       return afterOpen;
     }
     const containerBefore = containerCounts(chest)[name] ?? 0;
     const stack = chest.containerItems().find((item) => item.name === name);
     if (!stack) {
-      close();
+      await close();
       return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true, {
         contents: containerCounts(chest),
       });
     }
     const beforeWithdraw = containerAccessFailure(ctx, found.data.position, started);
     if (beforeWithdraw) {
-      close();
+      await close();
       return beforeWithdraw;
     }
     // A transfer can fail after moving part of the items: count what moved before judging it.
     let moveError: unknown;
     try {
-      await chest.withdraw(stack.type, null, Math.min(count, stack.count));
+      await takeOut(ctx.bot, chest, stack.type, Math.min(count, stack.count));
     } catch (error) {
       moveError = error;
       await returnCursor(ctx, chest as unknown as CursorWindow, "container");
     }
-    const containerAfter = containerCounts(chest)[name] ?? 0;
-    close();
+    const confirmed = await session.confirm();
+    let containerAfter = containerCounts(chest)[name] ?? 0;
+    await close();
+    if (!confirmed && !session.closedByServer)
+      return fail(
+        "WITHDRAW_FAILED",
+        `The server has not confirmed whether the ${name} came out of the ${block.name}`,
+        Date.now() - started,
+        true,
+      );
+    if (session.closedByServer) moveError ??= new Error(`The ${block.name} was closed meanwhile`);
     // After a failed transfer there may be nothing to wait for: an abort ends it.
     const citizenAfter = await waitForCount(
       ctx,
@@ -937,6 +973,9 @@ export async function withdrawItem(
       undefined,
       moveError ? ctx.signal : undefined,
     );
+    // Of a chest the server closed only our own side is known.
+    if (session.closedByServer)
+      containerAfter = containerBefore - Math.max(0, citizenAfter - citizenBefore);
     const removed = containerBefore - containerAfter;
     const gained = Math.min(citizenAfter - citizenBefore, removed);
     if (gained <= 0 || removed <= 0) {
@@ -951,6 +990,8 @@ export async function withdrawItem(
     ctx.events?.emit(createEvent("ItemWithdrawn", { item: name, count: gained }, ctx.citizenId));
     return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
   } catch (error) {
+    if (error instanceof WindowOpenError && error.cancelled)
+      return fail("CANCELLED", error.message, Date.now() - started, false);
     return fail(
       "WITHDRAW_FAILED",
       error instanceof Error ? error.message : String(error),
@@ -958,7 +999,7 @@ export async function withdrawItem(
       true,
     );
   } finally {
-    close?.();
+    await close();
   }
 }
 

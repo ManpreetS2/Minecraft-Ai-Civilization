@@ -1,9 +1,11 @@
+import type { EventEmitter } from "node:events";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { navigationBackend } from "@civ/minecraft-adapter";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { findBlock } from "./observe.js";
+import { WindowOpenError, WindowSession } from "./window-session.js";
 import { lookAtPosition } from "./look.js";
 import {
   availableUnreservedCount,
@@ -469,6 +471,31 @@ async function settleInventoryCraft(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
+/** Longest wait for the full inventory a craft starts from. */
+const SYNC_ANSWER_MS = 3_000;
+
+/**
+ * Sync and wait for the answer. One that arrives in the middle of the craft would put the grid back
+ * to what it was before the first click.
+ */
+async function syncInventoryAnswered(bot: SkillContext["bot"]): Promise<void> {
+  // Without a connection there is nobody to answer.
+  if (!(bot as Partial<typeof bot>)._client) return syncInventory(bot);
+  let answered = false;
+  const seen = () => {
+    answered = true;
+  };
+  const events = bot as unknown as EventEmitter;
+  events.on("setWindowItems:0", seen);
+  try {
+    const deadline = Date.now() + SYNC_ANSWER_MS;
+    await syncInventory(bot);
+    while (!answered && Date.now() < deadline) await wait(20);
+  } finally {
+    events.removeListener("setWindowItems:0", seen);
+  }
+}
+
 async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
   const safe = bot.inventory
     .items()
@@ -524,6 +551,95 @@ async function withDelayedActivate<T>(bot: SkillContext["bot"], fn: () => Promis
     return await fn();
   } finally {
     bot.activateBlock = original;
+  }
+}
+
+/** How long one craft may go without any answer from the server. */
+const CRAFT_STALL_MS = 6_000;
+/** Mineflayer gives up on a single unanswered click after 20 s. */
+const CLICK_GIVE_UP_MS = 21_000;
+const CRAFT_TIMED_OUT = "craft timed out waiting for the crafting window";
+
+/**
+ * Run one craft and return only when nothing of it is still clicking.
+ *
+ * Mineflayer opens the table itself and waits for that without an end we control: a table that
+ * opened after we gave up was then crafted at behind our back, and one the server closed got the
+ * remaining clicks sent to the citizen's own inventory. So the table is opened here, and a craft
+ * that must stop has its window closed first and is then run out against the closed window, whose
+ * clicks the server ignores.
+ */
+async function runCraft(
+  ctx: SkillContext,
+  craft: () => Promise<void>,
+  table: NonNullable<ReturnType<SkillContext["bot"]["blockAt"]>> | undefined,
+): Promise<void> {
+  const bot = ctx.bot;
+  if (typeof (bot as Partial<typeof bot>).on !== "function" || typeof bot.openBlock !== "function")
+    return Promise.race([
+      craft(),
+      wait(CRAFT_STALL_MS).then(() => Promise.reject(new Error(CRAFT_TIMED_OUT))),
+    ]);
+
+  let answered = Date.now();
+  const seen = () => {
+    answered = Date.now();
+  };
+  const updates = ["set_slot", "window_items"];
+  const client = bot._client as unknown as {
+    on(event: string, listener: () => void): void;
+    removeListener(event: string, listener: () => void): void;
+  };
+  for (const name of updates) client.on(name, seen);
+  const session = table
+    ? await WindowSession.open(ctx, "crafting table", () => bot.openBlock(table)).catch(
+        (error: unknown) => {
+          for (const name of updates) client.removeListener(name, seen);
+          throw error;
+        },
+      )
+    : undefined;
+  const { activateBlock, closeWindow } = bot;
+  if (session) {
+    // Mineflayer's craft() asks for the table again: hand it the window that is already open.
+    bot.activateBlock = async () =>
+      void setTimeout(() => bot.emit("windowOpen", session.window as never), 0);
+    bot.closeWindow = async () => {
+      if (!session.closedByServer) await session.finish();
+    };
+  }
+  try {
+    const started = Date.now();
+    answered = started;
+    let stopped: Error | undefined;
+    let settled = false;
+    const crafting = craft().finally(() => (settled = true));
+    crafting.catch(() => undefined);
+    while (!settled) {
+      await Promise.race([crafting.catch(() => undefined), wait(50)]);
+      if (settled) break;
+      if (session?.closedByServer) {
+        stopped ??= new WindowOpenError("The crafting table was closed meanwhile", false);
+        // No answer comes for a closed window: let each of the remaining clicks go by.
+        (session.window as unknown as EventEmitter).emit("updateSlot:0", null, null);
+      } else if (session && Date.now() - answered > CRAFT_STALL_MS) {
+        stopped = new Error(CRAFT_TIMED_OUT);
+        session.abandon();
+      } else if (!session) {
+        // Mineflayer's own limit ends a stalled hand craft; before that it may still go on.
+        const limit = ctx.signal?.aborted ? CRAFT_STALL_MS : CLICK_GIVE_UP_MS;
+        if (Date.now() - answered > limit) throw new Error(CRAFT_TIMED_OUT);
+      }
+    }
+    if (stopped) throw stopped;
+    await crafting;
+  } finally {
+    for (const name of updates) client.removeListener(name, seen);
+    if (session) {
+      bot.activateBlock = activateBlock;
+      bot.closeWindow = closeWindow;
+      if (session.closedByServer) await session.finish();
+    }
   }
 }
 
@@ -674,7 +790,7 @@ export async function craftItem(
   // Take back anything an earlier 2x2 craft left behind, before counting what we hold. Syncing first
   // shows what the server still has there, so old leftovers can't later pass for a new result.
   if (!bot.currentWindow) {
-    await syncInventory(bot);
+    await syncInventoryAnswered(bot);
     await returnInventoryLeftovers(bot);
   }
 
@@ -921,12 +1037,11 @@ export async function craftItem(
     const invBefore = inventorySnapshot(ctx);
     try {
       await withDelayedActivate(bot, () =>
-        Promise.race([
-          api.craft(recipe, crafts, tableContext ?? undefined),
-          wait(6_000).then(() =>
-            Promise.reject(new Error("craft timed out waiting for the crafting window")),
-          ),
-        ]),
+        runCraft(
+          ctx,
+          () => api.craft(recipe, crafts, tableContext ?? undefined),
+          tableContext ?? undefined,
+        ),
       );
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
@@ -937,6 +1052,14 @@ export async function craftItem(
       await wait(250);
       const gained = countItem(ctx, name) - beforeNow;
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
+      if (error instanceof WindowOpenError && !ingredientsTaken(ctx, recipe, invBefore))
+        return fail(
+          error.cancelled ? "CANCELLED" : "CRAFT_FAILED",
+          `Couldn't craft ${name.replaceAll("_", " ")}: ${lastError}`,
+          Date.now() - started,
+          !error.cancelled,
+          { item: name, inventoryPreserved: true, workComplete: false },
+        );
       // Another variant is only safe when this one is known to have done nothing: a craft that
       // timed out may still run, and missing ingredients mean the result may still arrive (#114).
       if (ingredientsTaken(ctx, recipe, invBefore)) {
