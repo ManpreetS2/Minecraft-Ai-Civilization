@@ -154,26 +154,83 @@ describe.concurrent("still refused when things change on the way", () => {
     20_000,
   );
 
-  it.each([0.8, 0.9, 1, 1.1])(
-    "a body knocked across a pit at %s goes back round it, not over it",
-    async (speed) => {
-      const pit = (x: number, z: number) => x >= 3 && x <= 10 && z >= 1 && z <= 2;
+  /** The floor of the cell goes, and the body stands on the last bit of the block beside it. */
+  const holeAt = (world: LandWorld, x: number) => {
+    for (let y = 63; y > 45; y -= 1) world.set(x, y, 0, "air");
+  };
+  it.each([0.02, 0.1, 0.2, 0.28])(
+    "is not moved over a hole that opens under its feet, %f past the edge",
+    async (past) => {
+      let opened = false;
       const { result, lowest } = await trip(
-        island((x, z) => z >= -1 && z <= 8 && !pit(x, z)),
+        corridor(() => undefined),
         START,
         [16, 64, 0],
         (world) => {
-          const knock = () => {
-            if (world.bot.entity.position.x < 3.2) return;
-            world.bot.removeListener("physicsTick", knock);
-            world.push(0, 0.4, speed);
-          };
-          world.bot.on("physicsTick", knock);
+          world.bot.on("physicsTick", () => {
+            const { position } = world.bot.entity;
+            if (opened || position.x < 7) return;
+            opened = true;
+            position.x = 7 + past;
+            holeAt(world, 7);
+          });
         },
       );
+      expect(opened).toBe(true);
       expect(lowest).toBe(64);
+      expect(result).toMatchObject({ success: false, code: "HAZARD_BLOCKED" });
+    },
+    20_000,
+  );
+});
+
+describe.concurrent("ground ahead that has not loaded", () => {
+  const flat = (y: number) => (y < 64 ? "grass_block" : "air");
+  const lane = corridor(() => undefined);
+  it.each<[string, number, Terrain]>([
+    ["4 blocks ahead, in the open", 4, (_x, y) => flat(y)],
+    ["10 blocks ahead, in the open", 10, (_x, y) => flat(y)],
+    ["4 blocks ahead, between walls", 4, lane],
+    ["10 blocks ahead, between walls", 10, lane],
+    ["20 blocks ahead, between walls", 20, lane],
+  ])(
+    "goes on as it loads %s",
+    async (_name, sight, terrain) => {
+      let seen = sight;
+      const { result } = await trip(
+        (x, y, z) => (x > seen ? undefined : terrain(x, y, z)),
+        START,
+        [24, 64, 0],
+        (world) => {
+          const load = setInterval(() => {
+            seen = Math.max(seen, world.bot.entity.position.x + sight);
+            world.reload();
+          }, 500);
+          world.bot.once("end", () => clearInterval(load));
+        },
+      );
       expect(result).toMatchObject({ success: true });
     },
     20_000,
   );
+
+  it("waits for a part that arrives late, and can be tried again if it never does", async () => {
+    let seen = 10;
+    const terrain: Terrain = (x, y, z) => (x > seen ? undefined : lane(x, y, z));
+    const late = await trip(terrain, START, [16, 64, 0], (world) =>
+      setTimeout(() => {
+        seen = 100;
+        world.reload();
+      }, 3_500),
+    );
+    expect(late.result).toMatchObject({ success: true });
+    seen = 10;
+    const never = await trip(terrain, START, [16, 64, 0]);
+    expect(never.result).toMatchObject({
+      success: false,
+      retryable: true,
+      error: expect.stringContaining("not loaded yet"),
+    });
+    expect(never.lowest).toBe(64);
+  }, 40_000);
 });

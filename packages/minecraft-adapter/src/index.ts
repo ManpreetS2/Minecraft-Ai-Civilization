@@ -114,6 +114,19 @@ export {
   writeTickEnd,
 } from "./movement-sync.js";
 export {
+  chooseWaterStep,
+  dropWaterStep,
+  eyesUnderWater,
+  installSurfaceReflex,
+  isBesideWaterStep,
+  isStranded,
+  isSurfacing,
+  onSurfacing,
+  waitUntilAshore,
+  whilePlacingStep,
+  type WaterStep,
+} from "./surface-reflex.js";
+export {
   LocalTerrainMemory,
   edgeKey,
   isTreePart,
@@ -197,3 +210,4 @@ export {
   type NavBenchmarkRow,
 } from "./nav-benchmark.js";
 export { loadToolPlugin, equipToolForBlock } from "./tool-plugin.js";
+export { describeTerrainColumn, resetNavDiagnostics } from "./nav-diagnostics.js";

@@ -103,7 +103,9 @@ export function isMovementStall(input: {
 /** Do not treat a same-Y bump into a one-block rise as arriving at y+1. */
 export function arrivalAccepted(current: Vec3, target: Vec3, range = 2): boolean {
   const dist = Math.hypot(current.x - target.x, current.y - target.y, current.z - target.z);
-  if (Math.abs(current.y - target.y) >= 0.6) return false;
+  // Deep snow and the like hold the feet nearly a block up inside the very cell that was asked for.
+  const sameLevel = Math.floor(current.y) === Math.floor(target.y);
+  if (!sameLevel && Math.abs(current.y - target.y) >= 0.6) return false;
   if (dist <= range) return true;
   return dist <= range + 0.4;
 }
@@ -162,7 +164,11 @@ export function evaluateStepJump(bot: Bot, goal?: Vec3): StepJumpDecision {
   for (const heading of order) {
     const decision = evaluateHeading(bot, x, y, z, heading);
     if (decision.ok) return decision;
-    if (goal && decision.reason !== "no one-block obstacle in heading") return decision;
+    if (goal && decision.reason !== "no one-block obstacle in heading") {
+      // A wall beside the body does not block the way ahead, and must not be reported as if it did.
+      if (heading !== preferred && isTwoBlockObstruction(decision)) continue;
+      return decision;
+    }
     lastRefuse = decision;
   }
   return lastRefuse;
