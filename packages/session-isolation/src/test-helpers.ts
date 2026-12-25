@@ -59,7 +59,7 @@ export interface ProviderCase {
 
 export function providerCases(): ProviderCase[] {
   return [
-    { id: "gpt", model: "gpt-4o-mini", otherModel: "gpt-4.1-mini", make: createMockGptAdapter },
+    { id: "gpt", model: "gpt-6-luna", otherModel: "gpt-6.1-terra", make: createMockGptAdapter },
     {
       id: "claude",
       model: "claude-sonnet-4-5",
@@ -113,7 +113,7 @@ export function makeRegistry(overrides: RegistryOverrides = {}): Harness {
 }
 
 export function modelFor(provider: ProviderId): string {
-  return provider === "gpt" ? "gpt-4o-mini" : "claude-sonnet-4-5";
+  return provider === "gpt" ? "gpt-6-luna" : "claude-sonnet-4-5";
 }
 
 export function cfg(over: Partial<SessionConfig> = {}): SessionConfig {

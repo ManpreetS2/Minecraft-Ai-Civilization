@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
-import { distance } from "@civ/shared";
+import { distance, type ConstructionState } from "@civ/shared";
 import { HEARING_RADIUS_BLOCKS } from "./community-comms.js";
 import { SAMPLE_INTERVAL_MS, type CitizenStart, type RunManifest } from "./run-record.js";
 
@@ -32,7 +32,12 @@ function duration(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-function usage(all: Row[]): string[] {
+const REPAIRS: Record<string, string> = {
+  priority: "priority out of range",
+  reason: "empty reason",
+};
+
+function usage(all: Row[], repairs: Row[]): string[] {
   const calls = all.filter((c) => !c.not_sent);
   const refused = all.length - calls.length;
   const known = calls.filter((c) => c.input_tokens !== null && c.output_tokens !== null);
@@ -41,21 +46,37 @@ function usage(all: Row[]): string[] {
   const unknown = calls.length - known.length;
   const unpriced = calls.length - priced.length;
   const held = sum(calls, "unverified_hold_usd");
+  // Only the provider that talks to this PC's own Ollama uses this name (local-ollama.ts).
+  const local = calls.length > 0 && calls.every((c) => c.provider === "ollama-local");
+  const ids = new Set(calls.map((c) => c.id));
+  const repaired = repairs.filter((r) => ids.has(r.call_id));
+  // A local request can also be dropped, when the run stops, before its connection opens.
+  const notSent = all.every((c) => c.provider === "ollama-local")
+    ? "Not sent (a local limit, or stopped first)"
+    : "Refused before sending (local limits)";
   const nothing = refused ? "no call was sent" : "no model call was recorded";
   return [
     known.length
       ? `Tokens: ${sum(known, "input_tokens")} in, ${sum(known, "output_tokens")} out` +
         (unknown ? ` (${unknown} more call(s) reported no usage)` : "")
       : `Tokens: not measured (${calls.length ? "no call reported usage" : nothing})`,
-    (priced.length
-      ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices` +
-        (unpriced ? ` (${unpriced} call(s) had no price)` : "")
-      : `Cost: not measured (${calls.length ? "no call had a price" : nothing})`) +
+    (local
+      ? "Cost: $0 (a local model on this PC; nothing is billed)"
+      : priced.length
+        ? `Cost: $${sum(priced, "estimated_cost_usd").toFixed(6)} estimated from list prices` +
+          (unpriced ? ` (${unpriced} call(s) had no price)` : "")
+        : `Cost: not measured (${calls.length ? "no call had a price" : nothing})`) +
       (held ? `; plus $${held.toFixed(6)} held for calls whose billing is unknown` : ""),
     calls.length
       ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
       : `Model calls: ${refused ? "none sent" : "none recorded"}`,
-    ...(refused ? [`Refused before sending (local limits): ${refused}`] : []),
+    ...(refused ? [`${notSent}: ${refused}`] : []),
+    ...(repaired.length
+      ? [
+          `Replies repaired: ${new Set(repaired.map((r) => r.call_id)).size} of ${calls.length} ` +
+            `(${tally(repaired.map((r) => REPAIRS[str(r.repair)] ?? str(r.repair)))})`,
+        ]
+      : []),
   ];
 }
 
@@ -130,8 +151,14 @@ function contact(events: Event[], distances: Row[], community: Map<string, strin
   return lines;
 }
 
-/** Each community's starter shelter as last recorded; "complete" was verified in the world then. */
-function shelters(db: Database.Database, communities: Iterable<string>): string[] {
+const partial = (placed: unknown, total: unknown): string =>
+  `partial (${Number(placed)} of ${Number(total)} planned blocks in place when last checked)`;
+
+/**
+ * Each group's starter shelter as last recorded; "complete" was verified in the world then. `owners` maps the scope a
+ * shelter is recorded under to the name shown for it.
+ */
+function shelters(db: Database.Database, owners: Map<string, string>): string[] {
   const hasTable = db
     .prepare(`SELECT 1 FROM sqlite_master WHERE name = 'citizen_construction_projects'`)
     .get();
@@ -140,18 +167,45 @@ function shelters(db: Database.Database, communities: Iterable<string>): string[
         .prepare(`SELECT community_id, project_json FROM citizen_construction_projects`)
         .all() as Row[])
     : [];
-  return [...new Set(communities)].sort().map((community) => {
+  return [...owners].map(([community, name]) => {
     const projects = rows
       .filter((r) => r.community_id === community)
       .map((r) => JSON.parse(str(r.project_json)) as Row)
       .filter((p) => p.blueprintId === BASIC_SHELTER_ID);
     const done = projects.filter((p) => p.status === "COMPLETED").length;
-    if (done) return `${community}: complete (${done})`;
+    if (done) return `${name}: complete (${done})`;
     const most = projects.sort((a, b) => Number(b.placed) - Number(a.placed))[0];
     return Number(most?.placed) > 0
-      ? `${community}: partial (${Number(most!.placed)} of ${Number(most!.total)} planned blocks in place when last checked)`
-      : `${community}: none`;
+      ? `${name}: ${partial(most!.placed, most!.total)}`
+      : `${name}: none`;
   });
+}
+
+/**
+ * The shelters of a run without groups. A citizen's own record is used where there is one; otherwise the build is in
+ * the one settlement row, which does not say who built it.
+ */
+function sheltersWithoutGroups(
+  db: Database.Database,
+  citizens: ReadonlyArray<{ id: string; name: string }>,
+): string[] {
+  // The scope physicalScopeOf gives a citizen that is in no community.
+  const owners = new Map(citizens.map((c) => [`unaffiliated:${c.id}`, c.name]));
+  const own = shelters(db, owners);
+  if (own.some((line) => !line.endsWith(": none"))) return own;
+  const row = db
+    .prepare(
+      `SELECT shelter_complete, construction_json FROM settlement WHERE id = 'settlement_first'`,
+    )
+    .get() as Row | undefined;
+  const build = row?.construction_json
+    ? (JSON.parse(str(row.construction_json)) as ConstructionState)
+    : undefined;
+  const name = citizens.length === 1 ? citizens[0]!.name : "All citizens together";
+  if (row?.shelter_complete) return [`${name}: complete (1)`];
+  return build && build.placedBlocks > 0
+    ? [`${name}: ${partial(build.placedBlocks, build.totalBlocks)}`]
+    : [`${name}: none`];
 }
 
 const hasTable = (db: Database.Database, name: string): boolean =>
@@ -260,6 +314,9 @@ function report(db: Database.Database): string {
   }));
   const decisions = [...ofSegments("decisions").values()].flat();
   const calls = [...ofSegments("model_calls").values()].flat();
+  const repairs = hasTable(db, "reply_repairs")
+    ? (db.prepare(`SELECT call_id, repair FROM reply_repairs`).all() as Row[])
+    : [];
   const samples = ofSegments("tick_samples");
   const distances = [...ofSegments("distance_samples").values()].flat();
 
@@ -298,7 +355,7 @@ function report(db: Database.Database): string {
           : ""),
     `World seed (operator-supplied): ${manifest.worldSeed ?? "not supplied"}`,
     ticks(samples),
-    ...usage(calls),
+    ...usage(calls, repairs),
     "",
     "## Start conditions",
     ...starts(db, segments),
@@ -313,7 +370,11 @@ function report(db: Database.Database): string {
     "",
     "## Contact between communities",
     ...contact(events, distances, community),
-    ...(groups.length ? ["", "## Shelters", ...shelters(db, groups)] : []),
+    "",
+    "## Shelters",
+    ...(groups.length
+      ? shelters(db, new Map([...new Set(groups)].sort().map((id) => [id, id])))
+      : sheltersWithoutGroups(db, manifest.citizens)),
   ];
 
   for (const citizen of manifest.citizens) {
@@ -366,7 +427,10 @@ function report(db: Database.Database): string {
           ? `${chosen.length}${heardBy.length ? `; heard by ${tally(heardBy.map((id) => names.get(id) ?? id))}` : ""}`
           : "none observed"
       }` + (scripted ? ` (plus ${scripted} runtime-written line(s), not counted)` : ""),
-      ...usage(calls.filter((c) => c.citizen_id === citizen.id)),
+      ...usage(
+        calls.filter((c) => c.citizen_id === citizen.id),
+        repairs,
+      ),
     );
   }
   return `${lines.join("\n")}\n`;

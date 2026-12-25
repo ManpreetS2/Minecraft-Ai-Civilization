@@ -27,6 +27,7 @@ import {
 import {
   shouldBackoffToObserve,
   suppressedHomeIds,
+  type ActionReceipts,
   type UnresolvedBlock,
 } from "./task-recovery.js";
 import {
@@ -95,6 +96,8 @@ export type LastOutcome = {
   skillStatus?: string;
   collected?: number;
   unresolved?: UnresolvedBlock[];
+  /** Prompt-only receipts. The planner still uses the latest overall result above. */
+  promptReceipts?: ActionReceipts;
 };
 
 export type PlannerInput = {
@@ -801,7 +804,7 @@ function resolveModelProposal(input: PlannerInput): ModelProposalResolution {
     mapped.occupation,
   );
   planned.targetName = input.llmTargetCitizen;
-  if (planned.action === "craftItem" || planned.action === "giveItem") {
+  if (["craftItem", "giveItem", "depositItems", "withdrawItems"].includes(planned.action)) {
     planned.item = input.llmTargetResource;
     planned.count = input.llmTargetCount;
   }
@@ -892,7 +895,12 @@ function attachDiscoveredTarget(planned: PlannedTask, input: PlannerInput): Plan
   }
   // With no known plot, the executor looks for one near the citizen.
   if (planned.action === "workFarmPlot" && !planned.target) {
-    planned.target = (input.knownSites ?? []).find((site) => site.kind === "farm")?.origin;
+    const { position } = input.observation;
+    const away = ({ x, y, z }: Vec3) =>
+      position ? Math.hypot(x - position.x, y - position.y, z - position.z) : 0;
+    planned.target = (input.knownSites ?? [])
+      .filter((site) => site.kind === "farm")
+      .sort((a, b) => away(a.origin) - away(b.origin))[0]?.origin;
     return planned;
   }
   if (planned.action === "claimHome" || planned.action === "travelTowardHousing") {

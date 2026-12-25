@@ -30,6 +30,13 @@ export {
   type ProviderFamily,
 } from "./citizen-registry.js";
 export {
+  checkLocalModel,
+  localCitizenSchema,
+  localContextTokens,
+  LocalModelRouter,
+  type LocalCitizenAssignment,
+} from "./local-ollama.js";
+export {
   createScriptedClaudeTransport,
   createScriptedOpenAiFetch,
   OFFLINE_2V2_ASSIGNMENTS,
@@ -37,6 +44,7 @@ export {
   type ScriptedReply,
 } from "./offline-fixture.js";
 export {
+  credentialProblem,
   LIVE_SMOKE_MAX_SPEND_USD,
   liveSmokeRefusal,
   parseCitizenAssignments,

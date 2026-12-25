@@ -222,17 +222,21 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitTicks(bot: Bot, n: number): Promise<void> {
+/** False when the game did not tick, as after a disconnect. */
+async function waitTicks(bot: Bot, n: number): Promise<boolean> {
   const fn = (bot as Bot & { waitForTicks?: (ticks: number) => Promise<void> }).waitForTicks;
   if (typeof fn === "function") {
     try {
       await fn.call(bot, n);
-      return;
+      return true;
     } catch {
       // physics may be paused
+      await wait(Math.max(40, n * 50));
+      return false;
     }
   }
   await wait(Math.max(40, n * 50));
+  return true;
 }
 
 export async function waitUntilOnGround(bot: Bot, ticks = 10): Promise<boolean> {
@@ -312,7 +316,7 @@ export async function walkOntoCell(
   for (let tick = 0; tick < ticks && (tick < 8 || Date.now() <= deadline); tick += 1) {
     const here = bot.entity?.position;
     if (!here || (x - here.x) * dir.x + (z - here.z) * dir.z <= arriveShort) break;
-    await waitTicks(bot, 1);
+    if (!(await waitTicks(bot, 1))) break;
   }
   releaseMovementControls(bot);
 }

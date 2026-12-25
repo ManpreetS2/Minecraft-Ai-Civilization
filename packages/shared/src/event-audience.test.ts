@@ -323,6 +323,7 @@ describe("SEC-001 parseCommunityConfig (orchestrator-owned)", () => {
     ["unknown key", '[{"id":"a","memberIds":[],"admin":true}]'],
     ["bad id chars", '[{"id":"a b","memberIds":[]}]'],
     ["empty id", '[{"id":"","memberIds":[]}]'],
+    ["a citizen's private scope", '[{"id":"unaffiliated:citizen_atlas","memberIds":["x"]}]'],
     ["citizen in two communities", '[{"id":"a","memberIds":["x"]},{"id":"b","memberIds":["x"]}]'],
     ["duplicate community", '[{"id":"a","memberIds":[]},{"id":"a","memberIds":[]}]'],
   ])("rejects %s", (_n, json) => {

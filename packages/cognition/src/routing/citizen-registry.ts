@@ -1,7 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CloudBudgetGate } from "../cloud-budget.js";
-import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
+import {
+  CloudDecisionLedger,
+  type CloudDecisionRecord,
+  type PromptObserver,
+} from "../decision-record.js";
 import { hasCloudModelPrice, isAllowedClaudeModel, isAllowedOpenAiModel } from "../cloud-prices.js";
 import { HeuristicProvider } from "../heuristic.js";
 import { OllamaProvider } from "../ollama.js";
@@ -27,6 +31,12 @@ import { PaidRequestRefusedError, type PaidRequestGate } from "./paid-request-ga
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
 
+/** What a session needs to know. "ollama" is a model on this PC (local-ollama.ts); this registry never accepts it. */
+type SessionAssignment = Pick<
+  CitizenAssignment,
+  "citizenId" | "citizenName" | "model" | "timeoutMs"
+> & { family: ProviderFamily | "ollama" };
+
 export type CitizenFallback =
   | { kind: "none" }
   | { kind: "heuristic" }
@@ -47,7 +57,7 @@ export type CitizenAssignment = {
   maxInputTokens: number;
   maxOutputTokens: number;
   maxRetries: number;
-  /** Claude only. The allowlisted GPT models take no reasoning setting. */
+  /** Claude only. GPT citizens take no effort setting; the adapter sends gpt-6-luna with reasoning off. */
   effort?: ClaudeEffort;
   limits?: CitizenBudgetLimits;
   fallback?: CitizenFallback;
@@ -72,7 +82,7 @@ export type DecisionEvidence = {
   runId: string;
   citizenId: string;
   sessionId: string;
-  family: ProviderFamily;
+  family: SessionAssignment["family"];
   model: string;
   correlationId: string;
   outcome: "decided" | "fallback" | "failed" | "cancelled" | "stale";
@@ -92,7 +102,7 @@ export type CitizenSessionRecord = {
   runId: string;
   citizenId: string;
   citizenName: string;
-  family: ProviderFamily;
+  family: SessionAssignment["family"];
   model: string;
   sessionId: string;
   decisions: number;
@@ -181,7 +191,9 @@ type ProviderWithControls = CognitionProvider & {
  * citizen cannot send one citizen's prompt to another's session. It keeps no prompts or replies between decisions:
  * what a citizen knows comes from the store's gated reads each time.
  */
-export class CitizenCognitionSession implements CognitionProvider {
+export class CitizenCognitionSession<
+  A extends SessionAssignment = CitizenAssignment,
+> implements CognitionProvider {
   readonly name: string;
   private inFlight = false;
   private epoch = 0;
@@ -189,14 +201,14 @@ export class CitizenCognitionSession implements CognitionProvider {
   private closed = false;
 
   constructor(
-    readonly assignment: CitizenAssignment,
+    readonly assignment: A,
     readonly sessionId: string,
     private readonly provider: ProviderWithControls,
     private readonly fallback: CognitionProvider | undefined,
     private readonly hooks: {
       correlationId(): string;
       now(): Date;
-      decided(session: CitizenCognitionSession): void;
+      decided(session: CitizenCognitionSession<A>): void;
       evidence(entry: Omit<DecisionEvidence, "seq" | "runId">): void;
     },
   ) {
@@ -207,7 +219,7 @@ export class CitizenCognitionSession implements CognitionProvider {
     return this.assignment.citizenId;
   }
 
-  get family(): ProviderFamily {
+  get family(): A["family"] {
     return this.assignment.family;
   }
 
@@ -327,6 +339,7 @@ export class CitizenProviderRegistry {
   private readonly gate: CloudBudgetGate;
   private readonly evidence: DecisionEvidence[] = [];
   private readonly modelCallListeners = new Set<(record: CloudDecisionRecord) => void>();
+  private readonly promptObservers = new Set<PromptObserver>();
   private seq = 0;
 
   constructor(private readonly options: CitizenRegistryOptions) {
@@ -451,6 +464,15 @@ export class CitizenProviderRegistry {
       };
       const budget = new CitizenBudgetView(this.gate, assignment.limits ?? {}, account, persist);
       const apiKey = options.resolveSecret(assignment.credential)!;
+      const { citizenId } = assignment;
+      const prompts: PromptObserver = {
+        sending: (prompt) => {
+          for (const observer of this.promptObservers) observer.sending({ ...prompt, citizenId });
+        },
+        notSent: (prompt) => {
+          for (const observer of this.promptObservers) observer.notSent({ ...prompt, citizenId });
+        },
+      };
       const session = new CitizenCognitionSession(
         assignment,
         sessionId,
@@ -460,12 +482,15 @@ export class CitizenProviderRegistry {
           budget,
           options,
           usePaidGate,
-          new CloudDecisionLedger(200, (entry) => {
-            for (const listener of this.modelCallListeners)
-              listener({ ...entry, citizenId: assignment.citizenId });
-          }),
+          new CloudDecisionLedger(
+            200,
+            (entry) => {
+              for (const listener of this.modelCallListeners) listener({ ...entry, citizenId });
+            },
+            prompts,
+          ),
         ),
-        buildFallback(assignment),
+        buildFallback(assignment, new CloudDecisionLedger(200, undefined, prompts)),
         {
           correlationId: ids,
           now,
@@ -501,6 +526,12 @@ export class CitizenProviderRegistry {
   onModelCall(listener: (record: CloudDecisionRecord) => void): () => void {
     this.modelCallListeners.add(listener);
     return () => this.modelCallListeners.delete(listener);
+  }
+
+  /** Observer only: the exact words of each request. */
+  onPrompt(observer: PromptObserver): () => void {
+    this.promptObservers.add(observer);
+    return () => this.promptObservers.delete(observer);
   }
 
   /** For the run manifest. Names the credential's environment variable, never its value. */
@@ -618,9 +649,13 @@ function gatedFetch(gate: PaidRequestGate, fetchImpl: FetchLike | undefined): Fe
   };
 }
 
-function buildFallback(assignment: CitizenAssignment): CognitionProvider | undefined {
+function buildFallback(
+  assignment: CitizenAssignment,
+  ledger: CloudDecisionLedger,
+): CognitionProvider | undefined {
   const fallback = assignment.fallback ?? { kind: "none" as const };
   if (fallback.kind === "heuristic") return new HeuristicProvider();
-  if (fallback.kind === "loopback-ollama") return new OllamaProvider(fallback.host, fallback.model);
+  if (fallback.kind === "loopback-ollama")
+    return new OllamaProvider(fallback.host, fallback.model, ledger);
   return undefined;
 }

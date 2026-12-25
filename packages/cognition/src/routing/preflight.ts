@@ -53,6 +53,17 @@ export function parseCitizenAssignments(json: string): CitizenAssignment[] {
   return z.array(assignmentSchema).min(1).max(64).parse(JSON.parse(json));
 }
 
+/** Why this value cannot be sent as an API key, or undefined. Names the variable and never any part of its value. */
+export function credentialProblem(env: string, secret: string | undefined): string | undefined {
+  if (!secret?.trim()) return `credential ${env} is not set`;
+  if (secret !== secret.trim())
+    return `credential ${env} has a space or line break before or after the key; set it again without it`;
+  // fetch quotes a header value it cannot send, so such a key would end up in an error message.
+  if (!/^[\x21-\x7e]+$/.test(secret))
+    return `credential ${env} has a space, line break or other character that no key contains; copy the key again`;
+  return undefined;
+}
+
 export type PreflightReport = {
   ready: boolean;
   /** Plain statements. Credential values never appear; only the names of environment variables. */
@@ -88,7 +99,8 @@ export function preflightCitizenAssignments(args: {
       problems.push(`${citizenId}: no configured price for '${model}'`);
     const secret = args.resolveSecret(credential);
     const credentialPresent = Boolean(secret?.trim());
-    if (!credentialPresent) problems.push(`${citizenId}: credential ${credential.env} is not set`);
+    const keyProblem = credentialProblem(credential.env, secret);
+    if (keyProblem) problems.push(`${citizenId}: ${keyProblem}`);
     else if (family === "claude" && !isClaudeApiKeyFormat(secret)) {
       problems.push(`${citizenId}: credential ${credential.env} is not a Claude Console API key`);
     }
@@ -97,7 +109,8 @@ export function preflightCitizenAssignments(args: {
     return { citizenId, family, model, credentialPresent };
   });
   if (!args.allowPaidRequests) problems.push("paid requests are disabled");
-  if (citizens.length > 0 && !(families.has("gpt") && families.has("claude"))) {
+  // One citizen is a solo run; anything larger compares the two families.
+  if (citizens.length > 1 && !(families.has("gpt") && families.has("claude"))) {
     problems.push("the experiment needs at least one GPT and one Claude citizen");
   }
   return {

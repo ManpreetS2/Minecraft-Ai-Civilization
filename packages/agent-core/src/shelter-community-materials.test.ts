@@ -1,6 +1,7 @@
 /** A community citizen who chooses to build a shelter must be able to get the materials for it. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "@civ/shared";
+import { leaveByChoice } from "./community-config.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { OfflinePhysicalWorld } from "./testing/physical-world.js";
 
@@ -11,13 +12,13 @@ afterEach(async () => {
 });
 
 /** One community citizen with an empty inventory, where only the given wood grows. */
-function setup(wood: string) {
+function setup(wood: string, cooldownMs = "0") {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   const config = loadConfig({
     DEMO_PROFILE: "none",
     HUMAN_DIRECTIVES_ENABLED: "false",
     LLM_ENABLED: "true",
-    LLM_COOLDOWN_MS: "0",
+    LLM_COOLDOWN_MS: cooldownMs,
     COMMUNITIES_JSON: JSON.stringify([
       { id: "north", memberIds: ["gpt-a"] },
       { id: "south", memberIds: ["claude-a"] },
@@ -77,6 +78,59 @@ describe("community shelter from an empty inventory", () => {
     },
     120_000,
   );
+
+  it("completes one after leaving its community, gathering and crafting everything alone", async () => {
+    const { w, fx, tick } = setup("oak");
+    expect(leaveByChoice(w.store, "gpt-a")).toBe("north");
+    const status = () => {
+      const saved = communityPhysicalState(w.store).forCitizen("gpt-a").loadConstructionProject();
+      return saved ? (JSON.parse(saved) as { status: string }).status : undefined;
+    };
+    const receipt = () =>
+      w.manager.list().find((c) => c.record.id === "gpt-a")!.lastOutcome?.promptReceipts
+        ?.lastChosenActionOutcome;
+    let steps = 0;
+    for (let t = 0; t < 240 && status() !== "COMPLETED"; t++) {
+      await tick();
+      if (status() === "COMPLETED" || !receipt()?.success) continue;
+      steps++;
+      // Gathering, crafting and placing are steps: none may be told as a completed shelter.
+      expect(receipt()).toMatchObject({ task: "build_shelter", unfinished: true });
+    }
+    expect(status()).toBe("COMPLETED");
+    expect(steps).toBeGreaterThan(5);
+    expect(receipt()).toMatchObject({ task: "build_shelter", success: true });
+    expect(receipt()?.unfinished).toBeUndefined();
+    expect(fx.stats.digs.filter((name) => name === "oak_log").length).toBeGreaterThanOrEqual(10);
+    expect(w.store.getCommunityDirectory().communityOf("gpt-a")).toBeUndefined();
+    // Every table it put down is its own, so it may craft at them afterwards.
+    const tables = fx.stats.placed.filter((p) => p.name === "crafting_table").length;
+    expect(tables).toBeGreaterThan(0);
+    expect(
+      communityPhysicalState(w.store)
+        .forCitizen("gpt-a")
+        .accessibleAssets()
+        .filter((asset) => asset.kind === "crafting_table"),
+    ).toHaveLength(tables);
+  }, 120_000);
+
+  it("needs a new decision to build only after a failure, not while gathering and crafting", async () => {
+    const { w, project, tick } = setup("oak", "3600000");
+    const citizen = w.manager.list().find((c) => c.record.id === "gpt-a")!;
+    citizen.lastLlmAt = Date.now();
+    const seen: string[] = [];
+    w.manager.events.on((event) => void seen.push(event.type));
+    const decide = () =>
+      (citizen.pendingLlm = { goal: "build_shelter", priority: 1, reason: "I want a shelter" });
+    decide();
+    for (let t = 0; t < 240 && project()?.status !== "COMPLETED"; t++) {
+      const failures = seen.filter((type) => type === "TaskFailed").length;
+      await tick();
+      if (seen.filter((type) => type === "TaskFailed").length > failures) decide();
+    }
+    expect(project()?.status).toBe("COMPLETED");
+    expect(seen).not.toContain("ModelChoiceDisplaced");
+  }, 120_000);
 
   it("does not record a shelter whose door it cannot close", async () => {
     const { w, fx, project, tick } = setup("oak");

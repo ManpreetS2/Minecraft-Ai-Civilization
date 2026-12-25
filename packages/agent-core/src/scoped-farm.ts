@@ -1,6 +1,10 @@
 import { plotCells } from "@civ/skills";
 import type { Vec3 } from "@civ/shared";
-import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import {
+  communityPhysicalState,
+  physicalBlockKey,
+  physicalScopeOf,
+} from "./community-physical-state.js";
 import type { DiscoveredSite } from "./discovered-sites.js";
 import type { CivilizationStore } from "./store.js";
 
@@ -10,8 +14,8 @@ export function scopedFarmSites(
   citizenId: string,
   rawDimension: string | undefined,
 ): DiscoveredSite[] {
-  const community = store.getCommunityDirectory().communityOf(citizenId);
-  if (!community || !rawDimension) return [];
+  if (!rawDimension || !store.getCitizen(citizenId)) return [];
+  const community = physicalScopeOf(store, citizenId);
   const dimension = rawDimension.replace(/^minecraft:/, "");
   const physical = communityPhysicalState(store).forCitizen(citizenId);
   const assets = physical.accessibleAssets().filter((asset) => asset.kind === "farm");
@@ -44,8 +48,8 @@ export function scopedFishingSites(
   citizenId: string,
   rawDimension: string | undefined,
 ): DiscoveredSite[] {
-  const community = store.getCommunityDirectory().communityOf(citizenId);
-  if (!community || !rawDimension) return [];
+  if (!rawDimension || !store.getCitizen(citizenId)) return [];
+  const community = physicalScopeOf(store, citizenId);
   const dimension = rawDimension.replace(/^minecraft:/, "");
   const physical = communityPhysicalState(store).forCitizen(citizenId);
   const permitted = store.db
@@ -74,8 +78,8 @@ export function scopedMiningSites(
   citizenId: string,
   rawDimension: string | undefined,
 ): DiscoveredSite[] {
-  const community = store.getCommunityDirectory().communityOf(citizenId);
-  if (!community || !rawDimension) return [];
+  if (!rawDimension || !store.getCitizen(citizenId)) return [];
+  const community = physicalScopeOf(store, citizenId);
   const dimension = rawDimension.replace(/^minecraft:/, "");
   const physical = communityPhysicalState(store).forCitizen(citizenId);
   const permitted = store.db

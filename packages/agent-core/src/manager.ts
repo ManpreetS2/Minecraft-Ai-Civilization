@@ -16,6 +16,7 @@ import { createMemory, retrieveRelevant } from "@civ/memory";
 import { applySocialEvent, sameWorkFamily, SocialDirector } from "@civ/society";
 import {
   createEvent,
+  fail,
   DEFAULT_CITIZENS,
   EventBus,
   formatSimEvent,
@@ -27,6 +28,7 @@ import {
   type SettlementState,
   type SimEvent,
   type Vec3,
+  redactError,
 } from "@civ/shared";
 import {
   assignSettlementNeeds,
@@ -41,11 +43,13 @@ import {
   HUNGER_REFLEX_TASKS,
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
+import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
+import { describeOwnPlaces, ownPlaces } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
 import {
-  COMMUNICATION_GUIDE,
+  communicationGuide,
   performCommunicationIntent,
   scopeSettlementForCitizen,
 } from "./community-comms.js";
@@ -56,6 +60,7 @@ import {
   loadCitizenLastOutcome,
   persistCitizenLastOutcome,
   physicalWorkComplete,
+  recordActionReceipts,
 } from "./task-recovery.js";
 import { observedHomeCandidates, scopedHome } from "./scoped-home.js";
 import { scopedFarmSites, scopedFishingSites, scopedMiningSites } from "./scoped-farm.js";
@@ -69,6 +74,7 @@ export type CitizenCognitionRouter = ModelCallSource & {
 };
 import { OperationTracker, type DrainResult } from "./lifecycle.js";
 import { CivilizationStore, type StoreWriteResult } from "./store.js";
+import { rememberedText } from "./memory-age.js";
 import { RunRecorder, type ModelCallSource } from "./run-record.js";
 
 type RuntimeCitizen = {
@@ -188,6 +194,7 @@ export class AgentManager {
   ) {
     this.config = config;
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
+    if (config.SIM_PRIVATE_OWNERSHIP) this.store.enablePrivateOwnership();
     this.hooks =
       cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
     this.recorder = new RunRecorder(this.store, config, this.hooks.cognitionRouter);
@@ -203,7 +210,12 @@ export class AgentManager {
             }
           : createCognition(config, {
               paidGate: this.savedPaidGate(),
-              ledger: new CloudDecisionLedger(200, (call) => this.recorder.modelCall(call)),
+              ledger: new CloudDecisionLedger(
+                200,
+                (call) => this.recorder.modelCall(call),
+                this.recorder.prompts,
+              ),
+              prompts: this.recorder.prompts,
             });
     this.snapshot = emptySnapshot();
     this.unsubscribeEvents = this.events.on((event) => {
@@ -456,7 +468,11 @@ export class AgentManager {
       if (this.hooks.requireAllSpawned) {
         const missing = wanted.filter((w) => !this.citizens.get(w.id)?.body.connected);
         if (missing.length > 0) {
-          throw new Error(`Citizens did not spawn: ${missing.map((w) => w.name).join(", ")}`);
+          const names = missing.map(({ id, name }) => {
+            const record = this.citizens.get(id)?.record;
+            return record?.status === "error" ? `${name} (${record.reason})` : name;
+          });
+          throw new Error(`Citizens did not spawn: ${names.join(", ")}`);
         }
       }
 
@@ -730,7 +746,9 @@ export class AgentManager {
     if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
     const chosen = citizen.chosen;
     const llmDecision = modelDriven ? chosen?.decision : fresh;
-    if (fresh?.communication && scoped && this.ops.canAcceptWork()) {
+    // A model is told what happened to it and may speak, with or without communities.
+    const informed = scoped || modelDriven;
+    if (fresh?.communication && informed && this.ops.canAcceptWork()) {
       performCommunicationIntent({
         store: this.store,
         speakerId: citizen.record.id,
@@ -775,16 +793,24 @@ export class AgentManager {
       const memories = memoryRead.ok
         ? retrieveRelevant(memoryRead.value, assignedNeeds.join(" "), 5)
         : [];
-      const contextPack = scoped
+      const contextPack = informed
         ? buildCitizenContextPack({
             store: this.store,
             config: this.config,
             citizenId: citizen.record.id,
             deferDelivery: true,
+            bulletinOnly: !scoped,
           })
         : undefined;
-      const persistentFacts = scoped
-        ? persistentFactsForCognition(this.store, citizen.record.id)
+      // One clock reading, so every age in this prompt is measured from the same moment.
+      const rememberedAt = Date.now();
+      const persistentFacts = informed
+        ? persistentFactsForCognition(this.store, citizen.record.id, rememberedAt)
+        : [];
+      const surroundings = citizen.body.lookAround();
+      const bot = modelDriven ? citizen.body.getBot() : undefined;
+      const places = bot
+        ? ownPlaces({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
         : [];
       const prompt = {
         citizenName: citizen.record.name,
@@ -793,18 +819,35 @@ export class AgentManager {
         community: this.store.hasCommunities()
           ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
           : undefined,
+        communityMembers: fellowMembers(this.store, citizen.record.id),
+        unavailableGoals: modelDriven
+          ? [
+              ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
+              ...(places.some((place) => place.kind === "chest") ? [] : (["withdraw"] as const)),
+            ]
+          : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
-        settlementNeeds: settlement.needs,
+        // Without communities these are targets for a five-person settlement, which would be an assigned objective.
+        settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [
-          ...memories.map((m) => m.content),
+          ...memories.map((m) => rememberedText(m, rememberedAt)),
           ...persistentFacts,
           ...(scoped ? this.invitationLines(citizen.record.id) : []),
         ],
-        nearbyCitizens: observation.players.map((p) => p.username),
+        nearbyCitizens: surroundings?.citizens.map((seen) => seen.name) ?? [],
+        surroundings,
+        ownPlaces: places.length ? describeOwnPlaces(citizen.body.position(), places) : undefined,
+        ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
-        ...(scoped ? { communicationGuide: COMMUNICATION_GUIDE } : {}),
+        ...(scoped
+          ? {
+              communicationGuide: communicationGuide(
+                this.store.getCommunityDirectory().communityOf(citizen.record.id) !== undefined,
+              ),
+            }
+          : {}),
       };
       llmInFlight += 1;
       citizen.llmBusy = true;
@@ -839,6 +882,7 @@ export class AgentManager {
             // The model never answered, so the bulletin stays undelivered and nothing was chosen.
             const error = "heuristic fallback answer, not the citizen's choice";
             this.persistLlmCall({
+              id: this.recorder.lastRequest(citizen.record.id),
               citizenId: citizen.record.id,
               latencyMs: lastLlmMs,
               ok: false,
@@ -861,6 +905,7 @@ export class AgentManager {
             acknowledged.has(id) ? id : "",
           );
           this.persistLlmCall({
+            id: this.recorder.lastRequest(citizen.record.id),
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,
             ok: true,
@@ -878,9 +923,12 @@ export class AgentManager {
         .catch((error: unknown) => {
           lastLlmMs = Date.now() - started;
           if (!this.ops.canWrite()) return;
-          const message = error instanceof Error ? error.message : String(error);
+          // Stored and shown on the dashboard. Each provider has already removed its own key.
+          const safe = redactError(error, [this.config.OPENAI_API_KEY]);
+          const message = safe instanceof Error ? safe.message : String(safe);
           this.recorder.decisionEnded(citizen.record.id);
           this.persistLlmCall({
+            id: this.recorder.lastRequest(citizen.record.id),
             citizenId: citizen.record.id,
             latencyMs: lastLlmMs,
             ok: false,
@@ -932,14 +980,14 @@ export class AgentManager {
           : undefined;
       })(),
       availableHomes: scoped ? observedHomeCandidates(observation) : undefined,
-      knownSites: scoped
+      knownSites: this.store.hasScopedOwnership()
         ? [
             ...scopedFarmSites(this.store, citizen.record.id, observation.dimension),
             ...scopedFishingSites(this.store, citizen.record.id, observation.dimension),
             ...scopedMiningSites(this.store, citizen.record.id, observation.dimension),
           ]
         : undefined,
-      authorizedStorage: scoped
+      authorizedStorage: this.store.hasScopedOwnership()
         ? scopedStorageCandidate(this.store, citizen.record.id, observation.dimension)
         : undefined,
     });
@@ -1057,6 +1105,26 @@ export class AgentManager {
       : watchThreats(citizen.body, citizen.abort, (reason) => {
           damaged = reason.startsWith(DAMAGE_REASON);
         });
+    let outcomeRecorded = false;
+    const recordOutcome = (result: ActionResult, stopped?: string) => {
+      outcomeRecorded = true;
+      const previousOutcome = citizen.lastOutcome;
+      citizen.lastOutcome = lastOutcomeFrom(plan, result, previousOutcome);
+      citizen.lastOutcome.promptReceipts = recordActionReceipts(
+        previousOutcome?.promptReceipts,
+        citizen.lastOutcome,
+        plan,
+        modelDriven,
+        unfinishedStep(plan.task, result),
+        stopped,
+      );
+      this.reportWrite(
+        "lastOutcome",
+        this.store.safeWrite("lastOutcome", () =>
+          persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
+        ),
+      );
+    };
     const taskWork = executePlan(ctx, plan, this.store, this.events, this.runtime)
       .then((rawResult) => {
         const result =
@@ -1079,14 +1147,10 @@ export class AgentManager {
           else if (result.success || !isStoppedCode(result.code))
             retryAt.set(plan.task, Date.now() + HUNGER_REFLEX_BACKOFF_MS);
         }
-        if (chosen) this.settleChoice(citizen, chosen, plan, result, damaged);
-        citizen.lastOutcome = lastOutcomeFrom(plan, result, citizen.lastOutcome);
-        this.reportWrite(
-          "lastOutcome",
-          this.store.safeWrite("lastOutcome", () =>
-            persistCitizenLastOutcome(this.store, citizen.record.id, citizen.lastOutcome!),
-          ),
-        );
+        const stopped = chosen
+          ? this.settleChoice(citizen, chosen, plan, result, damaged)
+          : undefined;
+        recordOutcome(result, stopped);
         // Surveying is not reported, so it leaves no memory either: a memory needs the event it came from.
         if (plan.task !== "observe") {
           // The event's summary is the memory's text: that is what lets the provenance guard accept it.
@@ -1096,7 +1160,10 @@ export class AgentManager {
             {
               task: plan.task,
               summary: memory,
-              visibility: { class: "actor_private" },
+              // A step is not a finished task: the citizen must not read "TaskCompleted" for it in its bulletin.
+              visibility: {
+                class: unfinishedStep(plan.task, result) ? "observer_only" : "actor_private",
+              },
               success: result.success,
               persisted: result.success ? persistConfirmed(result) : false,
               code: result.success ? undefined : result.code,
@@ -1106,10 +1173,15 @@ export class AgentManager {
           );
           this.emitIfLive(event);
           if (memory) {
-            const completedClaim =
-              memory.startsWith("Completed ") || memory.startsWith("Newly gathered ");
             this.persistMemory(
-              createMemory(citizen.record.id, "episodic", memory, completedClaim ? 0.4 : 0.45),
+              // Success and failure weigh the same: the store reads by weight first, so heavier failures would push
+              // successes out. A finished shelter weighs more, so days of routine do not bury it.
+              createMemory(
+                citizen.record.id,
+                "episodic",
+                memory,
+                memory === "Completed build_shelter" ? 0.6 : 0.4,
+              ),
               { sourceEventId: event.id },
             );
           }
@@ -1120,6 +1192,15 @@ export class AgentManager {
         lastTaskMs = Date.now() - taskStarted;
         if (!this.ops.canWrite()) return;
         endChoice();
+        // Or the citizen would go on reading the receipt of the attempt before. An action that did return keeps its own.
+        if (!outcomeRecorded) {
+          const code = watch?.tripped
+            ? INTERRUPTED_BY_THREAT
+            : ctx.signal?.aborted
+              ? "CANCELLED"
+              : "UNKNOWN";
+          recordOutcome(fail(code, String(error), lastTaskMs));
+        }
         this.emitIfLive(
           createEvent("TaskFailed", { task: plan.task, error: String(error) }, citizen.record.id),
         );
@@ -1134,6 +1215,7 @@ export class AgentManager {
   /**
    * After an action for a choice: a failure ends it, and so does finishing a one-off goal. Ongoing activities stand.
    * Repeated damage or repeated attempts that change nothing drop it, so it cannot go round for ever.
+   * Returns why it was dropped, for the citizen to be told.
    */
   private settleChoice(
     citizen: RuntimeCitizen,
@@ -1141,27 +1223,27 @@ export class AgentManager {
     plan: PlannedTask,
     result: ActionResult,
     damaged: boolean,
-  ): void {
-    if (plan.source !== "llm" || citizen.chosen !== choice) return;
-    const drop = (reason: string) => {
+  ): string | undefined {
+    if (plan.source !== "llm" || citizen.chosen !== choice) return undefined;
+    const drop = (reason: string, told: string) => {
       citizen.chosen = undefined;
       this.recordDisplacement(citizen.record.id, plan.goal, "drop", reason);
+      return told;
     };
     // Daylight is not an interruption: trying again at once cannot help, so the citizen chooses anew.
     if (!result.success && (!isStoppedCode(result.code) || result.code === "NOT_SLEEP_TIME")) {
       citizen.chosen = undefined;
+    } else if (finished(plan.task, result)) {
+      // Before the drops below: finished work was not stopped, whatever happened during its last step.
+      citizen.chosen = undefined;
     } else if (damaged && ++choice.damaged >= FAILURE_BACKOFF_STREAK) {
-      drop("damage kept interrupting it");
+      return drop("damage kept interrupting it", `damage interrupted it ${choice.damaged} times`);
     } else if (madeProgress(result)) {
       choice.stalls = 0;
-      const data = result.success ? (result.data as { complete?: unknown }) : undefined;
       if (plan.task === "defend") {
         const near = citizen.body.observe().nearby.some((e) => e.hostile && e.distance < 8);
         if (!near) citizen.chosen = undefined;
-      } else if (BUILD_TASKS.has(plan.task)) {
-        // One placed block is a step; only the build itself says when it is done.
-        if (data?.complete === true) citizen.chosen = undefined;
-      } else if (!ONGOING_TASKS.has(plan.task)) {
+      } else if (!BUILD_TASKS.has(plan.task) && !ONGOING_TASKS.has(plan.task)) {
         citizen.chosen = undefined;
       }
     } else if (
@@ -1169,17 +1251,27 @@ export class AgentManager {
       !(result.success === false && result.code === INTERRUPTED_BY_THREAT) &&
       ++choice.stalls >= FAILURE_BACKOFF_STREAK
     ) {
-      drop("repeated attempts made no progress");
+      return drop(
+        "repeated attempts made no progress",
+        `${choice.stalls} attempts made no progress`,
+      );
     }
+    return undefined;
   }
 
   /** Private to the invited citizen: it goes into that citizen's prompt only. */
   private invitationLines(citizenId: string): string[] {
     const names = new Map(this.store.getCitizens().map((c) => [c.id, c.name]));
+    const member = this.store.getCommunityDirectory().communityOf(citizenId) !== undefined;
+    // A member is not offered join_community, so it is told what stands in the way.
+    const how = (inviter: string) =>
+      member
+        ? "you cannot join while you belong to another community"
+        : `join_community, naming ${inviter}`;
     return standingInvitations(this.store, citizenId).map((invitation) => {
       const minutes = Math.ceil((invitation.expiresAt - Date.now()) / 60_000);
       const inviter = names.get(invitation.inviterId) ?? invitation.inviterId;
-      return `${inviter} invited you to join community ${invitation.communityId}. The invitation stands for ${minutes} more minutes (join_community, naming ${inviter}).`;
+      return `${inviter} invited you to join community ${invitation.communityId}. The invitation stands for ${minutes} more minutes (${how(inviter)}).`;
     });
   }
 
@@ -1473,11 +1565,31 @@ function emptySnapshot(): DashboardSnapshot {
 const ONGOING_TASKS = new Set(["gather_wood", "gather_food", "mine_stone", "explore"]);
 const BUILD_TASKS = new Set(["build_shelter", "contribute_to_project"]);
 
-/** Whether the attempt changed anything. A build step with no `complete` field is a placed block or its supplies. */
+/** A step that worked while its task is not done: a build says when it is complete, other tasks say when they are not. */
+function unfinishedStep(task: string, result: ActionResult): boolean {
+  if (!result.success) return false;
+  const data = result.data as { complete?: unknown; unfinished?: unknown } | undefined;
+  return BUILD_TASKS.has(task) ? data?.complete !== true : data?.unfinished === true;
+}
+
+/**
+ * Whether a one-off task is done. One placed block is a step: only the build itself says when it is complete. An ongoing
+ * task never is, and a fight ends when no hostile is near.
+ */
+function finished(task: string, result: ActionResult): boolean {
+  if (!result.success || !physicalWorkComplete(result) || unfinishedStep(task, result))
+    return false;
+  if (BUILD_TASKS.has(task)) return true;
+  return task !== "defend" && !ONGOING_TASKS.has(task) && madeProgress(result);
+}
+
+/** Whether the attempt changed anything: a block placed, or supplies `gained` for a build that is not complete yet. */
 function madeProgress(result: ActionResult): boolean {
   if (!result.success || !physicalWorkComplete(result)) return false;
-  const data = result.data as { complete?: unknown; placedThisCall?: unknown } | undefined;
+  const data = result.data as
+    { complete?: unknown; placedThisCall?: unknown; gained?: unknown } | undefined;
   if (typeof data?.placedThisCall === "number") return data.placedThisCall > 0;
+  if (typeof data?.gained === "boolean") return data.gained;
   return data?.complete !== false;
 }
 

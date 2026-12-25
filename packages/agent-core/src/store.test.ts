@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createEvent } from "@civ/shared";
 import { CivilizationStore } from "./store.js";
 
 describe("CivilizationStore", () => {
@@ -144,6 +145,120 @@ describe("CivilizationStore", () => {
       ok: false,
       reason: "closed",
     });
+    store.close();
+  });
+
+  it("keeps older distinct memories when one failure repeats all day", () => {
+    const store = new CivilizationStore(":memory:");
+    const remember = (content: string, importance: number, minute: number, about?: string) => {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+      const event = createEvent(
+        "TaskCompleted",
+        { summary: content, visibility: { class: "actor_private" } },
+        "citizen_atlas",
+      );
+      event.timestamp = at;
+      store.appendEvent(event);
+      store.addMemory(
+        {
+          id: `m-${minute}`,
+          citizenId: "citizen_atlas",
+          kind: "episodic",
+          content,
+          importance,
+          createdAt: at,
+          relatedCitizenId: about,
+        },
+        { sourceEventId: event.id },
+      );
+    };
+    remember("Completed build_shelter", 0.6, 0);
+    remember("Completed gather_wood", 0.4, 1);
+    for (let i = 2; i < 60; i++) remember("Task eat failed: No edible item in inventory", 0.4, i);
+    remember("Hello", 0.4, 60, "citizen_maya");
+    remember("Hello", 0.4, 61, "citizen_theo");
+    const read = store.getMemories("citizen_atlas");
+    expect(read.map((m) => m.content)).toEqual([
+      "Completed build_shelter",
+      "Hello",
+      "Hello",
+      "Task eat failed: No edible item in inventory",
+      "Completed gather_wood",
+    ]);
+    // The latest of the repeats is the one kept.
+    expect(read[3]!.id).toBe("m-59");
+    expect(read.map((m) => m.times)).toEqual([undefined, undefined, undefined, 58, undefined]);
+    store.close();
+  });
+
+  it("gives failures that differ only in numbers one place, and different failures their own", () => {
+    const store = new CivilizationStore(":memory:");
+    let minute = 0;
+    const remember = (content: string, type: "TaskFailed" | "ConversationOccurred") => {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+      const event = createEvent(
+        type,
+        {
+          [type === "TaskFailed" ? "summary" : "message"]: content,
+          visibility: { class: "actor_private" },
+        },
+        "citizen_atlas",
+      );
+      event.timestamp = at;
+      store.appendEvent(event);
+      store.addMemory(
+        {
+          id: `m-${minute++}`,
+          citizenId: "citizen_atlas",
+          kind: "episodic",
+          content,
+          importance: 0.4,
+          createdAt: at,
+        },
+        { sourceEventId: event.id },
+      );
+    };
+    for (const name of ["333", "444"])
+      store.upsertCitizen({
+        id: `citizen_${name}`,
+        name,
+        minecraftUsername: name,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        status: "online",
+      });
+    const wood = "Task gather_wood failed: ";
+    for (const text of [
+      `${wood}goal unreachable near 1 64 -3`,
+      `${wood}goal unreachable near -12 70 3.5`,
+      `${wood}goal unreachable near 5 64 3`,
+      // Another reason, another task, another item, a name with a digit: each is a different failure.
+      `${wood}stuck heading to 5 64 3`,
+      "Task mine_stone failed: goal unreachable near 5 64 3",
+      "Task craft_tools failed: Need 3 stick",
+      "Task craft_tools failed: Need 3 oak_planks",
+      "Task give_item failed: You cannot see a citizen called Bot1",
+      "Task give_item failed: You cannot see a citizen called Bot2",
+      "Task give_item failed: You cannot see a citizen called 111",
+      "Task give_item failed: You cannot see a citizen called 222",
+      "Task give_item failed: 333 is too far away",
+      "Task give_item failed: 444 is too far away",
+      "Task sleep failed: home-1 is taken",
+      "Task sleep failed: home-2 is taken",
+    ])
+      remember(text, "TaskFailed");
+    // What a citizen said is never merged with other words.
+    remember("Task x failed: 1", "ConversationOccurred");
+    remember("Task x failed: 2", "ConversationOccurred");
+    const read = store.getMemories("citizen_atlas").reverse();
+    expect(read.map((m) => [m.id, m.times])).toEqual([
+      ["m-2", 3],
+      ...Array.from({ length: 14 }, (_, i) => i + 3).map((n) => [`m-${n}`, undefined]),
+    ]);
+    // The latest is told as it was, without claiming that the same place failed three times.
+    expect(read[0]!.content).toBe(
+      `${wood}goal unreachable near 5 64 3; the same happened with other numbers`,
+    );
+    expect(read[1]!.content).toBe(`${wood}stuck heading to 5 64 3`);
     store.close();
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Steps 3 to 6 of `docs/SMOKE-7-PLAN.md`: crafting side by side, food, sleep, and one death with a respawn.
+ * Steps 3 to 7 of `docs/SMOKE-7-PLAN.md`: crafting side by side, food, sleep, one zombie, and one death with a respawn.
  * The smoke fixture supplies the real server and citizens; everything here can be tested without them.
  */
 
@@ -9,23 +9,18 @@ export type StepResult = {
   data?: unknown;
 };
 
-export type BedSpot = { x: number; y: number; z: number };
-
 export type SmokeCitizen = {
   /** Server user name. */
   name: string;
-  run(
-    label: string,
-    goal: string,
-    task: string,
-    action: string,
-    item?: string,
-  ): Promise<StepResult>;
+  /** Do what the demo does when this citizen's model chooses `goal`, optionally naming an item. */
+  run(label: string, goal: string, item?: string): Promise<StepResult>;
   inventory(): Record<string, number>;
   food(): number;
+  health(): number;
+  /** Names of the hostile mobs near this citizen now. */
+  hostiles(): string[];
   timeOfDay(): number;
   sleeping(): boolean;
-  sleep(bed: BedSpot): Promise<StepResult>;
   /** How many times this citizen has respawned so far. */
   respawns(): number;
 };
@@ -40,8 +35,8 @@ export type SmokeDeps = {
   deadline: number;
   /** A reason to stop the whole run, such as a second death or a lost body. */
   stopReason(): string | undefined;
-  /** Deaths so far that no step asked for. */
-  unplannedDeaths(): number;
+  /** Every death so far that no step asked for, as "who (cause)". */
+  unplannedDeaths(): string[];
   /** The next death of this citizen is part of the test. */
   expectDeath(name: string): void;
 };
@@ -54,6 +49,10 @@ export type StepOutcome = {
 
 const LOG_TRIES = 4;
 const FOOD_TRIES = 3;
+const DEFEND_TRIES = 3;
+const SLEEP_TRIES = 3;
+/** No new attempt to sleep starts after this long. */
+const SLEEP_BUDGET_MS = 120_000;
 
 const count = (citizen: SmokeCitizen, match: RegExp) =>
   Object.entries(citizen.inventory())
@@ -85,18 +84,12 @@ async function calm(deps: SmokeDeps): Promise<void> {
 async function craftSideBySide(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<string> {
   for (const citizen of citizens) {
     for (let i = 0; i < LOG_TRIES && count(citizen, /_log$/) < 3; i++) {
-      await citizen.run(`wood ${citizen.name}#${i + 1}`, "gather_wood", "gather_wood", "mineBlock");
+      await citizen.run(`wood ${citizen.name}#${i + 1}`, "gather_wood");
     }
   }
   const results = await Promise.all(
     citizens.map((citizen) =>
-      citizen.run(
-        `craft ${citizen.name}`,
-        "craft_tools",
-        "craft_tools",
-        "obtainItem",
-        "wooden_pickaxe",
-      ),
+      citizen.run(`craft ${citizen.name}`, "craft_tools", "wooden_pickaxe"),
     ),
   );
   const missing = citizens.filter(
@@ -108,75 +101,161 @@ async function craftSideBySide(deps: SmokeDeps, citizens: SmokeCitizen[]): Promi
   return "both citizens crafted a pickaxe at the same time";
 }
 
-async function food(deps: SmokeDeps, [eater]: SmokeCitizen[]): Promise<string> {
-  const who = eater!;
+async function easy(deps: SmokeDeps): Promise<void> {
+  await must(deps, "difficulty easy", /difficulty has been set to Easy|already set to Easy/i);
+}
+
+async function food(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<string> {
+  const who = citizens[0]!;
   let gathered: StepResult | undefined;
   for (let i = 0; i < FOOD_TRIES && !gathered?.success; i++) {
     // Fixture help, not the citizen's own find: a cow is put next to it.
     await must(deps, `execute at ${who.name} run summon minecraft:cow ~3 ~ ~`, /Summoned new Cow/i);
     await deps.wait(2_000);
-    gathered = await who.run(`food#${i + 1}`, "gather_food", "gather_food", "gatherFood");
+    gathered = await who.run(`food#${i + 1}`, "gather_food");
   }
   if (!gathered?.success) throw new Error(`no food gathered (${gathered?.code ?? "no code"})`);
-  // A new player is full, and a full player cannot eat.
-  await must(deps, `effect give ${who.name} minecraft:hunger 60 255`, /Applied effect/i);
-  const hungry = await until(deps, 30_000, () => who.food() <= 14);
+  // A new player is full, and a full player cannot eat. On peaceful nobody gets hungry and food fills up by itself, so the
+  // rest is at easy until the meal is checked; the next step goes back to peaceful. Mobs can come then: harm fails the
+  // step, and one that is only near is named.
+  const near = new Set<string>();
+  const healthy = citizens.map((citizen) => citizen.health());
+  const look = () => citizens.forEach((c) => c.hostiles().forEach((name) => near.add(name)));
+  const mobs = () => (near.size ? `; hostile mobs near: ${[...near].join(", ")}` : "");
+  const unharmed = () => {
+    const hurt = citizens.filter((citizen, i) => citizen.health() < healthy[i]!);
+    if (hurt.length)
+      throw new Error(`${hurt.map((c) => c.name).join(", ")} was hurt during the meal${mobs()}`);
+  };
+  await easy(deps);
+  // Strong enough to work in seconds, and slow enough to stop well before starving.
+  await must(deps, `effect give ${who.name} minecraft:hunger 60 63`, /Applied effect/i);
+  const hungry = await until(deps, 30_000, () => {
+    look();
+    return who.food() <= 14;
+  });
   await must(deps, `effect clear ${who.name}`, /Removed (every|all) effect/i);
-  if (!hungry) throw new Error(`never became hungry (food ${who.food()})`);
+  unharmed();
+  if (!hungry) throw new Error(`never became hungry (food ${who.food()})${mobs()}`);
   const before = who.food();
-  const eaten = await who.run("eat", "eat", "eat_food", "eatFood");
-  if (!eaten.success || !(await until(deps, 5_000, () => who.food() > before))) {
-    throw new Error(`did not eat (${eaten.code ?? "food level unchanged"})`);
-  }
-  return `got food and ate it (food ${before} to ${who.food()})`;
+  const eaten = await who.run("eat", "eat");
+  const fed = eaten.success && (await until(deps, 5_000, () => who.food() > before));
+  look();
+  unharmed();
+  if (!fed) throw new Error(`did not eat (${eaten.code ?? "food level unchanged"})${mobs()}`);
+  return `got food and ate it (food ${before} to ${who.food()})${mobs()}`;
 }
 
+const FILLED = /Successfully filled|No blocks were filled/i;
+
 /**
- * A cleared floor away from the shelter, two beds on it and each citizen next to its own, so both can lie
- * down together: the night is skipped only if they are in bed at the same time.
+ * A cleared floor with a roof, each citizen standing on it with a bed in its hands. Each puts its own bed down and
+ * sleeps in it, as in the demos: a bed the console placed would belong to nobody and be refused, and so is a bed without
+ * a roof. Together, because the night is skipped only if both are in bed at the same time.
  */
-async function prepareBeds(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<BedSpot[]> {
+async function prepareBerths(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<void> {
   const anchor = citizens[0]!.name;
   const at = (rest: string) => `execute at ${anchor} run ${rest}`;
-  const filled = /Successfully filled|No blocks were filled/i;
-  await must(deps, at("fill ~9 ~-1 ~-1 ~13 ~-1 ~3 minecraft:stone"), filled);
-  await must(deps, at("fill ~9 ~ ~-1 ~13 ~2 ~3 minecraft:air"), filled);
-  const changed = /Changed the block at (-?\d+), (-?\d+), (-?\d+)/i;
-  const beds: BedSpot[] = [];
-  for (const i of citizens.keys()) {
-    const place = (dx: number, part: string) =>
-      must(
-        deps,
-        at(`setblock ~${dx} ~ ~${i * 2} minecraft:red_bed[part=${part},facing=east]`),
-        changed,
-      );
-    const foot = await place(11, "foot");
-    await place(12, "head");
-    beds.push({ x: Number(foot[1]), y: Number(foot[2]), z: Number(foot[3]) });
-  }
+  await must(deps, at("fill ~8 ~-1 ~-3 ~16 ~-1 ~7 minecraft:stone"), FILLED);
+  await must(deps, at("fill ~8 ~ ~-3 ~16 ~2 ~7 minecraft:air"), FILLED);
+  await must(deps, at("fill ~8 ~3 ~-3 ~16 ~3 ~7 minecraft:stone"), FILLED);
   // The anchor moves last: every position is counted from where it stood.
   for (const [i, citizen] of [...citizens.entries()].reverse()) {
-    await must(deps, at(`tp ${citizen.name} ~10 ~ ~${i * 2}`), /Teleported/i);
+    await must(deps, at(`tp ${citizen.name} ~12 ~ ~${i * 4}`), /Teleported/i);
+    await must(deps, `give ${citizen.name} minecraft:red_bed 1`, /Gave 1/i);
   }
   await deps.wait(2_000);
-  return beds;
 }
 
 async function sleepTonight(deps: SmokeDeps, citizens: SmokeCitizen[]): Promise<string> {
-  const beds = await prepareBeds(deps, citizens);
+  await prepareBerths(deps, citizens);
   await must(deps, "time set 13000", /Set the time to 13000/i);
   await deps.wait(2_000);
-  const results = await Promise.all(citizens.map((citizen, i) => citizen.sleep(beds[i]!)));
+  // The server skips the night only when both have been in bed together for 5 s, and a citizen gets up after 6 s. So one
+  // that lies down more than a second later spoils it, and both try again, now beside beds that already stand.
+  const start = deps.now();
+  let problem = "";
+  for (let i = 1; i <= SLEEP_TRIES && deps.now() - start < SLEEP_BUDGET_MS; i++) {
+    const tried = await lieDown(deps, citizens, i);
+    if (tried.night) return `${tried.night} (try ${i})`;
+    problem = `${tried.problem} (${i} ${i === 1 ? "try" : "tries"})`;
+    if (deps.now() >= deps.deadline || deps.stopReason()) break;
+  }
+  throw new Error(problem);
+}
+
+async function lieDown(
+  deps: SmokeDeps,
+  citizens: SmokeCitizen[],
+  attempt: number,
+): Promise<{ night?: string; problem?: string }> {
+  const results = await Promise.all(
+    citizens.map((citizen) => citizen.run(`sleep ${citizen.name}#${attempt}`, "sleep")),
+  );
   const refused = citizens.flatMap((c, i) =>
     results[i]?.success ? [] : [`${c.name}: ${results[i]?.code ?? "failed"}`],
   );
-  if (refused.length) throw new Error(refused.join("; "));
+  if (refused.length) return { problem: refused.join("; ") };
   await deps.wait(2_000);
   const up = citizens.every((citizen) => !citizen.sleeping());
   const time = citizens[0]!.timeOfDay();
-  if (!up) throw new Error("a citizen is still in bed");
-  if (time >= 12_000) throw new Error(`the night was not skipped (time ${time})`);
-  return `both slept, the night was skipped (time ${time}) and both got up`;
+  if (!up) return { problem: "a citizen is still in bed" };
+  if (time >= 12_000) return { problem: `the night was not skipped (time ${time})` };
+  return { night: `both slept, the night was skipped (time ${time}) and both got up` };
+}
+
+const ZOMBIE = "@e[type=minecraft:zombie,tag=smoke_zombie]";
+
+/**
+ * One zombie, at the demos' difficulty, against a citizen that chose to defend. Peaceful again afterwards, whatever
+ * happened. The runner reports a death as this step's failure.
+ */
+async function combat(deps: SmokeDeps, [fighter]: SmokeCitizen[]): Promise<string> {
+  const who = fighter!;
+  const at = (rest: string) => `execute at ${who.name} run ${rest}`;
+  const before = who.respawns();
+  let detail = "";
+  let problem: unknown;
+  try {
+    // Fixture help: open level ground, full health and a sword. In the demos a citizen makes its own.
+    await must(deps, at("fill ~-3 ~-1 ~-4 ~8 ~-1 ~4 minecraft:stone"), FILLED);
+    await must(deps, at("fill ~-3 ~ ~-4 ~8 ~3 ~4 minecraft:air"), FILLED);
+    await must(deps, `effect give ${who.name} minecraft:instant_health 1 5`, /Applied effect/i);
+    await must(deps, `give ${who.name} minecraft:stone_sword 1`, /Gave 1/i);
+    await easy(deps);
+    // The helmet keeps the sun from killing it, so only the citizen can.
+    await must(
+      deps,
+      at(
+        `summon minecraft:zombie ~5 ~ ~ {Tags:["smoke_zombie"],IsBaby:0b,PersistenceRequired:1b,` +
+          `equipment:{head:{id:"minecraft:iron_helmet",count:1}}}`,
+      ),
+      /Summoned new Zombie/i,
+    );
+    await deps.wait(1_000);
+    const health = who.health();
+    let result: StepResult | undefined;
+    for (let i = 0; i < DEFEND_TRIES && !result?.success && who.respawns() === before; i++) {
+      result = await who.run(`defend#${i + 1}`, "defend");
+    }
+    if (!result?.success) throw new Error(`did not win the fight (${result?.code ?? "no code"})`);
+    const { hits } = (result.data ?? {}) as { hits?: number };
+    if (!hits) throw new Error("the zombie went away without being hit");
+    await deps.wait(2_000);
+    // The server's word, not the citizen's: "Test failed" means that it found no such zombie.
+    await must(deps, `execute if entity ${ZOMBIE}`, /Test failed/i);
+    detail = `beat one zombie in ${hits} swings (health ${health} to ${who.health()})`;
+  } catch (error) {
+    problem = error;
+  }
+  const peaceful = await deps.command(
+    "difficulty peaceful",
+    /difficulty has been set to Peaceful|already set to Peaceful/i,
+  );
+  if (problem) throw problem;
+  if (who.respawns() > before) throw new Error(`${who.name} died in the fight`);
+  if (!peaceful) throw new Error("the difficulty was not set back to peaceful");
+  return detail;
 }
 
 /** Where the server says a player is. */
@@ -195,7 +274,7 @@ async function serverPosition(deps: SmokeDeps, name: string): Promise<[number, n
 async function stillActs(deps: SmokeDeps, citizen: SmokeCitizen): Promise<void> {
   const from = await serverPosition(deps, citizen.name);
   for (let i = 0; i < 3; i++) {
-    await citizen.run(`after death ${citizen.name}#${i + 1}`, "explore", "wander", "wander");
+    await citizen.run(`after death ${citizen.name}#${i + 1}`, "explore");
     const to = await serverPosition(deps, citizen.name);
     if (Math.hypot(to[0] - from[0], to[2] - from[2]) >= 2) return;
   }
@@ -225,9 +304,12 @@ export async function runLaterSteps(
     ["3 craft side by side", craftSideBySide],
     ["4 food", food],
     ["5 sleep", sleepTonight],
-    ["6 death and respawn", deathAndRespawn],
+    ["6 combat", combat],
+    ["7 death and respawn", deathAndRespawn],
   ] as const;
   const outcomes: StepOutcome[] = [];
+  // Counted on from step to step, so that a death between two steps is not lost either.
+  let known = deps.unplannedDeaths().length;
   for (const [step, action] of steps) {
     const stop =
       deps.stopReason() ?? (deps.now() >= deps.deadline ? "time limit reached" : undefined);
@@ -236,18 +318,26 @@ export async function runLaterSteps(
       outcome = { step, status: "not_reached", detail: stop };
     } else {
       try {
-        const died = deps.unplannedDeaths();
         await calm(deps);
-        const detail = await action(deps, citizens);
-        // Passing means nobody was lost on the way.
-        const lost =
-          deps.unplannedDeaths() > died ? "a citizen died during this step" : deps.stopReason();
-        outcome = lost
-          ? { step, status: "failed", detail: lost }
-          : { step, status: "passed", detail };
+        outcome = { step, status: "passed", detail: await action(deps, citizens) };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         outcome = { step, status: "failed", detail };
+      }
+      // The news of a death can come just after the action that ended in it.
+      await deps.wait(1_000);
+      // Passing means nobody was lost on the way, and a death is named whatever else went wrong.
+      const deaths = deps.unplannedDeaths();
+      const lost =
+        deaths.length > known
+          ? `a citizen died: ${deaths.slice(known).join(", ")}`
+          : outcome.status === "passed"
+            ? deps.stopReason()
+            : undefined;
+      known = deaths.length;
+      if (lost) {
+        const also = outcome.status === "failed" ? `; ${outcome.detail}` : "";
+        outcome = { step, status: "failed", detail: lost + also };
       }
     }
     deps.out("smoke_step", outcome);

@@ -50,9 +50,12 @@ export async function findBlock(
     if (skip?.(position) || ctx.skipBlock?.(position)) continue;
     return ok({ name: block.name, position }, Date.now() - started);
   }
+  // The citizen may be looking at one of those passed over, so it must not be told that there are none.
   return fail(
     "BLOCK_NOT_FOUND",
-    `No ${names.join("/")} within ${maxDistance} blocks`,
+    positions.length > 0
+      ? `No ${names.join("/")} that you can reach and may use found within ${maxDistance} blocks`
+      : `No ${names.join("/")} within ${maxDistance} blocks`,
     Date.now() - started,
     true,
   );

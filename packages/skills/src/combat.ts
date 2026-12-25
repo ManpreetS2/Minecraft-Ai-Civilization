@@ -5,6 +5,7 @@ import {
   classifyEntityPresence,
   entityGoneMessage,
   type ActionResult,
+  type Vec3,
 } from "@civ/shared";
 import type { SkillContext } from "./context.js";
 import { floorCell } from "./fish.js";
@@ -12,7 +13,7 @@ import { hasLineOfSight } from "./mine.js";
 import { botWorldGetter, inWater } from "./gather.js";
 import { flee, moveTo } from "./movement.js";
 import { pickupDroppedItem } from "./inventory-service.js";
-import { equipItem } from "./inventory-service.js";
+import { equipItem, unequip } from "./inventory-service.js";
 
 const WEAPONS = [
   "netherite_sword",
@@ -77,12 +78,13 @@ async function equipWeapon(ctx: SkillContext): Promise<string | undefined> {
   return held;
 }
 
-function findTarget(ctx: SkillContext, names: string[], maxDistance: number) {
+function findTarget(ctx: SkillContext, names: string[], maxDistance: number, entityId?: number) {
   const origin = ctx.bot.entity?.position;
   if (!origin) return undefined;
   const wanted = new Set(names.map(entityKey));
   const matches = Object.values(ctx.bot.entities).filter((entity) => {
     if (!entity.position || entity === ctx.bot.entity) return false;
+    if (entityId !== undefined && entity.id !== entityId) return false;
     if (classifyEntityPresence(ctx.bot.entities, entity) !== "PRESENT") return false;
     const key = entityKey(entity.name);
     if (wanted.size > 0 && !wanted.has(key)) return false;
@@ -95,7 +97,15 @@ function findTarget(ctx: SkillContext, names: string[], maxDistance: number) {
 export async function attackHostile(
   ctx: SkillContext,
   names: string[] = ["zombie", "skeleton", "spider", "husk", "stray", "drowned"],
-  options: { collect?: boolean; timeoutMs?: number; stopAtHealth?: number } = {},
+  options: {
+    collect?: boolean;
+    timeoutMs?: number;
+    stopAtHealth?: number;
+    /** Only this mob, not the nearest of its kind. */
+    entityId?: number;
+    /** Give up when the mob goes into water, instead of walking in after it. */
+    stayDry?: boolean;
+  } = {},
 ): Promise<
   ActionResult<{
     target: string;
@@ -111,7 +121,7 @@ export async function attackHostile(
   if (allowed.length === 0) {
     return fail("INVALID_ARGUMENT", "No permitted hostile types", Date.now() - started, false);
   }
-  const target = findTarget(ctx, allowed, 24);
+  const target = findTarget(ctx, allowed, 24, options.entityId);
   if (!target?.position) {
     return fail("ENTITY_NOT_FOUND", `No ${allowed.join("/")} nearby`, Date.now() - started, true);
   }
@@ -181,6 +191,10 @@ export async function attackHostile(
     const here = ctx.bot.entity?.position;
     const dist = here ? here.distanceTo(pos) : 99;
     if (dist > meleeRange) {
+      if (options.stayDry && inWater(floorCell(pos), botWorldGetter(ctx.bot))) {
+        ctx.body.clearTrackedEntity();
+        return fail("TARGET_UNREACHABLE", "The mob is in water", Date.now() - started, true);
+      }
       const moved = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, meleeRange);
       const afterMove = classifyEntityPresence(
         ctx.bot.entities,
@@ -312,13 +326,61 @@ export async function fleeCreeper(
 /** Where `baby` sits in the entity metadata of food animals (minecraft-data, 1.20.4 to 1.21.11). */
 const BABY_METADATA_INDEX = 16;
 
-/** Whether an animal is worth walking to: grown (a young one drops nothing) and not in water. */
+/** Where an entity's custom name sits in its metadata. Nothing is there without one. */
+const NAME_METADATA_INDEX = 2;
+
+/** Whether someone gave this animal a name tag. Such an animal is never killed. */
+export function hasNameTag(ctx: SkillContext, entityId: number): boolean {
+  const entity = ctx.bot.entities?.[entityId] as { metadata?: unknown[] } | undefined;
+  return (entity?.metadata?.[NAME_METADATA_INDEX] ?? undefined) !== undefined;
+}
+
+/** Whether an animal may be hunted and is worth it: no name tag, grown (a young one drops nothing), not in water. */
 export function isHuntable(ctx: SkillContext, entityId: number): boolean {
   const entity = ctx.bot.entities?.[entityId];
   if (!entity?.position) return true;
+  if (hasNameTag(ctx, entityId)) return false;
   const metadata = (entity as { metadata?: unknown[] }).metadata;
   if (metadata?.[BABY_METADATA_INDEX] === true) return false;
   return !inWater(floorCell(entity.position), botWorldGetter(ctx.bot));
+}
+
+/**
+ * A sword's sweep hurts whatever stands within one block of its target's body. Between the middles of two large animals
+ * that is about 2.4 blocks; the rest is for how far one may have walked since the server last said where it is.
+ */
+const SWEEP_REACH = 3;
+
+/** Whether a sword swung at this entity could hurt something with a name tag beside it. */
+function namedInSweep(ctx: SkillContext, target: { id: number; position: Vec3 }): boolean {
+  return Object.values(ctx.bot.entities).some((other) => {
+    if (!other?.position || other.id === target.id || !hasNameTag(ctx, other.id)) return false;
+    const { x, y, z } = other.position;
+    return (
+      Math.abs(x - target.position.x) <= SWEEP_REACH &&
+      Math.abs(y - target.position.y) <= SWEEP_REACH &&
+      Math.abs(z - target.position.z) <= SWEEP_REACH
+    );
+  });
+}
+
+const holdsSword = (ctx: SkillContext) => ctx.bot.heldItem?.name.endsWith("_sword") ?? false;
+
+/**
+ * An empty hand, or else something that is no weapon, so that equipWeapon takes the sword again in the next fight.
+ * With no free slot, mineflayer empties the hand by throwing away what is in it, so it is not asked to.
+ */
+async function putSwordAway(ctx: SkillContext): Promise<boolean> {
+  const { slots } = ctx.bot.inventory;
+  const room = [...slots.slice(9, 45)].some((item) => !item);
+  if (room) await unequip(ctx, "hand");
+  if (holdsSword(ctx)) {
+    const other = ctx.bot.inventory
+      .items()
+      .find(({ name }) => !name.endsWith("_sword") && !WEAPONS.includes(name));
+    if (other) await equipItem(ctx, other.name);
+  }
+  return !holdsSword(ctx);
 }
 
 const HUNT_REACH = 3;
@@ -343,6 +405,9 @@ export async function huntAnimal(
   if (!isAttackAllowed(target.name, "animal")) {
     return fail("INVALID_ARGUMENT", "Not a permitted animal", Date.now() - started, false);
   }
+  const named = () =>
+    fail("TARGET_UNREACHABLE", "This animal has a name tag", Date.now() - started, true);
+  if (hasNameTag(ctx, entityId)) return named();
   if (!isHuntable(ctx, entityId)) {
     return fail("TARGET_UNREACHABLE", "Young or swimming animal", Date.now() - started, true);
   }
@@ -391,6 +456,17 @@ export async function huntAnimal(
       try {
         await ctx.bot.lookAt(live.position, true);
         if (ctx.signal?.aborted) return cancelled();
+        // It may have been given one since the hunt began.
+        if (hasNameTag(ctx, entityId)) return named();
+        if (holdsSword(ctx) && namedInSweep(ctx, live)) {
+          if (await putSwordAway(ctx)) continue;
+          return fail(
+            "TARGET_UNREACHABLE",
+            "An animal with a name tag is too close to it to use a sword",
+            Date.now() - started,
+            true,
+          );
+        }
         ctx.bot.attack(live);
         hits += 1;
       } catch (error) {

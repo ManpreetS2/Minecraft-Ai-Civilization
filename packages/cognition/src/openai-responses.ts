@@ -1,4 +1,4 @@
-import { MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
+import { decisionSchemaFor, MODEL_GOAL_FACTS, MODEL_GOALS } from "./goals.js";
 import { CloudAdmissionError, type CloudBudget, type CloudUsageReport } from "./cloud-budget.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "./decision-record.js";
 import {
@@ -6,6 +6,7 @@ import {
   hasCloudModelPrice,
   isAllowedOpenAiModel,
 } from "./cloud-prices.js";
+import { redactError } from "@civ/shared";
 import { formatPrompt } from "./ollama.js";
 import { PaidRequestRefusedError } from "./routing/paid-request-gate.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
@@ -38,6 +39,19 @@ export type OpenAiResponsesConfig = {
 };
 
 export const DEFAULT_CLOUD_MAX_INPUT_TOKENS = 16_000;
+
+/** Above this many input tokens gpt-6-luna bills the whole request at long-context rates, which are not modeled. */
+const GPT_6_LUNA_SHORT_CONTEXT_TOKENS = 272_000;
+
+/**
+ * gpt-6-luna reasons at `medium` unless told otherwise, and reasoning tokens are billed as output and use up
+ * max_output_tokens before any decision is written. It also writes a prompt cache by default, at a higher rate
+ * than plain input; explicit mode with no breakpoints writes none. Keyed by model so a later one does not inherit
+ * settings that were never checked against it.
+ */
+const MODEL_REQUEST_SETTINGS: Record<string, object> = {
+  "gpt-6-luna": { reasoning: { effort: "none" }, prompt_cache_options: { mode: "explicit" } },
+};
 
 const OFFICIAL_OPENAI_HOST = "api.openai.com";
 
@@ -217,6 +231,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       throw new CloudAdmissionError(admission.reason, admission.code);
     }
 
+    const id = crypto.randomUUID();
     const startedAt = new Date().toISOString();
     const startedMs = Date.now();
     const controller = new AbortController();
@@ -237,8 +252,8 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           if (controller.signal.aborted || this.closed) {
             throw new Error("OpenAI request cancelled");
           }
+          if (attempt === 1) this.recordPrompt(id, prompt, requestBody);
           attemptSent = true;
-          everSent = true;
           const response = await this.requestOnce(requestBody, controller.signal);
           // The provider accepted the call, so it is billable whatever its output turns out to be.
           settlement.billedStatus = response.status;
@@ -252,7 +267,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           const requestId = typeof payload.id === "string" ? payload.id : undefined;
           const latencyMs = Date.now() - startedMs;
           this.ledger.push({
-            id: crypto.randomUUID(),
+            id,
             citizenName: prompt.citizenName,
             provider: this.name,
             model: this.config.model,
@@ -270,15 +285,20 @@ export class OpenAiResponsesProvider implements CognitionProvider {
             httpStatus: response.status,
           });
           return decision;
-        } catch (error) {
+        } catch (thrown) {
+          // fetch quotes a header value it cannot send, key included.
+          const error = redactError(thrown, [this.config.apiKey]);
           lastStatus = (error as { httpStatus?: number }).httpStatus;
           let message = error instanceof Error ? error.message : String(error);
           // Only a 4xx is a provider rejection. A timeout or 5xx may have been billed without reporting usage.
           const rejected = lastStatus !== undefined && lastStatus >= 400 && lastStatus < 500;
           const sent = attemptSent && !(error instanceof PaidRequestRefusedError);
+          everSent ||= sent;
           if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
+          if (attempt === 1 && error instanceof PaidRequestRefusedError)
+            this.ledger.notSent({ id, citizenName: prompt.citizenName });
           const waitMs = this.retryWaitMs(error as OpenAiHttpError, attempt, deadlineMs);
           // Check cancellation first so a retry that will never be sent is not charged to the request budget.
           const cancelledDuringRetryableFailure =
@@ -296,7 +316,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
               this.config.budget.reconcile(admission.reservationId, undefined, true);
             }
             this.ledger.push({
-              id: crypto.randomUUID(),
+              id,
               citizenName: prompt.citizenName,
               provider: this.name,
               model: this.config.model,
@@ -349,6 +369,18 @@ export class OpenAiResponsesProvider implements CognitionProvider {
     return Date.now() + waitMs >= deadlineMs ? undefined : waitMs;
   }
 
+  /** Read back from the body itself, so what is recorded is what is sent. */
+  private recordPrompt(id: string, prompt: CognitionPrompt, requestBody: string): void {
+    const { input } = JSON.parse(requestBody) as {
+      input: [{ content: string }, { content: string }];
+    };
+    const [system, user] = input;
+    this.ledger.sending(
+      { id, citizenName: prompt.citizenName, system: system.content, user: user.content },
+      [this.config.apiKey],
+    );
+  }
+
   private buildRequestBody(prompt: CognitionPrompt): string {
     return JSON.stringify({
       model: this.config.model,
@@ -356,6 +388,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
       // Without this, a project default of flex or priority could change the price of a request the bound assumed.
       service_tier: STANDARD_SERVICE_TIER,
       max_output_tokens: this.config.maxOutputTokens,
+      ...MODEL_REQUEST_SETTINGS[this.config.model],
       input: [
         {
           role: "system",
@@ -371,7 +404,7 @@ export class OpenAiResponsesProvider implements CognitionProvider {
           type: "json_schema",
           name: "high_level_decision",
           strict: true,
-          schema: OPENAI_DECISION_SCHEMA,
+          schema: decisionSchemaFor(OPENAI_DECISION_SCHEMA, prompt),
         },
       },
     });
@@ -538,6 +571,14 @@ function assertRequestBounds(config: OpenAiResponsesConfig): void {
     (!Number.isSafeInteger(config.maxInputTokens) || config.maxInputTokens < 1)
   ) {
     throw new RangeError("maxInputTokens must be a positive integer");
+  }
+  if (
+    config.model === "gpt-6-luna" &&
+    (config.maxInputTokens ?? DEFAULT_CLOUD_MAX_INPUT_TOKENS) > GPT_6_LUNA_SHORT_CONTEXT_TOKENS
+  ) {
+    throw new RangeError(
+      `maxInputTokens for gpt-6-luna must be at most ${GPT_6_LUNA_SHORT_CONTEXT_TOKENS}; longer prompts cost more than the price table`,
+    );
   }
 }
 

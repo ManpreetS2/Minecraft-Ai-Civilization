@@ -1,4 +1,4 @@
-import type { SettlementState, Vec3 } from "@civ/shared";
+import { UNAFFILIATED_PREFIX, type SettlementState, type Vec3 } from "@civ/shared";
 import type Database from "better-sqlite3";
 import type { CivilizationStore } from "./store.js";
 
@@ -18,9 +18,16 @@ export function physicalMigrationReport(db: Database.Database) {
 
 export function migratePhysicalState(db: Database.Database): void {
   db.transaction(() => {
+    // Older files let only a community have a state, which refuses a citizen with none. No run writes this table yet,
+    // so it is empty there and can be made again; one with rows is left as it is.
+    if (
+      (db.pragma("foreign_key_list(community_physical_state)") as unknown[]).length > 0 &&
+      !db.prepare("SELECT 1 FROM community_physical_state").get()
+    )
+      db.exec("DROP TABLE community_physical_state");
     db.exec(`
       CREATE TABLE IF NOT EXISTS community_physical_state (
-        community_id TEXT PRIMARY KEY REFERENCES communities(id), revision INTEGER NOT NULL,
+        community_id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
         state_json TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS citizen_construction_projects (
@@ -41,6 +48,10 @@ export function migratePhysicalState(db: Database.Database): void {
       );
       CREATE TABLE IF NOT EXISTS physical_asset_grants (
         resource_key TEXT NOT NULL REFERENCES physical_assets(resource_key), citizen_id TEXT NOT NULL,
+        PRIMARY KEY(resource_key,citizen_id)
+      );
+      CREATE TABLE IF NOT EXISTS physical_missing_assets (
+        resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
       CREATE TABLE IF NOT EXISTS community_home_bindings (
@@ -74,6 +85,17 @@ export function migratePhysicalState(db: Database.Database): void {
     ).all();
     db.prepare("INSERT OR IGNORE INTO sim_meta(key,value) VALUES (?,?)").run(MIGRATION, "1");
   }).immediate();
+}
+
+/**
+ * Whose things a citizen's own work belongs to: its community, or, with none, a scope only it can use. So leaving costs
+ * what belonged to the community, never the ability to gather, craft, farm and build. "unaffiliated:" ids are never
+ * communities, and nobody else is ever in one.
+ */
+export function physicalScopeOf(store: CivilizationStore, citizenId: string): string {
+  return (
+    store.getCommunityDirectory().communityOf(citizenId) ?? `${UNAFFILIATED_PREFIX}${citizenId}`
+  );
 }
 
 export type PhysicalSnapshot = { revision: number; state: SettlementState };
@@ -121,9 +143,8 @@ export class CommunityPhysicalState {
   }
 
   forCitizen(citizenId: string): CitizenPhysicalState {
-    const communityId = this.store.getCommunityDirectory().communityOf(citizenId);
-    if (!this.store.getCitizen(citizenId) || !communityId)
-      throw new Error("authenticated community membership required");
+    if (!this.store.getCitizen(citizenId)) throw new Error("a known citizen is required");
+    const communityId = physicalScopeOf(this.store, citizenId);
     return new CitizenPhysicalState(
       this.store,
       citizenId,
@@ -143,7 +164,7 @@ export class CitizenPhysicalState {
 
   private authorized(): void {
     if (
-      this.store.getCommunityDirectory().communityOf(this.citizenId) !== this.communityId ||
+      physicalScopeOf(this.store, this.citizenId) !== this.communityId ||
       this.store.membershipRevision(this.citizenId) !== this.membershipRevision
     ) {
       throw new Error("community affiliation changed; cancel old work and rebind");
@@ -341,6 +362,7 @@ export class CitizenPhysicalState {
       const result = this.store.db
         .prepare("INSERT OR IGNORE INTO physical_assets VALUES (?,?,?,?,?)")
         .run(key, kind, this.communityId, this.citizenId, JSON.stringify(position));
+      this.setMissing(key, false);
       if (result.changes) this.audit("register_asset", key);
       return result.changes === 1;
     });
@@ -362,26 +384,75 @@ export class CitizenPhysicalState {
     });
   }
 
+  /** What it placed belongs to the scope it was in then, but its own chest stays with it; a home's does not. */
   accessibleAssets(): PhysicalAsset[] {
     return this.transaction(() => {
       const rows = this.store.db
         .prepare(
-          `SELECT a.* FROM physical_assets a WHERE
-        (a.owner_id=? AND a.community_id=?) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
+          `SELECT a.*, (a.community_id<>? AND NOT EXISTS(SELECT 1 FROM physical_asset_grants h
+          WHERE h.resource_key=a.resource_key AND h.citizen_id=?)) AS moved FROM physical_assets a WHERE
+        (a.owner_id=? AND (a.community_id=? OR a.kind='chest')) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
         )
-        .all(this.citizenId, this.communityId, this.citizenId) as Array<{
+        .all(
+          this.communityId,
+          this.citizenId,
+          this.citizenId,
+          this.communityId,
+          this.citizenId,
+        ) as Array<{
         resource_key: string;
         kind: PhysicalAssetKind;
         owner_id: string;
         position_json: string;
+        moved: number;
       }>;
-      return rows.map((r) => ({
-        key: r.resource_key,
-        kind: r.kind,
-        ownerId: r.owner_id,
-        position: JSON.parse(r.position_json) as Vec3,
-      }));
+      return rows
+        .map((r) => ({
+          key: r.resource_key,
+          kind: r.kind,
+          ownerId: r.owner_id,
+          position: JSON.parse(r.position_json) as Vec3,
+          moved: r.moved === 1,
+        }))
+        .filter(({ moved, position }) => !moved || !this.belongsToAHome(position))
+        .map(({ moved: _moved, ...asset }) => asset);
     });
+  }
+
+  /** Whoever claimed the home, and whether or not they still live there: its chest goes with the home. */
+  private belongsToAHome({ x, y, z }: Vec3): boolean {
+    return Boolean(
+      this.store.db
+        .prepare(
+          `SELECT 1 FROM home_memberships WHERE personal_chest_x=@x AND personal_chest_y=@y AND personal_chest_z=@z
+           UNION SELECT 1 FROM homes WHERE household_chest_x=@x AND household_chest_y=@y AND household_chest_z=@z`,
+        )
+        .get({ x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }),
+    );
+  }
+
+  /** What this citizen has found gone. It is what it believes, not ownership: the record itself stays. */
+  missingAssets(): Set<string> {
+    return this.transaction(() => {
+      const rows = this.store.db
+        .prepare("SELECT resource_key AS key FROM physical_missing_assets WHERE citizen_id=?")
+        .all(this.citizenId) as Array<{ key: string }>;
+      return new Set(rows.map((row) => row.key));
+    });
+  }
+
+  noteMissing(key: string, missing: boolean): void {
+    this.transaction(() => this.setMissing(key, missing));
+  }
+
+  private setMissing(key: string, missing: boolean): void {
+    this.store.db
+      .prepare(
+        missing
+          ? "INSERT OR IGNORE INTO physical_missing_assets VALUES (?,?)"
+          : "DELETE FROM physical_missing_assets WHERE resource_key=? AND citizen_id=?",
+      )
+      .run(key, this.citizenId);
   }
 
   /** Owner may abandon a bed/home/workstation; prior ownership remains in the audit. */
@@ -437,14 +508,16 @@ export class CitizenPhysicalState {
   private expire(now: number): void {
     this.store.db
       .prepare(
-        `DELETE FROM physical_resource_holds WHERE expires_at<=? OR NOT EXISTS
-      (SELECT 1 FROM community_members m WHERE m.citizen_id=physical_resource_holds.citizen_id AND m.community_id=physical_resource_holds.community_id)`,
+        `DELETE FROM physical_resource_holds WHERE expires_at<=? OR community_id <> COALESCE(
+      (SELECT m.community_id FROM community_members m WHERE m.citizen_id=physical_resource_holds.citizen_id),
+      'unaffiliated:' || citizen_id)`,
       )
       .run(now);
     this.store.db
       .prepare(
-        `DELETE FROM physical_world_claims WHERE expires_at<=? OR NOT EXISTS
-      (SELECT 1 FROM community_members m WHERE m.citizen_id=physical_world_claims.citizen_id AND m.community_id=physical_world_claims.community_id)`,
+        `DELETE FROM physical_world_claims WHERE expires_at<=? OR community_id <> COALESCE(
+      (SELECT m.community_id FROM community_members m WHERE m.citizen_id=physical_world_claims.citizen_id),
+      'unaffiliated:' || citizen_id)`,
       )
       .run(now);
   }

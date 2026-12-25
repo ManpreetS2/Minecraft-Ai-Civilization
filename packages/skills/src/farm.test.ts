@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "mineflayer";
+import { Vec3 } from "vec3";
 import { fail, ok } from "@civ/shared";
 import {
   createNavigationBackend,
@@ -10,6 +11,7 @@ import {
   CROP_BLOCKS,
   cropKindFromBlock,
   evaluateFarmPreconditions,
+  findTillablePlot,
   inspectFarm,
   isMatureCrop,
   plotCells,
@@ -107,6 +109,12 @@ describe("farm geometry and crop maturity", () => {
     expect(wet.hydrated).toBe(true);
     expect(wet.water).toEqual({ x: 23, y: 68, z: 241 });
     expect(evaluateFarmPreconditions(wet, { hoe: true, seeds: 9 }).ok).toBe(true);
+    // Ripe wheat needs no seed to be harvested, though the other cells are empty.
+    const ripe = { ...wet, mature: 1, empty: 8 };
+    expect(evaluateFarmPreconditions(ripe, { hoe: true, seeds: 0 }).ok).toBe(true);
+    expect(evaluateFarmPreconditions({ ...ripe, mature: 0 }, { hoe: true, seeds: 0 }).ok).toBe(
+      false,
+    );
     const missingStore = evaluateFarmPreconditions(wet, {
       hoe: false,
       seeds: 0,
@@ -206,6 +214,37 @@ function farmWorld(kind: "untilled" | "immature"): {
   } as unknown as SkillContext;
   return { ctx, cells };
 }
+
+describe("finding a plot", () => {
+  it("finds soil beside water across a meadow", async () => {
+    const at = (x: number, y: number, z: number) =>
+      y > 63 ? "air" : x === 24 && y === 63 && z === 0 ? "water" : "grass_block";
+    const here = { x: 0.5, y: 64, z: 0.5 };
+    const bot = {
+      entity: { position: here },
+      blockAt: (p: { x: number; y: number; z: number }) => ({ name: at(p.x, p.y, p.z) }),
+      // Mineflayer's: the nearest matches first, and no more than asked for.
+      findBlocks: (options: {
+        matching: (block: { name: string }) => boolean;
+        maxDistance: number;
+        count: number;
+      }) => {
+        const found: Vec3[] = [];
+        for (let x = -32; x <= 32; x += 1)
+          for (let z = -32; z <= 32; z += 1)
+            for (const y of [62, 63])
+              if (options.matching({ name: at(x, y, z) })) found.push(new Vec3(x, y, z));
+        const away = (p: Vec3) => Math.hypot(p.x - here.x, p.y - here.y, p.z - here.z);
+        return found
+          .filter((p) => away(p) <= options.maxDistance)
+          .sort((a, b) => away(a) - away(b))
+          .slice(0, options.count);
+      },
+    };
+    const found = await findTillablePlot({ bot } as unknown as SkillContext);
+    expect(found).toMatchObject({ success: true, data: { water: { x: 24, y: 63, z: 0 } } });
+  });
+});
 
 describe("workFarmPlot verified progress", () => {
   afterEach(() => {

@@ -1,12 +1,14 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createScriptedClaudeTransport, createScriptedOpenAiFetch } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import type { MinecraftBody, MinecraftBodyOptions } from "@civ/minecraft-adapter";
-import { fail, ok, resolveFromRoot } from "@civ/shared";
+import { runReport, type AgentManager } from "@civ/agent-core";
+import { boundCloudAttemptCostUsd } from "@civ/cognition";
+import { BLOCK_GROUPS, createEvent, fail, ok, resolveFromRoot, VIEW_PARTS } from "@civ/shared";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig, type DemoConfig } from "./config.js";
 import { placeCitizens } from "./place.js";
@@ -15,6 +17,7 @@ import { runDemo } from "./run-demo.js";
 
 const example = readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8");
 const trial = readFileSync(resolveFromRoot("demo/demo-1v1.example.json"), "utf8");
+const solo = readFileSync(resolveFromRoot("demo/demo-solo.example.json"), "utf8");
 const env = {
   DEMO_KEY_ATLAS: "synthetic-gpt-1",
   DEMO_KEY_MAYA: "synthetic-gpt-2",
@@ -24,6 +27,7 @@ const env = {
 
 type Raw = {
   runMinutes: number;
+  decisionCooldownSeconds?: number;
   spend?: unknown;
   communities: Array<{ id: string; memberIds: string[] }>;
   citizens: Array<Record<string, unknown>>;
@@ -110,7 +114,7 @@ describe("demo file", () => {
 
   it.each<[string, (raw: Raw) => void, RegExp]>([
     ["three citizens", (r) => void r.citizens.pop(), /citizens/],
-    ["one community", (r) => void r.communities.pop(), /communities/],
+    ["one community", (r) => void r.communities.pop(), /two communities/],
     [
       "a community of three",
       (r) => void r.communities[0]!.memberIds.push("citizen_theo"),
@@ -146,7 +150,7 @@ describe("1v1 technical trial", () => {
   it.each<[string, (raw: Raw) => void, RegExp]>([
     [
       "two of one family",
-      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-4.1-mini" }),
+      (r) => Object.assign(r.citizens[1]!, { family: "gpt", model: "gpt-6-luna" }),
       /exactly 1 gpt/,
     ],
     ["both in one community", (r) => (r.communities[1]!.memberIds = ["citizen_atlas"]), /one each/],
@@ -162,6 +166,194 @@ describe("1v1 technical trial", () => {
     expect(await proc.exited).toBe(0);
     expect(world.connected.size).toBe(0);
     expect(lines.join("\n")).toMatch(/Atlas=gpt-\S+ Theo=claude-[\s\S]*run length reached/);
+  }, 20_000);
+});
+
+describe("solo run", () => {
+  const soloEnv = { ...env, DEMO_KEY_ATLAS: "sk-ant-api03-synthetic-solo" };
+
+  it("accepts the committed example: one citizen, no community, paid off", async () => {
+    const demo = parseDemoConfig(solo);
+    expect(demo.citizens).toHaveLength(1);
+    expect(demo.paidRequests).toBeNull();
+    const own = offline({ demo, env: { ...soloEnv, COMMUNITIES_JSON: "[]" } });
+    const prepared = prepareDemo(own);
+    expect(prepared.config.COMMUNITIES_JSON).toBeUndefined();
+    expect(prepared.manager.store.hasScopedOwnership()).toBe(true);
+    expect(prepared.manager.store.hasCommunities()).toBe(false);
+    await close(prepared);
+  });
+
+  it("accepts a GPT citizen too, and refuses a community", () => {
+    const gpt = edited((r) => {
+      Object.assign(r.citizens[0]!, { family: "gpt", model: "gpt-6-luna", effort: undefined });
+    }, solo);
+    expect(parseDemoConfig(gpt).citizens[0]!.family).toBe("gpt");
+    const grouped = edited(
+      (r) => void r.communities.push({ id: "a", memberIds: ["citizen_atlas"] }),
+      solo,
+    );
+    expect(() => parseDemoConfig(grouped)).toThrow(/solo citizen has no communities/);
+  });
+
+  it.each(["claude", "gpt"] as const)(
+    "sends a full %s request that fits the input limit, the 40 requests and the $0.25",
+    async (family) => {
+      const demo = parseDemoConfig(
+        edited((r) => {
+          if (family === "gpt")
+            Object.assign(r.citizens[0]!, { family, model: "gpt-6-luna", effort: undefined });
+        }, solo),
+      );
+      const claude = createScriptedClaudeTransport(() => ({}));
+      const openai = createScriptedOpenAiFetch(() => ({}));
+      const prepared = prepareDemo(
+        offline({
+          demo,
+          env: family === "claude" ? soloEnv : env,
+          claudeTransports: () => () => claude,
+          fetchImpl: openai.fetchImpl,
+        }),
+      );
+      const seen = (prefix: string) =>
+        Array.from({ length: 50 }, (_, i) => ({
+          name: `${prefix}${i}_${"x".repeat(32)}`,
+          distance: 20,
+          direction: "north-east, higher up",
+        }));
+      // Everything at the most it can be: memories at the cut in memory-age.ts, a bulletin of 12 lines.
+      await prepared.registry.providerFor("citizen_atlas").decide({
+        citizenName: "Atlas",
+        health: 20,
+        hunger: 20,
+        inventory: Array.from(
+          { length: 40 },
+          (_, i) => `waxed_weathered_cut_copper_stairs${i} x64`,
+        ),
+        settlementNeeds: [],
+        memories: Array.from({ length: 16 }, () => "m".repeat(350)),
+        nearbyCitizens: [],
+        surroundings: {
+          range: 32,
+          timeOfDay: 1_000,
+          weather: "clear",
+          unlit: "unknown",
+          incomplete: [...VIEW_PARTS],
+          hostiles: seen("h"),
+          animals: seen("a"),
+          otherCreatures: seen("o"),
+          citizens: seen("c"),
+          blocks: BLOCK_GROUPS.flatMap((group) => seen("b").map((s) => ({ ...s, group }))),
+        },
+        lastChosenActionOutcome: { task: "build_shelter", action: "buildShelter", success: true },
+        bulletin: Array.from({ length: 12 }, () => `- ${"b".repeat(140)}`).join("\n"),
+      });
+      const sent =
+        family === "claude" ? JSON.stringify(claude.calls[0]) : (openai.calls[0]?.body ?? "");
+      expect(sent).toContain("What you see now");
+      expect(sent).not.toMatch(/communit|non-member|NEED_|\bgroups?\b/i);
+      const citizen = demo.citizens[0]!;
+      const most = boundCloudAttemptCostUsd({
+        model: citizen.model,
+        // The admission rule refuses anything above this, counting a token for every byte.
+        inputTokens: citizen.maxInputTokens,
+        outputTokens: citizen.maxOutputTokens,
+      });
+      expect(Buffer.byteLength(sent)).toBeLessThan(citizen.maxInputTokens);
+      expect(demo.spend.maxRequestsPerRun).toBe(40);
+      expect(40 * most).toBeLessThan(demo.spend.spendAllowanceUsd);
+      await close(prepared);
+    },
+  );
+
+  const quick = edited((r) => {
+    r.runMinutes = 0.1;
+    r.decisionCooldownSeconds = 1;
+  }, solo);
+  const present = (options: MinecraftBodyOptions) => {
+    const body = bodies().bodyFactory(options);
+    const seen = body.observe();
+    return Object.assign(body, {
+      observe: () => ({ ...seen, spawned: true, health: 20, food: 20 }),
+      getBot: () => undefined,
+      lookAround: () => ({
+        range: 32,
+        incomplete: [],
+        hostiles: [],
+        animals: [],
+        otherCreatures: [],
+        citizens: [],
+        blocks: [],
+      }),
+    });
+  };
+
+  it("asks its model without mentioning a community or giving it settlement targets", async () => {
+    const asked: string[] = [];
+    const { proc, running } = launch(undefined, solo, {
+      demo: parseDemoConfig(quick),
+      env: soloEnv,
+      bodyFactory: present,
+      claudeTransports: () => () =>
+        createScriptedClaudeTransport((call) => {
+          asked.push(JSON.stringify(call));
+          return { hang: true };
+        }),
+    });
+    await running;
+    expect(await proc.exited).toBe(0);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const prompt of asked) {
+      expect(prompt).toContain("Citizen: Atlas");
+      expect(prompt).toContain("Settlement needs: none");
+      expect(prompt).toContain("What you see now");
+      expect(prompt).not.toMatch(/community|non-member|NEED_|\bgroups?\b/);
+    }
+  }, 20_000);
+
+  it("says on the console, once, why the model gave no decision", async () => {
+    let asked = 0;
+    const { proc, lines, running } = launch(undefined, solo, {
+      demo: parseDemoConfig(quick),
+      env: soloEnv,
+      bodyFactory: present,
+      claudeTransports: () => () =>
+        createScriptedClaudeTransport(() => {
+          asked += 1;
+          return { status: 401 };
+        }),
+    });
+    await running;
+    expect(await proc.exited).toBe(0);
+    expect(asked).toBeGreaterThan(1);
+    const said = lines.filter((line) => line.startsWith("Atlas got no decision"));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/401/);
+  }, 20_000);
+
+  it("ignores amounts that change between two reasons, but not the HTTP status", async () => {
+    const reasons = [
+      "spend allowance cannot cover it ($0.002624 needed, $0.001200 available)",
+      "spend allowance cannot cover it ($0.002624 needed, $0.000071 available)",
+      "cloud request input bound 16010 exceeds the input limit 16000",
+      "cloud request input bound 17500 exceeds the input limit 16000",
+      "Claude HTTP 401 (authentication_error)",
+      "Claude HTTP 429 (rate_limit_error)",
+      "Claude HTTP 429",
+      "Claude HTTP 500",
+    ];
+    const { proc, lines, running } = launch(undefined, solo, { env: soloEnv }, (manager) => {
+      for (const error of reasons)
+        manager.events.emit(createEvent("LLMSkipped", { error }, "citizen_atlas"));
+    });
+    await running;
+    await proc.exited;
+    const said = lines.filter((line) => line.startsWith("Atlas got no decision"));
+    expect(said).toEqual(
+      reasons
+        .filter((_, i) => i !== 1 && i !== 3)
+        .map((why) => `Atlas got no decision from its model: ${why}`),
+    );
   }, 20_000);
 });
 
@@ -255,6 +447,42 @@ describe("paid runs across a relaunch", () => {
     return { openai, options };
   };
 
+  it.each(["empty", "missing citizen", "foreign run", "wrong citizen"] as const)(
+    "refuses %s session accounting before a relaunch can reset spending",
+    async (kind) => {
+      const { openai, options } = paid(2);
+      const first = prepareDemo(options);
+      await decide(first, "citizen_atlas", "Atlas");
+      await close(first);
+
+      const path = join(dataDir, "rehearsal-1", "sessions.json");
+      let records = JSON.parse(readFileSync(path, "utf8")) as Record<
+        string,
+        { runId: string; citizenId: string }
+      >;
+      if (kind === "empty") records = {};
+      else if (kind === "missing citizen") delete records.citizen_atlas;
+      else if (kind === "foreign run") records.citizen_atlas!.runId = "other-run";
+      else records.citizen_atlas!.citizenId = "citizen_maya";
+      const corrupted = JSON.stringify(records);
+      writeFileSync(path, corrupted);
+
+      expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+      expect(openai.calls).toHaveLength(1);
+      expect(readFileSync(path, "utf8")).toBe(corrupted);
+    },
+  );
+
+  it("refuses orphaned session accounting without matching run metadata", () => {
+    const { openai, options } = paid(2);
+    const dir = join(dataDir, "rehearsal-1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sessions.json"), "{}");
+
+    expect(() => prepareDemo(options)).toThrow(/spending is unknown/);
+    expect(openai.calls).toHaveLength(0);
+  });
+
   it("keeps the approval's request count, and refuses to launch once it is used up", async () => {
     const { openai, options } = paid(2);
     const first = prepareDemo(options);
@@ -278,6 +506,227 @@ describe("paid runs across a relaunch", () => {
     expect(prepared.registry.accounting().citizens["citizen_maya"]?.unverifiedHoldUsd).toBe(0);
     await close(prepared);
   });
+
+  describe("a request the gate refuses", () => {
+    /** One paid request is approved, so whatever comes after the first attempt is refused. */
+    const run = async (status: number, id: string, name: string) => {
+      const { options } = paid(1);
+      const attempts: string[] = [];
+      options.fetchImpl = async (_url, init) => {
+        attempts.push(String(init?.body));
+        return status === 200
+          ? Response.json({
+              output_text: '{"goal":"explore","priority":1,"reason":"look"}',
+              usage: { input_tokens: 100, output_tokens: 20 },
+            })
+          : new Response("{}", { status });
+      };
+      options.claudeTransports = (gate) =>
+        liveClaudeTransportFactory(gate, async () => {
+          throw new Error("the gate should have refused this");
+        });
+      const prepared = prepareDemo(options);
+      const recorder = prepared.manager["recorder"];
+      const roster = options.demo.citizens.map((c) => ({ id: c.citizenId, name: c.citizenName }));
+      recorder.begin(roster, () => []);
+      const ask = async (citizenId: string, citizenName: string) => {
+        recorder.decisionStarted(citizenId);
+        const answer = await decide(prepared, citizenId, citizenName).catch(() => undefined);
+        recorder.decisionEnded(citizenId, answer?.goal);
+      };
+      await ask("citizen_atlas", "Atlas");
+      if (id !== "citizen_atlas") await ask(id, name);
+      const accounting = prepared.registry.accounting();
+      const calls = prepared.manager.store.db
+        .prepare("SELECT ok, not_sent FROM model_calls WHERE citizen_id = ?")
+        .all(id);
+      const sessions = JSON.parse(
+        readFileSync(join(dataDir, options.demo.runId, "sessions.json"), "utf8"),
+      ) as Record<string, { paidRequestsTaken?: number }>;
+      await close(prepared);
+      const report = runReport(join(dataDir, options.demo.runId, "civilization.sqlite"));
+      return { attempts, accounting, calls, taken: sessions[id]?.paidRequestsTaken, report };
+    };
+
+    it.each([
+      ["gpt", "citizen_maya", "Maya"],
+      ["claude", "citizen_theo", "Theo"],
+    ])("is recorded and reported as not sent, for %s", async (_family, id, name) => {
+      const { attempts, calls, report } = await run(200, id, name);
+      expect(attempts).toHaveLength(1);
+      expect(calls).toEqual([{ ok: 0, not_sent: 1 }]);
+      const [whole, own] = ["# Run", `## ${name}`].map(
+        (title) => report.slice(report.indexOf(title)).split("\n\n## ")[0],
+      );
+      expect(whole).toContain(
+        "Model calls: 1 (gpt-6-luna ok 1)\nRefused before sending (local limits): 1",
+      );
+      expect(own).toContain("Model calls: none sent\nRefused before sending (local limits): 1");
+      expect(own).toContain("Cost: not measured (no call was sent)");
+    });
+
+    // Written before the record was corrected: these numbers must be the same with and without it.
+    it("leaves spending, holds and what remains of the allowance as they were", async () => {
+      const { accounting, taken } = await run(200, "citizen_maya", "Maya");
+      expect({ accounting, taken }).toMatchInlineSnapshot(`
+        {
+          "accounting": {
+            "citizens": {
+              "citizen_atlas": {
+                "estimatedSpendUsd": 0.00002475,
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "refused": 0,
+                "requests": 1,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_ava": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_maya": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 1,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_theo": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+            },
+            "experiment": {
+              "availableUsd": 4.99997525,
+              "closed": false,
+              "closedReason": undefined,
+              "heldUsd": 0,
+              "inFlight": 0,
+              "maxConcurrency": 4,
+              "maxRequestsPerRun": 300,
+              "requestsUsed": 2,
+              "reservedUsd": 0,
+              "spendAllowanceUsd": 5,
+              "spendUsd": 0.00002475,
+            },
+          },
+          "taken": 1,
+        }
+      `);
+    });
+
+    it("still counts and holds an earlier attempt that did leave", async () => {
+      const { attempts, accounting, calls, taken } = await run(503, "citizen_atlas", "Atlas");
+      expect(attempts).toHaveLength(1);
+      expect(calls).toEqual([{ ok: 0, not_sent: 0 }]);
+      expect({ accounting, taken }).toMatchInlineSnapshot(`
+        {
+          "accounting": {
+            "citizens": {
+              "citizen_atlas": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 2,
+                "reservedUsd": 0,
+                "retries": 1,
+                "unverifiedHoldUsd": 0.00043231,
+              },
+              "citizen_ava": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_maya": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+              "citizen_theo": {
+                "estimatedSpendUsd": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "refused": 0,
+                "requests": 0,
+                "reservedUsd": 0,
+                "retries": 0,
+                "unverifiedHoldUsd": 0,
+              },
+            },
+            "experiment": {
+              "availableUsd": 4.99956769,
+              "closed": false,
+              "closedReason": undefined,
+              "heldUsd": 0.00043231,
+              "inFlight": 0,
+              "maxConcurrency": 4,
+              "maxRequestsPerRun": 300,
+              "requestsUsed": 2,
+              "reservedUsd": 0,
+              "spendAllowanceUsd": 5,
+              "spendUsd": 0,
+            },
+          },
+          "taken": 1,
+        }
+      `);
+    });
+  });
+
+  it.each([
+    ["gpt", "citizen_atlas", "Atlas"],
+    ["claude", "citizen_theo", "Theo"],
+  ])(
+    "saves what %s was sent, not what the gate refused, and never the approval",
+    async (family, id, name) => {
+      const { options } = paid(1);
+      options.demo.paidRequests!.ownerApprovalReference = "OWNER-APPROVAL-MARKER";
+      options.paidApproval = options.demo.runId;
+      if (family === "claude")
+        options.claudeTransports = (gate) =>
+          liveClaudeTransportFactory(gate, async () => new Response("{}", { status: 400 }));
+      const prepared = prepareDemo(options);
+      const recorder = prepared.manager["recorder"];
+      recorder.begin([{ id, name }], () => []);
+      await decide(prepared, id, name).catch(() => undefined);
+      await expect(decide(prepared, id, name)).rejects.toThrow(/used up/);
+      const rows = prepared.manager.store.db.prepare("SELECT * FROM llm_calls").all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ citizen_id: id, prompt: expect.stringContaining(name) });
+      const text = JSON.stringify(rows);
+      for (const secret of ["OWNER-APPROVAL-MARKER", options.demo.runId, ...Object.values(env)])
+        expect(text).not.toContain(secret);
+      await close(prepared);
+    },
+  );
 
   it("refuses other citizens under the same runId, which would forget their spending", async () => {
     const options = offline();
@@ -346,7 +795,12 @@ class FakeProcess extends EventEmitter implements ProcessLike {
   }
 }
 
-function launch(failing?: string, from = example) {
+function launch(
+  failing?: string,
+  from = example,
+  over: Partial<PrepareOptions> = {},
+  onManager: (manager: AgentManager) => void = () => undefined,
+) {
   const world = bodies(failing);
   const proc = new FakeProcess();
   const lines: string[] = [];
@@ -359,6 +813,7 @@ function launch(failing?: string, from = example) {
       // 0.6 seconds of run.
       demo: parseDemoConfig(edited((r) => (r.runMinutes = 0.01), from)),
       bodyFactory: world.bodyFactory,
+      ...over,
     }),
     proc,
     logger,
@@ -368,7 +823,10 @@ function launch(failing?: string, from = example) {
       keptRunning: false,
       stop: async () => undefined,
     }),
-    startDashboard: async () => ({ url: "test", close: async () => undefined }),
+    startDashboard: async (manager) => {
+      onManager(manager);
+      return { url: "test", close: async () => undefined };
+    },
   });
   return { world, proc, lines, running };
 }
@@ -388,6 +846,6 @@ describe("demo run", () => {
     await running;
     expect(await proc.exited).toBe(1);
     expect(world.connected.size).toBe(0);
-    expect(lines.join("\n")).toMatch(/did not spawn: Theo/);
+    expect(lines.join("\n")).toMatch(/did not spawn: Theo \(no spawn\)/);
   }, 20_000);
 });

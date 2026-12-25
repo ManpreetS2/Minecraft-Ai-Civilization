@@ -49,6 +49,27 @@ function blocksLine(rows: Row[]): string {
   return `Blocks placed: **${match + standIn} of ${expected}**${note}`;
 }
 
+/** How far the run got towards what issues #114 (lost crafting items) and #115 (downhill trips) ask for. */
+function evidenceLines(rows: Row[]): string[] {
+  const diag = rows.filter((row) => row.kind === "diag").map((row) => text(row.data?.line));
+  if (!diag.length) return [];
+  const some = (match: RegExp) => diag.filter((line) => match.test(line)).length;
+  // Planks, sticks and the table itself are the recipes the hut needs that are made without a table.
+  const byHand = some(/^\[diag craft\] item=(\w+_planks|stick|crafting_table) /);
+  const paths = diag.filter((line) => line.startsWith("[diag path"));
+  const downhill = paths.filter((line) => {
+    const y = /first=[^,]+,([^,]+),.* last=[^,]+,([^,]+),/.exec(line);
+    return y && Number(y[1]) - Number(y[2]) >= 4;
+  }).length;
+  return [
+    "",
+    "## Evidence for #114 and #115",
+    "",
+    `- #114: ${byHand} hand crafts (20 wanted), ${some(/^\[diag craft stuck\]/)} with items left behind, ${some(/logs-used-up/)} with logs used up.`,
+    `- #115: ${paths.length} far trips, ${downhill} of them at least 4 blocks down (10 wanted), ${some(/^\[diag terrain/)} failures with the terrain recorded.`,
+  ];
+}
+
 export function smokeReport(log: string): string {
   const parsed = parse(log);
   const { unreadable } = parsed;
@@ -63,6 +84,9 @@ export function smokeReport(log: string): string {
     // A death is one of these two, depending on whether the citizen respawns.
     (row) => row.kind === "event" && /^Citizen(Body)?Died$/.test(text(row.data?.type)),
   ).length;
+  const unplanned = rows
+    .filter((row) => row.kind === "death" && row.data?.planned !== true)
+    .map((row) => `${text(row.data?.citizen)} at ${row.t ?? "?"} s (${text(row.data?.cause)})`);
   const interrupts = rows.filter((row) => row.kind === "threat_interrupt").length;
   const setupFailed = rows.some((row) => row.kind === "SETUP_FAILED");
 
@@ -80,8 +104,20 @@ export function smokeReport(log: string): string {
     blocksLine(rows),
     `Time: ${last === undefined ? "unknown" : `${Math.round(last / 6) / 10} minutes`}. Steps: ${steps.length}. Deaths: ${deaths}. Threat interrupts: ${interrupts}.`,
   ];
+  if (unplanned.length)
+    lines.push(`**FAILED: unplanned deaths: ${unplanned.length}.** ${unplanned.join("; ")}`);
   if (setupFailed) lines.push("**Setup failed:** citizens may still have been at spawn.");
   if (unreadable) lines.push(`${unreadable} log line(s) could not be read.`);
+
+  const checked = rows.filter((row) => row.kind === "smoke_step").map((row) => row.data ?? {});
+  if (checked.length) {
+    lines.push("", "## Results", "", "| Step | Result | Detail |", "|---|---|---|");
+    for (const row of checked) {
+      const detail = text(row.detail).replaceAll("|", "/").slice(0, 200);
+      lines.push(`| ${text(row.step)} | ${text(row.status)} | ${detail} |`);
+    }
+  }
+  lines.push(...evidenceLines(rows));
 
   const failures = new Map<string, { code: string; reason: string; count: number; at: number }>();
   const phases = new Map<string, { calls: number; failed: number; ms: number; longest: number }>();

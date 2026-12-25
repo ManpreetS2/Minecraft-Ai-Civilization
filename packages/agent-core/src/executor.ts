@@ -18,7 +18,6 @@ import {
 } from "@civ/shared";
 import {
   attack,
-  attackHostile,
   collectItem,
   collectResource,
   getClearOfDanger,
@@ -27,10 +26,13 @@ import {
   depositItems,
   eatFood,
   huntAnimal,
+  hasNameTag,
   isHuntable,
   equipItem,
   findBlock,
   fishAtShore,
+  gatherSeeds,
+  gatherWool,
   flee,
   mineBlock,
   mineKnownOre,
@@ -49,12 +51,17 @@ import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js
 import { plankForLog } from "./recipes.js";
 import {
   attackNamedCitizen,
+  defendAgainstHostile,
   giveItem,
+  holdsChestAndGoods,
   inviteNamedCitizen,
   joinCommunity,
   leaveCommunity,
+  mayContribute,
+  type OwnedProject,
   sleepInBed,
   workChosenFarm,
+  placeHeldChest,
 } from "./chosen-actions.js";
 import {
   CHOICE_ONLY_ACTIONS,
@@ -64,10 +71,17 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { knownChest } from "./workstations.js";
+import { takeFromOwnChest } from "./own-chest.js";
+import { noteGone } from "./own-places.js";
+import { chestOutOfSight, knownChest } from "./workstations.js";
+import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
-import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import {
+  communityPhysicalState,
+  physicalBlockKey,
+  physicalScopeOf,
+} from "./community-physical-state.js";
 import type { SettlementProject } from "./projects.js";
 import { assertMayUseChest } from "./property-safety.js";
 import { cellClaimKey } from "./claims.js";
@@ -104,6 +118,15 @@ export function persistConfirmed(result: ActionResult): boolean {
   return (data as { persisted?: unknown }).persisted !== false;
 }
 
+/** Tasks whose success the skill itself verified in the world. */
+const REMEMBERED_TASKS = new Set([
+  "gather_wood",
+  "mine_stone",
+  "craft_tools",
+  "work_farm",
+  "sleep",
+]);
+
 /**
  * Episodic completion text, or undefined when we must not claim the goal was saved.
  * Physical success with persisted=false is not converted into a failure string.
@@ -133,9 +156,13 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
     }
     return "Completed build_shelter";
   }
-  if (task === "gather_wood") {
-    return "Completed gather_wood";
+  if ((result.data as { unfinished?: unknown } | undefined)?.unfinished === true) return undefined;
+  if (task === "withdraw") {
+    const { item, collected } = result.data as { item?: string; collected?: number };
+    return item && collected ? `Took ${collected} ${item} out of your own chest` : undefined;
   }
+  // Without these, a citizen that crafts and mines well would remember only its failures.
+  if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
   return undefined;
 }
 
@@ -172,21 +199,22 @@ export async function executePlan(
         sleepAtHome: () => executeScopedHomeUse(ctx, "sleep", store),
         place: (run) => withScopedGather(ctx, store, run),
       });
+      if (!result.success && result.code === "BED_MISSING") noteGone(ctx, store, "bed");
       break;
     case "giveItem":
-      result = await giveItem(ctx, store, plan.targetName, plan.item, plan.count ?? 1);
+      result = await giveItem(ctx, store, plan.targetName, plan.item, plan.count ?? 1, events);
       break;
     case "attackCitizen":
       result = await attackNamedCitizen(ctx, store, plan.targetName);
       break;
     case "leaveCommunity":
-      result = leaveCommunity(ctx, store);
+      result = leaveCommunity(ctx, store, events);
       break;
     case "inviteCitizen":
       result = inviteNamedCitizen(ctx, store, plan.targetName);
       break;
     case "joinCommunity":
-      result = joinCommunity(ctx, store, plan.targetName);
+      result = joinCommunity(ctx, store, plan.targetName, events);
       break;
     case "eatFood": {
       result = await eatFood(ctx);
@@ -207,10 +235,7 @@ export async function executePlan(
         break;
       }
       // A chosen defence is a fight with the nearest hostile mob, not one swing at it.
-      const hostile = ctx.body.nearbyEntities(8).find((e) => e.hostile);
-      result = hostile
-        ? await attackHostile(ctx, [hostile.name.toLowerCase()], { stopAtHealth: 6 })
-        : fail("ENTITY_NOT_FOUND", "No hostile target nearby", 0, true);
+      result = await defendAgainstHostile(ctx);
       break;
     }
     case "depositItems": {
@@ -226,13 +251,31 @@ export async function executePlan(
         );
         break;
       }
-      if (!store.hasCommunities()) {
+      if (!store.hasScopedOwnership()) {
         result = await depositItems(ctx);
         break;
       }
-      const chest = knownChest(ctx, store);
+      let chest = knownChest(ctx, store);
+      if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
+        const placed = await withScopedGather(ctx, store, placeHeldChest);
+        if (!placed.success && !chestOutOfSight(ctx, store)) {
+          result = placed;
+          break;
+        }
+        chest = knownChest(ctx, store);
+      }
+      if (plan.source === "llm") {
+        const own = chest ?? chestOutOfSight(ctx, store);
+        const notThere = own && (await walkBackTo(ctx, own, "chest"));
+        if (notThere) {
+          result = notThere;
+          break;
+        }
+        chest = knownChest(ctx, store);
+      }
       if (!chest) {
-        result = fail("CONTAINER_NOT_FOUND", "No authorized community chest is available", 0, true);
+        noteGone(ctx, store, "chest");
+        result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
         break;
       }
       const access = assertMayUseChest(
@@ -251,10 +294,17 @@ export async function executePlan(
         result = fail("CONTAINER_BUSY", "Chest is in use or has no authenticated owner", 0, true);
         break;
       }
+      // Only the item that was named. A word that is no item, or the chest itself, names nothing: then everything.
+      const wanted = plan.item && minecraftKnowledge().normalizeItemName(plan.item);
+      const named =
+        wanted && wanted !== "chest" && minecraftKnowledge().getItem(wanted) ? wanted : undefined;
+      const held = named && heldCounts(ctx)[named];
+      // Naming more than it holds stores what it holds.
+      const count = held && plan.count ? Math.min(plan.count, held) : undefined;
       try {
         result = await withMembershipAbort(ctx, store, (scopedCtx) =>
           withScopedContainer(scopedCtx, store, chest, (containerCtx) =>
-            depositItems(containerCtx, undefined, chest),
+            depositItems(containerCtx, named, chest, count),
           ),
         );
       } finally {
@@ -263,6 +313,31 @@ export async function executePlan(
       break;
     }
     case "withdrawItems": {
+      if (plan.source === "llm") {
+        // A choice reaches the citizen's own chests only. Every check is made again while the chest is used.
+        result = await takeFromOwnChest(ctx, store, plan.item, plan.count, async (chest, take) => {
+          const key = cellClaimKey(chest.x, chest.y, chest.z);
+          const claim = () =>
+            Boolean(ctx.citizenId) &&
+            runtime.claims.tryClaim("container", key, ctx.citizenId!, 30_000);
+          if (!claim()) return fail("CONTAINER_BUSY", "Chest is in use", 0, true);
+          try {
+            return await withMembershipAbort(ctx, store, (scopedCtx) =>
+              withScopedContainer(scopedCtx, store, chest, (chestCtx) =>
+                take({
+                  ...chestCtx,
+                  // Several stacks can outlast one claim, so it is renewed at every check.
+                  authorizeContainer: (cell) =>
+                    claim() && (chestCtx.authorizeContainer?.(cell) ?? false),
+                }),
+              ),
+            );
+          } finally {
+            runtime.claims.release("container", key, ctx.citizenId);
+          }
+        });
+        break;
+      }
       if (!plan.item || !Number.isSafeInteger(plan.count) || (plan.count ?? 0) <= 0) {
         result = fail(
           "INVALID_ARGUMENT",
@@ -400,7 +475,7 @@ export async function executePlan(
       result = await wander(ctx, 28);
       break;
     case "gatherFood":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, gatherFood)
         : await gatherFood(ctx);
       break;
@@ -413,7 +488,12 @@ export async function executePlan(
             .filter((item) => item.name === named)
             .reduce((sum, item) => sum + item.count, plan.count ?? 1)
         : 1;
-      result = store.hasCommunities()
+      const gathered = named ? await gatherUncraftable(ctx, store, named, total) : undefined;
+      if (gathered && (!gathered.success || !named?.endsWith("_bed"))) {
+        result = gathered;
+        break;
+      }
+      result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedCraft(scopedCtx, plan, store, events, named, total),
           )
@@ -426,7 +506,7 @@ export async function executePlan(
       if (!plan.item || !Number.isSafeInteger(plan.count ?? 1) || (plan.count ?? 1) < 1) {
         result = fail("INVALID_ARGUMENT", "Obtain requires an item and positive count", 0, false);
       } else {
-        result = store.hasCommunities()
+        result = store.hasScopedOwnership()
           ? await withMembershipAbort(ctx, store, (scopedCtx) =>
               executeScopedCraft(scopedCtx, plan, store, events, plan.item, plan.count ?? 1),
             )
@@ -435,7 +515,7 @@ export async function executePlan(
       break;
     case "workFarmPlot": {
       const work = (farmPlan: PlannedTask) =>
-        store.hasCommunities()
+        store.hasScopedOwnership()
           ? withMembershipAbort(ctx, store, (scopedCtx) =>
               executeScopedFarm(scopedCtx, farmPlan, store),
             )
@@ -448,14 +528,29 @@ export async function executePlan(
             : Promise.resolve(
                 fail("INVALID_ARGUMENT", "Farm work requires a selected plot", 0, false),
               );
-      result =
-        plan.source === "llm" && !plan.target
-          ? await workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }))
-          : await work(plan);
+      // A plot of its own is walked back to. One too far for that must not keep it from starting another.
+      const plot =
+        plan.source !== "llm" || (plan.target && blocksAway(ctx, plan.target) <= WALK_BACK_BLOCKS)
+          ? plan.target
+          : undefined;
+      const farm = async () => {
+        if (plan.source !== "llm") return work(plan);
+        if (!plot) return workChosenFarm(ctx, store, (origin) => work({ ...plan, target: origin }));
+        return (await walkBackTo(ctx, plot, "farm plot")) ?? work({ ...plan, target: plot });
+      };
+      result = await farm();
+      // The plot and hoe are there and only seeds are missing: the citizen's own body gets them, as it gets wood for a
+      // shelter. Nothing else offered to it can.
+      if (plan.source === "llm" && !result.success && result.code === "ITEM_NOT_FOUND") {
+        const seeds = store.hasScopedOwnership()
+          ? await withScopedGather(ctx, store, gatherSeeds)
+          : await gatherSeeds(ctx);
+        result = seeds.success ? await farm() : seeds;
+      }
       break;
     }
     case "fishShore":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedFishing(scopedCtx, plan, store),
           )
@@ -464,7 +559,7 @@ export async function executePlan(
           : fail("INVALID_ARGUMENT", "Fishing requires a selected shore", 0, false);
       break;
     case "mineOre":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withMembershipAbort(ctx, store, (scopedCtx) =>
             executeScopedMining(scopedCtx, plan, store),
           )
@@ -479,7 +574,7 @@ export async function executePlan(
     case "buildStructure": {
       result =
         (await getClearOfDanger(ctx)) ??
-        (store.hasCommunities()
+        (store.hasScopedOwnership()
           ? await withScopedGather(ctx, store, (scopedCtx) =>
               executeConstruction(scopedCtx, plan, store, runtime, events),
             )
@@ -489,14 +584,14 @@ export async function executePlan(
     case "buildShelter":
       result =
         (await getClearOfDanger(ctx)) ??
-        (store.hasCommunities()
+        (store.hasScopedOwnership()
           ? await withScopedGather(ctx, store, (scopedCtx) =>
               buildScopedShelter(scopedCtx, plan, store, runtime, events),
             )
           : await buildShelter(ctx, store));
       break;
     case "mineBlock":
-      result = store.hasCommunities()
+      result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, (scopedCtx) => gatherByTask(scopedCtx, plan.task))
         : await gatherByTask(ctx, plan.task);
       break;
@@ -828,9 +923,9 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
     return finalizeFoodGather(ctx, foodBefore, mined, "sweet_berry_bush");
   }
 
-  const animals = ctx.body
-    .nearbyEntities(20)
-    .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()) && isHuntable(ctx, e.id))
+  const foodMobs = ctx.body.nearbyEntities(20).filter((e) => FOOD_MOBS.has(e.name.toLowerCase()));
+  const animals = foodMobs
+    .filter((e) => isHuntable(ctx, e.id))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, MAX_HUNT_CANDIDATES);
   for (const [index, animal] of animals.entries()) {
@@ -845,10 +940,13 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
     return finalizeFoodGather(ctx, foodBefore, hunted, animal.name);
   }
 
+  const spared = foodMobs.some((e) => hasNameTag(ctx, e.id))
+    ? ". Food animals with a name tag are nearby, and those are never killed"
+    : "";
   if (foodBefore > 0) {
     return fail(
       "FOOD_NOT_ACQUIRED",
-      `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)`,
+      `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)${spared}`,
       0,
       true,
     );
@@ -856,7 +954,7 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
 
   return fail(
     "FOOD_NOT_FOUND",
-    "No edible berries, food animals, or food items available — not mining wood as food",
+    `No edible berries, food animals, or food items available — not mining wood as food${spared}`,
     0,
     true,
   );
@@ -895,8 +993,8 @@ async function withMembershipAbort(
   store: CivilizationStore,
   run: (ctx: SkillContext) => Promise<ActionResult>,
 ): Promise<ActionResult> {
-  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId))
-    return fail("ACCESS_DENIED", "An authenticated community member is required", 0, false);
+  if (!ctx.citizenId || !store.getCitizen(ctx.citizenId))
+    return fail("ACCESS_DENIED", "An authenticated citizen is required", 0, false);
   const abort = new AbortController();
   const relay = () => abort.abort();
   ctx.signal?.addEventListener("abort", relay, { once: true });
@@ -910,7 +1008,7 @@ async function withMembershipAbort(
     if (abort.signal.aborted && result.success)
       return fail(
         "CANCELLED",
-        "Action cancelled after membership or shutdown change",
+        "Action cancelled before its result was confirmed",
         result.durationMs,
         false,
       );
@@ -988,15 +1086,23 @@ async function withScopedGather(
         return false;
       }
     };
-    const placedChests: Vec3[] = [];
+    const placedAssets: Array<{ kind: "chest" | "crafting_table"; position: Vec3 }> = [];
+    const placedTable = ({ x, y, z }: Vec3) =>
+      placedAssets.some(
+        ({ kind, position: p }) => kind === "crafting_table" && p.x === x && p.y === y && p.z === z,
+      );
     try {
       const result = await run({
         ...memberCtx,
         signal: abort.signal,
         authorizeGatherBlock: permitted,
         authorizePlacement: placementPermitted,
+        authorizeCraftingTable:
+          memberCtx.authorizeCraftingTable &&
+          ((position) => placedTable(position) || memberCtx.authorizeCraftingTable!(position)),
         onBlockPlaced: (name, position) => {
-          if (name === "chest") placedChests.push(position);
+          if (name === "chest" || name === "crafting_table")
+            placedAssets.push({ kind: name, position });
         },
       });
       return abort.signal.aborted && result.success
@@ -1006,11 +1112,11 @@ async function withScopedGather(
       unsubscribe();
       memberCtx.signal?.removeEventListener("abort", relay);
       // Registered only now: the change notice would otherwise cancel the work that placed it.
-      for (const position of placedChests) {
+      for (const { kind, position } of placedAssets) {
         try {
-          if (dimension) physical.registerAsset("chest", dimension, position);
+          if (dimension) physical.registerAsset(kind, dimension, position);
         } catch {
-          /* Membership changed or the store closed: the chest stays unregistered. */
+          /* Membership changed or the store closed: the block stays unregistered. */
         }
       }
     }
@@ -1128,7 +1234,7 @@ async function executeScopedFarm(
     );
   }
   const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
-  const community = store.getCommunityDirectory().communityOf(ctx.citizenId);
+  const community = physicalScopeOf(store, ctx.citizenId);
   const cells = plotCells(origin, 3);
   const canUse = (cell: Vec3) => {
     if (ctx.signal?.aborted || ctx.bot.game?.dimension?.replace(/^minecraft:/, "") !== dimension)
@@ -1342,8 +1448,12 @@ async function buildScopedShelter(
   if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
     return result;
   const { item, count } = result.details as { item: string; count?: number };
+  const held = () => JSON.stringify(Object.entries(heldCounts(ctx)).sort());
+  const before = held();
   const obtained = await procureShelterItem(ctx, plan, store, events, item, count ?? 1);
-  return obtained.success ? ok({ complete: false, obtained: item }, obtained.durationMs) : obtained;
+  if (!obtained.success) return obtained;
+  // Gathering, crafting and setting down a table all change what is held; a step that changed nothing got nowhere.
+  return ok({ complete: false, obtained: item, gained: held() !== before }, obtained.durationMs);
 }
 
 async function procureShelterItem(
@@ -1366,7 +1476,7 @@ async function procureShelterItem(
   if (plank.count < planksFor) return topUpPlanks(ctx, planksFor - plank.count);
   // Door and chest need a table this citizen may use: walk to its own before making another.
   const crafting = scopedCraftingContext(ctx, store);
-  if (!crafting) return fail("ACCESS_DENIED", "Crafting requires community membership", 0, false);
+  if (!crafting) return fail("ACCESS_DENIED", "Crafting requires a known citizen", 0, false);
   const own = await reachOwnTable(crafting, store);
   if (own && !own.success) return own;
   if (!own) {
@@ -1501,22 +1611,17 @@ async function executeConstruction(
     );
   let constructionRuntime = runtime;
   let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
-  if (store.hasCommunities()) {
+  if (store.hasScopedOwnership()) {
     if (!ctx.citizenId)
       return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
     try {
       physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
-      const communityId = store.getCommunityDirectory().communityOf(ctx.citizenId);
+      const communityId = physicalScopeOf(store, ctx.citizenId);
       constructionRuntime = runtime.forCitizen(
         JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]),
       );
       const saved = physical.loadConstructionProject();
-      const project = saved
-        ? (JSON.parse(saved) as SettlementProject & {
-            ownerCitizenId?: string;
-            cancelled?: boolean;
-          })
-        : undefined;
+      const project = saved ? (JSON.parse(saved) as OwnedProject) : undefined;
       if (
         shelter &&
         project &&
@@ -1531,19 +1636,7 @@ async function executeConstruction(
           false,
         );
       if (plan.goal === "contribute_to_project") {
-        if (
-          !project ||
-          project.type !== "STRUCTURE_BUILD" ||
-          project.ownerCitizenId !== ctx.citizenId ||
-          !project.site ||
-          ![project.site.x, project.site.y, project.site.z].every(Number.isFinite) ||
-          typeof project.blueprintId !== "string" ||
-          !project.blueprintId ||
-          project.cancelled ||
-          !["PLANNED", "PROCURING", "READY_TO_BUILD", "BUILDING", "BLOCKED"].includes(
-            project.status,
-          )
-        )
+        if (!mayContribute(project, ctx.citizenId))
           return fail(
             "ACCESS_DENIED",
             "No authorized active community project is assigned to this citizen",
@@ -1556,7 +1649,7 @@ async function executeConstruction(
         constructionRuntime.project = project;
       }
     } catch {
-      return fail("ACCESS_DENIED", "Construction requires active community membership", 0, false);
+      return fail("ACCESS_DENIED", "Construction is not authorized for this citizen", 0, false);
     }
   }
   // A torch needs coal, so a shelter started without one is planned without the optional light.
@@ -1618,7 +1711,7 @@ async function executeScopedCraft(
   try {
     physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
   } catch {
-    return fail("ACCESS_DENIED", "Crafting requires active community membership", 0, false);
+    return fail("ACCESS_DENIED", "Crafting requires a known citizen", 0, false);
   }
   const scopedContext = scopedCraftingContext(ctx, store)!;
   const target =
@@ -1712,11 +1805,16 @@ async function executeScopedCraft(
       if (!placed.success) continue;
       let recorded = false;
       try {
-        recorded = physical.registerAsset(
-          "crafting_table",
-          dimension.replace(/^minecraft:/, ""),
-          dest,
-        );
+        const where = dimension.replace(/^minecraft:/, "");
+        // Placing it has already recorded it, unless the citizen's membership changed meanwhile.
+        recorded =
+          physical.registerAsset("crafting_table", where, dest) ||
+          physical
+            .accessibleAssets()
+            .some(
+              (asset) =>
+                asset.kind === "crafting_table" && asset.key === physicalBlockKey(where, dest),
+            );
       } catch {
         return fail(
           "ACCESS_DENIED",
@@ -1765,6 +1863,30 @@ function plannedFootprint(
       (x === doorstep.x && z === doorstep.z),
     outside: { x: site.x - 2, y: site.y, z: site.z + 1 },
   };
+}
+
+/**
+ * What a named item needs that no recipe gives and no digging finds: seeds come from grass, and a bed's wool from sheep.
+ * Undefined when nothing of the kind is missing.
+ */
+async function gatherUncraftable(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  item: string,
+  total: number,
+): Promise<ActionResult | undefined> {
+  const run = (work: (scoped: SkillContext) => Promise<ActionResult>) =>
+    store.hasScopedOwnership() ? withScopedGather(ctx, store, work) : work(ctx);
+  const held = heldCounts(ctx);
+  if (item === "wheat_seeds") return run(gatherSeeds);
+  const bed = item.endsWith("_bed");
+  const wool = bed ? item.replace(/_bed$/, "_wool") : item;
+  if (!wool.endsWith("_wool")) return undefined;
+  const wanted = bed ? 3 * (total - (held[item] ?? 0)) : total;
+  // Four string make a wool, and a bed of another colour can be dyed: a citizen holding those crafts.
+  if ((held[wool] ?? 0) >= wanted || (held.string ?? 0) >= 4) return undefined;
+  if (bed && (held.white_bed ?? 0) > 0 && item !== "white_bed") return undefined;
+  return run((scoped) => gatherWool(scoped, wool, wanted));
 }
 
 async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
@@ -1817,7 +1939,11 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
   if (has(PICKAXES)) {
     return { success: true, data: { item: "already_equipped" }, durationMs: 0 };
   }
-  return gatherWood(ctx);
+  // Wood towards a tool is a step: no tool was made.
+  const wood = await gatherWood(ctx);
+  return wood.success
+    ? ok({ ...(wood.data as object | undefined), unfinished: true }, wood.durationMs)
+    : wood;
 }
 
 function heldCounts(ctx: SkillContext): Record<string, number> {
@@ -2135,7 +2261,7 @@ function updateSettlementFromInventory(
 ): ReturnType<CivilizationStore["safeWrite"]> | undefined {
   if (!store.isOpen()) return { ok: false, reason: "closed" };
   // Personal inventory is not a transfer into a community store.
-  if (store.hasCommunities()) return undefined;
+  if (store.hasScopedOwnership()) return undefined;
   return store.safeWrite("saveSettlement", () => {
     const settlement = store.getSettlement();
     const items = ctx.bot.inventory.items();

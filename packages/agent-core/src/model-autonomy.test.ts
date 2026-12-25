@@ -115,6 +115,7 @@ function world(
         observe: () => seen,
         position: () => ({ x: 0, y: 64, z: 0 }),
         nearbyPlayers: () => [],
+        lookAround: () => undefined,
         nearbyEntities: () => [],
         getBot: () => bot,
         chat,
@@ -279,6 +280,28 @@ describe("a model citizen's choice is kept until it completes, fails or is repla
     expect(told("Nia")).toBe(false);
   });
 
+  it("names the current members of its own group to a citizen, and nobody else's", async () => {
+    const w = world({ LLM_COOLDOWN_MS: "0" });
+    communities(w);
+    const nia = w.add("citizen_nia", "Nia");
+    w.add("citizen_maya", "Maya");
+    const audit = { actor: "orchestrator-config" as const, reason: "test" };
+    const known = async (citizen: typeof nia) => {
+      citizen.lastLlmAt = 0;
+      citizen.busy = false;
+      await w.tick(citizen);
+      return w.prompts.at(-1)!;
+    };
+    w.store.addCommunityMember("north", "citizen_nia", audit);
+    expect((await known(w.atlas)).communityMembers).toEqual(["Nia"]);
+    expect((await known(nia)).communityMembers).toEqual(["Atlas"]);
+    w.store.removeCommunityMember("north", "citizen_nia", audit);
+    expect((await known(w.atlas)).communityMembers).toEqual([]);
+    const alone = await known(nia);
+    expect(alone.community).toBe("none");
+    expect(alone.communityMembers).toBeUndefined();
+  });
+
   const dies = (
     w: ReturnType<typeof world>,
     id: string,
@@ -398,6 +421,18 @@ describe("ongoing activities stand, one-off goals end", () => {
     expect(actions()).toEqual(["attack", "attack", "attack", "attack"]);
   });
 
+  it("keeps a build while each step brings supplies, and drops it when they stop coming", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("build_shelter");
+    nextResult = () => ok({ complete: false, obtained: "oak_door", gained: true }, 0);
+    await ticks(w, 6);
+    expect(executed).toHaveLength(6);
+    nextResult = () => ok({ complete: false, obtained: "oak_door", gained: false }, 0);
+    await ticks(w, 6);
+    expect(executed).toHaveLength(9);
+    expect(w.displaced().map((event) => event.payload.action)).toEqual(["drop"]);
+  });
+
   it.each([
     ["partial result", () => ok({ complete: false }, 0)],
     ["nothing placed", () => ok({ placedThisCall: 0 }, 0)],
@@ -423,6 +458,66 @@ describe("ongoing activities stand, one-off goals end", () => {
     await ticks(w, 5);
     expect(executed).toHaveLength(3);
     expect(w.displaced().at(-1)!.payload).toMatchObject({ goal: "gather_wood", action: "drop" });
+    expect(w.atlas.lastOutcome?.promptReceipts?.lastChosenActionOutcome).toMatchObject({
+      success: false,
+      stopped: "damage interrupted it 3 times",
+    });
+  });
+});
+
+describe("the step that finishes the work", () => {
+  const receipt = (w: ReturnType<typeof world>) =>
+    w.atlas.lastOutcome?.promptReceipts?.lastChosenActionOutcome;
+  const ticks = async (w: ReturnType<typeof world>, count: number) => {
+    for (let i = 0; i < count; i++) await w.tick();
+  };
+  /** The result arrives together with damage that the threat watch reports. */
+  const hurtDuring = (w: ReturnType<typeof world>, result: () => ActionResult) => {
+    w.bot.health = 10;
+    nextResult = (ctx) =>
+      new Promise((resolve) => {
+        ctx.signal!.addEventListener("abort", () => resolve(result()));
+        w.bot.health -= 1;
+      });
+  };
+
+  it.each([
+    ["build_shelter", { complete: true, persisted: true }],
+    ["craft_tools", { item: "wooden_pickaxe" }],
+  ] as const)("%s is told as completed when the third damage lands on it", async (goal, data) => {
+    const w = world();
+    w.atlas.pendingLlm = choose(goal);
+    hurtDuring(w, () => fail("CANCELLED", "hurt", 0, true));
+    await ticks(w, 2);
+    hurtDuring(w, () => ok(data, 0));
+    await ticks(w, 1);
+    expect(executed).toHaveLength(3);
+    expect(receipt(w)).toMatchObject({ task: executed[0]!.task, success: true });
+    expect(receipt(w)?.stopped).toBeUndefined();
+    expect(receipt(w)?.unfinished).toBeUndefined();
+    expect(w.atlas.chosen).toBeUndefined();
+    expect(w.displaced().map((event) => event.payload.action)).not.toContain("drop");
+  });
+
+  it("still stops a build that the third damage leaves unfinished", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("build_shelter");
+    hurtDuring(w, () => ok({ placedThisCall: 1 }, 0));
+    await ticks(w, 3);
+    expect(receipt(w)).toMatchObject({ stopped: "damage interrupted it 3 times" });
+    expect(w.atlas.chosen).toBeUndefined();
+  });
+
+  it("ends a build that is complete although this step placed nothing", async () => {
+    const w = world();
+    w.atlas.pendingLlm = choose("build_shelter");
+    nextResult = () => ok({ placedThisCall: 0 }, 0);
+    await ticks(w, 2);
+    nextResult = () => ok({ complete: true, placedThisCall: 0 }, 0);
+    await ticks(w, 1);
+    expect(receipt(w)?.success).toBe(true);
+    expect(receipt(w)?.stopped).toBeUndefined();
+    expect(w.atlas.chosen).toBeUndefined();
   });
 });
 

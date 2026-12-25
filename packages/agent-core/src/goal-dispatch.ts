@@ -40,6 +40,7 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
   },
   help_citizen: { task: "help_citizen", action: "deferCapability", deferred: true },
   deposit: { task: "deposit", action: "depositItems" },
+  withdraw: { task: "withdraw", action: "withdrawItems" },
   rest: { task: "rest", action: "deferCapability", deferred: true },
   explore: { task: "explore", action: "wander" },
   defend: { task: "defend", action: "attack", occupation: "guard" },

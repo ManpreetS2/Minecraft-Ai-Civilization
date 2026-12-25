@@ -10,10 +10,7 @@ import {
 import { fail, type ActionResult } from "@civ/shared";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
-import { OXYGEN_LEAVE_WATER_AT } from "./gather.js";
-
-/** Water plants fill their cell with water. */
-const UNDERWATER_PLANTS = new Set(["kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
+import { OXYGEN_LEAVE_WATER_AT, UNDERWATER_PLANTS } from "./gather.js";
 
 /** Half the width of a player: the body reaches this far either side of its position. */
 const HALF_WIDTH = 0.3;

@@ -62,12 +62,20 @@ async function waitInBed(bot: SkillContext["bot"], signal?: AbortSignal): Promis
   });
 }
 
+/** A bed explodes when used in the Nether or the End, so it is neither used nor put down there, or where that is not known. */
+function refuseBedHere(bot: SkillContext["bot"]) {
+  if (bot.game?.dimension?.replace(/^minecraft:/, "") === "overworld") return undefined;
+  return fail("INVALID_ARGUMENT", "A bed would explode outside the Overworld", 0, false);
+}
+
 export async function sleep(
   ctx: SkillContext,
   preferred?: Vec3,
 ): Promise<ActionResult<{ rested: boolean; designated: boolean; position: Vec3; name: string }>> {
   const started = Date.now();
   const bot = ctx.bot;
+  const unsafe = refuseBedHere(bot);
+  if (unsafe) return unsafe;
   const knowledge = minecraftKnowledge();
   const hostiles = ctx.body.nearbyEntities(8).some((entity) => entity.hostile);
   const designated = Boolean(preferred);
@@ -309,6 +317,8 @@ export async function placeBlock(
   const bot = ctx.bot;
   const knowledge = minecraftKnowledge();
   const name = knowledge.normalizeItemName(itemName) || itemName;
+  const unsafe = name.endsWith("_bed") ? refuseBedHere(bot) : undefined;
+  if (unsafe) return unsafe;
   if (isFunctionalItem(name)) {
     const decision = evaluateFunctionalPlacement({
       item: name,

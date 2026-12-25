@@ -6,7 +6,7 @@ import {
 import type { AppConfig } from "@civ/shared";
 import { resolveCognitionConfig } from "./config.js";
 import { CloudBudgetGate } from "./cloud-budget.js";
-import { CloudDecisionLedger } from "./decision-record.js";
+import { CloudDecisionLedger, type PromptObserver } from "./decision-record.js";
 import { HeuristicProvider } from "./heuristic.js";
 import { OllamaProvider } from "./ollama.js";
 import { OpenAiResponsesProvider, isLoopbackHostname } from "./openai-responses.js";
@@ -19,6 +19,8 @@ export type CreateCognitionOptions = {
   /** Injected fetch for offline tests — never hits a paid network when provided as a mock. */
   fetchImpl?: typeof fetch;
   ledger?: CloudDecisionLedger;
+  /** Sees the words sent to the Ollama fallback, which has no ledger of its own. */
+  prompts?: PromptObserver;
   budget?: CloudBudgetGate;
   /** The owner's approval for this run. Without it no cloud request is sent. */
   paidGate?: PaidRequestGate;
@@ -68,7 +70,7 @@ export function createCognition(
     if (cog.cloud.fallbackProvider === "ollama") {
       return new LocalFallbackCognitionProvider(
         provider,
-        createLoopbackOllama(cog.host, cog.routineModel),
+        createLoopbackOllama(cog.host, cog.routineModel, options.prompts),
       );
     }
     return provider;
@@ -88,7 +90,11 @@ function gatedFetch(gate: PaidRequestGate, fetchImpl?: typeof fetch): typeof fet
 }
 
 /** Ollama can proxy hosted models, so only a server on this machine counts as a non-paid fallback. */
-function createLoopbackOllama(host: string, model: string): OllamaProvider {
+function createLoopbackOllama(
+  host: string,
+  model: string,
+  prompts?: PromptObserver,
+): OllamaProvider {
   let hostname: string;
   try {
     hostname = new URL(host).hostname;
@@ -98,7 +104,7 @@ function createLoopbackOllama(host: string, model: string): OllamaProvider {
   if (!isLoopbackHostname(hostname)) {
     throw new Error("CLOUD_FALLBACK_PROVIDER=ollama requires a loopback OLLAMA_HOST");
   }
-  return new OllamaProvider(host, model);
+  return new OllamaProvider(host, model, new CloudDecisionLedger(200, undefined, prompts));
 }
 
 export { HeuristicProvider, isHeuristicDecision } from "./heuristic.js";
@@ -110,7 +116,12 @@ export {
   extractResponsesOutputText,
 } from "./openai-responses.js";
 export { CloudAdmissionError, CloudBudgetGate } from "./cloud-budget.js";
-export { CloudDecisionLedger, type CloudDecisionRecord } from "./decision-record.js";
+export {
+  CloudDecisionLedger,
+  type CloudDecisionRecord,
+  type PromptObserver,
+  type SentPrompt,
+} from "./decision-record.js";
 export {
   OPENAI_ALLOWED_MODELS,
   OPENAI_MODEL_PRICES,
@@ -153,6 +164,7 @@ export const GOALS = [
   "contribute_to_project",
   "help_citizen",
   "deposit",
+  "withdraw",
   "rest",
   "explore",
   "defend",

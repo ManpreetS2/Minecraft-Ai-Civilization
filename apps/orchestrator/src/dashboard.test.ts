@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { workspaceRoot } from "@civ/shared";
+import type { AgentManager } from "@civ/agent-core";
+import { EventBus, workspaceRoot } from "@civ/shared";
+import { startDashboardServer } from "./http-server.js";
 
 describe("dashboard", () => {
   it("shows each citizen's inventory, escaped", () => {
@@ -34,5 +37,16 @@ describe("dashboard", () => {
     expect(rows).toContain("oak_log&lt; x3");
     // A body that is not connected has no readable inventory: unknown, not empty.
     expect(rows).toContain("unknown");
+  });
+
+  it("names the port, and what to do, when another program already uses it", async () => {
+    const other = createServer();
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    const { port } = other.address() as AddressInfo;
+    const manager = { events: new EventBus() } as unknown as AgentManager;
+    await expect(startDashboardServer(manager, "127.0.0.1", port)).rejects.toThrow(
+      `Dashboard port ${port} is already in use`,
+    );
+    await new Promise((done) => other.close(done));
   });
 });

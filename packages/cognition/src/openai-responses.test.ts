@@ -3,7 +3,14 @@ import { loadConfig } from "@civ/shared";
 import { CloudBudgetGate } from "./cloud-budget.js";
 import { createCognition } from "./index.js";
 import { resolveCognitionConfig } from "./config.js";
-import { estimateCloudCostUsd } from "./cloud-prices.js";
+import {
+  boundCloudAttemptCostUsd,
+  CLAUDE_ALLOWED_MODELS,
+  estimateCloudCostUsd,
+  hasCloudModelPrice,
+  isAllowedOpenAiModel,
+  OPENAI_ALLOWED_MODELS,
+} from "./cloud-prices.js";
 import {
   OpenAiResponsesProvider,
   assertOpenAiConfig,
@@ -11,6 +18,7 @@ import {
 } from "./openai-responses.js";
 import { GOALS } from "./goals.js";
 import { validateDecision } from "./schema.js";
+import { ClaudeMessagesProvider } from "./routing/claude-messages.js";
 
 const prompt = {
   citizenName: "Atlas",
@@ -50,7 +58,7 @@ function provider(
     });
   return new OpenAiResponsesProvider({
     apiKey: "sk-test-not-real",
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
     baseUrl: "https://api.openai.com/v1",
     timeoutMs: 5_000,
     maxOutputTokens: 128,
@@ -125,7 +133,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(() =>
       assertOpenAiConfig({
         apiKey: "",
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
         baseUrl: "https://api.openai.com/v1",
       }),
     ).toThrow(/OPENAI_API_KEY/);
@@ -212,7 +220,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
     expect(rec?.inputTokens).toBe(120);
     expect(rec?.outputTokens).toBe(40);
     expect(rec?.estimatedCostUsd).toBe(
-      estimateCloudCostUsd({ model: "gpt-4o-mini", inputTokens: 120, outputTokens: 40 }),
+      estimateCloudCostUsd({ model: "gpt-6-luna", inputTokens: 120, outputTokens: 40 }),
     );
   });
 
@@ -313,7 +321,7 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
         LLM_ENABLED: "true",
         CLOUD_LLM_ENABLED: "true",
         OPENAI_API_KEY: "sk-test",
-        OPENAI_MODEL: "gpt-4o-mini",
+        OPENAI_MODEL: "gpt-6-luna",
       }),
       { fetchImpl: fetchImpl as unknown as typeof fetch },
     );
@@ -352,5 +360,123 @@ describe("Mission 011 — OpenAI Responses cloud provider (mocked)", () => {
         baseUrl: "https://api.openai.com/v1",
       }),
     ).toThrow(/Unsupported OpenAI model/);
+  });
+});
+
+// Listed by OpenAI for shutdown on 2027-01-14.
+const RETIRING = [
+  "gpt-4o-mini",
+  "gpt-4o-mini-2024-07-18",
+  "gpt-4o",
+  "gpt-4o-2024-08-06",
+  "gpt-4.1-mini",
+  "gpt-4.1",
+];
+
+describe("gpt-6-luna replaces the retiring GPT models", () => {
+  const luna = { model: "gpt-6-luna" };
+
+  it("is the only allowed model, so the retiring ones are refused", () => {
+    expect(OPENAI_ALLOWED_MODELS).toEqual(["gpt-6-luna"]);
+    for (const model of RETIRING) {
+      expect(isAllowedOpenAiModel(model)).toBe(false);
+      expect(hasCloudModelPrice(model)).toBe(false);
+    }
+  });
+
+  it("is the default model", () => {
+    expect(loadConfig({}).OPENAI_MODEL).toBe("gpt-6-luna");
+  });
+
+  it("is priced no lower than a regional cache write and regional output", () => {
+    const usage = { model: "gpt-6-luna", inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    expect(estimateCloudCostUsd(usage)).toBeGreaterThanOrEqual((0.125 + 0.5) * 1.1);
+    expect(boundCloudAttemptCostUsd(usage)).toBeGreaterThanOrEqual(estimateCloudCostUsd(usage));
+  });
+
+  async function sentBody(model: string) {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, okResponse()));
+    await provider(fetchImpl, { model }).decide(prompt);
+    return JSON.parse(
+      String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+  }
+
+  it("asks for no reasoning, no cache writes, the standard tier and a bounded structured reply", async () => {
+    const body = await sentBody("gpt-6-luna");
+    expect(body).toMatchObject({
+      model: "gpt-6-luna",
+      reasoning: { effort: "none" },
+      prompt_cache_options: { mode: "explicit" },
+      service_tier: "default",
+      max_output_tokens: 128,
+      text: { format: { type: "json_schema", strict: true } },
+    });
+    expect(JSON.stringify(body)).not.toContain("prompt_cache_breakpoint");
+    expect(body).not.toHaveProperty("temperature");
+  });
+
+  it("refuses an input limit that could reach long-context prices", () => {
+    const unsent = vi.fn();
+    expect(() => provider(unsent, { ...luna, maxInputTokens: 272_000 })).not.toThrow();
+    expect(() => provider(unsent, { ...luna, maxInputTokens: 272_001 })).toThrow(/272000/);
+  });
+});
+
+describe("a provider error whose cause cannot be read", () => {
+  const KEY = "fake-key-0123456789";
+  /** What a failed attempt may have cost, and what was recorded of it. */
+  async function outcome(family: "gpt" | "claude", status: PropertyDescriptor | undefined) {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const failure = new Error(`failed ${KEY}`, { cause: proxy });
+    if (status) Object.defineProperty(failure, family === "gpt" ? "httpStatus" : "status", status);
+    const send = vi.fn(async () => {
+      throw failure;
+    });
+    const budget = new CloudBudgetGate({
+      maxConcurrency: 1,
+      maxRequestsPerRun: 10,
+      spendAllowanceUsd: 1,
+    });
+    const cloud =
+      family === "gpt"
+        ? provider(send as unknown as typeof fetch, { apiKey: KEY, budget, maxRetries: 0 })
+        : new ClaudeMessagesProvider({
+            model: CLAUDE_ALLOWED_MODELS[0]!,
+            transport: { create: send },
+            apiKey: KEY,
+            timeoutMs: 5_000,
+            maxInputTokens: 16_000,
+            maxOutputTokens: 128,
+            maxRetries: 0,
+            budget,
+          });
+    const error = await cloud.decide(prompt).catch((e: unknown) => e);
+    expect(String(error)).not.toContain(KEY);
+    expect(send).toHaveBeenCalledTimes(1);
+    const { heldUsd, reservedUsd, requestsUsed } = budget.snapshot;
+    // The request itself always counts, whatever it cost.
+    expect({ reservedUsd, requestsUsed }).toEqual({ reservedUsd: 0, requestsUsed: 1 });
+    return { held: heldUsd > 0, record: cloud.recentDecisions[0]! };
+  }
+
+  describe.each(["gpt", "claude"] as const)("%s", (family) => {
+    it.each([400, 401, 429])("a refusal with status %i is not held as charged", async (status) => {
+      const { held, record } = await outcome(family, { value: status });
+      expect(held).toBe(false);
+      expect(record).toMatchObject({ ok: false, httpStatus: status });
+    });
+
+    it.each<[string, PropertyDescriptor | undefined]>([
+      ["no status", undefined],
+      ["a server error", { value: 500 }],
+      ["a success", { value: 200 }],
+      ["a status that is text", { value: "401" }],
+      ["a computed status", { get: () => 401 }],
+      ["a status outside the HTTP range", { value: 1401 }],
+    ])("%s is still held, because it may have been charged", async (_name, status) => {
+      expect((await outcome(family, status)).held).toBe(true);
+    });
   });
 });

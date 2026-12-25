@@ -107,6 +107,7 @@ class RoutedWorld {
           nearby: [],
         }),
         nearbyPlayers: () => [],
+        lookAround: () => undefined,
         whisperTo: (to: readonly string[]) => ok({ sent: [...to] }, 0),
         chat: async (message: string) => ok({ message }, 0),
         disconnect: async () => undefined,

@@ -5,7 +5,8 @@ import {
   isAllowedClaudeModel,
 } from "../cloud-prices.js";
 import { CloudDecisionLedger, type CloudDecisionRecord } from "../decision-record.js";
-import { MODEL_GOAL_FACTS, MODEL_GOALS } from "../goals.js";
+import { decisionSchemaFor, MODEL_GOAL_FACTS, MODEL_GOALS } from "../goals.js";
+import { redactError } from "@civ/shared";
 import { formatPrompt } from "../ollama.js";
 import { DECISION_SYSTEM_PROMPT } from "../openai-responses.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "../schema.js";
@@ -277,6 +278,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       throw new CloudAdmissionError(admission.reason, admission.code);
     }
 
+    const id = crypto.randomUUID();
     const startedAt = new Date().toISOString();
     const startedMs = Date.now();
     const controller = new AbortController();
@@ -291,6 +293,17 @@ export class ClaudeMessagesProvider implements CognitionProvider {
         let attemptSent = false;
         try {
           if (controller.signal.aborted || this.closed) throw new Error("Claude request cancelled");
+          if (attempt === 1) {
+            this.ledger.sending(
+              {
+                id,
+                citizenName: prompt.citizenName,
+                system: request.system,
+                user: request.messages[0]!.content,
+              },
+              [this.config.apiKey],
+            );
+          }
           attemptSent = true;
           const response = await this.sendOnce(
             request,
@@ -301,13 +314,15 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           settlement.billedStatus = 200;
           this.settleBilledResponse(admission.reservationId, response, settlement);
           const decision = this.parseDecision(response);
-          this.push(prompt, startedAt, startedMs, settlement, {
+          this.push(id, prompt, startedAt, startedMs, settlement, {
             ok: true,
             acceptedGoal: decision.goal,
             requestId: typeof response.id === "string" ? response.id : undefined,
           });
           return decision;
-        } catch (error) {
+        } catch (thrown) {
+          // fetch quotes a header value it cannot send, key included.
+          const error = redactError(thrown, [this.config.apiKey]);
           const status = statusOf(error);
           const message = error instanceof Error ? error.message : String(error);
           // A 4xx means the request was refused. Anything else sent may have been billed without reporting usage.
@@ -317,6 +332,8 @@ export class ClaudeMessagesProvider implements CognitionProvider {
           if (settlement.billedStatus === undefined && sent && !rejected) {
             settlement.unverifiedHoldUsd += this.config.budget.holdAttempt(admission.reservationId);
           }
+          if (attempt === 1 && isNotSent(error))
+            this.ledger.notSent({ id, citizenName: prompt.citizenName });
           const waitMs = this.retryWaitMs(status, retryAfterOf(error), attempt, deadlineMs);
           if (
             waitMs === undefined ||
@@ -326,7 +343,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
             if (settlement.billedStatus === undefined) {
               this.config.budget.reconcile(admission.reservationId, undefined, true);
             }
-            this.push(prompt, startedAt, startedMs, settlement, {
+            this.push(id, prompt, startedAt, startedMs, settlement, {
               ok: false,
               notSent: everSent ? undefined : true,
               failureReason: message,
@@ -389,7 +406,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
       system: DECISION_SYSTEM_PROMPT,
       messages: [{ role: "user", content: formatPrompt(prompt) }],
       output_config: {
-        format: { type: "json_schema", schema: CLAUDE_DECISION_SCHEMA },
+        format: { type: "json_schema", schema: decisionSchemaFor(CLAUDE_DECISION_SCHEMA, prompt) },
         ...(this.config.effort ? { effort: this.config.effort } : {}),
       },
     };
@@ -456,6 +473,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
   }
 
   private push(
+    id: string,
     prompt: CognitionPrompt,
     startedAt: string,
     startedMs: number,
@@ -466,7 +484,7 @@ export class ClaudeMessagesProvider implements CognitionProvider {
     >,
   ): void {
     this.ledger.push({
-      id: crypto.randomUUID(),
+      id,
       citizenName: prompt.citizenName,
       provider: this.name,
       model: this.config.model,

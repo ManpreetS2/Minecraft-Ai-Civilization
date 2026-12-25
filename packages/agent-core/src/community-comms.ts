@@ -22,11 +22,18 @@ import { communityPhysicalState } from "./community-physical-state.js";
 /** The same distance the manager already treats as working together. Minecraft has no built-in speech range. */
 export const HEARING_RADIUS_BLOCKS = 8;
 
-export const COMMUNICATION_GUIDE =
+const SPEECH_GUIDE =
   'Optional: you may add "communication" to your reply, or say nothing. ' +
-  '{"kind":"say","message":"..."} is heard only by citizens near you. ' +
-  '{"kind":"announce_to_community","message":"..."} reaches your own community. ' +
+  '{"kind":"say","message":"..."} is heard only by citizens near you.';
+
+const MEMBER_GUIDE =
+  SPEECH_GUIDE +
+  ' {"kind":"announce_to_community","message":"..."} reaches your own community. ' +
   '{"kind":"share_bulletin_line","bulletinLine":1,"toCitizen":"<nearby citizen>","message":"..."} tells that citizen and their community about a numbered bulletin line.';
+
+/** Announcing and sharing are refused to a citizen that belongs to no community, so it is not told it can. */
+export const communicationGuide = (member: boolean): string =>
+  member ? MEMBER_GUIDE : SPEECH_GUIDE;
 
 export type SpeakerBody = {
   nearbyPlayers(maxDistance?: number): PlayerInfo[];

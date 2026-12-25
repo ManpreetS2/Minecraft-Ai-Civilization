@@ -1005,6 +1005,8 @@ export async function depositItems(
   ctx: SkillContext,
   itemName?: string,
   container?: ContainerTarget,
+  /** How many of the named item; all of it by default. */
+  count?: number,
 ): Promise<ActionResult<{ deposited: number; contents: Record<string, number>; position: Vec3 }>> {
   const started = Date.now();
   const names = itemName
@@ -1021,7 +1023,12 @@ export async function depositItems(
   let position: Vec3 | undefined;
   const contents: Record<string, number> = {};
   for (const name of unique) {
-    const result = await depositItem(ctx, name, undefined, container ?? position);
+    const result = await depositItem(
+      ctx,
+      name,
+      itemName ? count : undefined,
+      container ?? position,
+    );
     if (!result.success) {
       if (deposited === 0) return result;
       break;
@@ -1054,7 +1061,8 @@ export async function withdrawItems(
   );
 }
 
-function keepForStorage(name: string): boolean {
+/** Whether a deposit of everything puts this item away. */
+export function keepForStorage(name: string): boolean {
   if (name.endsWith("_sword") || name.endsWith("_helmet") || name.endsWith("_chestplate"))
     return false;
   if (name === "crafting_table") return false;

@@ -98,6 +98,8 @@ export type DroppedItem = {
   name: string;
   position: Vec3;
   item: { name: string; count: number };
+  /** When it was first seen on the ground, for `pickupDelayMs`. */
+  since?: number;
 };
 
 export type SharedCraftWorld = {
@@ -130,6 +132,8 @@ export type CraftFixtureOptions = {
   trees?: Array<{ x: number; z: number; height: number; log?: string }>;
   /** Pre-existing crafting table positions. */
   craftingTables?: Array<{ x: number; y: number; z: number }>;
+  /** How long a drop lies before it can be picked up. Vanilla: 500. Default 0. */
+  pickupDelayMs?: number;
   /** Make `bot.craft` reject (to prove failures are surfaced, not invented). */
   failCrafts?: boolean;
   /** Deliver the crafted item this many ms after `bot.craft` resolves (a late server update). */
@@ -149,12 +153,21 @@ export type CraftFixtureOptions = {
 
 const GROUND_Y = 63;
 const FEET_Y = 64;
-const PICKUP_RADIUS = 1.3;
+/** Vanilla: the player's box (0.6 wide) grown by 1 touches the item's (0.25 wide), so it is measured per axis. */
+const PICKUP_REACH = 1.425;
 const _BLOCK_REACH = 4.5;
 
 export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) {
   const knowledge = minecraftKnowledge();
   const data = knowledge.data;
+  /** Parts of the same data that the knowledge package does not type. */
+  const states = data as unknown as {
+    blocksByStateId: Record<number, { name: string; boundingBox: string; minStateId: number }>;
+    blocksByName: Record<string, { defaultState: number } | undefined>;
+    entitiesByName: Record<string, { category?: string } | undefined>;
+    biomes: Record<number, unknown>;
+    biomesByName: Record<string, { id: number }>;
+  };
   const recipesTable = (data.recipes ?? {}) as Record<string, EnumRecipe[]>;
 
   const shared = options.sharedWorld ?? createSharedCraftWorld();
@@ -304,6 +317,21 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       itemsByName: data.itemsByName as Record<string, { id: number; name: string }>,
       items: data.items as Record<string, { id: number; name: string }>,
       recipes: data.recipes as Record<string, unknown> | undefined,
+      blocksByStateId: states.blocksByStateId,
+      entitiesByName: states.entitiesByName,
+      biomes: states.biomes,
+    },
+    // Every column is loaded here; a missing one is what an unloaded chunk looks like.
+    world: {
+      getColumn: (cx: number, cz: number) => ({
+        getBlockStateId: ({ x, y, z }: { x: number; y: number; z: number }) =>
+          states.blocksByName[blockNameAt(cx * 16 + x, y, cz * 16 + z)]?.defaultState ?? 0,
+        // Open sky everywhere; no lamps.
+        skyLightSections: [{}],
+        getSkyLight: () => 15,
+        getBlockLight: () => 0,
+      }),
+      getBiome: () => states.biomesByName["plains"]!.id,
     },
     inventory: {
       items: () => items,
@@ -386,11 +414,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       shared.chests.set(at, contents);
       return {
         containerItems: () =>
-          Object.entries(contents).map(([name, held]) => ({ name, count: held })),
+          Object.entries(contents)
+            .filter(([, held]) => held > 0)
+            .map(([name, held]) => ({ name, count: held, type: data.itemsByName[name]!.id })),
         async deposit(type: number, _metadata: null, amount: number) {
           const name = data.items[type]!.name;
           if (!removeItem(type, amount)) throw new Error("missing item");
           contents[name] = (contents[name] ?? 0) + amount;
+        },
+        async withdraw(type: number, _metadata: null, amount: number) {
+          const name = data.items[type]!.name;
+          if ((contents[name] ?? 0) < amount) throw new Error("missing item");
+          contents[name]! -= amount;
+          addItem(name, amount);
         },
         close() {},
       };
@@ -471,6 +507,7 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
           item: { name: drop, count: dropCount },
         };
         dropped.push(entry);
+        if (options.pickupDelayMs) entry.since = Date.now();
         bot.entities[String(entityId)] = {
           id: entityId,
           name: "item",
@@ -490,6 +527,18 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const here = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
       if (here.distanceTo(new Vec3(dest.x + 0.5, dest.y + 0.5, dest.z + 0.5)) > 6)
         throw new Error("placement out of reach");
+      if (held.name.endsWith("_bed")) {
+        // Vanilla: the foot goes where it was placed and the head one cell on, the way the placer looks. Without room
+        // for both nothing is placed.
+        const dx = dest.x + 0.5 - bot.entity.position.x;
+        const dz = dest.z + 0.5 - bot.entity.position.z;
+        const head =
+          Math.abs(dx) > Math.abs(dz)
+            ? dest.offset(Math.sign(dx), 0, 0)
+            : dest.offset(0, 0, Math.sign(dz) || 1);
+        if (blockNameAt(head.x, head.y, head.z) !== "air") throw new Error("no room for the bed");
+        world.set(key(head.x, head.y, head.z), held.name);
+      }
       world.set(key(dest.x, dest.y, dest.z), held.name);
       // Vanilla creates both door halves from one item.
       if (held.name.endsWith("_door")) {
@@ -631,7 +680,16 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const dx = entry.position.x - bot.entity.position.x;
       const dz = entry.position.z - bot.entity.position.z;
       const dy = entry.position.y - bot.entity.position.y;
-      if (Math.hypot(dx, dz) > PICKUP_RADIUS || Math.abs(dy) > 1.5) continue;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) > PICKUP_REACH || Math.abs(dy) > 1.5) continue;
+      if (options.pickupDelayMs) {
+        entry.since ??= Date.now();
+        const left = entry.since + options.pickupDelayMs - Date.now();
+        if (left > 0) {
+          // A body standing on it gets it as soon as it may.
+          setTimeout(pickupNearby, left + 1).unref();
+          continue;
+        }
+      }
       const added = addItem(entry.item.name, entry.item.count);
       if (added <= 0) continue; // inventory full: stays on the ground
       stats.pickups.push(entry.item.name);
@@ -675,6 +733,19 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
     navigateToPlaceBlock: (_bot, target) => arrived(target, 2.5),
     followEntity: async () => ok({ username: "x", position: { x: 0.5, y: FEET_Y, z: 0.5 } }, 1),
     escapeFrom: async (_bot, from) => ok({ position: from, distance: 1 }, 1),
+    stepIntoCell: async (_bot, cell) => {
+      const pos = bot.entity.position;
+      const [dx, dz] = [cell.x - Math.floor(pos.x), cell.z - Math.floor(pos.z)];
+      if (
+        Math.max(Math.abs(dx), Math.abs(dz)) !== 1 ||
+        blockNameAt(cell.x, cell.y, cell.z) !== "air"
+      )
+        return false;
+      pos.x = cell.x + 0.5;
+      pos.z = cell.z + 0.5;
+      pickupNearby();
+      return true;
+    },
     probeReachability: () => ({ reachable: true, cost: 1 }),
     stop: () => undefined,
   };

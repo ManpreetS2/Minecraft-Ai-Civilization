@@ -28,10 +28,12 @@ data/*.jsonl
 *.sqlite-wal
 *.sqlite-shm
 
-# Demo runs (database, spend accounting, lock) and the operator's own demo file
+# Demo runs (database, spend accounting, lock) and the operator's own demo files
 data/demo/
 demo/demo.json
 demo/demo-1v1.json
+demo/demo-solo.json
+demo/demo-solo-local.json
 
 # Logs and crash dumps
 *.log

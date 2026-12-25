@@ -205,11 +205,16 @@ const idString = z
   .min(1)
   .max(64)
   .regex(/^[A-Za-z0-9_.:-]+$/);
+/** What a citizen with no community owns is kept under this prefix and its id, so no community may be named so. */
+export const UNAFFILIATED_PREFIX = "unaffiliated:";
 const communityConfigSchema = z
   .array(
     z
       .object({
-        id: idString,
+        id: idString.refine(
+          (id) => !id.startsWith(UNAFFILIATED_PREFIX),
+          `a community id cannot start with "${UNAFFILIATED_PREFIX}"`,
+        ),
         name: z.string().min(1).max(120).optional(),
         memberIds: z.array(idString).max(200),
       })

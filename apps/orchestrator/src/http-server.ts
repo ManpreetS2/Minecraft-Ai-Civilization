@@ -39,9 +39,19 @@ export function startDashboardServer(
   server.on("close", () => unsubscribe());
 
   return new Promise((resolveReady, reject) => {
-    server.once("error", reject);
+    const failed = (error: NodeJS.ErrnoException) =>
+      reject(
+        error.code === "EADDRINUSE"
+          ? new Error(
+              `Dashboard port ${port} is already in use. Close the other program, or set DASHBOARD_PORT to a free port.`,
+            )
+          : error,
+      );
+    server.once("error", failed);
+    // ws repeats the server's errors on itself, where one without a listener would end the program.
+    wss.on("error", () => undefined);
     server.listen(port, host, () => {
-      server.off("error", reject);
+      server.off("error", failed);
       resolveReady({
         url: `http://127.0.0.1:${port}`,
         close: () =>

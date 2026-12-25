@@ -35,7 +35,7 @@ export function rememberWorkstation(
   kind: WorkstationKind,
   pos: Vec3,
 ): KnownWorkstations {
-  if (store.hasCommunities())
+  if (store.hasScopedOwnership())
     throw new Error(
       "Community workstation writes require an authenticated owner; legacy global cache write refused",
     );
@@ -63,7 +63,7 @@ export function forgetWorkstation(
   kind: WorkstationKind,
   pos: Vec3,
 ): void {
-  if (store.hasCommunities())
+  if (store.hasScopedOwnership())
     throw new Error(
       "Community workstation removal requires an authenticated owner; legacy global cache delete refused",
     );
@@ -82,7 +82,7 @@ export function forgetWorkstation(
 }
 
 export function knownCraftingTable(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
-  if (store.hasCommunities()) return scopedKnownWorkstation(ctx, store, "crafting_table");
+  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "crafting_table");
   const settlement = store.getSettlement();
   const known = [...(settlement.workstations?.craftingTables ?? [])];
   for (const pos of known) {
@@ -93,7 +93,7 @@ export function knownCraftingTable(ctx: SkillContext, store: CivilizationStore):
 }
 
 export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
-  if (store.hasCommunities()) return scopedKnownWorkstation(ctx, store, "chest");
+  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "chest");
   const settlement = store.getSettlement();
   if (
     settlement.storage &&
@@ -123,7 +123,7 @@ export function scopedStorageCandidate(
   citizenId: string,
   rawDimension: string | undefined,
 ): Vec3 | undefined {
-  if (!rawDimension || !store.getCommunityDirectory().communityOf(citizenId)) return undefined;
+  if (!rawDimension || !store.getCitizen(citizenId)) return undefined;
   const dimension = rawDimension.replace(/^minecraft:/, "");
   const assets = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets();
   return assets.find(
@@ -145,13 +145,17 @@ function scopedKnownWorkstation(
   if (
     !citizenId ||
     !store.getCitizen(citizenId) ||
-    !store.getCommunityDirectory().communityOf(citizenId) ||
     typeof rawDimension !== "string" ||
     !rawDimension.trim()
   )
     return undefined;
   const dimension = rawDimension.replace(/^minecraft:/, "");
-  const assets = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets();
+  const here = ctx.body?.position();
+  const away = ({ x, y, z }: Vec3) => (here ? Math.hypot(x - here.x, y - here.y, z - here.z) : 0);
+  const assets = communityPhysicalState(store)
+    .forCitizen(citizenId)
+    .accessibleAssets()
+    .sort((a, b) => away(a.position) - away(b.position));
   for (const asset of assets) {
     if (asset.kind !== kind || asset.key !== physicalBlockKey(dimension, asset.position)) continue;
     if (kind === "chest" && !usableSettlementChest(store, asset.position)) continue;
@@ -159,6 +163,28 @@ function scopedKnownWorkstation(
   }
   // Missing blocks do not authorize a reader to delete someone else's ownership or original legacy rows.
   return undefined;
+}
+
+/** The nearest chest this citizen may use that is not loaded here and not known to be gone: it can only be walked to. */
+export function chestOutOfSight(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
+  const here = ctx.body.position();
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  if (!ctx.citizenId || !here || !dimension || !store.hasScopedOwnership()) return undefined;
+  const away = ({ x, y, z }: Vec3) => Math.hypot(x - here.x, y - here.y, z - here.z);
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const gone = physical.missingAssets();
+  return physical
+    .accessibleAssets()
+    .filter(
+      (asset) =>
+        asset.kind === "chest" &&
+        !gone.has(asset.key) &&
+        asset.key === physicalBlockKey(dimension, asset.position) &&
+        usableSettlementChest(store, asset.position) &&
+        blockNameAt(ctx, asset.position) === undefined,
+    )
+    .map((asset) => asset.position)
+    .sort((a, b) => away(a) - away(b))[0];
 }
 
 /** Pond/mine fixtures and unclaimed house chests are not communal settlement storage. */

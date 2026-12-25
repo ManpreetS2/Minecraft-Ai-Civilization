@@ -1,7 +1,7 @@
 export type { SkillContext } from "./context.js";
 export { moveTo, followEntity, followEntityLive, flee, wander } from "./movement.js";
 export { observeNearby, findBlock, findBlockCandidates } from "./observe.js";
-export { mineBlock, collectItem, classifyStaleTarget } from "./gather.js";
+export { mineBlock, collectItem, classifyStaleTarget, inWater, botWorldGetter } from "./gather.js";
 export { collectResource } from "./collect.js";
 export { obtainItem, recipeFor, missingPrerequisites, prerequisiteChain } from "./obtain.js";
 export {
@@ -35,6 +35,7 @@ export {
   eatFood,
   equipItem,
   depositItems,
+  keepForStorage,
   withdrawItems,
   inventoryCount,
   listInventory,
@@ -55,9 +56,11 @@ export {
   durabilityFromItem,
   toolDurabilityFacts,
 } from "./inventory.js";
+export { watchThrownItem, type ThrownItemOutcome } from "./thrown-item-watch.js";
 export { dropItem, approachAndCollect, pickupDroppedItem } from "./share.js";
 export { attack, placeBlock, sleep } from "./world.js";
 export {
+  chestStandsAlone,
   evaluateFunctionalPlacement,
   isFunctionalItem,
   worldGetterFromBot,
@@ -74,6 +77,7 @@ export {
   fleeCreeper,
   huntAnimal,
   isAttackAllowed,
+  hasNameTag,
   isHuntable,
 } from "./combat.js";
 export {
@@ -100,6 +104,7 @@ export {
   type CropKind,
   type FarmInspection,
   type FarmWorkRequest,
+  gatherSeeds,
 } from "./farm.js";
 export {
   fishAtShore,
@@ -210,3 +215,4 @@ export {
   closeDoor,
 } from "./library.js";
 export { getClearOfDanger } from "./danger.js";
+export { gatherWool } from "./wool.js";

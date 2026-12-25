@@ -1,3 +1,4 @@
+import type { Sighting, Surroundings } from "@civ/shared";
 import { z } from "zod";
 import { GOALS, type Goal } from "./goals.js";
 import { normalizeDecisionInput } from "./normalize.js";
@@ -54,17 +55,45 @@ export const CognitionDecisionSchema = z.object({
 
 export type CognitionDecision = z.infer<typeof CognitionDecisionSchema>;
 
+export type ActionOutcomeReceipt = {
+  task: string;
+  action: string;
+  success: boolean;
+  /** The action worked, but its task is not done yet. */
+  unfinished?: boolean;
+  /** Why software ended the choice before it was finished. */
+  stopped?: string;
+  code?: string;
+  collected?: number;
+};
+
 export type CognitionPrompt = {
   citizenName: string;
   health?: number;
   hunger?: number;
   /** The citizen's own community id, or "none". Absent where there are no communities. */
   community?: string;
+  /** Names of the other current members of the citizen's own community. Absent for a citizen in none. */
+  communityMembers?: readonly string[];
+  /** Goals that cannot succeed for this citizen as things stand, whatever it does with them: not offered. */
+  unavailableGoals?: readonly string[];
   occupation?: string;
   inventory: string[];
   settlementNeeds: string[];
   memories: string[];
+  /** Names of the citizens in sight. */
   nearbyCitizens: string[];
+  /** What the citizen can see right now; replaces the bare list of names in the text. */
+  surroundings?: Surroundings;
+  /** The citizen's own recorded chests, beds and farm plots it still believes in, nearest first. */
+  ownPlaces?: Sighting[];
+  /** Latest executed model choice; never overwritten by an automatic action. */
+  lastChosenActionOutcome?: ActionOutcomeReceipt;
+  /** Latest non-model action, plus the number since the chosen receipt (or since recording began). */
+  lastAutomaticActionOutcome?: ActionOutcomeReceipt & {
+    source: "reflex" | "planner" | "human directive";
+    count: number;
+  };
   gameFacts?: string[];
   /** Neutral personality tendency text (optional; never imperative commands). */
   personalityContext?: string;

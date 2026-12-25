@@ -8,9 +8,30 @@
  *
  * REHEARSAL_TICKS (default 120), REHEARSAL_PACE_MS (tick length, 500), REHEARSAL_COOLDOWN_S (decision cooldown, 1),
  * REHEARSAL_SEED (1), REHEARSAL_OUT (a new temp folder). The demo itself: 2400 ticks, 1500 ms, 60 s.
+ * REHEARSAL_CLOCK=fast jumps from one timer to the next, and REHEARSAL_DAYS (2) is how many days the ticks spread
+ * over. Several days: 4000 ticks, 1500 ms, 60 s, 5 days, fast, takes about two minutes.
+ *
+ * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
+ *
+ * The pretend land has what those choices need (trees, grass, ponds, stone, bushes, animals), walking takes as long as
+ * in the game. Nothing is given to a citizen. Zombies come at night from 24 blocks away and burn by day; blocks and
+ * closed doors stop them, and they cannot hit through a wall. A citizen asleep in a bed skips to the morning, and comes
+ * back to life there. REHEARSAL_ZOMBIES=always|none is a diagnostic.
+ *
+ * REHEARSAL_CHOOSER=sensible replaces the random picks with a fixed order of needs, read only from the prompt and the
+ * goals offered, so that a run gets through a whole day. It says nothing about what a model would choose, and must
+ * never become citizen behaviour or advice in the prompt.
+ *
+ * REHEARSAL_CHOOSER=social is the same, and once nothing is urgent it also talks, gives a spare item to a citizen in
+ * sight, invites, and takes up every invitation (leaving its own group for it). Also only from its own prompt.
+ *
+ * REHEARSAL_PAID_REQUESTS (default a million) is the approved number of model requests for the whole run.
  *
  * REHEARSAL_EXCLUDE (comma-separated goals, default none) is a diagnostic only: it removes goals from what the
  * stand-in picks, to reach code that random play rarely reaches. A run using it is not a rehearsal result.
+ *
+ * REHEARSAL_SCRIPT: a JSON file (see Script) that names each citizen's choices, to try one action at a time on the
+ * same path. No deaths, failing models or zombies unless the script asks. Also not a rehearsal result.
  */
 import { EventEmitter } from "node:events";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -26,7 +47,7 @@ import {
   setNavigationBackend,
   type NavigationBackend,
 } from "@civ/minecraft-adapter";
-import { createEvent, ok, resolveFromRoot, type SimEvent } from "@civ/shared";
+import { createEvent, fail, ok, resolveFromRoot, type SimEvent } from "@civ/shared";
 import { readFileSync } from "node:fs";
 import type { ProcessLike } from "../signals.js";
 import { parseDemoConfig } from "./config.js";
@@ -79,6 +100,7 @@ type Fixture = {
 type World = {
   blocks: Map<string, string>;
   dropped: unknown[];
+  chests: Map<string, Record<string, number>>;
   entities: Record<string, unknown>;
   nextEntityId: number;
 };
@@ -87,25 +109,50 @@ type Fixtures = {
   createMineflayerCraftFixture(options: unknown): Fixture;
 };
 
-const env = {
-  DEMO_KEY_ATLAS: "synthetic-gpt-1",
-  DEMO_KEY_MAYA: "synthetic-gpt-2",
-  DEMO_KEY_THEO: "sk-ant-api03-synthetic-1",
-  DEMO_KEY_AVA: "sk-ant-api03-synthetic-2",
+/** One choice, repeated until it has succeeded `times` (1), `until` that event was seen, or `tries` (12) were made. */
+type Step = {
+  goal: string;
+  target?: string;
+  resource?: string;
+  count?: number;
+  times?: number;
+  until?: string;
+  /** Repeat until the citizen holds this many of the item. */
+  holds?: [item: string, count: number];
+  tries?: number;
 };
-const BY_KEY: Record<string, string> = {
-  "synthetic-gpt-1": "citizen_atlas",
-  "synthetic-gpt-2": "citizen_maya",
-  "sk-ant-api03-synthetic-1": "citizen_theo",
-  "sk-ant-api03-synthetic-2": "citizen_ava",
+type Script = {
+  start?: Record<string, { items?: Record<string, number>; at?: [number, number]; food?: number }>;
+  timeOfDay?: number;
+  /** Minecraft days the run lasts (2). */
+  days?: number;
+  zombies?: boolean;
+  animals?: Array<[name: string, x: number, z: number]>;
+  blocks?: Array<[name: string, x: number, y: number, z: number]>;
+  steps: Record<string, Step[]>;
 };
-const NAMES: Record<string, string> = {
-  citizen_atlas: "Atlas",
-  citizen_maya: "Maya",
-  citizen_theo: "Theo",
-  citizen_ava: "Ava",
+const SCRIPT: Script | undefined = process.env.REHEARSAL_SCRIPT
+  ? (JSON.parse(readFileSync(process.env.REHEARSAL_SCRIPT, "utf8")) as Script)
+  : undefined;
+
+const FILE = resolveFromRoot(process.env.REHEARSAL_DEMO ?? "demo/demo.example.json");
+const EXAMPLE = JSON.parse(readFileSync(FILE, "utf8")) as {
+  communities: Array<{ id: string; memberIds: string[] }>;
+  citizens: Array<{
+    citizenId: string;
+    citizenName: string;
+    family: string;
+    credential: { env: string };
+  }>;
 };
+const keyOf = (c: (typeof EXAMPLE.citizens)[number]) =>
+  `${c.family === "claude" ? "sk-ant-api03-" : ""}synthetic-${c.citizenId}`;
+const env = Object.fromEntries(EXAMPLE.citizens.map((c) => [c.credential.env, keyOf(c)]));
+const BY_KEY = Object.fromEntries(EXAMPLE.citizens.map((c) => [keyOf(c), c.citizenId]));
+const NAMES = Object.fromEntries(EXAMPLE.citizens.map((c) => [c.citizenId, c.citizenName]));
 const IDS = Object.keys(NAMES);
+/** Whose model calls fail for a while. */
+const FAILING = NAMES["citizen_theo"] ? "citizen_theo" : IDS[0]!;
 const START_X: Record<string, number> = {
   citizen_atlas: 0,
   citizen_maya: 6,
@@ -126,7 +173,174 @@ class FakeProcess extends EventEmitter implements ProcessLike {
 const bump = (map: Record<string, number>, key: string, by = 1) => {
   map[key] = (map[key] ?? 0) + by;
 };
+/**
+ * REHEARSAL_CLOCK=fast: time jumps from one timer to the next instead of passing, so a whole Minecraft day (20
+ * minutes) takes seconds. Real file work still gets its turns of the event loop in between.
+ */
+const FAST = process.env.REHEARSAL_CLOCK === "fast";
+const startFastClock = () => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  let running = true;
+  const ended = (async () => {
+    while (running) {
+      for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
+      vi.advanceTimersToNextTimer();
+    }
+  })();
+  return async () => {
+    running = false;
+    await ended;
+    vi.useRealTimers();
+  };
+};
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** What the sensible stand-in remembers between its own prompts. */
+type Mind = {
+  /** It has read that its shelter is finished. */
+  sheltered?: boolean;
+  /** It has read that it slept, so it has a bed somewhere. */
+  bed?: boolean;
+  /** Choices since it last read that farm work was done; undefined before the first time. */
+  sinceFarm?: number;
+  /** What it has read that it put away. */
+  stored?: Set<string>;
+  last?: string;
+  again?: number;
+  social?: SocialMind;
+};
+type SocialMind = { turn: number; gave: number; asked: Record<string, number> };
+type Answer = { goal: string; item?: string; target?: string; count?: number };
+
+/** REHEARSAL_CHOOSER=social: something to do with another citizen, or nothing. Test code only. */
+function socialChoice(prompt: string, offered: string[], mind: Mind): Answer | undefined {
+  const social = (mind.social ??= { turn: 0, gave: -9, asked: {} });
+  social.turn += 1;
+  const mob = Number(/^- Hostile mobs: \w+ (\d+) block/m.exec(prompt)?.[1] ?? 99);
+  if (mob < 12 || Number(/Hunger: (\d+)/.exec(prompt)?.[1] ?? 20) <= 14) return undefined;
+  const inviter = /(\w+) invited you to join/.exec(prompt)?.[1];
+  if (inviter && offered.includes("join_community"))
+    return { goal: "join_community", target: inviter };
+  if (inviter && offered.includes("leave_community")) return { goal: "leave_community" };
+  const seen = citizensSeen(prompt).map((citizen) => citizen.name);
+  const spare = [...(/^Inventory: (.*)$/m.exec(prompt)?.[1] ?? "").matchAll(/(\w+) x(\d+)/g)].find(
+    ([, , count]) => Number(count) >= 4,
+  )?.[1];
+  if (seen[0] && spare && offered.includes("give_item") && social.turn - social.gave >= 4) {
+    social.gave = social.turn;
+    return { goal: "give_item", target: seen[0], item: spare, count: 2 };
+  }
+  const members = membersNamed(prompt) ?? [];
+  const ask = seen.find(
+    (name) => !members.includes(name) && social.turn - (social.asked[name] ?? -99) >= 15,
+  );
+  if (ask && offered.includes("invite_citizen")) {
+    social.asked[ask] = social.turn;
+    return { goal: "invite_citizen", target: ask };
+  }
+  return undefined;
+}
+
+/** The names on the prompt's own line about its group, or undefined without one. */
+const membersNamed = (prompt: string) =>
+  /^Other members of your community: (.*)$/m
+    .exec(prompt)?.[1]
+    ?.split(", ")
+    .filter((name) => name !== "none");
+
+const citizensSeen = (prompt: string) =>
+  [...(/^- Other citizens: (.*)$/m.exec(prompt)?.[1] ?? "").matchAll(/(\w+) (\d+) blocks?\b/g)].map(
+    ([, name, blocks]) => ({ name: name!, blocks: Number(blocks) }),
+  );
+
+/**
+ * REHEARSAL_CHOOSER=sensible: the first thing on a fixed list of needs that this prompt gives reason for, among the
+ * goals offered. Test code only (see the top of this file).
+ */
+function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
+  const line = (start: string) =>
+    prompt
+      .split("\n")
+      .find((text) => text.startsWith(start))
+      ?.slice(start.length) ?? "";
+  const holds = (name: RegExp) => name.test(line("Inventory: "));
+  /** How many of the items whose whole name matches are held. */
+  const held = (name: RegExp) =>
+    [...line("Inventory: ").matchAll(/([a-z_]+) x(\d+)/g)]
+      .filter(([, item]) => name.test(item!))
+      .reduce((sum, [, , count]) => sum + Number(count), 0);
+  const sees = (name: RegExp) => name.test(line("- Blocks: "));
+  const hunger = Number(/Hunger: (\d+)/.exec(prompt)?.[1] ?? 20);
+  const night = line("- Time of day: ").includes("night");
+  const receipt = line("Your last chosen action receipt: ");
+  if (/^build_shelter .*— completed/.test(receipt) || prompt.includes("Completed build_shelter"))
+    mind.sheltered = true;
+  if (/^sleep .*— completed/.test(receipt)) mind.bed = true;
+  if (/^work_farm .*— completed/.test(receipt)) mind.sinceFarm = 0;
+  else if (mind.sinceFarm !== undefined) mind.sinceFarm += 1;
+  const stored = (mind.stored ??= new Set());
+  const [lastGoal, lastItem = ""] = (mind.last ?? "").split(" ");
+  if (lastGoal === "deposit" && /^deposit .*— completed/.test(receipt)) stored.add(lastItem);
+  if (lastGoal === "withdraw" && receipt.includes("ITEM_NOT_FOUND")) stored.delete(lastItem);
+  // With more kinds held than the prompt lists, "none held" cannot be read from it.
+  const listed = !line("Inventory: ").includes("not listed");
+  const logs = [...stored].find((item) => item.endsWith("_log"));
+  const meals =
+    /^(bread|apple|sweet_berries|beef|porkchop|mutton|chicken|carrot|potato|cooked_\w+)$/;
+  const food = held(meals);
+  const mob = Number(/^\w+ (\d+) block/.exec(line("- Hostile mobs: "))?.[1] ?? 99);
+  const wool = ["white", "black", "brown", "gray", "light_gray"].find(
+    (colour) => held(new RegExp(`^${colour}_wool$`)) >= 3,
+  );
+  const bed = mind.bed || holds(/_bed/) || sees(/_bed/);
+  const needs: Array<[wanted: boolean, goal: string, item?: string, count?: number]> = [
+    [mob < 12 && holds(/_sword|_axe/), "defend"],
+    [hunger <= 14 && food > 0, "eat"],
+    [hunger <= 14 || food === 0, "gather_food"],
+    [night && bed, "sleep"],
+    [!mind.sheltered, "build_shelter"],
+    [listed && logs !== undefined && held(/_(log|planks)$/) === 0, "withdraw", logs, 8],
+    [
+      listed && stored.has("cobblestone") && held(/^cobblestone$/) === 0,
+      "withdraw",
+      "cobblestone",
+      8,
+    ],
+    [!holds(/_pickaxe/), "craft_tools"],
+    [!bed && wool !== undefined, "craft_tools", `${wool}_bed`],
+    [!bed && !night && line("- Animals: ").includes("sheep"), "craft_tools", "white_bed"],
+    [!holds(/_sword/), "craft_tools", "wooden_sword"],
+    [!holds(/_hoe/), "craft_tools", "wooden_hoe"],
+    [held(/^wheat$/) >= 3, "craft_tools", "bread"],
+    // Once a plot is planted it is looked at again now and then.
+    [!night && holds(/_hoe/) && (mind.sinceFarm ?? 0) >= 3, "farm"],
+    [
+      !night && holds(/_hoe/) && mind.sinceFarm === undefined && sees(/water|farmland|wheat/),
+      "farm",
+    ],
+    [mind.sheltered === true && held(/^cobblestone$/) >= 16, "deposit", "cobblestone"],
+    [mind.sheltered === true && held(/^oak_log$/) >= 16, "deposit", "oak_log"],
+    [mind.sheltered === true && held(/^birch_log$/) >= 16, "deposit", "birch_log"],
+    [food < 8, "gather_food"],
+    [holds(/_pickaxe/) && held(/^cobblestone$/) < 16, "mine_stone"],
+    [held(/_log$/) < 16, "gather_wood"],
+    [!night, "explore"],
+  ];
+  // What has just failed is left alone for one choice, and so is what has been chosen five times running.
+  const failed = receipt.includes("did not complete") && !receipt.includes("INTERRUPTED");
+  const [, goal, item, count] = needs.find(
+    ([wanted, name, what]) =>
+      wanted &&
+      offered.includes(name) &&
+      !(mind.last === `${name} ${what ?? ""}` && (failed || (mind.again ?? 0) >= 5)),
+  ) ?? [true, "rest"];
+  const chosen = `${goal} ${item ?? ""}`;
+  mind.again = mind.last === chosen ? (mind.again ?? 0) + 1 : 1;
+  mind.last = chosen;
+  return { goal, item, count };
+}
 
 describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const TICKS = Number(process.env.REHEARSAL_TICKS ?? 120);
@@ -134,9 +348,12 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
   const COOLDOWN = Number(process.env.REHEARSAL_COOLDOWN_S ?? 1);
   const SEED = Number(process.env.REHEARSAL_SEED ?? 1);
   const DURATION = TICKS * PACE;
+  const DAYS = SCRIPT?.days ?? Number(process.env.REHEARSAL_DAYS ?? 2);
+  const ZOMBIES = process.env.REHEARSAL_ZOMBIES ?? "night";
+  const CHOOSER = process.env.REHEARSAL_CHOOSER ?? "random";
 
   it(
-    "runs four citizens through the demo launcher",
+    `runs ${IDS.length} through the demo launcher`,
     async () => {
       const out = process.env.REHEARSAL_OUT ?? mkdtempSync(join(tmpdir(), "civ-rehearsal-"));
       mkdirSync(out, { recursive: true });
@@ -180,9 +397,21 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         combatDeaths: 0,
         zombies: 0,
         zombieHits: 0,
+        /** Nights slept through, which end at once, as they do for a citizen alone on a server. */
+        nightsSlept: 0,
+        nights: 0,
+        planted: 0,
+        ripeHarvested: 0,
+        crafted: {} as Record<string, number>,
+        eaten: {} as Record<string, number>,
+        inChests: {} as Record<string, number>,
+        respawns: 0,
         attacksOnCitizens: {} as Record<string, number>,
         itemsReceived: {} as Record<string, number>,
+        /** Thrown and picked up, and not recorded as a gift. */
+        handedOver: [] as Array<{ from: string; to: string; name: string; count: number }>,
       };
+      const stopFastClock = FAST ? startFastClock() : undefined;
       const start = Date.now();
       const elapsed = () => Date.now() - start;
       let entityId = 10_000;
@@ -213,6 +442,53 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       };
       replenish(true);
 
+      // Away from the start the land is not bare: every 16x16 area has grass and trees, some have a pond, stone,
+      // bushes or an animal. An area is laid out once, before anyone can walk to it.
+      const laidOut = new Set<string>();
+      const layOutLand = () => {
+        for (const bot of bots()) {
+          const at = bot.entity.position;
+          for (let cx = Math.floor(at.x / 16) - 3; cx <= Math.floor(at.x / 16) + 3; cx++)
+            for (let cz = Math.floor(at.z / 16) - 3; cz <= Math.floor(at.z / 16) + 3; cz++) {
+              const area = `${cx},${cz}`;
+              if (laidOut.has(area)) continue;
+              laidOut.add(area);
+              // The start itself is laid out above.
+              if (cx >= -1 && cx <= 2 && cz >= -2 && cz <= 1) continue;
+              const [x, z] = [cx * 16, cz * 16];
+              const spot = () => 1 + Math.floor(random() * 14);
+              const kind = pick(["pond", "stone", "bushes", "cow", "pig", "sheep"] as const);
+              if (kind === "pond")
+                for (let dx = 0; dx < 7; dx++)
+                  for (let dz = 0; dz < 7; dz++)
+                    block(
+                      x + 4 + dx,
+                      63,
+                      z + 4 + dz,
+                      dx === 3 && dz === 3 ? "water" : "grass_block",
+                    );
+              else if (kind === "stone")
+                for (let i = 0; i < 9; i++)
+                  block(x + 5 + (i % 3), 64, z + 5 + Math.floor(i / 3), "stone");
+              else if (kind === "bushes")
+                for (let i = 0; i < 4; i++) block(x + 5 + i, 64, z + 6, "sweet_berry_bush");
+              else addMob(kind, "animal", x + 8, z + 8, 1e12);
+              const log = pick(["oak_log", "birch_log"]);
+              for (let tree = 0; tree < 2; tree++) {
+                const [tx, tz] = [x + spot(), z + (tree ? 14 : 1)];
+                for (let h = 0; h < 4; h++) block(tx, 64 + h, tz, log);
+              }
+              for (let i = 0; i < 5; i++) growGrass(x + spot(), z + spot());
+            }
+        }
+      };
+      const growGrass = (x: number, z: number) => {
+        if (!free(x, 64, z) || world.blocks.get(`${x},63,${z}`) === "water") return;
+        block(x, 63, z, "grass_block");
+        block(x, 64, z, "short_grass");
+      };
+      for (let i = 0; i < 24; i++) growGrass(-4 + i * 2, 5);
+
       const bots = () => [...fx.values()].map((f) => f.bot);
       const broadcast = (event: string, ...args: unknown[]) => {
         for (const bot of bots()) bot.emit(event, ...args);
@@ -241,8 +517,19 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         bot.inventory.slots[stack.slot] = null;
         if (bot.heldItem === stack) bot.heldItem = null;
       };
-      const spawnPoint = (id: string) =>
-        Object.assign(fx.get(id)!.bot.entity.position, { x: START_X[id]! + 0.5, y: 64, z: 0.5 });
+      /** The bed each citizen last slept in. */
+      const homes = new Map<string, Pos>();
+      const spawnPoint = (id: string) => {
+        const { bot } = fx.get(id)!;
+        const bed = homes.get(id);
+        const stands = bed && world.blocks.get(`${bed.x},${bed.y},${bed.z}`)?.endsWith("_bed");
+        return Object.assign(
+          bot.entity.position,
+          stands
+            ? { x: bed.x + 0.5, y: 64, z: bed.z + 1.5 }
+            : { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
+        );
+      };
       const dead = new Set<string>();
       const die = (id: string, how: "injected" | "combat") => {
         const { bot, items } = fx.get(id)!;
@@ -266,6 +553,70 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         broadcast("entityHurt", bot.entity);
         bot.emit("health");
         if (bot.health <= 0) die(id, "combat");
+      };
+
+      /** What a mob cannot walk or hit through. An open door is no wall. */
+      const solid = (x: number, y: number, z: number) => {
+        for (const bot of bots()) {
+          const found = bot.blockAt(new bot.entity.position.constructor(x, y, z)) as
+            (Block & { boundingBox?: string; getProperties(): { open?: boolean } }) | null;
+          // Loaded for this citizen; what is loaded for nobody stops a mob.
+          if (found) return found.boundingBox === "block" && found.getProperties().open !== true;
+        }
+        return true;
+      };
+      /** Where a mob coming from height `y` can stand in this column: up one block or down three, as in the game. */
+      const footing = (x: number, y: number, z: number) =>
+        [y, y + 1, y - 1, y - 2, y - 3].find(
+          (h) => solid(x, h - 1, z) && !solid(x, h, z) && !solid(x, h + 1, z),
+        );
+      /** The cells from here to the one nearest `to` that can be reached on foot, found best first. */
+      const route = (from: Pos, to: Pos): Array<[x: number, y: number, z: number]> => {
+        type Node = { at: [number, number, number]; steps: number; left: number; back?: Node };
+        const left = (x: number, z: number) => Math.hypot(x + 0.5 - to.x, z + 0.5 - to.z);
+        const [x0, z0] = [Math.floor(from.x), Math.floor(from.z)];
+        const first: Node = { at: [x0, Math.round(from.y), z0], steps: 0, left: left(x0, z0) };
+        const open = [first];
+        const seen = new Set([`${x0},${z0}`]);
+        let best = first;
+        for (let looked = 0; open.length && looked < 600 && best.left > 1; looked++) {
+          let next = 0;
+          for (let i = 1; i < open.length; i++)
+            if (open[i]!.steps + open[i]!.left < open[next]!.steps + open[next]!.left) next = i;
+          const [node] = open.splice(next, 1) as [Node];
+          if (node.left < best.left) best = node;
+          const [x, y, z] = node.at;
+          for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const key = `${x + dx},${z + dz}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const h = footing(x + dx, y, z + dz);
+            if (h === undefined) continue;
+            open.push({
+              at: [x + dx, h, z + dz],
+              steps: node.steps + 1,
+              left: left(x + dx, z + dz),
+              back: node,
+            });
+          }
+        }
+        const cells: Node["at"][] = [];
+        for (let node: Node | undefined = best; node?.back; node = node.back)
+          cells.unshift(node.at);
+        return cells;
+      };
+      /** No wall between two bodies, at the height of their heads. */
+      const inTheOpen = (a: Pos, b: Pos) => {
+        for (let i = 0; i <= 8; i++) {
+          const between = (p: "x" | "y" | "z") => Math.floor(a[p] + ((b[p] - a[p]) * i) / 8);
+          if (solid(between("x"), between("y") + 1, between("z"))) return false;
+        }
+        return true;
       };
 
       const mobs = new Map<number, Entity & { until: number }>();
@@ -293,30 +644,46 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         delete world.entities[String(id)];
         broadcast("entityGone", mob);
         if (!killed) return;
-        const loot: Record<string, string> = {
-          cow: "beef",
-          pig: "porkchop",
-          sheep: "white_wool",
-          chicken: "chicken",
+        const loot: Record<string, Array<[string, number]>> = {
+          cow: [["beef", 2]],
+          pig: [["porkchop", 2]],
+          sheep: [
+            ["white_wool", 1],
+            ["mutton", 1],
+          ],
+          chicken: [["chicken", 1]],
         };
-        const name = loot[mob.name];
-        if (!name) return;
+        for (const [name, count] of loot[mob.name] ?? []) dropItem(name, count, mob.position);
+      };
+      const dropItem = (name: string, count: number, position: Pos) => {
         const drop = {
           id: world.nextEntityId++,
           name: "item",
           type: "other",
           objectType: "Item",
-          position: mob.position,
-          item: { name, count: 2 },
-          getDroppedItem: () => ({ name, count: 2 }),
+          position,
+          item: { name, count },
+          since: Date.now(),
+          getDroppedItem: () => ({ name, count: drop.item.count }),
         };
         world.dropped.push(drop);
         world.entities[String(drop.id)] = drop;
       };
 
+      // Wheat ripens in about 1.4 days, as it does on wet soil.
+      /** Ticks of night that sleeping has skipped. Crops do not grow in them, as in the game. */
+      let skipped = 0;
+      const timeOfDayNow = () =>
+        SCRIPT?.timeOfDay ?? Math.floor(1000 + worldTicks() + skipped) % 24_000;
+      const worldTicks = () => (elapsed() / DURATION) * DAYS * 24_000;
+      const planted = new Map<string, number>();
+      const wheatAge = ({ x, y, z }: Pos) =>
+        Math.min(7, Math.floor((worldTicks() - (planted.get(`${x},${y},${z}`) ?? 0)) / 4_800));
+
       const wireBot = (id: string, index: number) => {
         const fixture = fixtures.createMineflayerCraftFixture({
           sharedWorld: world,
+          pickupDelayMs: 500,
           start: { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
         });
         fx.set(id, fixture);
@@ -331,11 +698,22 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           width: 0.6,
         });
         world.entities[String(index + 1)] = bot.entity;
-        const blockAt = bot.blockAt.bind(bot);
+        const bareBlockAt = bot.blockAt.bind(bot);
+        const blockAt = (position: Pos) => {
+          const { x, z } = bot.entity.position;
+          // Paper's usual view distance, ten chunks: what is further off is not loaded.
+          if (Math.max(Math.abs(position.x - x), Math.abs(position.z - z)) > 160)
+            return null as unknown as Block;
+          const found = bareBlockAt(position);
+          return found.name === "wheat" ? { ...found, metadata: wheatAge(found.position) } : found;
+        };
         const findBlocks = bot.findBlocks.bind(bot);
         const activate = bot.activateBlock.bind(bot);
         const dig = bot["dig"] as (target: Block) => Promise<void>;
+        const consume = bot["consume"] as () => Promise<void>;
+        const craft = bot["craft"] as (...args: unknown[]) => Promise<void>;
         Object.assign(bot, EventEmitter.prototype, {
+          blockAt,
           _client: new EventEmitter(),
           username: NAMES[id],
           uuid: id,
@@ -347,11 +725,28 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               dead.delete(id);
               bot.health = 20;
               bot.food = 20;
+              truth.respawns += 1;
               spawnPoint(id);
               bot.emit("spawn");
             }, PACE);
           },
           clearControlStates: () => undefined,
+          consume: async () => {
+            const eaten = bot.heldItem?.name;
+            await consume.call(bot);
+            if (eaten) bump(truth.eaten, eaten);
+          },
+          craft: async (
+            recipe: { result: { id: number; count: number } },
+            crafts: number,
+            table: unknown,
+          ) => {
+            await craft.call(bot, recipe, crafts, table);
+            const made = Object.values(bot.registry.itemsByName).find(
+              (item) => item.id === recipe.result.id,
+            );
+            bump(truth.crafted, made!.name, crafts * recipe.result.count);
+          },
           setControlState: () => undefined,
           getControlState: () => false,
           loadPlugin: () => undefined,
@@ -365,7 +760,17 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           // Drops land on the ground. The fixture left one on top of a trunk, where nobody could reach it.
           dig: async (target: Block) => {
             const before = fixture.dropped.length;
+            const { name, position } = target;
+            const ripe = name === "wheat" && wheatAge(position) === 7;
             await dig.call(bot, target);
+            const at = position.offset(0.5, 0, 0.5);
+            // Vanilla: one short grass in eight gives a seed; wheat gives its seed back, and grain when ripe.
+            if (name === "short_grass" && random() < 1 / 8) dropItem("wheat_seeds", 1, at);
+            if (name === "wheat") dropItem("wheat_seeds", ripe ? 2 : 1, at);
+            if (ripe) {
+              dropItem("wheat", 1, at);
+              truth.ripeHarvested += 1;
+            }
             for (const drop of fixture.dropped.slice(before)) drop.position.y = 64.25;
           },
           // Matching by predicate, which real Mineflayer allows and the fixture did not.
@@ -393,16 +798,31 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               return void block(x, y, z, "farmland");
             if (held?.name === "wheat_seeds" && here === "farmland") {
               take(id, held, 1);
+              truth.planted += 1;
+              planted.set(`${x},${y + 1},${z}`, worldTicks());
               return void block(x, y + 1, z, "wheat");
             }
             return activate(target);
           },
-          sleep: async () => {
+          sleep: async (bed: Block) => {
+            const near = [...mobs.values()].some(
+              (m) => m.type === "hostile" && m.position.distanceTo(bot.entity.position) <= 8,
+            );
+            if (near) throw new Error("There are monsters nearby");
             bot.isSleeping = true;
+            // A bed sets the place a citizen comes back to.
+            homes.set(id, bed.position);
+            // A hundred ticks in bed, and with everybody asleep it is morning.
             setTimeout(() => {
+              if (!bot.isSleeping) return;
+              if (IDS.every((other) => fx.get(other)!.bot.isSleeping)) {
+                truth.nightsSlept += 1;
+                skipped += 24_000 - timeOfDayNow();
+                bot.time.timeOfDay = timeOfDayNow();
+              }
               bot.isSleeping = false;
               bot.emit("wake");
-            }, PACE);
+            }, 5_000);
           },
           wake: async () => {
             bot.isSleeping = false;
@@ -442,16 +862,28 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         take(from, stack, moved);
         const drop = {
           id: world.nextEntityId++,
+          position: { x: origin.x, y: origin.y + 1.32, z: origin.z },
           getDroppedItem: () => ({ name, count: moved }),
         };
+        broadcast("entitySpawn", drop);
+        broadcast("itemDrop", drop);
         if (!to) return;
         setTimeout(() => {
           give(to, name, moved);
           bump(truth.itemsReceived, to, moved);
+          truth.handedOver.push({ from, to, name, count: moved });
           broadcast("playerCollect", fx.get(to)!.bot.entity, drop);
+          broadcast("entityGone", drop);
         }, 100);
       };
       IDS.forEach(wireBot);
+      for (const [id, begin] of Object.entries(SCRIPT?.start ?? {})) {
+        const { bot } = fx.get(id)!;
+        for (const [name, n] of Object.entries(begin.items ?? {})) give(id, name, n);
+        if (begin.at)
+          Object.assign(bot.entity.position, { x: begin.at[0] + 0.5, z: begin.at[1] + 0.5 });
+        if (begin.food !== undefined) bot.food = begin.food;
+      }
       for (const id of IDS)
         for (const other of IDS)
           if (other !== id)
@@ -467,6 +899,33 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       ] as const)
         for (const cx of [3, 33]) addMob(name, kind, cx + random() * 4 - 2, 15, 1e12);
 
+      /**
+       * Walking takes as long as it does in the game, or a wandering citizen is far away in seconds. The body moves
+       * all the way along, so a walk cut short still got somewhere and a fleeing citizen leaves its zombie behind.
+       */
+      const walk = async (
+        at: Pos,
+        aim: { x: number; z: number },
+        { signal, timeoutMs = 20_000 }: { signal?: AbortSignal; timeoutMs?: number },
+        speed = 4.3,
+      ) => {
+        let last = Date.now();
+        const until = last + timeoutMs;
+        while (!signal?.aborted && last < until) {
+          const gap = Math.hypot(aim.x - at.x, aim.z - at.z);
+          if (gap < 2.01) return true;
+          await sleep(Math.min(50, Math.max(1, ((gap - 2) / speed) * 1000)));
+          const step = Math.min(gap - 2, ((Date.now() - last) / 1000) * speed);
+          last = Date.now();
+          if (signal?.aborted) break;
+          at.x += (step * (aim.x - at.x)) / gap;
+          at.z += (step * (aim.z - at.z)) / gap;
+        }
+        return false;
+      };
+      for (const [name, x, y, z] of SCRIPT?.blocks ?? []) block(x, y, z, name);
+      for (const [name, x, z] of SCRIPT?.animals ?? []) addMob(name, "animal", x, z, 1e12);
+
       const backend = { name: "rehearsal-world" } as NavigationBackend;
       for (const key of [
         "navigateToPosition",
@@ -475,6 +934,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         "navigateToPlaceBlock",
         "followEntity",
         "escapeFrom",
+        "stepIntoCell",
         "probeReachability",
         "stop",
       ] as const)
@@ -487,24 +947,43 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               const at = mine.bot.entity.position;
               const aim = args[0] as { position?: Pos; x?: number; z?: number };
               const target = aim?.position ?? (typeof aim?.x === "number" ? aim : undefined);
-              if (target) {
-                const away = key === "escapeFrom" ? -1 : 1;
-                const length = Math.hypot(target.x! - at.x, target.z! - at.z) || 1;
-                const step = key === "escapeFrom" ? 14 : Math.max(0, length - 2);
-                at.x += (away * step * (target.x! - at.x)) / length;
-                at.z += (away * step * (target.z! - at.z)) / length;
-              }
-              return Promise.resolve(
-                ok({ position: { x: at.x, y: at.y, z: at.z }, distance: 1 }, 1),
+              const done = () => ok({ position: { x: at.x, y: at.y, z: at.z }, distance: 1 }, 1);
+              if (!target) return Promise.resolve(done());
+              const options = (args.find(
+                (arg) => arg && typeof arg === "object" && ("signal" in arg || "timeoutMs" in arg),
+              ) ?? {}) as { signal?: AbortSignal; timeoutMs?: number };
+              const length = Math.hypot(target.x! - at.x, target.z! - at.z) || 1;
+              // Away for 14 blocks (`walk` stops 2 short), or to the target; running, 5.6 blocks a second.
+              const part = key === "escapeFrom" ? -16 / length : 1;
+              const goal = {
+                x: at.x + part * (target.x! - at.x),
+                z: at.z + part * (target.z! - at.z),
+              };
+              return walk(at, goal, options, 5.6).then((arrived) =>
+                arrived
+                  ? done()
+                  : options.signal?.aborted
+                    ? fail("CANCELLED", "Walk cancelled", 1, false)
+                    : fail("TIMEOUT", "Walk not finished in time", 1, true),
               );
             }
-            // A close walk ends on the asked cell. The fixture re-centres an already centred point, which left the
-            // builder beside the doorway and turned its door the wrong way.
-            const point = args[0] as { x: number; z: number };
-            const close = (args[1] as { range?: number } | undefined)?.range ?? 1;
-            if (key === "navigateToPosition" && close < 1)
-              args[0] = { ...point, x: Math.floor(point.x), z: Math.floor(point.z) };
-            return nav[key]!.call(mine.nav, bot, ...args);
+            if (key === "stop" || key === "probeReachability")
+              return nav[key]!.call(mine.nav, bot, ...args);
+            // As the pathfinder: the goal is the cell the point is in, also for a dropped item's exact position.
+            const aim = args[0] as Pos;
+            const point = { x: Math.floor(aim.x), y: aim.y, z: Math.floor(aim.z) };
+            const rest = args.slice(1);
+            const at = mine.bot.entity.position;
+            const options = (args.find(
+              (arg) => arg && typeof arg === "object" && ("signal" in arg || "timeoutMs" in arg),
+            ) ?? {}) as { signal?: AbortSignal; timeoutMs?: number };
+            return walk(at, { x: point.x + 0.5, z: point.z + 0.5 }, options).then((arrived) =>
+              arrived
+                ? nav[key]!.call(mine.nav, bot, point, ...rest)
+                : options.signal?.aborted
+                  ? fail("CANCELLED", "Walk cancelled", 1, false)
+                  : fail("TIMEOUT", "Walk not finished in time", 1, true),
+            );
           },
         });
       setNavigationBackend(backend);
@@ -512,22 +991,26 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       // ---- what happened ----
       let manager: AgentManager | undefined;
       let segment = 0;
-      const community: Record<string, string | undefined> = {
-        citizen_atlas: "community-a",
-        citizen_maya: "community-a",
-        citizen_theo: "community-b",
-        citizen_ava: "community-b",
-      };
+      const community: Record<string, string | undefined> = Object.fromEntries(
+        IDS.map((id) => [id, EXAMPLE.communities.find((c) => c.memberIds.includes(id))?.id]),
+      );
       const membersOf = (communityId: string) => {
         const directory = manager!["store"].getCommunityDirectory();
         return IDS.filter((id) => directory.communityOf(id) === communityId);
       };
       const goals: Record<
         string,
-        { chosen: number; started: number; ok: number; fail: number; codes: Record<string, number> }
+        {
+          offered: number;
+          chosen: number;
+          started: number;
+          ok: number;
+          fail: number;
+          codes: Record<string, number>;
+        }
       > = {};
       const goal = (name: string) =>
-        (goals[name] ??= { chosen: 0, started: 0, ok: 0, fail: 0, codes: {} });
+        (goals[name] ??= { offered: 0, chosen: 0, started: 0, ok: 0, fail: 0, codes: {} });
       const eventCounts: Record<string, number> = {};
       const perCitizen = Object.fromEntries(
         IDS.map((id) => [
@@ -562,6 +1045,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       const allowed = new Map<string, Set<string>>();
       const leaks: Record<string, number> = {};
       const speech: Record<string, number> = {};
+      /** Every recorded gift, whether that citizen got it, and who then read of it. */
+      const gifts: Array<{ words: string; arrived: boolean; told: Record<string, boolean> }> = [];
       const communicationRefused: Record<string, number> = {};
       const crashes: Record<string, number> = {};
       const built = {
@@ -577,6 +1062,39 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       ];
       const distanceBetween = (a: string, b: string) =>
         fx.get(a)!.bot.entity.position.distanceTo(fx.get(b)!.bot.entity.position);
+
+      const plan = Object.fromEntries(
+        IDS.map((id) => [
+          id,
+          (SCRIPT?.steps[id] ?? []).map((step) => ({
+            ...step,
+            offered: undefined as boolean | undefined,
+            done: false,
+            ok: 0,
+            results: [] as string[],
+          })),
+        ]),
+      );
+      const current = (id: string) => plan[id]!.find((step) => !step.done);
+      const scriptEnded = () => Boolean(SCRIPT) && IDS.every((id) => !current(id));
+      const held = (id: string, name: string) =>
+        fx
+          .get(id)!
+          .bot.inventory.items()
+          .reduce((sum, item) => sum + (item.name === name ? item.count : 0), 0);
+      const followScript = (id: string, event: SimEvent, goalName?: string) => {
+        const step = current(id);
+        if (!step) return;
+        const p = event.payload as Record<string, unknown>;
+        if (event.type === step.until) step.done = true;
+        if (goalName !== step.goal) return;
+        const success = event.type === "TaskCompleted";
+        step.results.push(success ? "ok" : `${String(p.code)}: ${String(p.error)}`);
+        if (success) step.ok += 1;
+        if (step.holds) step.done = held(id, step.holds[0]) >= step.holds[1];
+        else if (!step.until && step.ok >= (step.times ?? 1)) step.done = true;
+        if (step.results.length >= (step.tries ?? 12)) step.done = true;
+      };
 
       const observe = (event: SimEvent) => {
         const id = event.citizenId;
@@ -610,10 +1128,22 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               if (distanceBetween(id, listener) > HEARING + 0.5)
                 bump(leaks, `speech from ${id} delivered to ${listener} out of hearing`);
         }
+        if (event.type === "ItemTransferCompleted" && p.gift) {
+          const got = truth.handedOver.findIndex(
+            (h) => h.from === id && h.to === p.receiver && h.name === p.item && h.count === p.count,
+          );
+          if (got >= 0) truth.handedOver.splice(got, 1);
+          gifts.push({
+            words: String(p.summary),
+            arrived: got >= 0,
+            told: { [id!]: false, [String(p.receiver)]: false },
+          });
+        }
         if (event.type === "ErrorOccurred") bump(crashes, `${id} ${String(p.error).slice(0, 160)}`);
         if (event.type === "ConstructionStarted") built.started.push(`${id} ${text.slice(0, 200)}`);
+        if (id && plan[id] && event.type === current(id)?.until) followScript(id, event);
         if (event.type === "ConstructionCompleted")
-          built.completed.push(`${id} ${text.slice(0, 200)}`);
+          built.completed.push(`${id} at ${Math.round(elapsed() / 1000)} s ${text.slice(0, 200)}`);
         if (!id || !perCitizen[id]) return;
         const c = perCitizen[id];
         if (event.type === "LLMDecisionMade") {
@@ -647,6 +1177,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         if (event.type === "TaskCompleted" || event.type === "TaskFailed") {
           const started = open.get(id);
           open.delete(id);
+          followScript(id, event, started?.byModel ? started.goal : undefined);
           const success = event.type === "TaskCompleted";
           if (success) c.tasksOk += 1;
           else {
@@ -679,7 +1210,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       // ---- models ----
       // Across the restart at 0.6, so the report of the resumed launch has failed calls to count too.
       const failFrom = DURATION * 0.45;
-      const failTo = DURATION * 0.7;
+      const failTo = Math.min(DURATION * 0.7, failFrom + 900_000);
       const standIn = Object.fromEntries(
         IDS.map((id) => [
           id,
@@ -694,13 +1225,38 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             ownSecretSeen: 0,
             promptsWithOthersSpeech: 0,
             maxPromptChars: 0,
+            maxRequestBytes: 0,
           },
         ]),
       );
       const offered = new Set<string>();
+      const offeredTimes: Record<string, number> = {};
       const excluded = (process.env.REHEARSAL_EXCLUDE ?? "").split(",").filter(Boolean);
+      const minds: Record<string, Mind> = {};
       let samplePrompt = "";
+      let sampleRequest: unknown;
       let messages = 0;
+      const socialSpeech = (id: string, prompt: string, mind: Mind) => {
+        const turn = mind.social?.turn ?? 0;
+        const near = citizensSeen(prompt).find((citizen) => citizen.blocks <= HEARING)?.name;
+        const line = /^- (?:\[\d+\] )?#(\d+)/m.exec(prompt)?.[1];
+        const kind =
+          near && line && turn % 6 === 0
+            ? "share_bulletin_line"
+            : near && turn % 2 === 0
+              ? "say"
+              : turn % 5 === 0 && !prompt.includes("Your community: none")
+                ? "announce_to_community"
+                : undefined;
+        if (!kind) return null;
+        const short = { share_bulletin_line: "share", say: "say", announce_to_community: "ann" };
+        return {
+          kind,
+          message: `M~${short[kind]}~${id}~${++messages}~`,
+          toCitizen: kind === "announce_to_community" ? null : near!,
+          bulletinLine: kind === "share_bulletin_line" ? Number(line) : null,
+        };
+      };
       const reply = (id: string, prompt: string, schema: unknown) => {
         const s = standIn[id]!;
         s.maxPromptChars = Math.max(s.maxPromptChars, prompt.length);
@@ -712,6 +1268,12 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             if (other === id) s.ownSecretSeen += 1;
             else bump(leaks, `${id} read ${marker}`);
           }
+        const own = manager!["store"].getCommunityDirectory().communityOf(id);
+        const fellows = own
+          ? membersOf(own).flatMap((other) => (other === id ? [] : [NAMES[other]!]))
+          : undefined;
+        if (String(membersNamed(prompt)?.sort()) !== String(fellows?.sort()))
+          bump(leaks, `${id} was told the wrong members: ${String(membersNamed(prompt))}`);
         const heard = prompt.match(/M~[a-z_]+~[a-z_]+~\d+~/g) ?? [];
         if (heard.some((m) => !m.includes(`~${id}~`))) s.promptsWithOthersSpeech += 1;
         for (const marker of heard)
@@ -719,7 +1281,46 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
         const enumerated = (schema as { properties: { goal: { enum: string[] } } }).properties.goal
           .enum;
-        for (const name of enumerated) offered.add(name);
+        for (const name of enumerated) {
+          offered.add(name);
+          goal(name).offered += 1;
+          bump(offeredTimes, name);
+        }
+        for (const gift of gifts) if (prompt.includes(gift.words)) gift.told[id] = true;
+        const scripted = current(id);
+        if (scripted) scripted.offered = enumerated.includes(scripted.goal);
+        if (SCRIPT) {
+          const step: Step = scripted ?? { goal: "rest" };
+          s.answered += 1;
+          bump(s.goals, step.goal);
+          return JSON.stringify({
+            goal: step.goal,
+            priority: 0.5,
+            reason: `WHY~${id}~ ${step.goal}`,
+            targetCitizenId: step.target ?? null,
+            targetResource: step.resource ?? null,
+            targetCount: step.count ?? null,
+            communication: null,
+          });
+        }
+        if (CHOOSER === "sensible" || CHOOSER === "social") {
+          const mind = (minds[id] ??= {});
+          const social = CHOOSER === "social" ? socialChoice(prompt, enumerated, mind) : undefined;
+          const answer: Answer = social ?? sensibleChoice(prompt, enumerated, mind);
+          const speech = CHOOSER === "social" ? socialSpeech(id, prompt, mind) : null;
+          if (speech) bump(s.communications, speech.kind);
+          s.answered += 1;
+          bump(s.goals, answer.goal);
+          return JSON.stringify({
+            goal: answer.goal,
+            priority: 0.5,
+            reason: `WHY~${id}~ ${answer.goal}`,
+            targetCitizenId: answer.target ?? null,
+            targetResource: answer.item ?? null,
+            targetCount: answer.count ?? null,
+            communication: speech,
+          });
+        }
         const chosen = pick(enumerated.filter((name) => !excluded.includes(name)));
         bump(s.goals, chosen);
         // Targets and items only from what this prompt shows, drawn independently of the goal.
@@ -735,10 +1336,16 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const lines = prompt.match(/^\s*(\d+)[.)\]]/gm)?.length ?? 0;
         let communication: unknown = null;
         if (random() < 0.25) {
+          const speech = (schema as { properties: { communication: Record<string, unknown> } })
+            .properties.communication;
+          // Claude nests the object inside anyOf; OpenAI does not.
+          const kinds = (
+            ((speech["anyOf"] as unknown[] | undefined)?.[0] ?? speech) as {
+              properties: { kind: { enum: string[] } };
+            }
+          ).properties.kind.enum;
           const kind = pick(
-            lines && names.length
-              ? (["say", "announce_to_community", "share_bulletin_line"] as const)
-              : (["say", "announce_to_community"] as const),
+            kinds.filter((k) => k !== "share_bulletin_line" || (lines && names.length)),
           );
           bump(s.communications, kind);
           const message = `M~${kind === "say" ? "say" : kind === "announce_to_community" ? "ann" : "share"}~${id}~${++messages}~`;
@@ -776,7 +1383,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         return { input_tokens: input, output_tokens: output };
       };
       const failing = (id: string) =>
-        id === "citizen_theo" && elapsed() >= failFrom && elapsed() < failTo;
+        !SCRIPT && id === FAILING && elapsed() >= failFrom && elapsed() < failTo;
       const json = (status: number, body: unknown) =>
         new Response(JSON.stringify(body), {
           status,
@@ -788,6 +1395,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const id = BY_KEY[key]!;
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         const s = standIn[id]!;
+        s.maxRequestBytes = Math.max(s.maxRequestBytes, Buffer.byteLength(String(init.body)));
+        sampleRequest = body;
         s.attempts += 1;
         if (failing(id)) {
           s.failedOnPurpose += 1;
@@ -833,7 +1442,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       vi.stubGlobal("fetch", network);
 
       // ---- demo file and launch ----
-      const raw = JSON.parse(readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8")) as {
+      const raw = JSON.parse(readFileSync(FILE, "utf8")) as {
         runId: string;
         runMinutes: number;
         decisionCooldownSeconds: number;
@@ -846,7 +1455,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       raw.decisionCooldownSeconds = COOLDOWN;
       raw.paidRequests = {
         ownerApprovalReference: "offline rehearsal, fake",
-        maxRequests: 1_000_000,
+        maxRequests: Number(process.env.REHEARSAL_PAID_REQUESTS ?? 1_000_000),
         expiresAt: "2999-01-01T00:00:00Z",
       };
       raw.spend.maxRequestsPerRun = Math.max(raw.spend.maxRequestsPerRun, perCitizenCalls * 4);
@@ -916,21 +1525,26 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
       // ---- the world's own clock ----
       let tick = 0;
+      let wasNight = false;
       const busy = new Map<string, { since: number; what: string }>();
-      const injections = [
-        [0.12, "citizen_atlas"],
-        [0.32, "citizen_ava"],
-        [0.55, "citizen_maya"],
-        [0.8, "citizen_theo"],
-      ] as Array<[number, string]>;
+      const injections = (
+        [
+          [0.12, "citizen_atlas"],
+          [0.32, "citizen_ava"],
+          [0.55, "citizen_maya"],
+          [0.8, "citizen_theo"],
+        ] as Array<[number, string]>
+      ).filter(([, id]) => !SCRIPT && IDS.includes(id));
       let secretsPlanted = false;
       const shelterSnapshots: string[] = [];
       const clock = setInterval(() => {
         try {
           tick += 1;
+          layOutLand();
           const t = elapsed();
-          // Two day-night cycles in a run.
-          const timeOfDay = Math.floor(1000 + (t / DURATION) * 48_000) % 24_000;
+          const timeOfDay = timeOfDayNow();
+          if (timeOfDay >= 13_188 && !wasNight) truth.nights += 1;
+          wasNight = timeOfDay >= 13_188;
           for (const bot of bots()) {
             bot.time.timeOfDay = timeOfDay;
             bot.time.age = Math.floor(t / 50);
@@ -945,17 +1559,32 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               ["sheep", 3],
               ["pig", 33],
             ] as const)
-              if ([...mobs.values()].filter((m) => m.type === "animal").length < 6)
+              if (
+                [...mobs.values()].filter(
+                  (m) =>
+                    m.type === "animal" && Math.hypot(m.position.x - cx, m.position.z - 15) < 12,
+                ).length < 3
+              )
                 addMob(name, "animal", cx + random() * 4 - 2, 15, 1e12);
           }
-          if (tick % 20 === 10) {
+          // As in the game: monsters come in the dark, and zombies burn once the sun is up.
+          const dark = ZOMBIES === "always" || (timeOfDay >= 13_188 && timeOfDay <= 23_460);
+          if (tick % 20 === 10 && dark && ZOMBIES !== "none" && (!SCRIPT || SCRIPT.zombies)) {
             const near = fx.get(pick(IDS))!.bot.entity.position;
             truth.zombies += 1;
-            addMob("zombie", "hostile", near.x + 6, near.z, PACE * 30);
+            // Not closer than 24 blocks, and from any side: from one side only, a fleeing citizen is driven for miles.
+            const side = random() * Math.PI * 2;
+            addMob(
+              "zombie",
+              "hostile",
+              near.x + 24 * Math.cos(side),
+              near.z + 24 * Math.sin(side),
+              60_000,
+            );
           }
           for (const mob of [...mobs.values()]) {
             if (mob.type !== "hostile") continue;
-            if (t > mob.until) {
+            if (t > mob.until || !dark) {
               removeMob(mob.id, false);
               continue;
             }
@@ -967,13 +1596,18 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             if (!victim) continue;
             const at = fx.get(victim)!.bot.entity.position;
             const d = mob.position.distanceTo(at);
-            if (d > 2.5) {
-              mob.position.x += (at.x - mob.position.x) / d;
-              mob.position.z += (at.z - mob.position.z) / d;
-            } else if (tick % 3 === 0) {
+            if (d <= 2.5 && inTheOpen(mob.position, at)) {
+              if (tick % 3 !== 0) continue;
               truth.zombieHits += 1;
               hurt(victim, 1);
+              continue;
             }
+            const stop = route(mob.position, at).slice(
+              0,
+              Math.floor((2.3 * PACE) / 1000 + random()),
+            );
+            const [x, y, z] = stop.at(-1) ?? [];
+            if (x !== undefined) Object.assign(mob.position, { x: x + 0.5, y, z: z! + 0.5 });
           }
           // Natural regeneration when fed.
           if (tick % 8 === 0)
@@ -1083,7 +1717,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       let exitCodes: number[] = [];
       try {
         const first = await launch();
-        await sleep(Math.max(0, DURATION * 0.6 - elapsed()));
+        while (elapsed() < DURATION * 0.6 && !scriptEnded()) await sleep(PACE);
         inspectStore();
         const stopAt = Date.now();
         first.emit("SIGINT", "SIGINT");
@@ -1108,6 +1742,11 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
               inspectStore();
             }
           }
+          if (scriptEnded() && manager?.["running"] && !ended) {
+            inspectStore();
+            second.emit("SIGINT", "SIGINT");
+            await second.exited;
+          }
           await sleep(250);
         }
         if (!ended) bump(crashes, "the resumed run did not stop at its end time");
@@ -1117,6 +1756,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const report = runReport(database);
         writeFileSync(join(out, "run-report.txt"), report);
         writeFileSync(join(out, "sample-prompt.txt"), samplePrompt);
+        writeFileSync(join(out, "sample-request.json"), JSON.stringify(sampleRequest, null, 2));
 
         // ---- report against what happened ----
         const sections = report.split(/^## /m);
@@ -1153,13 +1793,26 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             ];
           }),
         );
+        for (const contents of world.chests.values())
+          for (const [name, held] of Object.entries(contents)) bump(truth.inChests, name, held);
         const summary = {
-          settings: { TICKS, PACE, COOLDOWN, SEED, excluded, minutes: DURATION / 60_000 },
+          settings: {
+            TICKS,
+            PACE,
+            COOLDOWN,
+            SEED,
+            ZOMBIES,
+            CHOOSER,
+            excluded,
+            minutes: DURATION / 60_000,
+          },
           wallSeconds: Math.round(elapsed() / 1000),
           exitCodes,
           stopMs,
           launches: segment,
           offeredGoals: [...offered],
+          offeredTimes,
+          gifts,
           neverChosen: [...offered].filter((g) => !goals[g]?.chosen),
           goals,
           perCitizen,
@@ -1181,6 +1834,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           constructionProjects: shelterSnapshots,
           finalState: stores,
           reportComparison: comparison,
+          script: SCRIPT ? plan : undefined,
           accounting: launcherLog.filter((l) => l.startsWith("Model accounting")),
         };
         writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 2));
@@ -1188,11 +1842,13 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
 
         expect(exitCodes).toEqual([0, 0]);
         expect(leaks).toEqual({});
+        expect(gifts.filter((gift) => !gift.arrived)).toEqual([]);
         expect(refusedUrls).toEqual([]);
       } finally {
         clearInterval(clock);
         process.off("unhandledRejection", onRejection);
         await manager?.stop();
+        await stopFastClock?.();
         setNavigationBackend(createNavigationBackend("pathfinder"));
         vi.unstubAllGlobals();
         vi.restoreAllMocks();

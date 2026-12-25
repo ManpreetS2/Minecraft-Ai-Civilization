@@ -1,6 +1,7 @@
-import { sanitizePromptText } from "@civ/shared";
+import { redactError, sanitizePromptText } from "@civ/shared";
 import type { CloudDecisionLedger } from "./decision-record.js";
 import type { CognitionPrompt, CognitionProvider, HighLevelDecision } from "./schema.js";
+import { formatOwnPlaces, formatSurroundings } from "./surroundings.js";
 import { extractJson, validateDecision } from "./schema.js";
 
 export class OllamaProvider implements CognitionProvider {
@@ -20,7 +21,12 @@ export class OllamaProvider implements CognitionProvider {
     const startedMs = Date.now();
     let usage: { inputTokens?: number; outputTokens?: number } = {};
     let ok = false;
+    const id = crypto.randomUUID();
+    const system =
+      'You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {"goal","priority","reason"}. Do not include hidden chain-of-thought. Reason must be one short sentence.';
+    const user = formatPrompt(prompt);
     try {
+      this.ledger?.sending({ id, citizenName: prompt.citizenName, system, user });
       const response = await fetch(`${this.host.replace(/\/$/, "")}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -34,12 +40,11 @@ export class OllamaProvider implements CognitionProvider {
           messages: [
             {
               role: "system",
-              content:
-                'You are a high-level advisor for one Minecraft citizen. Reply with JSON only: {"goal","priority","reason"}. Do not include hidden chain-of-thought. Reason must be one short sentence.',
+              content: system,
             },
             {
               role: "user",
-              content: formatPrompt(prompt),
+              content: user,
             },
           ],
         }),
@@ -57,10 +62,13 @@ export class OllamaProvider implements CognitionProvider {
       const decision = validateDecision(extractJson(content));
       ok = true;
       return decision;
+    } catch (error) {
+      // fetch quotes an address it cannot use, login included. A login may itself hold a "/" or a space.
+      throw redactError(error, [this.host.slice(0, this.host.lastIndexOf("@") + 1)]);
     } finally {
       clearTimeout(timer);
       this.ledger?.push({
-        id: crypto.randomUUID(),
+        id,
         citizenName: prompt.citizenName,
         provider: this.name,
         model: this.model,
@@ -78,6 +86,50 @@ export class OllamaProvider implements CognitionProvider {
 /** Room for 5 retrieved memories, 8 persistent facts and a few human suggestions, so one group cannot displace another. */
 const MAX_PROMPT_MEMORIES = 16;
 
+/** Keep the existing executor receipt compact; do not expose raw errors, unresolved sites or other private state. */
+function formatActionOutcome(outcome: CognitionPrompt["lastChosenActionOutcome"]): string {
+  if (!outcome) return "";
+  const label = (value: string) => sanitizePromptText(value).slice(0, 80);
+  const status = outcome.stopped
+    ? `stopped, not finished; reason: ${label(outcome.stopped)}`
+    : !outcome.success
+      ? "did not complete"
+      : outcome.unfinished
+        ? "in progress, not finished yet"
+        : "completed";
+  const code = !outcome.success && outcome.code ? `; code: ${label(outcome.code)}` : "";
+  const collected =
+    typeof outcome.collected === "number" &&
+    Number.isSafeInteger(outcome.collected) &&
+    outcome.collected >= 0
+      ? `; reported collected count: ${outcome.collected}`
+      : "";
+  return `${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
+}
+
+const MAX_PROMPT_ITEMS = 12;
+
+/** The first item types held, and how many more there are. */
+function formatInventory(inventory: string[]): string {
+  const more = inventory.length - MAX_PROMPT_ITEMS;
+  return (
+    inventory.slice(0, MAX_PROMPT_ITEMS).join(", ") +
+    (more > 0 ? ` (and ${more} more item ${more === 1 ? "type" : "types"} not listed)` : "")
+  );
+}
+
+const MAX_PROMPT_MEMBERS = 12;
+
+/** Who else is in the citizen's own community now, and how many more. Nothing for a citizen in none. */
+function formatMembers({ community, communityMembers: names }: CognitionPrompt): string {
+  if (!community || community === "none" || !names) return "";
+  const more = names.length - MAX_PROMPT_MEMBERS;
+  const listed = names
+    .slice(0, MAX_PROMPT_MEMBERS)
+    .map((name) => sanitizePromptText(name).slice(0, 32));
+  return `Other members of your community: ${listed.join(", ") || "none"}${more > 0 ? ` (and ${more} more not listed)` : ""}`;
+}
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
@@ -86,9 +138,19 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
-    `Inventory: ${prompt.inventory.slice(0, 12).join(", ") || "empty"}`,
+    formatMembers(prompt),
+    `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
     `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
-    `Nearby citizens: ${prompt.nearbyCitizens.join(", ") || "none"}`,
+    prompt.surroundings
+      ? formatSurroundings(prompt.surroundings)
+      : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
+    prompt.ownPlaces?.length ? formatOwnPlaces(prompt.ownPlaces) : "",
+    prompt.lastChosenActionOutcome
+      ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
+      : "",
+    prompt.lastAutomaticActionOutcome
+      ? `Automatic actions (not chosen by you) since ${prompt.lastChosenActionOutcome ? "your last chosen action" : "receipt recording began"}: ${prompt.lastAutomaticActionOutcome.count}; latest [${prompt.lastAutomaticActionOutcome.source}]: ${formatActionOutcome(prompt.lastAutomaticActionOutcome)}`
+      : "",
     prompt.bulletin ?? "",
     `Relevant memories: ${prompt.memories.slice(0, MAX_PROMPT_MEMORIES).map(sanitizePromptText).join(" | ") || "none"}`,
     prompt.gameFacts?.length

@@ -245,3 +245,39 @@ describe("failure injection in session persistence", () => {
     expect(() => offlineRegistry({ store })).toThrow();
   });
 });
+
+describe("a key that cannot be a key", () => {
+  const problemsFor = (family: "gpt" | "claude", key: string) =>
+    preflightCitizenAssignments({
+      assignments: [OFFLINE_2V2_ASSIGNMENTS.find((a) => a.family === family)!],
+      resolveSecret: () => key,
+      allowPaidRequests: true,
+      hasClaudeTransport: true,
+    }).problems;
+
+  describe.each(["gpt", "claude"] as const)("for %s", (family) => {
+    const [start, end] = ["sk-ant-api03-fakefake", "restofthefakekey"];
+    const env = `KEY_${family.toUpperCase()}_A`;
+
+    it.each(["\n", "\r\n", "\t", " ", "\u0001", "\u00a0", "\u200b"])(
+      "is refused with %j inside, by the name of its variable only",
+      (character) => {
+        const problems = problemsFor(family, `${start}${character}${end}`);
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toContain(`credential ${env} has a space, line break`);
+        expect(problems[0]).not.toMatch(/fakefake|restofthe/);
+      },
+    );
+
+    it.each(["\n", "\r\n", " "])("is refused with %j after it, saying so", (character) => {
+      const problems = problemsFor(family, `${start}${end}${character}`);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(`credential ${env} has a space or line break before or after`);
+      expect(problems[0]).not.toContain("fakefake");
+    });
+
+    it("is accepted without them", () => {
+      expect(problemsFor(family, start + end)).toEqual([]);
+    });
+  });
+});

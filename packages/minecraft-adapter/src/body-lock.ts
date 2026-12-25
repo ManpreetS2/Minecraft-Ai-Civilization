@@ -1,65 +1,63 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { acquireRunLock } from "./run-lock.js";
 
 export class DuplicateBodyError extends Error {
   override readonly name = "DuplicateBodyError";
-  constructor(username: string, pid: number) {
-    super(`Minecraft body for '${username}' already running (pid ${pid})`);
+  constructor(username: string, detail = "close the other program first") {
+    super(`Minecraft body for '${username}' is already running: ${detail}`);
   }
 }
 
+/**
+ * One live body per citizen. The operating system holds the lock for this process, so a crash, a closed window or a
+ * restarted PC frees it. A process id in a file cannot do that: the next program to get the same id looks like the holder.
+ */
 export class BodyLock {
   readonly filePath: string;
   readonly username: string;
+  /** Where versions before this one wrote their process id. */
+  private readonly pidFile: string;
+  private letGo: (() => void) | undefined;
 
   constructor(username: string, lockDir = "./data/locks") {
     this.username = username;
     const dir = resolve(lockDir);
-    this.filePath = resolve(dir, `${username.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}.lock`);
+    const name = username.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
+    this.filePath = resolve(dir, `${name}.body.lock`);
+    this.pidFile = resolve(dir, `${name}.lock`);
     if (dirname(this.filePath) !== dir) {
       throw new Error(`Refusing lock path outside lock directory for '${username}'`);
     }
   }
 
   acquire(): void {
+    if (this.letGo) return;
     mkdirSync(dirname(this.filePath), { recursive: true });
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        // "wx": atomic create-or-fail, so two starters cannot both pass an exists() check and both win.
-        writeFileSync(this.filePath, String(process.pid), { encoding: "utf8", flag: "wx" });
-        return;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      }
-      const holder = this.readPid();
-      if (holder === process.pid) return;
-      if (holder !== undefined && pidAlive(holder))
-        throw new DuplicateBodyError(this.username, holder);
-      try {
-        unlinkSync(this.filePath); // stale / corrupt lock: remove and retry the atomic create
-      } catch {
-        // someone else already removed it
-      }
+    const letGo = acquireRunLock(this.filePath);
+    if (!letGo) throw new DuplicateBodyError(this.username);
+    const old = this.readPid();
+    if (old !== undefined && old !== process.pid && pidAlive(old)) {
+      letGo();
+      // It cannot be told apart from an unrelated program with a reused id, so the owner has to say.
+      throw new DuplicateBodyError(
+        this.username,
+        `an older version left ${this.pidFile}. If no other run is open, delete that file and start again`,
+      );
     }
-    throw new Error(`Could not acquire body lock for '${this.username}'`);
+    rmSync(this.pidFile, { force: true });
+    this.letGo = letGo;
   }
 
   release(): void {
-    if (!existsSync(this.filePath)) return;
-    try {
-      const pid = this.readPid();
-      if (pid === undefined || pid === process.pid || !pidAlive(pid)) {
-        unlinkSync(this.filePath);
-      }
-    } catch {
-      // lock file already gone
-    }
+    this.letGo?.();
+    this.letGo = undefined;
   }
 
-  /** The pid in the lock file, or undefined when the file is missing or its content is not a strict positive integer. */
+  /** The pid in an older version's file, or undefined when the file is missing or its content is not a strict positive integer. */
   private readPid(): number | undefined {
     try {
-      const raw = readFileSync(this.filePath, "utf8").trim();
+      const raw = readFileSync(this.pidFile, "utf8").trim();
       if (!/^\d+$/.test(raw)) return undefined;
       const pid = Number(raw);
       return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
