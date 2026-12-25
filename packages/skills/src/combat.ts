@@ -112,27 +112,26 @@ function findTarget(ctx: SkillContext, names: string[], maxDistance: number, ent
   return matches[0];
 }
 
-const deathsByBot = new WeakMap<object, Set<number>>();
+/** The bodies, not their numbers: a server can give a number out again. */
+const deathsByBot = new WeakMap<object, WeakSet<object>>();
 
 /**
  * The server says when a mob dies. Mineflayer marks one that merely despawned or went out of view as invalid too, so
  * without this the two look the same. A bot that reports no events cannot tell, and its missing mobs count as dead.
+ * A death stays known after the fight: one sweep can kill two, and the second body still lies there for a moment.
  */
 function watchForDeath(ctx: SkillContext, entityId: number): () => boolean {
   const { bot } = ctx;
   if (typeof (bot as Partial<typeof bot>).on !== "function") return () => true;
-  let deaths = deathsByBot.get(bot);
-  if (!deaths) {
-    const seen = new Set<number>();
-    bot.on("entityDead", (entity: { id: number }) => {
-      seen.add(entity.id);
+  const deaths = deathsByBot.get(bot) ?? new WeakSet<object>();
+  if (!deathsByBot.has(bot)) {
+    deathsByBot.set(bot, deaths);
+    bot.on("entityDead", (entity: object) => {
+      deaths.add(entity);
     });
-    deathsByBot.set(bot, (deaths = seen));
   }
-  const seen = deaths;
-  seen.clear();
   const target = bot.entities[entityId];
-  return () => seen.has(entityId) || (target?.health ?? 1) <= 0;
+  return () => target !== undefined && (deaths.has(target) || (target.health ?? 1) <= 0);
 }
 
 export async function attackHostile(

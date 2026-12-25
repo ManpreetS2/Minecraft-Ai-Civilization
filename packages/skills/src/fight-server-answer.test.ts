@@ -12,10 +12,20 @@ let server: Awaited<ReturnType<typeof createPaperServer>>;
 async function start(type: number, end: "dies" | "vanishes") {
   server = await createPaperServer({});
   Object.assign(server.ctx.body, { trackEntity() {}, clearTrackedEntity() {} });
+  spawn(MOB, type);
+  setTimeout(() => {
+    if (end === "dies") die(MOB);
+    remove(MOB);
+  }, 700);
+}
+const die = (entityId: number) =>
+  server.client.emit("entity_status", { entityId, entityStatus: 3 });
+const remove = (...entityIds: number[]) => server.client.emit("entity_destroy", { entityIds });
+function spawn(entityId: number, type: number) {
   const { x, y, z } = server.bot.entity.position;
   server.client.emit("spawn_entity", {
-    entityId: MOB,
-    objectUUID: "00000000-0000-0000-0000-000000000077",
+    entityId,
+    objectUUID: `00000000-0000-0000-0000-0000000000${entityId}`,
     type,
     x: x + 2,
     y,
@@ -26,10 +36,6 @@ async function start(type: number, end: "dies" | "vanishes") {
     objectData: 0,
     velocity: { x: 0, y: 0, z: 0 },
   });
-  setTimeout(() => {
-    if (end === "dies") server.client.emit("entity_status", { entityId: MOB, entityStatus: 3 });
-    server.client.emit("entity_destroy", { entityIds: [MOB] });
-  }, 700);
 }
 
 beforeEach(standStill);
@@ -43,6 +49,31 @@ describe("fighting", () => {
     await start(ZOMBIE, "dies");
     const result = await attackHostile(server.ctx, ["zombie"], { collect: false });
     expect(result).toMatchObject({ success: true, data: { killed: true } });
+  });
+
+  it("counts the second of two mobs that one sweep killed, while its body still lies there", async () => {
+    await start(ZOMBIE, "dies");
+    const second = MOB + 1;
+    spawn(second, ZOMBIE);
+    setTimeout(() => die(second), 700);
+    const fight = (entityId: number) =>
+      attackHostile(server.ctx, ["zombie"], { collect: false, entityId });
+    expect(await fight(MOB)).toMatchObject({ success: true });
+    setTimeout(() => remove(second), 300);
+    expect(await fight(second)).toMatchObject({ success: true, data: { killed: true } });
+  });
+
+  it("does not take a new mob with the number of a dead one for dead", async () => {
+    await start(ZOMBIE, "dies");
+    expect(await attackHostile(server.ctx, ["zombie"], { collect: false })).toMatchObject({
+      success: true,
+    });
+    spawn(MOB, ZOMBIE);
+    setTimeout(() => remove(MOB), 700);
+    expect(await attackHostile(server.ctx, ["zombie"], { collect: false })).toMatchObject({
+      success: false,
+      code: "ENTITY_REMOVED",
+    });
   });
 
   it("does not claim a mob that vanished", async () => {
