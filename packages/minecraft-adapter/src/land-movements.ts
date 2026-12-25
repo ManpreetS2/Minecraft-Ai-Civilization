@@ -18,8 +18,6 @@ type Direction = { x: number; z: number };
 
 /** The parts of the pathfinder's Movements that are used or replaced here. */
 export type RoutePlanner = {
-  entityCost?: number;
-  exclusionAreasStep?: Array<(block: { position?: Vec3; name?: string }) => number>;
   getNeighbors(node: RouteMove): RouteMove[];
   getBlock(pos: Vec3, dx: number, dy: number, dz: number): RouteBlock;
   safeOrBreak(block: RouteBlock, toBreak: unknown[]): number;
@@ -55,9 +53,6 @@ const HARMS_ON_TOUCH = new Set([
   "cobweb",
   "powder_snow",
 ]);
-
-/** A bush hurts a little, so it is worth a detour, but not worth giving the trip up. */
-const BUSH_COST = 20;
 
 function nameAt(bot: Bot, x: number, y: number, z: number): string | undefined {
   return bot.blockAt(new Vec3Class(x, y, z))?.name;
@@ -145,5 +140,4 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
     }
     return moves.filter((move) => isSafeMove(bot, node, move));
   };
-  planner.exclusionAreasStep?.push((block) => (block.name === "sweet_berry_bush" ? BUSH_COST : 0));
 }
