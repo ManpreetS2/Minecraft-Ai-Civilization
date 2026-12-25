@@ -62,6 +62,57 @@ async function waitInBed(bot: SkillContext["bot"], signal?: AbortSignal): Promis
   });
 }
 
+/** Mineflayer waits 3 s for the server to lay the citizen down; a slow one takes longer. */
+const LATE_SLEEP_MS = 5_000;
+const GET_UP_MS = 5_000;
+
+const getUpWhenLate = new WeakMap<object, () => void>();
+
+/** Poll until the bot is (or is no longer) in bed. False when that did not happen in time. */
+async function bedState(
+  bot: SkillContext["bot"],
+  asleep: boolean,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Boolean(bot.isSleeping) !== asleep) {
+    if (Date.now() >= deadline || signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+/** Lie down. When the attempt is given up, a late answer must not leave the citizen lying in bed. */
+async function lieDown(
+  bot: SkillContext["bot"],
+  bed: Parameters<SkillContext["bot"]["sleep"]>[0],
+  signal?: AbortSignal,
+): Promise<void> {
+  getUpWhenLate.get(bot)?.();
+  try {
+    await bot.sleep(bed);
+  } catch (error) {
+    const unanswered = error instanceof Error && error.message === "bot is not sleeping";
+    if (!unanswered || typeof bot.once !== "function") throw error;
+    if (await bedState(bot, true, LATE_SLEEP_MS, signal)) return;
+    const getUp = () => {
+      forget();
+      bot.wake().catch(() => undefined);
+    };
+    const timer = setTimeout(() => forget(), 60_000);
+    timer.unref?.();
+    const forget = () => {
+      clearTimeout(timer);
+      bot.removeListener("sleep", getUp);
+      getUpWhenLate.delete(bot);
+    };
+    getUpWhenLate.set(bot, forget);
+    bot.once("sleep", getUp);
+    throw error;
+  }
+}
+
 /** A bed explodes when used in the Nether or the End, so it is neither used nor put down there, or where that is not known. */
 function refuseBedHere(bot: SkillContext["bot"]) {
   if (bot.game?.dimension?.replace(/^minecraft:/, "") === "overworld") return undefined;
@@ -198,7 +249,7 @@ export async function sleep(
   if (ctx.authorizeBed && !ctx.authorizeBed(target.position))
     return fail("ACCESS_DENIED", "Bed access is no longer authorized", Date.now() - started, false);
   try {
-    await bot.sleep(bed);
+    await lieDown(bot, bed, ctx.signal);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const lower = message.toLowerCase();
@@ -235,6 +286,14 @@ export async function sleep(
   } catch {
     // already awake is fine
   }
+  if (!(await bedState(bot, false, GET_UP_MS)))
+    return fail(
+      "INTERACTION_FAILED",
+      "Still in bed: the server has not let the citizen get up",
+      Date.now() - started,
+      true,
+      { designated, position: target.position },
+    );
   if (ctx.signal?.aborted) {
     return fail("CANCELLED", "Got out of bed: rest cancelled", Date.now() - started, false);
   }
