@@ -549,6 +549,46 @@ describe("leave_community and join_community", () => {
     ]);
   });
 
+  it("tells the remaining members that one left, without its reason, and nobody else", async () => {
+    const w = world();
+    for (const [id, name] of [
+      ["citizen_nia", "Nia"],
+      ["citizen_omar", "Omar"],
+    ] as const) {
+      w.store.upsertCitizen({
+        id,
+        name,
+        minecraftUsername: name,
+        createdAt: new Date().toISOString(),
+        status: "online",
+      });
+      w.store.addCommunityMember("north", id, audit);
+    }
+    w.events.on((event) => w.store.appendEvent(event));
+    const reason = "I do not trust Nia";
+    expect(code(await w.run("leave_community", { reason }))).toBe("ok");
+    const told = "Atlas left north";
+    for (const id of ["citizen_atlas", "citizen_maya", "citizen_nia", "citizen_omar"]) {
+      const remains = id === "citizen_nia" || id === "citizen_omar";
+      const { text } = buildCitizenBulletin({
+        readerCitizenId: id,
+        events: w.store.listEventsAscending(50),
+        alreadyDeliveredIds: new Set(),
+        directory: w.store.getCommunityDirectory(),
+      });
+      const memories = w.store.getMemories(id).map((memory) => memory.content);
+      expect(memories, id).toEqual(remains ? [told] : []);
+      expect(text.includes(told), id).toBe(remains);
+      if (id !== "citizen_atlas") expect(text).not.toContain(reason);
+    }
+    // The last one out leaves nobody to tell, and a refused attempt is no news.
+    await w.asMaya("leave_community");
+    await w.run("leave_community");
+    const news = w.store.listEventsAscending(50).filter((e) => e.type === "CommunityLeft");
+    expect(news).toHaveLength(1);
+    expect(JSON.stringify(news)).not.toContain(reason);
+  });
+
   it("revokes what a community's members had granted to the one who leaves", async () => {
     const w = world();
     const chest = { x: 5, y: 64, z: 5 };

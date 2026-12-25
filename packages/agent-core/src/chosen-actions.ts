@@ -171,21 +171,28 @@ function inSight(
 }
 
 /** Tells the citizens an event names, and leaves each of them a memory of it. Nobody else learns of it. */
-function tellBoth(
+function tell(
   store: CivilizationStore,
   events: EventBus,
   event: SimEvent & { payload: { summary: string } },
-  citizenIds: readonly [string, string],
+  citizenIds: readonly string[],
+  about: (reader: string) => string | undefined,
 ): void {
   events.emit(event);
-  for (const [index, id] of citizenIds.entries())
+  for (const id of citizenIds)
     store.safeWrite("addMemory", () =>
-      store.addMemory(
-        createMemory(id, "social", event.payload.summary, 0.5, citizenIds[1 - index]),
-        { sourceEventId: event.id },
-      ),
+      store.addMemory(createMemory(id, "social", event.payload.summary, 0.5, about(id)), {
+        sourceEventId: event.id,
+      }),
     );
 }
+
+const tellBoth = (
+  store: CivilizationStore,
+  events: EventBus,
+  event: SimEvent & { payload: { summary: string } },
+  both: readonly [string, string],
+) => tell(store, events, event, both, (id) => both.find((other) => other !== id));
 
 const notSeen = (name: string | undefined) =>
   fail("ENTITY_NOT_FOUND", `You cannot see a citizen called ${name ?? "(no name)"}`, 0, true);
@@ -275,9 +282,26 @@ export async function giveItem(
   return ok({ item, count, to: target.username }, 0);
 }
 
-export function leaveCommunity(ctx: SkillContext, store: CivilizationStore): ActionResult {
-  const left = ctx.citizenId ? leaveByChoice(store, ctx.citizenId) : undefined;
-  return left ? ok({ left }, 0) : fail("INVALID_ARGUMENT", "You belong to no community", 0, false);
+/** Those who remain are told that it left, and nothing of why. */
+export function leaveCommunity(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  events: EventBus,
+): ActionResult {
+  const leaver = ctx.citizenId;
+  const left = leaver ? leaveByChoice(store, leaver) : undefined;
+  if (!leaver || !left) return fail("INVALID_ARGUMENT", "You belong to no community", 0, false);
+  const remaining = store.getCommunityDirectory().membersOf(left);
+  if (remaining.length > 0) {
+    const payload = {
+      communityId: left,
+      summary: `${nameOf(store, leaver)} left ${left}`,
+      visibility: { class: "directed", audienceIds: remaining },
+    };
+    const event = { ...createEvent("CommunityLeft", payload, leaver), payload };
+    tell(store, events, event, remaining, () => leaver);
+  }
+  return ok({ left }, 0);
 }
 
 /** A member invites a citizen it can actually see. Only that citizen is told. */
