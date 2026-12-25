@@ -1,4 +1,5 @@
 /** Smoke test 7: Atlas stood on the bottom of a pond, two deep, until it drowned. Run on Mineflayer's own physics. */
+import { Vec3 } from "vec3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installModernMovement } from "./movement-sync.js";
 import { navigationBackend } from "./navigation.js";
@@ -197,5 +198,57 @@ describe("a body that is not in trouble", () => {
     await seconds(20);
     expect(isSurfacing(bot)).toBe(false);
     expect(stats.drownings).toBe(0);
+  });
+});
+
+describe("a mob at the nearest shore", () => {
+  const at = (made: ReturnType<typeof body>, name: string, x: number, z: number) =>
+    void ((made.bot.entities as Record<number, unknown>)[7] = {
+      id: 7,
+      name,
+      position: new Vec3(x, 63, z),
+    });
+  const lake = pool(3, 0);
+  /** Low ground in the west and far away in the east; everything else is too high. */
+  const channel = (x: number, y: number, z: number) => {
+    if (Math.abs(z) <= 1 && x >= -4 && x <= 25) return y > 62 ? "air" : y > 59 ? "water" : "stone";
+    return y <= 62 + (Math.abs(z) <= 1 ? 0 : 2) ? "dirt" : "air";
+  };
+
+  it.each(["zombie", "drowned"])("%s: takes the other shore, about as near", async (name) => {
+    const made = body(lake, -1.5, 60, 0.5);
+    at(made, name, -5.5, 0.5);
+    await seconds(20);
+    expect(made.dry()).toBe(true);
+    const p = made.bot.entity.position;
+    expect(Math.hypot(p.x + 5.5, p.z - 0.5)).toBeGreaterThan(5);
+    expect(made.stats.drownings).toBe(0);
+  });
+
+  it.each([
+    ["a cow does not matter", "cow", lake],
+    ["the other shore is much further", "zombie", channel],
+  ] as const)("takes the nearest shore all the same: %s", async (_why, name, world) => {
+    const made = body(world, -1.5, 60, 0.5);
+    at(made, name, -6.5, 0.5);
+    await seconds(20);
+    expect(made.dry()).toBe(true);
+    expect(made.bot.entity.position.x).toBeLessThan(-3);
+  });
+
+  it("is not kept in the water by a zombie that follows along the bank", async () => {
+    const made = body(lake, -1.5, 60, 0.5);
+    at(made, "zombie", -5.5, 0.5);
+    const mob = made.bot.entities[7]!.position;
+    const timer = setInterval(() => {
+      const { x, z } = made.bot.entity.position;
+      const far = Math.hypot(x, z) || 1;
+      mob.x = (x / far) * 5.5;
+      mob.z = (z / far) * 5.5;
+    }, 50);
+    cleanups.push(() => clearInterval(timer));
+    await seconds(40);
+    expect(made.dry()).toBe(true);
+    expect(made.stats.drownings).toBe(0);
   });
 });

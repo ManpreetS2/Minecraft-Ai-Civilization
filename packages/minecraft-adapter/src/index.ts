@@ -124,6 +124,9 @@ export {
   onSurfacing,
   waitUntilAshore,
   whilePlacingStep,
+  findRefuge,
+  floatsSafely,
+  floatTo,
   type WaterStep,
 } from "./surface-reflex.js";
 export {

@@ -6,7 +6,7 @@
  */
 import type { Bot, ControlState } from "mineflayer";
 import { Vec3 as Vec3Class } from "vec3";
-import type { Vec3 } from "@civ/shared";
+import { HOSTILE_MOB_NAMES, type Vec3 } from "@civ/shared";
 import { cellIsUnsafeToEnter, classifyHazardName } from "./hazard-nav.js";
 import { isVerifiedStanding } from "./interaction.js";
 
@@ -21,6 +21,15 @@ const REPLAN_TICKS = 40;
 /** With no way found, look again only this often. */
 const RETRY_TICKS = 100;
 const MAX_STEPS_JUDGED = 24;
+/** A shore this near a hostile mob is passed over for one at most `DETOUR_CELLS` further, this long into an escape. */
+const MOB_NEAR = 6;
+const DETOUR_CELLS = 10;
+const DETOUR_TICKS = 400;
+/** Eyes out of the water this long: 40 ticks give back air for eight seconds. */
+const BREATHED_TICKS = 40;
+/** Swimming away from a mob keeps this far from it on the way, and is worth it only for so much more distance. */
+const MOB_REACH = 3;
+const MIN_GAIN = 3;
 const PLANTS_IN_WATER = new Set(["kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
 const CONTROLS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"] as const;
 
@@ -44,6 +53,10 @@ type Reflex = {
   step?: WaterStep;
   /** The step is being placed: the body may turn to the block. */
   placing: boolean;
+  /** Where to float, away from a mob. */
+  refuge?: Vec3;
+  /** Ticks since the eyes were last under water. */
+  breathed: number;
   searchAgain: boolean;
 };
 
@@ -79,11 +92,13 @@ export function eyesUnderWater(bot: Bot): boolean {
  * The shortest way through water to a cell that `wanted` accepts, as feet cells. It passes only cells the body fits in,
  * never lava, fire or magma, and leaves the water only where the existing hazard checks allow standing.
  * Without `dive` it keeps to the surface: in a deep lake the cells below would use the search up before it gets far.
+ * Cells that `shunned` names are not passed.
  */
 function findWay(
   bot: Bot,
   wanted: (kind: "air" | "ground", cell: Vec3) => boolean,
   dive: boolean,
+  shunned?: (cell: Vec3) => boolean,
 ): Vec3[] | undefined {
   const at = bot.entity.position;
   const start = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
@@ -127,7 +142,7 @@ function findWay(
       if (visited.has(key)) return;
       if (Math.max(Math.abs(cell.x - start.x), Math.abs(cell.z - start.z)) > SEARCH_RADIUS) return;
       if (!open(cell.x, cell.y, cell.z) || !open(cell.x, cell.y + 1, cell.z)) return;
-      if (burns(cell.x, cell.y - 1, cell.z)) return;
+      if (burns(cell.x, cell.y - 1, cell.z) || shunned?.(cell)) return;
       visited.add(key);
       queue.push({ cell, from: node });
     };
@@ -148,6 +163,40 @@ function findWay(
   }
   return undefined;
 }
+
+const apart = (cell: Vec3, other: Vec3) =>
+  Math.hypot(cell.x + 0.5 - other.x, cell.z + 0.5 - other.z);
+
+function hostileMobs(bot: Bot): Vec3[] {
+  return Object.values(bot.entities ?? {})
+    .filter((mob) => mob?.position && HOSTILE_MOB_NAMES.has(mob.name ?? ""))
+    .map((mob) => mob.position);
+}
+
+/** The nearest shore, or one about as near that no hostile mob stands at. */
+function findShore(bot: Bot, detour: boolean): Vec3[] | undefined {
+  const ground = (kind: "air" | "ground") => kind === "ground";
+  const nearest = findWay(bot, ground, false);
+  if (!nearest) return findWay(bot, ground, true);
+  const mobs = detour ? hostileMobs(bot) : [];
+  const watched = (cell: Vec3) =>
+    mobs.some((mob) => apart(cell, mob) < MOB_NEAR && Math.abs(cell.y - mob.y) < MOB_NEAR);
+  if (!watched(nearest.at(-1)!)) return nearest;
+  const other = findWay(
+    bot,
+    (kind, cell) => ground(kind) && !watched(cell),
+    false,
+    (cell) => mobs.some((mob) => apart(cell, mob) < MOB_REACH),
+  );
+  return other && other.length <= nearest.length + DETOUR_CELLS ? other : nearest;
+}
+
+/** Under or right beside falling water: it pulls a body in, and the head under. */
+const nearFall =
+  (bot: Bot) =>
+  ({ x, y, z }: Vec3) =>
+    holdsWater(sample(bot, x, y + 1, z)) ||
+    SIDES.some(([dx, dz]) => holdsWater(sample(bot, x + dx, y + 1, z + dz)));
 
 const sameCell = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
 
@@ -211,6 +260,7 @@ export function chooseWaterStep(
       return false;
     },
     false,
+    nearFall(bot),
   );
   if (!step) return why ?? "every bank is too high for one block to help";
   reflex.step = step;
@@ -246,6 +296,58 @@ export async function whilePlacingStep<T>(bot: Bot, place: () => Promise<T>): Pr
   }
 }
 
+/** Afloat with no way ashore, and breathing for long enough that something else than air may come first. */
+export function floatsSafely(bot: Bot): boolean {
+  return isStranded(bot) && reflexes.get(bot)!.breathed >= BREATHED_TICKS;
+}
+
+/** The nearest place at the surface `distance` away from `mob` and any other, or else the furthest, if that gains. */
+export function findRefuge(bot: Bot, mob: Vec3, distance: number): Vec3 | undefined {
+  if (!isStranded(bot)) return undefined;
+  const { x, z } = bot.entity.position;
+  const mobs = [mob, ...hostileMobs(bot)].map((at) => ({
+    at,
+    reach: Math.min(MOB_REACH, Math.hypot(x - at.x, z - at.z) - 1),
+  }));
+  let best: Vec3 | undefined;
+  let gained = Math.min(...mobs.map(({ at }) => Math.hypot(x - at.x, z - at.z))) + MIN_GAIN;
+  findWay(
+    bot,
+    (_kind, cell) => {
+      const away = Math.min(...mobs.map(({ at }) => apart(cell, at)));
+      if (away > gained) [best, gained] = [cell, away];
+      return away >= distance;
+    },
+    false,
+    (cell) => mobs.some(({ at, reach }) => apart(cell, at) < reach) || nearFall(bot)(cell),
+  );
+  return best;
+}
+
+/** Floats to `refuge` at the surface. The reflex still swims, and still puts air first. True when it got there. */
+export async function floatTo(
+  bot: Bot,
+  refuge: Vec3,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const reflex = reflexes.get(bot);
+  if (!reflex?.active) return false;
+  reflex.refuge = refuge;
+  reflex.searchAgain = true;
+  const there = () => apart(refuge, bot.entity.position) < 1;
+  try {
+    for (const end = Date.now() + timeoutMs; !there() && Date.now() < end;) {
+      if (signal?.aborted || !isStranded(bot)) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return there();
+  } finally {
+    reflex.refuge = undefined;
+    reflex.searchAgain = true;
+  }
+}
+
 /** Watch this body from now on. Call it after the movement patches, so that no other code can press its keys. */
 export function installSurfaceReflex(bot: Bot): void {
   if (reflexes.has(bot) || typeof bot.once !== "function") return;
@@ -255,6 +357,7 @@ export function installSurfaceReflex(bot: Bot): void {
     listeners: new Set(),
     stranded: false,
     placing: false,
+    breathed: 0,
     searchAgain: false,
   };
   reflexes.set(bot, reflex);
@@ -280,6 +383,7 @@ export function installSurfaceReflex(bot: Bot): void {
   let forAir = false;
   let idle = 0;
   let sinceSearch = Infinity;
+  let escaping = 0;
 
   const release = () => {
     for (const key of CONTROLS) press(key, false);
@@ -296,6 +400,9 @@ export function installSurfaceReflex(bot: Bot): void {
     reflex.active = true;
     reflex.stranded = false;
     reflex.step = undefined;
+    reflex.refuge = undefined;
+    reflex.breathed = 0;
+    escaping = 0;
     way = undefined;
     sinceSearch = Infinity;
     const at = bot.entity.position;
@@ -325,21 +432,26 @@ export function installSurfaceReflex(bot: Bot): void {
       end();
       return;
     }
+    reflex.breathed = submerged ? 0 : reflex.breathed + 1;
+    under = submerged ? under + 1 : 0;
+    escaping += 1;
+    // Eating slows the body down: not while it needs air.
+    if (under >= UNDER_TICKS && reflex.stranded && bot.usingHeldItem) bot.deactivateItem();
     sinceSearch += 1;
     idle += 1;
     const wrongGoal = submerged !== forAir || reflex.searchAgain;
     if (way ? wrongGoal || idle > REPLAN_TICKS : wrongGoal || sinceSearch > RETRY_TICKS) {
       forAir = submerged;
       reflex.searchAgain = false;
-      const step = reflex.step;
+      const { step, refuge } = reflex;
       if (submerged) {
         way = findWay(bot, (kind) => kind === "air", true);
+      } else if (refuge) {
+        way = findWay(bot, (_kind, cell) => sameCell(cell, refuge), false, nearFall(bot));
       } else if (step && holdsWater(sample(bot, step.at.x, step.at.y, step.at.z))) {
-        way = findWay(bot, (_kind, cell) => sameCell(cell, step.hold), false);
+        way = findWay(bot, (_kind, cell) => sameCell(cell, step.hold), false, nearFall(bot));
       } else {
-        way =
-          findWay(bot, (kind) => kind === "ground", false) ??
-          findWay(bot, (kind) => kind === "ground", true);
+        way = findShore(bot, escaping < DETOUR_TICKS);
         reflex.stranded = !way;
       }
       sinceSearch = 0;
