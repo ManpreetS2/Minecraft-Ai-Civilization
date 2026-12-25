@@ -213,6 +213,9 @@ describe("a free solo run", () => {
     const { proc, lines, running } = launch();
     await running;
     expect(await proc.exited).toBe(0);
+    // A request cancelled by the stop has left, but the server may read it a moment after the run ended.
+    const used = Number(/"requestsUsed":(\d+)/.exec(lines.join("\n"))?.[1]);
+    await vi.waitFor(() => expect(chats).toBe(used));
     expect(chats).toBeGreaterThan(1);
     expect(fetched).not.toHaveBeenCalled();
     const said = lines.join("\n");

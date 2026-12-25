@@ -43,6 +43,10 @@ function usage(all: Row[]): string[] {
   const held = sum(calls, "unverified_hold_usd");
   // Only the provider that talks to this PC's own Ollama uses this name (local-ollama.ts).
   const local = calls.length > 0 && calls.every((c) => c.provider === "ollama-local");
+  // A local request can also be dropped, when the run stops, before its connection opens.
+  const notSent = all.every((c) => c.provider === "ollama-local")
+    ? "Not sent (a local limit, or stopped first)"
+    : "Refused before sending (local limits)";
   const nothing = refused ? "no call was sent" : "no model call was recorded";
   return [
     known.length
@@ -59,7 +63,7 @@ function usage(all: Row[]): string[] {
     calls.length
       ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
       : `Model calls: ${refused ? "none sent" : "none recorded"}`,
-    ...(refused ? [`Refused before sending (local limits): ${refused}`] : []),
+    ...(refused ? [`${notSent}: ${refused}`] : []),
   ];
 }
 
