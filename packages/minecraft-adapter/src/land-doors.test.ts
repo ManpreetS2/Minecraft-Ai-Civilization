@@ -262,19 +262,24 @@ describe.concurrent("shutting a door", () => {
       start: (world) => {
         const zombie = night(world, 2.5, 2.5);
         let opened = 0;
+        let ticks = 0;
+        world.bot.on("physicsTick", () => {
+          ticks += 1;
+        });
         world.bot.on("blockUpdate", (_old, block) => {
           if (block?.getProperties().half !== "lower") return;
           if (block.getProperties().open) {
-            opened = Date.now();
+            opened = ticks;
             zombie.position = new Vec3(3, 64, 0.5);
-          } else shutAfter = Date.now() - opened;
+          } else shutAfter = ticks - opened;
         });
       },
     });
     expect(result).toMatchObject({ success: true });
     expect(open).toEqual([]);
     expect(shutAfter).toBeGreaterThan(0);
-    expect(shutAfter).toBeLessThan(2_000);
+    // Two seconds, counted in the body's own time, so that a busy machine makes no difference.
+    expect(shutAfter).toBeLessThan(40);
   }, 20_000);
 
   it("waits for someone in the doorway, or says that the door is still open", async () => {
