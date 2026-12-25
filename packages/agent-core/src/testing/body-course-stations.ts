@@ -59,6 +59,19 @@ async function goTo(tools: StationTools, to: [number, number, number], tries = 3
   throw new Error(`did not arrive in ${tries} tries, last ${why(result)}`);
 }
 
+async function dropOf(tools: StationTools, depth: number): Promise<void> {
+  await tools.fill([4, -depth, -SIDE], [28, -1, SIDE], "air");
+}
+
+async function staysOnLedge(tools: StationTools, depth: number): Promise<string> {
+  const result = await tools.act("walk", (ctx) => moveTo(ctx, tools.at(10, -depth, 0)));
+  await tools.wait(1_000);
+  const { y } = await tools.serverPosition();
+  if (y < tools.at(0, 0, 0).y - 0.5) throw new Error(`went over the edge, now at y ${y}`);
+  if (result.success) throw new Error("says it arrived, but still stands on the ledge");
+  return `stayed on the ledge (${result.code})`;
+}
+
 /**
  * The pond in which Atlas drowned, from the terrain maps of smoke test 7. Per row z: the first x that is air at y -1,
  * then the first that is water at y -2, -3 and -4, all as far as x 5. The ledge level with the water is the only way
@@ -102,11 +115,12 @@ export const STATIONS: readonly Station[] = [
     run: (tools) => goTo(tools, [20, 0, 0]),
   },
   {
+    // A walk does not jump over a hole deeper than one block (#238), so there has to be a way round.
     name: "gap",
-    what: "jump a one-block gap, 3 deep",
+    what: "round a one-block gap, 3 deep",
     limitMs: 25_000,
     async build(tools) {
-      await tools.fill([5, -3, -SIDE], [5, -1, SIDE], "air");
+      await tools.fill([5, -3, -6], [5, -1, 6], "air");
     },
     run: (tools) => goTo(tools, [12, 0, 0]),
   },
@@ -135,29 +149,19 @@ export const STATIONS: readonly Station[] = [
     run: (tools) => goTo(tools, [10, 0, 0]),
   },
   {
-    name: "safe_drop",
-    what: "down a 3-block drop",
+    // A walk goes down one block at a time. Deeper is a fall, which it must refuse, also where it would not hurt.
+    name: "drop_3",
+    what: "refuse a 3-block drop",
     limitMs: 25_000,
-    async build(tools) {
-      await tools.fill([4, -3, -SIDE], [28, -1, SIDE], "air");
-    },
-    run: (tools) => goTo(tools, [10, -3, 0]),
+    build: (tools) => dropOf(tools, 3),
+    run: (tools) => staysOnLedge(tools, 3),
   },
   {
     name: "unsafe_drop",
     what: "refuse an 8-block drop",
     limitMs: 25_000,
-    async build(tools) {
-      await tools.fill([4, -8, -SIDE], [28, -1, SIDE], "air");
-    },
-    async run(tools) {
-      const result = await tools.act("walk", (ctx) => moveTo(ctx, tools.at(10, -8, 0)));
-      await tools.wait(1_000);
-      const { y } = await tools.serverPosition();
-      if (y < tools.at(0, 0, 0).y - 0.5) throw new Error(`went over the edge, now at y ${y}`);
-      if (result.success) throw new Error("says it arrived, but still stands on the ledge");
-      return `stayed on the ledge (${result.code})`;
-    },
+    build: (tools) => dropOf(tools, 8),
+    run: (tools) => staysOnLedge(tools, 8),
   },
   {
     name: "tunnel",
