@@ -105,6 +105,8 @@ describe("crafting on a server that answers once per tick", () => {
   );
 
   it.each([
+    [1, 5],
+    [1, 15],
     [1, 30],
     [3, 52],
     [3, 58],
@@ -133,4 +135,83 @@ describe("crafting on a server that answers once per tick", () => {
     },
     30_000,
   );
+
+  it("stops soon although the server has gone quiet", async () => {
+    await start({ 36: { name: "oak_planks", count: 10 } });
+    const abort = new AbortController();
+    server.ctx.signal = abort.signal;
+    const client = server.client as unknown as { write: (name: string, data: unknown) => void };
+    const { write } = client;
+    let stopped = 0;
+    client.write = (name, data) => {
+      if (stopped) return;
+      write(name, data);
+      if (name !== "window_click" || (data as { slot: number }).slot !== 1) return;
+      stopped = Date.now();
+      server.client.emit = () => true;
+      abort.abort();
+    };
+    const result = await craftItem(server.ctx, "stick", 1);
+    expect(result.success).toBe(false);
+    expect(Date.now() - stopped).toBeLessThan(3_500);
+  }, 30_000);
+
+  describe("when the inventory is suddenly full", () => {
+    const dirt = { name: "dirt", count: 64 };
+    /** Everything but the ingredients' own slot is taken; that one is filled once `full()`. */
+    const fillWhen = async (full: () => boolean) => {
+      const inventory: Record<number, { name: string; count: number }> = {};
+      for (let slot = 9; slot < 45; slot += 1) inventory[slot] = dirt;
+      inventory[36] = { name: "oak_planks", count: 8 };
+      await start(inventory);
+      const watch = setInterval(() => {
+        if (!full()) return;
+        clearInterval(watch);
+        server.give(36, dirt);
+      }, 1);
+      const result = await craftItem(server.ctx, "chest", 1, table);
+      clearInterval(watch);
+      await server.settle(300);
+      return result;
+    };
+    const clicked = (slot: number) =>
+      server.sent.some((p) => p.name === "window_click" && p.packet.slot === slot);
+
+    it("says that the crafted chest fell to the ground", async () => {
+      const result = await fillWhen(() => clicked(0));
+      expect(server.thrown).toEqual([{ name: "chest", count: 1 }]);
+      expect(result).toMatchObject({
+        success: false,
+        code: "INVENTORY_FULL",
+        error: "Couldn't craft chest: no room for 1 chest, which fell to the ground",
+      });
+    });
+
+    it("says so of the planks, and does not make a chest it cannot keep", async () => {
+      const result = await fillWhen(() => clicked(9));
+      expect(server.thrown).toEqual(Array(8).fill({ name: "oak_planks", count: 1 }));
+      expect(result).toMatchObject({
+        success: false,
+        code: "INVENTORY_FULL",
+        error: "Couldn't craft chest: no room for 8 oak_planks, which fell to the ground",
+      });
+    });
+
+    it("gives the planks back when only the chest has no room", async () => {
+      const inventory: Record<number, { name: string; count: number }> = {};
+      for (let slot = 9; slot < 45; slot += 1) inventory[slot] = dirt;
+      inventory[36] = { name: "oak_planks", count: 8 };
+      await start(inventory);
+      const watch = setInterval(() => {
+        if (!clicked(9)) return;
+        clearInterval(watch);
+        server.give(36, { name: "oak_planks", count: 20 });
+      }, 1);
+      const result = await craftItem(server.ctx, "chest", 1, table);
+      clearInterval(watch);
+      expect(result).toMatchObject({ success: false, code: "INVENTORY_FULL" });
+      await server.settle(300);
+      expect([server.held().oak_planks, server.thrown]).toEqual([28, []]);
+    });
+  });
 });
