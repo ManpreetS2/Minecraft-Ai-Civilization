@@ -84,6 +84,21 @@ describe("a body under water", () => {
     expect(isSurfacing(bot)).toBe(true);
   });
 
+  it.each([
+    [20, 0],
+    [16, -14],
+  ])("finds the one low shore of a deep lake %i wide each way, from x = %i", async (radius, x) => {
+    const lake: BlockNameAt = (cx, y, cz) => {
+      if (Math.hypot(cx, cz) <= radius) return y > 62 ? "air" : y > 47 ? "water" : "stone";
+      const low = cx > 0 && Math.abs(cz) <= 1;
+      return y <= (low ? 62 : 64) ? "dirt" : "air";
+    };
+    const { stats, dry } = body(lake, x + 0.5, 61, 0.5);
+    await seconds(40);
+    expect(stats.drownings).toBe(0);
+    expect(dry()).toBe(true);
+  });
+
   it("gets out at 2 health with its air gone, before it drowns", async () => {
     const { bot, stats, setAir, dry } = body(smokeSevenPond, -7.7, 61, 3.5);
     bot.health = 2;
