@@ -603,11 +603,17 @@ export async function pickupDroppedItem(
     );
   }
   let reached = 0;
+  let drifted = 0;
   for (const entity of found.slice(0, 8)) {
     if (ctx.signal?.aborted) break;
     const pos = entity.position;
     if (!pos) continue;
     if (!inReach(pos)) {
+      // It can have drifted into water while an earlier one was waited for.
+      if (inWater(floorCell(pos), getBlock)) {
+        drifted += 1;
+        continue;
+      }
       const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 2);
       if (!move.success) continue;
     }
@@ -633,7 +639,9 @@ export async function pickupDroppedItem(
   if (collected <= 0) {
     return fail(
       "PICKUP_FAILED",
-      "Walked to drops but inventory did not increase",
+      reached === 0 && drifted > 0
+        ? `The dropped ${name ?? "items"} lie in water, out of safe reach`
+        : "Walked to drops but inventory did not increase",
       Date.now() - started,
       true,
       {
