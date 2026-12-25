@@ -195,6 +195,85 @@ describe("cause of death", () => {
   });
 });
 
+describe("what the game showed about a death", () => {
+  const facts = (t: ReturnType<typeof setup>, type = "CitizenBodyDied") => {
+    const died = t.seen.filter((event) => event.type === type).at(-1)!;
+    const { messageNames, healthBefore, food, lastHitBy, lastHitMsAgo } = died.payload;
+    return { messageNames, healthBefore, food, lastHitBy, lastHitMsAgo };
+  };
+  const health = (t: ReturnType<typeof setup>, value: number, food: number) => {
+    Object.assign(t.bot, { health: value, food });
+    t.bot.emit("health");
+  };
+  /** "Speaker was slain by Zombie", as the server sends it. */
+  const slain = {
+    message: {
+      type: "compound",
+      value: {
+        translate: { type: "string", value: "death.attack.mob" },
+        with: {
+          type: "list",
+          value: {
+            type: "compound",
+            value: [
+              { text: { type: "string", value: "Speaker" } },
+              { translate: { type: "string", value: "entity.minecraft.zombie" } },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const unknown = {
+    messageNames: undefined,
+    healthBefore: undefined,
+    food: undefined,
+    lastHitBy: undefined,
+    lastHitMsAgo: undefined,
+  };
+
+  it.each([true, false])("is kept with it (respawning: %s)", async (respawning) => {
+    const t = setup(respawning);
+    health(t, 3, 7);
+    t.bot.emit("entityHurt", t.bot.entity, { name: "zombie" });
+    await vi.advanceTimersByTimeAsync(400);
+    t.bot._client.emit("death_combat_event", slain);
+    health(t, 0, 7);
+    t.bot.emit("death");
+    expect(facts(t, respawning ? "CitizenBodyDied" : "CitizenDied")).toEqual({
+      messageNames: "zombie",
+      healthBefore: 3,
+      food: 7,
+      lastHitBy: "zombie",
+      lastHitMsAgo: 400,
+    });
+  });
+
+  it("is left out when the game showed nothing, and another body's hit is not its own", () => {
+    const t = setup();
+    t.bot.emit("entityHurt", { position: {} }, { name: "zombie" });
+    t.bot.emit("death");
+    expect(facts(t)).toEqual(unknown);
+  });
+
+  it("says the hit came from something unknown when the game named no source", () => {
+    const t = setup();
+    t.bot.emit("entityHurt", t.bot.entity, undefined);
+    t.bot.emit("death");
+    expect(facts(t)).toMatchObject({ lastHitBy: "unknown", lastHitMsAgo: 0 });
+  });
+
+  it("is not carried over to the next death", () => {
+    const t = setup();
+    health(t, 3, 7);
+    t.bot.emit("entityHurt", t.bot.entity, { name: "zombie" });
+    t.bot.emit("death");
+    t.bot.emit("spawn");
+    t.bot.emit("death");
+    expect(facts(t)).toEqual({ ...unknown, food: 7 });
+  });
+});
+
 describe("a lost respawn request", () => {
   it("is sent again a few times, then given up and logged once", async () => {
     const t = setup();

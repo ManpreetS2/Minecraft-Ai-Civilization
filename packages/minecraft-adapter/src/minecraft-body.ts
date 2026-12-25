@@ -667,27 +667,50 @@ export class MinecraftBody extends EventEmitter {
     // False until this connection has had a living body.
     let alive = false;
     /** The server's death message key, when it sent one just before the death. */
-    let notice: { key: string; at: number } | undefined;
+    let notice: { key: string; names?: string; at: number } | undefined;
     bot._client?.on("death_combat_event", (packet: { message?: unknown } | undefined) => {
-      const key = JSON.stringify(packet?.message ?? "").match(/death\.[A-Za-z0-9_.]+/)?.[0];
-      if (key) notice = { key, at: Date.now() };
+      const message = JSON.stringify(packet?.message ?? "");
+      const key = message.match(/death\.[A-Za-z0-9_.]+/)?.[0];
+      // The mob the message names, if any. "Swam in lava to escape a zombie" names one that did not strike the blow.
+      const names = message.match(/entity\.minecraft\.([a-z_]+)/)?.[1];
+      if (key) notice = { key, names, at: Date.now() };
+    });
+    /** For the run report only: the last health above zero, and the last hit on this body. */
+    let healthBefore: number | undefined;
+    let lastHit: { by: string; at: number } | undefined;
+    bot.on("health", () => {
+      if (bot.health > 0) healthBefore = bot.health;
+    });
+    bot.on("entityHurt", (entity, source) => {
+      if (entity !== bot.entity) return;
+      // Without a source the game named none (a fall, hunger) or it is out of sight.
+      lastHit = { by: source?.username ?? source?.name ?? "unknown", at: Date.now() };
     });
     const causeOfDeath = () => {
-      const fresh = notice && Date.now() - notice.at < DEATH_NOTICE_MS ? notice.key : undefined;
+      const fresh = notice && Date.now() - notice.at < DEATH_NOTICE_MS ? notice : undefined;
       notice = undefined;
-      return deathCause(bot, fresh);
+      const facts = {
+        ...(fresh?.names ? { messageNames: fresh.names } : {}),
+        ...(healthBefore === undefined ? {} : { healthBefore }),
+        ...(typeof bot.food === "number" ? { food: bot.food } : {}),
+        ...(lastHit ? { lastHitBy: lastHit.by, lastHitMsAgo: Date.now() - lastHit.at } : {}),
+      };
+      healthBefore = undefined;
+      lastHit = undefined;
+      return { cause: deathCause(bot, fresh?.key), facts };
     };
     bot.on("death", () => {
       if (this.deceased) return;
       this.stopPathfinding();
       if (!this.allowRespawn) {
-        const cause = causeOfDeath();
+        const { cause, facts } = causeOfDeath();
         this.markDeceased();
         this.events?.emit(
           createEvent(
             "CitizenDied",
             {
               ...cause,
+              ...facts,
               username: this.username,
               position: this.position(),
               terminal: true,
@@ -713,7 +736,7 @@ export class MinecraftBody extends EventEmitter {
       // Read before anything else runs: the server empties the inventory on respawn.
       const position = this.position();
       const inventory = this.carried();
-      const cause = causeOfDeath();
+      const { cause, facts } = causeOfDeath();
       this.death = { ...cause, at: Date.now(), respawnRequests: 0 };
       this.emit("death");
       this.events?.emit(
@@ -723,6 +746,7 @@ export class MinecraftBody extends EventEmitter {
           withEventVisibility(
             {
               ...cause,
+              ...facts,
               username: this.username,
               position,
               terminal: false,
