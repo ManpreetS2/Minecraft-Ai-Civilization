@@ -44,6 +44,19 @@ describe("pickupDroppedItem and water", () => {
     });
   });
 
+  it("waits for a drop in water that is already within reach", async () => {
+    // 0.9 blocks away: the server hands it over by itself, without a step.
+    await drops();
+    const near = server.bot.entity.position.offset(0.9, 0, 0);
+    server.setBlock(near.floored(), "water");
+    await server.settle();
+    (server.bot.entities as Record<number, unknown>)[50] = { id: 50, name: "item", position: near };
+    setTimeout(() => server.give(36, { name: "oak_log", count: 1 }), 450);
+    const result = await pickupDroppedItem(server.ctx, undefined, 8);
+    expect(result).toMatchObject({ success: true, data: { collected: 1 } });
+    expect(walk).not.toHaveBeenCalled();
+  });
+
   it("still picks up the one on land", async () => {
     await drops(5, 11);
     const result = await pickupDroppedItem(server.ctx, undefined, 8);

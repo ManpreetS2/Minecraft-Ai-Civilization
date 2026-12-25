@@ -546,6 +546,9 @@ export async function dropStack(
   return dropItem(ctx, stack.name, stack.count, purpose);
 }
 
+/** A drop this near is picked up without a step. */
+const PICKUP_REACH = 1.6;
+
 export async function pickupDroppedItem(
   ctx: SkillContext,
   itemName?: string,
@@ -566,10 +569,16 @@ export async function pickupDroppedItem(
     : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
   const lying = () => findDroppedEntities(ctx.bot, name, maxDistance);
   if (lying().length === 0) await wait(400);
-  // Never walk into water for a drop, as in collectItem (Atlas drowned doing this).
+  // Never walk into water for a drop, as in collectItem (Atlas drowned doing this). One already within
+  // reach needs no walking.
   const getBlock = botWorldGetter(ctx.bot);
   const drops = lying();
-  const found = drops.filter((entity) => !inWater(floorCell(entity.position), getBlock));
+  const origin = ctx.bot.entity?.position;
+  const inReach = (pos: NonNullable<typeof origin>) =>
+    origin !== undefined && origin.distanceTo(pos) <= PICKUP_REACH;
+  const found = drops.filter(
+    ({ position }) => inReach(position) || !inWater(floorCell(position), getBlock),
+  );
   if (found.length === 0 && drops.length > 0) {
     return fail(
       "PICKUP_FAILED",
@@ -594,13 +603,11 @@ export async function pickupDroppedItem(
     );
   }
   let reached = 0;
-  const origin = ctx.bot.entity?.position;
   for (const entity of found.slice(0, 8)) {
     if (ctx.signal?.aborted) break;
     const pos = entity.position;
     if (!pos) continue;
-    const dist = origin ? origin.distanceTo(pos) : 99;
-    if (dist > 1.6) {
+    if (!inReach(pos)) {
       const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 2);
       if (!move.success) continue;
     }
