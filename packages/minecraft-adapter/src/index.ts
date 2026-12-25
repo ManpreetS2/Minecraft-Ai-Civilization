@@ -197,3 +197,4 @@ export {
   type NavBenchmarkRow,
 } from "./nav-benchmark.js";
 export { loadToolPlugin, equipToolForBlock } from "./tool-plugin.js";
+export { describeTerrainColumn, resetNavDiagnostics } from "./nav-diagnostics.js";
