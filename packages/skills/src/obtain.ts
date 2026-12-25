@@ -8,6 +8,7 @@ import { craftItem, inventoryCount } from "./inventory.js";
 import { lookAtPosition } from "./look.js";
 import { findBlock } from "./observe.js";
 import { evaluateFunctionalPlacement, worldGetterFromBot } from "./placement.js";
+import { placeAgainst, PlacementUnansweredError } from "./world.js";
 
 export type RecipeStep = {
   item: string;
@@ -349,7 +350,7 @@ async function ensureCraftingTable(
     });
   const placed = await placeAdjacentCraftingTable(ctx);
   if (placed.success) return placed;
-  return fail("PLACE_FAILED", "Could not place a crafting table nearby", 0, true, {
+  return fail("PLACE_FAILED", `Could not place a crafting table nearby: ${placed.error}`, 0, true, {
     item: "crafting_table",
   });
 }
@@ -425,8 +426,13 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
         continue;
       await lookAtPosition(ctx, { x: dest.x, y: dest.y, z: dest.z });
       try {
-        await bot.placeBlock(below, new Vec3Class(0, 1, 0));
-      } catch {
+        await placeAgainst(ctx, below, dest, "crafting_table", new Vec3Class(0, 1, 0));
+      } catch (error) {
+        // Trying the next cell now could put down two, or none and lose track of the first.
+        if (error instanceof PlacementUnansweredError)
+          return fail("PLACE_FAILED", error.message, Date.now() - started, true, {
+            item: "crafting_table",
+          });
         continue;
       }
       const after = bot.blockAt(dest);

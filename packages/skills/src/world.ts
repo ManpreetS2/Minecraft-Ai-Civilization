@@ -361,6 +361,47 @@ export async function attack(
   return ok({ entityId: resolved.id }, Date.now() - started);
 }
 
+/** Mineflayer waits 5 s for the answer to a placement; a slow server takes longer. */
+const LATE_PLACE_MS = 6_000;
+/** A door's upper half and a bed's head are separate block updates. */
+const SECOND_HALF_MS = 2_000;
+
+const answersFromServer = (bot: SkillContext["bot"]): boolean =>
+  typeof (bot as Partial<typeof bot>).on === "function";
+
+const poll = async (done: () => boolean, ms: number, signal?: AbortSignal): Promise<boolean> => {
+  const deadline = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() >= deadline || signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+};
+
+/** The server neither placed the block nor refused: it can still appear, so do not place another. */
+export class PlacementUnansweredError extends Error {}
+
+/** Place against `support`. A block the server confirms late still counts, so that it is known as placed. */
+export async function placeAgainst(
+  ctx: SkillContext,
+  support: Parameters<SkillContext["bot"]["placeBlock"]>[0],
+  dest: Vec3Class,
+  name: string,
+  face: Vec3Class,
+): Promise<void> {
+  try {
+    await ctx.bot.placeBlock(support, face);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/did not (answer|fire)/.test(message)) throw error;
+    const there = () => ctx.bot.blockAt(dest)?.name === name;
+    if (!(await poll(there, LATE_PLACE_MS, ctx.signal)))
+      throw new PlacementUnansweredError(
+        `The server has not answered whether the ${name} was placed`,
+      );
+  }
+}
+
 export async function placeBlock(
   ctx: SkillContext,
   itemName: string,
@@ -486,12 +527,17 @@ export async function placeBlock(
       true,
     );
   }
-  const beforeCount = bot.inventory
-    .items()
-    .filter((i) => i.name === name)
-    .reduce((n, i) => n + i.count, 0);
+  // The walk takes time: the stack may have been used, moved or split since.
+  const inHand = bot.inventory.items().find((i) => i.name === name);
+  if (!inHand)
+    return fail(
+      "ITEM_NOT_FOUND",
+      `Cannot place ${name}; none left in inventory after the walk`,
+      Date.now() - started,
+      true,
+    );
   try {
-    await bot.equip(item, "hand");
+    await bot.equip(inHand, "hand");
   } catch (error) {
     return fail(
       "EQUIP_FAILED",
@@ -531,10 +577,15 @@ export async function placeBlock(
     if (!nb || knowledge.isReplaceable(nb.name) || nb.name === "air" || nb.name === "cave_air")
       continue;
     try {
-      await bot.placeBlock(nb, dest.minus(n));
+      await placeAgainst(ctx, nb, dest, expectedName, dest.minus(n));
       placed = true;
       break;
     } catch (error) {
+      if (error instanceof PlacementUnansweredError)
+        return fail("PLACE_FAILED", error.message, Date.now() - started, true, {
+          item: name,
+          position,
+        });
       lastError = error instanceof Error ? error.message : String(error);
     }
   }
@@ -574,7 +625,9 @@ export async function placeBlock(
   }
   // Doors: require upper half in world when Mineflayer reports properties (else leave unverified to caller).
   if (expectedName.endsWith("_door")) {
-    const upper = bot.blockAt(dest.offset(0, 1, 0));
+    const above = () => bot.blockAt(dest.offset(0, 1, 0));
+    if (answersFromServer(bot)) await poll(() => above()?.name === after.name, SECOND_HALF_MS);
+    const upper = above();
     const upperName = upper?.name?.replace(/^minecraft:/, "");
     if (!upper || upperName !== expectedName) {
       return fail(
@@ -594,10 +647,12 @@ export async function placeBlock(
       dest.offset(0, 0, 1),
       dest.offset(0, 0, -1),
     ];
-    const twin = offsets.some((p) => {
-      const b = bot.blockAt(p);
-      return b?.name?.replace(/^minecraft:/, "") === expectedName;
-    });
+    const hasTwin = () =>
+      offsets.some((p) => {
+        const b = bot.blockAt(p);
+        return b?.name?.replace(/^minecraft:/, "") === expectedName;
+      });
+    const twin = answersFromServer(bot) ? await poll(hasTwin, SECOND_HALF_MS) : hasTwin();
     if (!twin) {
       return fail(
         "VERIFY_FAILED",
@@ -608,7 +663,6 @@ export async function placeBlock(
       );
     }
   }
-  void beforeCount; // inventory decrement is Mineflayer-side; progress counting is session/reconcile responsibility
   ctx.onBlockPlaced?.(afterName, { x: dest.x, y: dest.y, z: dest.z });
   return ok({ name: after.name, position }, Date.now() - started);
 }
