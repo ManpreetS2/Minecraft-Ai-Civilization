@@ -347,6 +347,23 @@ describe.concurrent("shutting a door", () => {
     expect(open).toEqual([]);
   }, 20_000);
 
+  it("says so when the body dies on the way and wakes up elsewhere", async () => {
+    const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
+      start: (world) =>
+        world.bot.on("blockUpdate", (_old, block) => {
+          if (!block?.getProperties().open) return;
+          world.bot.emit("death");
+          world.teleport(-20.5, 64, 0.5);
+        }),
+    });
+    expect(result).toMatchObject({
+      success: false,
+      code: "DEAD",
+      details: { doorsLeftOpen: [expect.stringContaining("4 64 0")] },
+    });
+    expect(open).toEqual(["4,0"]);
+  }, 20_000);
+
   it("says so when it is carried off before it could", async () => {
     const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
       timeoutMs: 3_000,

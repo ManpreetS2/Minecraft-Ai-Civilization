@@ -12,6 +12,8 @@ and respawn). Read the `smoke_step` rows. Console commands set those steps up; t
 
 - Only run it when a run is authorized (issue #81). One run per authorization, local `127.0.0.1` only, nothing paid.
 - Delete the world and the server copy afterwards. Never commit the output, the world, `smoke.sqlite` or logs.
+- Both scripts turn off Paper's update check and its bStats statistics (`local-only.sh`). Not covered: Paper fetching
+  Mojang's own server jar the first time a new `paper.jar` starts, and the game's own look-ups at Mojang.
 - The fixture is kept as `gate-a-fixture.ts.txt` so lint, typecheck and CI ignore it. The script copies it to
   `apps/orchestrator/src/zz-gate-a-fixture.tmp.ts` for the run and removes it again when it ends.
 
@@ -41,3 +43,30 @@ npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
 - Without a torch in hand none is planned: a full build verifies as `match` 46 of 46, where the 46th cell is the upper
   half of the door. `builder` must say `scoped`; `legacy` means the run did not test what the demos use.
 - Run only one copy at a time; a second copy collides on `data/locks/atlas.body.lock` (`DUPLICATE_BODY`).
+
+# Body test course
+
+`run-body-course.sh` tests the body, not the citizen: one body goes through 24 small stations (walking, steps, a gap, a
+ladder, a door, drops, a tunnel, water, leaves, being pushed, wood, crafting, placing, a chest, eating, a bed, a furnace,
+planting, a fight, and death with respawn). Console commands build the stations and give the items; the walking, crafting
+and so on is the production code, with the demos' threat watch. No model is used and nothing is paid. The rules above
+hold here too: only run it when a run is authorized.
+
+```bash
+pnpm install --frozen-lockfile
+scripts/smoke/run-body-course.sh /path/to/paper.jar                    # all stations, under 20 minutes
+scripts/smoke/run-body-course.sh /path/to/paper.jar pond deep_water    # only these
+scripts/smoke/run-body-course.sh --list                                # their names; starts nothing
+```
+
+- Every station starts on fresh ground by day, with full health, food and air and empty hands. It has its own time limit.
+  A failure, a death or a lost connection ends that station only.
+- "Not reached" means that the station never started, with the reason. After 17.5 minutes no station starts.
+- The result is `data/body-course/<time>.md`, made to be posted as it is: one table, then position, air, health and
+  terrain for each failure. It is written after every station. The full log is next to it.
+- The script ends with 0 when all passed, 1 when some did not, and 2 when the course could not run.
+- It starts one server on 127.0.0.1, port 25631 (`BODY_COURSE_PORT`), and refuses a port that is in use. At the end, or
+  after Ctrl+C, it stops that server and deletes the world and the server copy.
+- Without a server, the movement stations can be tried on Mineflayer's own physics (about, not exactly, what a server does):
+  `COURSE_TRY=pond,deep_water npx vitest run packages/agent-core/src/testing/body-course-run.test.ts`
+- The ladder station only climbs up. Swimming skill, flying, boats and minecarts have no station.

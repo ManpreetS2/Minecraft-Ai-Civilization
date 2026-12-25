@@ -8,6 +8,7 @@ export {
 } from "./server-commands.js";
 export { directionTo, lookAround, SIGHT_RANGE } from "./surroundings.js";
 export { patchMineflayerCrafting } from "./craft-patch.js";
+export { patchMineflayerDigging } from "./dig-patch.js";
 export { acquireRunLock } from "./run-lock.js";
 export { BodyLock, DuplicateBodyError, pidAlive } from "./body-lock.js";
 export {
@@ -115,6 +116,22 @@ export {
   writeTickEnd,
 } from "./movement-sync.js";
 export {
+  chooseWaterStep,
+  dropWaterStep,
+  eyesUnderWater,
+  installSurfaceReflex,
+  isBesideWaterStep,
+  isStranded,
+  isSurfacing,
+  onSurfacing,
+  waitUntilAshore,
+  whilePlacingStep,
+  findRefuge,
+  floatsSafely,
+  floatTo,
+  type WaterStep,
+} from "./surface-reflex.js";
+export {
   LocalTerrainMemory,
   edgeKey,
   isTreePart,
@@ -198,3 +215,4 @@ export {
   type NavBenchmarkRow,
 } from "./nav-benchmark.js";
 export { loadToolPlugin, equipToolForBlock } from "./tool-plugin.js";
+export { describeTerrainColumn, resetNavDiagnostics } from "./nav-diagnostics.js";
