@@ -26,6 +26,8 @@ import type { Bot } from "mineflayer";
 import type { SkillContext } from "./context.js";
 import { ItemReservationBook } from "./inventory-reservations.js";
 import { expectedDropItems } from "./drop-mapping.js";
+import { floorCell } from "./fish.js";
+import { botWorldGetter, inWater } from "./gather.js";
 import { lookAtPosition } from "./look.js";
 import { moveTo } from "./movement.js";
 import { findBlock } from "./observe.js";
@@ -562,11 +564,21 @@ export async function pickupDroppedItem(
   const before = name
     ? countItem(ctx, name)
     : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
-  const nearby = findDroppedEntities(ctx.bot, name, maxDistance);
-  if (nearby.length === 0) {
-    await wait(400);
+  const lying = () => findDroppedEntities(ctx.bot, name, maxDistance);
+  if (lying().length === 0) await wait(400);
+  // Never walk into water for a drop, as in collectItem (Atlas drowned doing this).
+  const getBlock = botWorldGetter(ctx.bot);
+  const drops = lying();
+  const found = drops.filter((entity) => !inWater(floorCell(entity.position), getBlock));
+  if (found.length === 0 && drops.length > 0) {
+    return fail(
+      "PICKUP_FAILED",
+      `The dropped ${name ?? "items"} lie in water, out of safe reach`,
+      Date.now() - started,
+      true,
+      { reached: 0 },
+    );
   }
-  const found = nearby.length > 0 ? nearby : findDroppedEntities(ctx.bot, name, maxDistance);
   if (found.length === 0) {
     const sample = Object.values(ctx.bot.entities)
       .slice(0, 12)

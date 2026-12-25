@@ -24,6 +24,7 @@ import {
 } from "@civ/shared";
 import { BodyLock, DuplicateBodyError } from "./body-lock.js";
 import { patchMineflayerCrafting } from "./craft-patch.js";
+import { patchMineflayerDigging } from "./dig-patch.js";
 import { TargetBlacklist } from "./path-recovery.js";
 import {
   deriveConnectionHealth,
@@ -330,6 +331,7 @@ export class MinecraftBody extends EventEmitter {
         this.reconnectAttempt = 0;
         this.bindClientTelemetry(bot);
         patchMineflayerCrafting(bot);
+        patchMineflayerDigging(bot);
         this.emit("spawned");
         this.events?.emit(
           createEvent(
