@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { courseReport, runCourse, type CourseHost, type Station } from "./body-course.js";
 import { killOwnServer } from "./body-course-run.js";
+import { smokeSevenPond } from "../../../minecraft-adapter/src/testing/real-physics.js";
 import { pickStations, STATIONS } from "./body-course-stations.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -56,6 +57,29 @@ const options = () => ({ deadline: Date.now() + 60_000, settleMs: 50, sampleMs: 
 const short = (results: Array<{ station: string; status: string; reason: string }>) =>
   results.map((r) => `${r.station} ${r.status}: ${r.reason}`);
 const fine = async () => "fine";
+
+it("builds the pond in which Atlas drowned, no easier and no harder", async () => {
+  const pond = STATIONS.find(({ name }) => name === "pond")!;
+  const cells = new Map<string, string>();
+  await pond.build!({
+    fill: async (from: number[], to: number[], block: string) => {
+      for (let x = from[0]!; x <= to[0]!; x += 1)
+        for (let y = from[1]!; y <= to[1]!; y += 1)
+          for (let z = from[2]!; z <= to[2]!; z += 1) cells.set(`${x},${y},${z}`, block);
+    },
+  } as never);
+  // The body starts where Atlas drowned, at -8,61,3.
+  expect(pond.start).toEqual([0, -3, 0]);
+  const kind = (name: string) =>
+    ["air", "leaf_litter"].includes(name) ? "air" : name === "water" ? "water" : "solid";
+  for (let x = -20; x <= 28; x += 1)
+    for (let y = -14; y <= 8; y += 1)
+      for (let z = -20; z <= 20; z += 1) {
+        const built = cells.get(`${x},${y},${z}`) ?? (y < 0 ? "stone" : "air");
+        const there = kind(smokeSevenPond(x - 8, y + 64, z + 3));
+        if (kind(built) !== there) expect.fail(`${x},${y},${z}: ${built}, but it was ${there}`);
+      }
+});
 
 describe("the body course runner", () => {
   it("gives every station its own result, whatever the ones before did", async () => {
