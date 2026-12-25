@@ -29,7 +29,7 @@ export type SiteSelectResult =
   | { ok: true; site: SiteCandidate; alternatives: SiteCandidate[] }
   | { ok: false; reason: string; blockers: string[]; alternatives: SiteCandidate[] };
 
-const GROUND_CLAIM_KIND = "construction_ground";
+export const GROUND_CLAIM_KIND = "construction_ground";
 const GROUND_CLAIM_MS = 30 * 60_000;
 
 function columns(origin: Vec3, size: { width: number; depth: number }, margin = 0): string[] {

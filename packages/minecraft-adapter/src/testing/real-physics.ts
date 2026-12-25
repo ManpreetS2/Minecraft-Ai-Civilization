@@ -89,7 +89,7 @@ export function realPhysicsBody(nameAt: BlockNameAt, start: { x: number; y: numb
     },
     async lookAt(target: Vec3) {
       const d = target.minus(bot.entity.position);
-      bot.entity.yaw = Math.atan2(-d.x, -d.z);
+      await bot.look(Math.atan2(-d.x, -d.z));
     },
     waitForTicks: (ticks: number) =>
       new Promise<void>((resolve) => {
@@ -148,8 +148,74 @@ export function realPhysicsBody(nameAt: BlockNameAt, start: { x: number; y: numb
     breathe();
   }, TICK_MS);
 
+  const setBlock = (x: number, y: number, z: number, name: string) => {
+    const at = new Vec3(x, y, z);
+    const old = blockAt(at);
+    const block = Block.fromStateId(registry.blocksByName[name].defaultState, 1);
+    block.position = at;
+    cache.set(at.toString(), block);
+    bot.emit(`blockUpdate:${at.toString()}`, old, block);
+  };
+
   return {
     bot: bot as unknown as Bot,
+    setBlock,
+    /**
+     * Gives the body items and Mineflayer's own placing code, answered as a server does: `delayMs` later, and refused
+     * where the body is in the way. `answers` false: the packet is lost.
+     */
+    giveBlocks(items: Record<string, number>, delayMs = 100) {
+      const server = { delayMs, answers: true, sent: 0, placed: [] as string[] };
+      const held = () =>
+        Object.entries(items)
+          .filter(([, count]) => count > 0)
+          .map(([name, count]) => ({ name, count, type: registry.itemsByName[name].id }));
+      const extra = {
+        inventory: { slots: [], items: held },
+        heldItem: null as { name: string } | null,
+        async equip(item: { name: string }) {
+          extended.heldItem = item;
+        },
+        swingArm: () => undefined,
+        _nextSequence: () => (server.sent += 1),
+        _client: {
+          write(packet: string, data: { location: Vec3; direction: number }) {
+            const name = extended.heldItem?.name;
+            if (packet !== "block_place" || !name || !server.answers) return;
+            const face = [
+              [0, -1, 0],
+              [0, 1, 0],
+              [0, 0, -1],
+              [0, 0, 1],
+              [-1, 0, 0],
+              [1, 0, 0],
+            ][data.direction] as [number, number, number];
+            const at = data.location.plus(new Vec3(...face));
+            setTimeout(() => {
+              const p = bot.entity.position;
+              const inTheWay =
+                Math.abs(p.x - at.x - 0.5) < 0.8 &&
+                Math.abs(p.z - at.z - 0.5) < 0.8 &&
+                p.y < at.y + 1 &&
+                p.y + 1.8 > at.y;
+              const free = ["water", "air"].includes(blockAt(at).name);
+              const against = blockAt(data.location).name;
+              setBlock(data.location.x, data.location.y, data.location.z, against);
+              const done = free && !inTheWay && items[name]! > 0;
+              if (done) {
+                items[name]! -= 1;
+                server.placed.push(`${name} ${at.x},${at.y},${at.z}`);
+              }
+              setBlock(at.x, at.y, at.z, done ? name : blockAt(at).name);
+            }, server.delayMs);
+          },
+        },
+      };
+      const extended = Object.assign(bot, extra);
+      require("./lib/plugins/generic_place.js")(bot);
+      require("./lib/plugins/place_block.js")(bot);
+      return server;
+    },
     stats,
     hurt,
     /** A blow's knockback. */
