@@ -28,8 +28,6 @@ type Direction = { x: number; z: number };
 
 /** The parts of the pathfinder's Movements that are used or replaced here. */
 export type RoutePlanner = {
-  entityCost?: number;
-  exclusionAreasStep?: Array<(block: { position?: Vec3; name?: string }) => number>;
   getNeighbors(node: RouteMove): RouteMove[];
   getBlock(pos: Vec3, dx: number, dy: number, dz: number): RouteBlock;
   safeOrBreak(block: RouteBlock, toBreak: unknown[]): number;
@@ -68,9 +66,6 @@ const HARMS_ON_TOUCH = new Set([
   "powder_snow",
 ]);
 
-/** A bush hurts a little, so it is worth a detour, but not worth giving the trip up. */
-const BUSH_COST = 20;
-
 function nameAt(bot: Bot, x: number, y: number, z: number): string | undefined {
   return bot.blockAt(new Vec3Class(x, y, z))?.name;
 }
@@ -86,24 +81,12 @@ function cornerHarms(bot: Bot, from: Vec3, to: Vec3): boolean {
   return false;
 }
 
-/** A jump is only as safe as what it passes over: any delay on the way, and the body lands there. */
-function jumpsOverUnsafeCell(bot: Bot, from: Vec3, to: Vec3): boolean {
-  const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.z - from.z));
-  const dx = Math.sign(to.x - from.x);
-  const dz = Math.sign(to.z - from.z);
-  for (let step = 1; step < steps; step += 1) {
-    const cell = { x: from.x + dx * step, y: from.y, z: from.z + dz * step };
-    if (cellIsUnsafeToEnter(bot, cell)) return true;
-  }
-  return false;
-}
-
 function isSafeMove(bot: Bot, from: Vec3, move: RouteMove): boolean {
   // Digging and building routes change the blocks this would look at.
   if (move.toBreak.length > 0 || move.toPlace.some((place) => !place.useOne)) return true;
   if (cellIsUnsafeToEnter(bot, move)) return false;
   if (nameAt(bot, move.x, move.y - 1, move.z) === "cactus") return false;
-  return !cornerHarms(bot, from, move) && !jumpsOverUnsafeCell(bot, from, move);
+  return !cornerHarms(bot, from, move);
 }
 
 /**
@@ -272,5 +255,4 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
         !move.toPlace.some((place) => place.useOne && isStubborn(bot, place)),
     );
   };
-  planner.exclusionAreasStep?.push((block) => (block.name === "sweet_berry_bush" ? BUSH_COST : 0));
 }

@@ -148,6 +148,40 @@ describe("the address and the model name", () => {
   );
 });
 
+describe("a model pulled from Hugging Face", () => {
+  const model = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M";
+
+  it("is checked and asked as a local model, with thinking off", async () => {
+    answer = ({ path }) =>
+      path === "/api/show"
+        ? { body: { model_info: { "qwen3.context_length": 40_960 } } }
+        : chat(good);
+    await checkLocalModel(atlas({ model }));
+    const { atlas: session, calls } = router({ model });
+    expect((await session.decide(prompt)).goal).toBe("gather_wood");
+    expect(sent.map(({ path, body }) => [path, body.model])).toEqual([
+      ["/api/show", `${model}:local`],
+      ["/api/chat", `${model}:local`],
+    ]);
+    expect(sent[1]!.body).toMatchObject({ think: false, options: { num_ctx: 16_512 } });
+    expect(calls).toMatchObject([{ ok: true, model, estimatedCostUsd: 0 }]);
+  });
+
+  it("is refused when Ollama says it runs elsewhere", async () => {
+    answer = () => shown({ remote_host: "https://ollama.com:443" });
+    await expect(checkLocalModel(atlas({ model }))).rejects.toThrow(/runs on another computer/);
+  });
+
+  it.each([
+    ["hf.co/bartowski/thing:cloud", /hosted by Ollama/],
+    ["hf.co/bartowski/thing:Q4_K_M-cloud", /hosted by Ollama/],
+    [`${model}:local`, /plain Ollama model name/],
+    [`https://${model}`, /plain Ollama model name/],
+  ])("does not let '%s' through", (name, why) => {
+    expect(() => router({ model: name })).toThrow(why);
+  });
+});
+
 describe("the check before a run", () => {
   it("passes for a model on this PC, asking for the local one by name", async () => {
     await checkLocalModel(atlas());
