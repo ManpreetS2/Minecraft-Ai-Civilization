@@ -494,6 +494,36 @@ export class CitizenPhysicalState {
       .run(key, this.citizenId);
   }
 
+  /**
+   * For a citizen that stopped being a member just as it placed the chest of the building it had started for its group:
+   * the chest goes to that group, not to the citizen. The one write that a lost membership does not stop.
+   */
+  keepForGroup(dimension: string, position: Vec3): void {
+    const key = physicalBlockKey(dimension, position);
+    const { db } = this.store;
+    const kept = db
+      .transaction(() => {
+        const started = db
+          .prepare(
+            "SELECT 1 FROM community_building_projects WHERE citizen_id=? AND community_id=?",
+          )
+          .get(this.citizenId, this.communityId);
+        if (!started || this.store.personalChestOwner(position)) return false;
+        const added = db
+          .prepare("INSERT OR IGNORE INTO physical_assets VALUES (?,'chest',?,?,?)")
+          .run(key, this.communityId, this.citizenId, JSON.stringify(position));
+        if (!added.changes) return false;
+        db.prepare("INSERT OR IGNORE INTO community_building_chests VALUES (?,?)").run(
+          key,
+          this.communityId,
+        );
+        this.audit("share_chest", key);
+        return true;
+      })
+      .immediate();
+    if (kept) this.store.notifyPhysicalAssetChange(key);
+  }
+
   /** The placer marks a chest it placed in a building made for its group. */
   shareWithGroup(key: string): boolean {
     return this.transaction(() => {

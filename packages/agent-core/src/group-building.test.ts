@@ -232,6 +232,31 @@ describe("a shelter built for the community", () => {
     expect(t.inside(chest!).cobblestone).toBe(9);
   }, 180_000);
 
+  it.each([undefined, "south"])(
+    "keeps its chest for the community when the builder leaves as it is placed, joining %s",
+    async (joins) => {
+      const t = setup();
+      const { bot } = t.w.bodies.get("gpt-a")!;
+      const place = bot.placeBlock.bind(bot);
+      bot.placeBlock = async (...args: Parameters<typeof place>) => {
+        await place(...args);
+        if (t.chests().length !== 1 || !t.w.store.getCommunityDirectory().communityOf("gpt-a"))
+          return;
+        bot.placeBlock = place;
+        leaveByChoice(t.w.store, "gpt-a");
+        if (joins) t.w.store.addCommunityMember(joins, "gpt-a", audit);
+      };
+      await t.until(() => t.chests().length === 1);
+      const [chest] = t.chests();
+      expect(t.usable("gpt-b")).toEqual([key(chest!)]);
+      for (const id of ["gpt-a", "claude-a"]) expect(t.usable(id), id).toEqual([]);
+      t.inside(chest!).cobblestone = 3;
+      expect(await t.move("gpt-b", "withdraw", "cobblestone", 1)).toBe("ok");
+      expect(await t.move("gpt-a", "withdraw", "cobblestone", 1)).toBe("CONTAINER_NOT_FOUND");
+    },
+    180_000,
+  );
+
   it("shares no chest that the builder did not put there itself for it", async () => {
     const t = setup();
     await t.until(() => t.project(true) !== undefined);
@@ -262,6 +287,17 @@ describe("who may start a building for a community", () => {
     expect(await start(t, "gpt-a")).toMatchObject({ success: false, code: "ACCESS_DENIED" });
     expect(() => t.of("gpt-a").saveConstructionProject("{}", true)).toThrow();
     expect(rows(t.w, "community_building_projects")).toEqual([]);
+  });
+});
+
+describe("a withdrawal with no chest to take from", () => {
+  it.each([
+    ["unset", "You know of no chest of your own here"],
+    ["true", "You know of no chest here that you may use"],
+  ] as const)("says with the setting %s: %s", async (setting, error) => {
+    const t = setup(setting);
+    const result = await t.act("gpt-a", "withdraw", "withdrawItems", { item: "oak_log", count: 1 });
+    expect(result).toMatchObject({ success: false, error });
   });
 });
 

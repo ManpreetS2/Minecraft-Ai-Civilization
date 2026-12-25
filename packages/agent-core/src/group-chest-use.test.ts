@@ -1,6 +1,6 @@
 /** Members really using one group chest: real executor, container code and SQLite over a shared offline world. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EventBus, loadConfig, type ActionResult } from "@civ/shared";
+import { EventBus, fail, loadConfig, type ActionResult } from "@civ/shared";
 import { cellClaimKey } from "./claims.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { leaveByChoice } from "./community-config.js";
@@ -208,6 +208,63 @@ describe("using the group's chest", () => {
     t.give("gpt-b", 5);
     expect(code(await t.act("gpt-b", "depositItems"))).toBe("ok");
     expect([t.inside(own).oak_log, t.inside().oak_log]).toEqual([5, undefined]);
+  });
+
+  describe("putting away while it has a chest of its own", () => {
+    const far = { x: 200, y: 64, z: 0 };
+    /** gpt-b's own chest, not loaded until gpt-b is within 30 blocks of it. The group's stands in view. */
+    function away(at = far, dimension = "overworld") {
+      const t = setup();
+      if (dimension === "overworld") t.place("gpt-b", at);
+      else expect(t.of("gpt-b").registerAsset("chest", dimension, at)).toBe(true);
+      const { bot } = t.w.bodies.get("gpt-b")!;
+      const blockAt = bot.blockAt.bind(bot);
+      bot.blockAt = ((cell: typeof far) =>
+        Math.hypot(cell.x - bot.entity.position.x, cell.z - bot.entity.position.z) > 30
+          ? null
+          : blockAt(cell as never)) as typeof bot.blockAt;
+      t.give("gpt-b", 5);
+      return t;
+    }
+
+    it("goes to its own when only the group's is in sight", async () => {
+      const t = away();
+      expect(code(await t.act("gpt-b", "depositItems"))).toBe("ok");
+      expect([t.inside(far).oak_log, t.inside()]).toEqual([5, {}]);
+    });
+
+    it("keeps its things and says why when it cannot get back to its own", async () => {
+      const t = away();
+      const nav = t.w.bodies.get("gpt-b")!.nav as unknown as Record<string, unknown>;
+      for (const walk of ["navigateToPosition", "navigateNear"])
+        nav[walk] = async () => fail("PATH_BLOCKED", "no way through", 0, true);
+      const result = await t.act("gpt-b", "depositItems");
+      expect(result).toMatchObject({ success: false });
+      expect((result as { error: string }).error).toMatch(/^Could not get back to my chest/);
+      expect([t.held("gpt-b"), t.inside()]).toEqual([5, {}]);
+    });
+
+    it("keeps its things when its own is in another dimension", async () => {
+      const t = away(far, "the_nether");
+      expect(await t.act("gpt-b", "depositItems")).toMatchObject({
+        success: false,
+        error:
+          "Your own chest cannot be used from here, and nothing was put into your group's chest",
+      });
+      expect([t.held("gpt-b"), t.inside()]).toEqual([5, {}]);
+    });
+
+    it("shares nothing on finding its own gone, and uses the group's only when it chooses again", async () => {
+      const t = away({ x: -10, y: 64, z: -6 });
+      t.w.world.blocks.delete("-10,64,-6");
+      expect(await t.act("gpt-b", "depositItems")).toMatchObject({
+        success: false,
+        error: "Your own chest is no longer there, and nothing was put into your group's chest",
+      });
+      expect([t.held("gpt-b"), t.inside()]).toEqual([5, {}]);
+      expect(code(await t.act("gpt-b", "depositItems"))).toBe("ok");
+      expect(t.inside()).toEqual({ oak_log: 5 });
+    });
   });
 
   it("does not share a chest that a member put down for its own things", async () => {

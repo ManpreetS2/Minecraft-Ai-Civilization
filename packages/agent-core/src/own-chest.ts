@@ -86,7 +86,9 @@ export async function takeFromOwnChest(
   ];
   let result: ActionResult = fail(
     "CONTAINER_NOT_FOUND",
-    "You know of no chest here that you may use",
+    store.groupBuildingsEnabled()
+      ? "You know of no chest here that you may use"
+      : "You know of no chest of your own here",
     0,
     true,
   );

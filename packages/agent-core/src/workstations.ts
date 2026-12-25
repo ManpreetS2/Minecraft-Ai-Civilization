@@ -96,8 +96,22 @@ export function knownCraftingTable(ctx: SkillContext, store: CivilizationStore):
   return undefined;
 }
 
-export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
-  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "chest");
+/** Whether the citizen has a recorded chest of its own, wherever it is, that it has not found gone. */
+export function hasOwnChest(ctx: SkillContext, store: CivilizationStore): boolean {
+  if (!ctx.citizenId || !store.getCitizen(ctx.citizenId)) return false;
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const gone = physical.missingAssets();
+  return physical
+    .usableChests()
+    .some((chest) => !chest.groupOnly && chest.ownerId === ctx.citizenId && !gone.has(chest.key));
+}
+
+export function knownChest(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  withGroup = true,
+): Vec3 | undefined {
+  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "chest", withGroup);
   const settlement = store.getSettlement();
   if (
     settlement.storage &&
@@ -150,6 +164,7 @@ function scopedKnownWorkstation(
   ctx: SkillContext,
   store: CivilizationStore,
   kind: WorkstationKind,
+  withGroup = true,
 ): Vec3 | undefined {
   const citizenId = ctx.citizenId;
   const rawDimension = ctx.bot.game?.dimension;
@@ -170,6 +185,7 @@ function scopedKnownWorkstation(
   for (const asset of assets) {
     if (asset.kind !== kind || asset.key !== physicalBlockKey(dimension, asset.position)) continue;
     if (kind === "chest" && !usableSettlementChest(store, asset.position)) continue;
+    if (asset.groupOnly && !withGroup) continue;
     if (verifyWorkstation(ctx, asset.position, kind)) return asset.position;
   }
   // Missing blocks do not authorize a reader to delete someone else's ownership or original legacy rows.
@@ -180,6 +196,7 @@ function scopedKnownWorkstation(
 export function chestOutOfSight(
   ctx: SkillContext,
   store: CivilizationStore,
+  withGroup = true,
 ): PhysicalAsset | undefined {
   const here = ctx.body.position();
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
@@ -192,6 +209,7 @@ export function chestOutOfSight(
     .filter(
       (asset) =>
         !gone.has(asset.key) &&
+        (withGroup || !asset.groupOnly) &&
         asset.key === physicalBlockKey(dimension, asset.position) &&
         usableSettlementChest(store, asset.position) &&
         blockNameAt(ctx, asset.position) === undefined,

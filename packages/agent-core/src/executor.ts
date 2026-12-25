@@ -71,9 +71,9 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { takeFromOwnChest } from "./own-chest.js";
+import { groupChests, takeFromOwnChest } from "./own-chest.js";
 import { noteGone } from "./own-places.js";
-import { chestOutOfSight, knownChest } from "./workstations.js";
+import { chestOutOfSight, hasOwnChest, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
@@ -261,28 +261,42 @@ export async function executePlan(
         result = await depositItems(ctx);
         break;
       }
-      let chest = knownChest(ctx, store);
+      // Decided once: what it puts away is never shared because its own chest turns out to be unreachable or gone.
+      let withGroup = !hasOwnChest(ctx, store);
+      let chest = knownChest(ctx, store, withGroup);
       if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
         const placed = await withScopedGather(ctx, store, placeHeldChest);
-        if (!placed.success && !chestOutOfSight(ctx, store)) {
+        if (!placed.success && !chestOutOfSight(ctx, store, withGroup)) {
           result = placed;
           break;
         }
-        chest = knownChest(ctx, store);
+        withGroup &&= !hasOwnChest(ctx, store);
+        chest = knownChest(ctx, store, withGroup);
       }
       if (plan.source === "llm") {
-        const own = chest ? { position: chest, groupOnly: undefined } : chestOutOfSight(ctx, store);
+        const own = chest
+          ? { position: chest, groupOnly: undefined }
+          : chestOutOfSight(ctx, store, withGroup);
         const notThere =
           own && (await walkBackTo(ctx, own.position, own.groupOnly ? "group's chest" : "chest"));
         if (notThere) {
           result = notThere;
           break;
         }
-        chest = knownChest(ctx, store);
+        chest = knownChest(ctx, store, withGroup);
       }
       if (!chest) {
         noteGone(ctx, store, "chest");
-        result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
+        const kept = !withGroup && groupChests(ctx, store).length > 0;
+        const why = hasOwnChest(ctx, store) ? "cannot be used from here" : "is no longer there";
+        result = fail(
+          "CONTAINER_NOT_FOUND",
+          kept
+            ? `Your own chest ${why}, and nothing was put into your group's chest`
+            : "No chest that you may use is available",
+          0,
+          true,
+        );
         break;
       }
       const access = assertMayUseChest(
@@ -1129,7 +1143,9 @@ async function withScopedGather(
           if (dimension)
             physical.registerAsset(kind, dimension, position, forGroup && kind === "chest");
         } catch {
-          /* Membership changed or the store closed: the block stays unregistered. */
+          // Membership changed or the store closed: the block stays unregistered, but for a group building's chest.
+          if (forGroup && kind === "chest" && dimension && store.isOpen())
+            store.safeWrite("recordGroupChest", () => physical.keepForGroup(dimension, position));
         }
       }
     }
