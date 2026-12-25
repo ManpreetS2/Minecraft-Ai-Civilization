@@ -112,6 +112,29 @@ function findTarget(ctx: SkillContext, names: string[], maxDistance: number, ent
   return matches[0];
 }
 
+const deathsByBot = new WeakMap<object, Set<number>>();
+
+/**
+ * The server says when a mob dies. Mineflayer marks one that merely despawned or went out of view as invalid too, so
+ * without this the two look the same. A bot that reports no events cannot tell, and its missing mobs count as dead.
+ */
+function watchForDeath(ctx: SkillContext, entityId: number): () => boolean {
+  const { bot } = ctx;
+  if (typeof (bot as Partial<typeof bot>).on !== "function") return () => true;
+  let deaths = deathsByBot.get(bot);
+  if (!deaths) {
+    const seen = new Set<number>();
+    bot.on("entityDead", (entity: { id: number }) => {
+      seen.add(entity.id);
+    });
+    deathsByBot.set(bot, (deaths = seen));
+  }
+  const seen = deaths;
+  seen.clear();
+  const target = bot.entities[entityId];
+  return () => seen.has(entityId) || (target?.health ?? 1) <= 0;
+}
+
 export async function attackHostile(
   ctx: SkillContext,
   names: string[] = ["zombie", "skeleton", "spider", "husk", "stray", "drowned"],
@@ -165,6 +188,7 @@ export async function attackHostile(
   const weapon = await equipWeapon(ctx);
   const meleeRange = entityKey(target.name) === "skeleton" ? 2.6 : 3.2;
   let hits = 0;
+  const died = watchForDeath(ctx, target.id);
   ctx.body.trackEntity(target, "combat");
   const deadline = Date.now() + (options.timeoutMs ?? ctx.timeoutMs ?? 20_000);
   while (Date.now() < deadline) {
@@ -276,6 +300,16 @@ export async function attackHostile(
         hits,
         weapon,
       },
+    );
+  }
+  if (!died()) {
+    ctx.body.clearTrackedEntity("ENTITY_REMOVED");
+    return fail(
+      "ENTITY_REMOVED",
+      entityGoneMessage("ENTITY_REMOVED", target.name),
+      Date.now() - started,
+      true,
+      { hits, weapon },
     );
   }
   ctx.body.clearTrackedEntity(endPresence === "TARGET_DEAD" ? "TARGET_DEAD" : "ENTITY_REMOVED");
@@ -441,14 +475,16 @@ export async function huntAnimal(
   const deadline = started + Math.min(ctx.timeoutMs ?? 20_000, 20_000);
   let hits = 0;
   let failedMoves = 0;
-  let outcome: "ENTITY_ESCAPED" | "TARGET_DEAD" = "ENTITY_ESCAPED";
+  let outcome: "ENTITY_ESCAPED" | "ENTITY_REMOVED" | "TARGET_DEAD" = "ENTITY_ESCAPED";
+  const died = watchForDeath(ctx, entityId);
   ctx.body.trackEntity(target, "combat");
   try {
     while (Date.now() < deadline) {
       if (ctx.signal?.aborted) return cancelled();
       const live = ctx.bot.entities[entityId];
       if (!live?.position || classifyEntityPresence(ctx.bot.entities, live) !== "PRESENT") {
-        if (hits === 0) {
+        if (hits === 0 || !died()) {
+          outcome = "ENTITY_REMOVED";
           return fail(
             "ENTITY_REMOVED",
             "The animal is no longer there",
