@@ -1,4 +1,4 @@
-import type { Bot, ControlState } from "mineflayer";
+import type { Bot } from "mineflayer";
 
 type FeatureBot = Bot & {
   supportFeature?: (name: string) => boolean;
@@ -75,22 +75,14 @@ export function writePlayerLoaded(bot: Bot): void {
 }
 
 /**
- * Mineflayer 4.39 does not send complete player_input, tick_end, or player_loaded.
- * Paper 1.21.11 needs those for jump/sprint to match client-predicted movement.
- * Mineflayer also writes a sneak-only player_input that clears jump/forward bits.
+ * Mineflayer 4.39 never reports the held keys (`player_input`) but for sneak, and that packet clears jump and forward.
+ * Paper 1.21.11 needs them for jumps and sprints to match the client's movement, so all keys are sent every tick.
+ * Mineflayer itself ends each tick with one `tick_end`: nothing may be added to that.
  */
 export function installModernMovement(bot: Bot): void {
   const tagged = bot as FeatureBot;
   if (tagged._civModernMovement) return;
   tagged._civModernMovement = true;
-
-  const originalSet = bot.setControlState?.bind(bot);
-  if (originalSet) {
-    bot.setControlState = ((name: ControlState, value: boolean) => {
-      originalSet(name, value);
-      writePlayerInput(bot);
-    }) as Bot["setControlState"];
-  }
 
   const client = clientOf(bot);
   const originalWrite = client?.write?.bind(client);
@@ -104,15 +96,7 @@ export function installModernMovement(bot: Bot): void {
             : {};
         nextPayload = { inputs: { ...currentPlayerInput(bot), ...given } };
       }
-      const result = originalWrite(name, nextPayload);
-      if (name === "position" || name === "look" || name === "position_look") {
-        try {
-          originalWrite("tick_end", {});
-        } catch {
-          // protocol without tick_end
-        }
-      }
-      return result;
+      return originalWrite(name, nextPayload);
     }) as NonNullable<ClientBot["_client"]>["write"];
   }
 
