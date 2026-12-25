@@ -15,12 +15,17 @@ async function trip(terrain: Terrain, from: Spot, to: Spot, doorsStuck = false) 
   world.doorsStuck = doorsStuck;
   await new Promise((resolve) => setTimeout(resolve, 150));
   const target = { x: to[0], y: to[1], z: to[2] };
-  const started = Date.now();
+  let climbed = 0;
+  let before = from[1];
+  world.bot.on("physicsTick", () => {
+    const { y } = world.bot.entity.position;
+    climbed += Math.max(0, y - before);
+    before = y;
+  });
   const result = await moveToPosition(world.bot, target, { range: 1, timeoutMs: 15_000 });
-  const ms = Date.now() - started;
   const { x, y, z } = world.bot.entity.position;
   world.close();
-  return { result, ms, at: { x, y, z }, ...world.stats };
+  return { result, climbed, at: { x, y, z }, ...world.stats };
 }
 
 /** A closed room of stone, x 4 to 10 and z -3 to 3, with a door of two halves in its west wall. */
@@ -112,9 +117,17 @@ describe.concurrent("climbing", () => {
       const down = await trip(cliff(climb), [7.5, 69, 0.5], [0, 64, 0]);
       expect(down.result).toMatchObject({ success: true });
       expect(down.longestFall).toBeLessThan(3);
-      // It used to climb back up again and again, and took 10 seconds and more.
-      expect(down.ms).toBeLessThan(8_000);
     },
     40_000,
+  );
+
+  it.each([7.2, 7.4, 7.6, 7.8])(
+    "does not climb back up a ladder on the way down, from x %f",
+    async (x) => {
+      const down = await trip(cliff("ladder[facing=west]"), [x, 69, 0.5], [0, 64, 0]);
+      expect(down.result).toMatchObject({ success: true });
+      expect(down.climbed).toBeLessThan(0.5);
+    },
+    20_000,
   );
 });
