@@ -2,7 +2,10 @@ import {
   alreadyInsideClaimedHome,
   cellCenter,
   executeReturnHome,
+  isSurfacing,
   navigationBackend,
+  onSurfacing,
+  waitUntilAshore,
   type MinecraftBody,
 } from "@civ/minecraft-adapter";
 import {
@@ -177,12 +180,49 @@ const RIPE_BERRY_AGE = 2;
 const MAX_HUNT_CANDIDATES = 3;
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
+/** How long an action waits for a body that is on its way out of the water. */
+const ASHORE_WAIT_MS = 20_000;
+
+/**
+ * Every action of a citizen starts here. None starts while its body comes up for air, and one that runs when that
+ * begins is stopped: nothing it does would work, and starting it again is how Atlas drowned.
+ */
 export async function executePlan(
   ctx: SkillContext,
   plan: PlannedTask,
   store: CivilizationStore,
   events: EventBus,
   runtime = new SettlementRuntime(),
+): Promise<ActionResult> {
+  const started = Date.now();
+  if (isSurfacing(ctx.bot) && !(await waitUntilAshore(ctx.bot, ASHORE_WAIT_MS, ctx.signal)))
+    return ctx.signal?.aborted
+      ? fail("CANCELLED", "Stopped while getting out of the water", Date.now() - started, false)
+      : fail("INTERRUPTED", "Still in the water", Date.now() - started, true);
+  const water = new AbortController();
+  const stopListening = onSurfacing(ctx.bot, () => water.abort());
+  try {
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, water.signal]) : water.signal;
+    const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    return !result.success && water.signal.aborted && !ctx.signal?.aborted
+      ? {
+          ...result,
+          code: "INTERRUPTED",
+          error: "Was under water and swam up for air",
+          retryable: true,
+        }
+      : result;
+  } finally {
+    stopListening();
+  }
+}
+
+async function runPlan(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  events: EventBus,
+  runtime: SettlementRuntime,
 ): Promise<ActionResult> {
   if (isAllowlistedExecutorAction(plan.action)) plan = enforceModelOriginatedPlan(plan);
   events.emit(

@@ -114,6 +114,13 @@ export {
   writeTickEnd,
 } from "./movement-sync.js";
 export {
+  eyesUnderWater,
+  installSurfaceReflex,
+  isSurfacing,
+  onSurfacing,
+  waitUntilAshore,
+} from "./surface-reflex.js";
+export {
   LocalTerrainMemory,
   edgeKey,
   isTreePart,
