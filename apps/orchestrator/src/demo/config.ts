@@ -20,6 +20,8 @@ const demoSchema = z
       .max(24 * 60)
       .default(60),
     decisionCooldownSeconds: z.number().int().positive().default(60),
+    /** Offers build_community_shelter to members of a community (SIM_GROUP_BUILDINGS). */
+    groupBuildings: z.boolean().default(false),
     paidRequests: z
       .object({
         ownerApprovalReference: z.string().min(1),

@@ -29,6 +29,24 @@ const WEAPONS = [
   "wooden_axe",
 ];
 
+/** Swings a second in Java Edition; a bare hand, and what is no weapon, can swing four times. */
+function swingsPerSecond(held: string | undefined): number {
+  if (held?.endsWith("_sword")) return 1.6;
+  if (held?.endsWith("_pickaxe")) return 1.2;
+  if (held?.endsWith("_shovel")) return 1;
+  if (held?.endsWith("_axe"))
+    return /^(wooden|stone)_/.test(held) ? 0.8 : held.startsWith("iron_") ? 0.9 : 1;
+  return 4;
+}
+
+/**
+ * How long to wait after a blow. A blow struck before the weapon has recharged does only part of its damage, and a mob
+ * takes nothing from a second blow within half a second, hence at least eleven ticks.
+ */
+function swingWaitMs(held: string | undefined): number {
+  return 50 * Math.max(11, Math.ceil(20 / swingsPerSecond(held)));
+}
+
 const FORBIDDEN = new Set([
   "player",
   "villager",
@@ -234,7 +252,14 @@ export async function attackHostile(
         true,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 450));
+    // Health, a stop and the mob's end are looked at all the while, as a slow weapon takes over a second.
+    const ready = Date.now() + swingWaitMs(ctx.bot.heldItem?.name);
+    const over = () =>
+      Boolean(ctx.signal?.aborted) ||
+      tooHurt() ||
+      classifyEntityPresence(ctx.bot.entities, ctx.bot.entities[target.id] ?? target) !== "PRESENT";
+    for (let left; (left = Math.min(ready, deadline) - Date.now()) > 0 && !over();)
+      await new Promise((resolve) => setTimeout(resolve, Math.min(50, left)));
   }
   await new Promise((resolve) => setTimeout(resolve, 500));
   const still = ctx.bot.entities[target.id];

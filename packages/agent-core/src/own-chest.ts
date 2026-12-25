@@ -1,12 +1,18 @@
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { canReceive, moveTo, withdrawItems, type SkillContext } from "@civ/skills";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
 import { noteGone, ownPlaces } from "./own-places.js";
 import type { CivilizationStore } from "./store.js";
 import { walkBackTo } from "./walk-back.js";
-import { blockNameAt, sameBlock, verifyWorkstation } from "./workstations.js";
+import {
+  blockNameAt,
+  sameBlock,
+  usableSettlementChest,
+  verifyWorkstation,
+} from "./workstations.js";
 
-/** Chests looked through for one choice, nearest first. */
+/** Chests of each sort looked through for one choice, nearest first. */
 const MAX_CHESTS = 3;
 const MAX_LISTED = 12;
 
@@ -15,8 +21,31 @@ type OpenChest = (
   take: (ctx: SkillContext) => Promise<ActionResult>,
 ) => Promise<ActionResult>;
 
-/** Two chests side by side open as one, so a neighbour's items could be taken out of the citizen's own. */
-function joinedToAnother(ctx: SkillContext, chest: Vec3, own: Vec3[]): boolean {
+type Chest = { at: Vec3; whose: "own" | "group's" };
+
+/** The chests of its current group's buildings that a citizen may use, nearest first, but for any it found gone. */
+export function groupChests(ctx: SkillContext, store: CivilizationStore): Vec3[] {
+  const here = ctx.body.position();
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  if (!ctx.citizenId || !here || !dimension || !store.hasCommunities()) return [];
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const gone = physical.missingAssets();
+  const away = ({ x, y, z }: Vec3) => Math.hypot(x - here.x, y - here.y, z - here.z);
+  return physical
+    .usableChests()
+    .filter(
+      ({ groupOnly, key, position }) =>
+        groupOnly &&
+        key === physicalBlockKey(dimension, position) &&
+        usableSettlementChest(store, position) &&
+        (!gone.has(key) || verifyWorkstation(ctx, position, "chest")),
+    )
+    .map((asset) => asset.position)
+    .sort((a, b) => away(a) - away(b));
+}
+
+/** Two chests side by side open as one, so items could be taken that this citizen has no right to. */
+function joinedToAnother(ctx: SkillContext, chest: Vec3, usable: Vec3[]): boolean {
   const name = blockNameAt(ctx, chest);
   if (name !== "chest" && name !== "trapped_chest") return false;
   return [
@@ -26,12 +55,12 @@ function joinedToAnother(ctx: SkillContext, chest: Vec3, own: Vec3[]): boolean {
     [0, -1],
   ].some(([dx, dz]) => {
     const beside = { x: chest.x + dx!, y: chest.y, z: chest.z + dz! };
-    return blockNameAt(ctx, beside) === name && !own.some((cell) => sameBlock(cell, beside));
+    return blockNameAt(ctx, beside) === name && !usable.some((cell) => sameBlock(cell, beside));
   });
 }
 
 /**
- * Take items back out of the citizen's own recorded chest, the nearest that has any. It reports what was seen to move. `open` authorizes and reserves one chest for as long as it is used.
+ * Take items out of the citizen's own recorded chest, or else one of its current group's, the nearest that has any. It reports what was seen to move. `open` authorizes and reserves one chest for as long as it is used.
  */
 export async function takeFromOwnChest(
   ctx: SkillContext,
@@ -47,51 +76,66 @@ export async function takeFromOwnChest(
   const wanted = count ?? knowledge.stackSize(item);
   if (!Number.isSafeInteger(wanted) || wanted <= 0)
     return fail("INVALID_ARGUMENT", "How many to take must be a positive number", 0, false);
-  const chests = ownPlaces(ctx, store)
+  const own = ownPlaces(ctx, store)
     .filter((place) => place.kind === "chest")
     .map((place) => place.nearest);
+  const shared = groupChests(ctx, store);
+  const chests: Chest[] = [
+    ...own.slice(0, MAX_CHESTS).map((at) => ({ at, whose: "own" as const })),
+    ...shared.slice(0, MAX_CHESTS).map((at) => ({ at, whose: "group's" as const })),
+  ];
   let result: ActionResult = fail(
     "CONTAINER_NOT_FOUND",
-    "You know of no chest of your own here",
+    store.groupBuildingsEnabled()
+      ? "You know of no chest here that you may use"
+      : "You know of no chest of your own here",
     0,
     true,
   );
-  for (const chest of chests.slice(0, MAX_CHESTS)) {
+  for (const { at: chest, whose } of chests) {
     if (ctx.signal?.aborted) return fail("CANCELLED", "Taking items out cancelled", 0, false);
-    const notThere = await walkBackTo(ctx, chest, "chest");
+    const notThere = await walkBackTo(ctx, chest, whose === "own" ? "chest" : "group's chest");
     if (notThere) return notThere;
     if (!verifyWorkstation(ctx, chest, "chest")) {
       // Loaded is not seen: it goes and looks before it says so.
       const walked = await moveTo(ctx, chest, 4);
       if (!walked.success) return walked;
       if (!verifyWorkstation(ctx, chest, "chest")) {
-        noteGone(ctx, store, "chest");
-        result = fail("CONTAINER_NOT_FOUND", "Your own chest is no longer there", 0, true);
+        if (whose === "own") noteGone(ctx, store, "chest");
+        else noteGroupChestGone(ctx, store, chest);
+        result = fail("CONTAINER_NOT_FOUND", `Your ${whose} chest is no longer there`, 0, true);
         continue;
       }
     }
     let taken = 0;
     result = await open(chest, async (scoped) => {
-      const alone = () => !joinedToAnother(ctx, chest, chests);
+      const alone = () => !joinedToAnother(ctx, chest, [...own, ...shared]);
       if (!alone())
-        return fail("ACCESS_DENIED", "Another chest is joined to your own chest", 0, false);
+        return fail("ACCESS_DENIED", `Another chest is joined to your ${whose} chest`, 0, false);
       const guarded: SkillContext = {
         ...scoped,
         authorizeContainer: (cell) => alone() && (scoped.authorizeContainer?.(cell) ?? false),
       };
-      return takeStacks(guarded, chest, item, wanted, (n) => (taken += n));
+      return takeStacks(guarded, { at: chest, whose }, item, wanted, (n) => (taken += n));
     });
     // What was seen to move has moved, even if something ended it early: told as done, a choice is not made twice.
-    if (taken > 0) return ok({ item, count: taken, collected: taken }, result.durationMs);
+    if (taken > 0) return ok({ item, count: taken, collected: taken, whose }, result.durationMs);
     if (result.success || result.code !== "ITEM_NOT_FOUND") return result;
   }
   return result;
 }
 
+function noteGroupChestGone(ctx: SkillContext, store: CivilizationStore, chest: Vec3): void {
+  const dimension = ctx.bot.game.dimension.replace(/^minecraft:/, "");
+  communityPhysicalState(store)
+    .forCitizen(ctx.citizenId!)
+    .noteMissing(physicalBlockKey(dimension, chest), true);
+}
+
 /** One transfer moves at most one stack. */
 async function takeStacks(
   ctx: SkillContext,
-  chest: Vec3,
+  chest: Chest,
   item: string,
   wanted: number,
   took: (count: number) => void,
@@ -102,10 +146,10 @@ async function takeStacks(
     while (fits > 0 && !canReceive(ctx, item, fits)) fits -= 1;
     if (fits === 0)
       return fail("INVENTORY_FULL", `You have no room to carry any more ${item}`, 0, true);
-    const moved = await withdrawItems(ctx, item, fits, chest);
+    const moved = await withdrawItems(ctx, item, fits, chest.at);
     if (!moved.success) {
       const contents = moved.details?.contents as Record<string, number> | undefined;
-      return contents ? { ...moved, error: holdsInstead(item, contents) } : moved;
+      return contents ? { ...moved, error: holdsInstead(chest, item, contents) } : moved;
     }
     took(moved.data.count);
     left -= moved.data.count;
@@ -113,9 +157,9 @@ async function takeStacks(
   }
 }
 
-function holdsInstead(item: string, contents: Record<string, number>): string {
+function holdsInstead({ whose }: Chest, item: string, contents: Record<string, number>): string {
   const held = Object.entries(contents).filter(([, count]) => count > 0);
   const more = held.length - MAX_LISTED;
   const list = held.slice(0, MAX_LISTED).map(([name, count]) => `${name} x${count}`);
-  return `Your own chest holds no ${item}; it holds ${list.join(", ") || "nothing"}${more > 0 ? ` and ${more} more item types` : ""}`;
+  return `Your ${whose} chest holds no ${item}; it holds ${list.join(", ") || "nothing"}${more > 0 ? ` and ${more} more item types` : ""}`;
 }

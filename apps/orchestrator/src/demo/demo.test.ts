@@ -169,6 +169,27 @@ describe("1v1 technical trial", () => {
   }, 20_000);
 });
 
+describe("groupBuildings", () => {
+  it("is off unless the demo file turns it on, whatever the environment says", async () => {
+    const setting = async (json: string) => {
+      const own = offline({
+        demo: parseDemoConfig(json),
+        env: { ...env, DEMO_KEY_ATLAS: "sk-ant-api03-synthetic-solo", SIM_GROUP_BUILDINGS: "true" },
+      });
+      const prepared = prepareDemo(own);
+      const { config, manager } = prepared;
+      const on = manager.store.groupBuildingsEnabled();
+      expect(config.SIM_GROUP_BUILDINGS).toBe(on);
+      await close(prepared);
+      return on;
+    };
+    expect(await setting(solo)).toBe(false);
+    expect(
+      await setting(edited((r) => void Object.assign(r, { groupBuildings: true }), solo)),
+    ).toBe(true);
+  });
+});
+
 describe("solo run", () => {
   const soloEnv = { ...env, DEMO_KEY_ATLAS: "sk-ant-api03-synthetic-solo" };
 

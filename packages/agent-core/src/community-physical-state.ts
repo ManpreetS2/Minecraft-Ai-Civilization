@@ -54,6 +54,13 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
+      CREATE TABLE IF NOT EXISTS community_building_projects (
+        citizen_id TEXT NOT NULL, community_id TEXT NOT NULL, project_json TEXT NOT NULL,
+        PRIMARY KEY(citizen_id, community_id)
+      );
+      CREATE TABLE IF NOT EXISTS community_building_chests (
+        resource_key TEXT PRIMARY KEY, community_id TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS community_home_bindings (
         citizen_id TEXT PRIMARY KEY, home_id TEXT NOT NULL, community_id TEXT NOT NULL,
         membership_revision INTEGER NOT NULL
@@ -106,6 +113,8 @@ export type PhysicalAsset = {
   kind: PhysicalAssetKind;
   ownerId: string;
   position: Vec3;
+  /** The chest of a building made for the citizen's group: members share it, its builder too. */
+  groupOnly?: true;
 };
 
 /** This key arbitrates real world contention across communities, not community metadata visibility. */
@@ -113,6 +122,14 @@ export function physicalBlockKey(dimension: string, pos: Vec3): string {
   if (!dimension.trim() || ![pos.x, pos.y, pos.z].every(Number.isFinite))
     throw new Error("invalid world position");
   return JSON.stringify([dimension, Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)]);
+}
+
+/** Drop the group mark from a cell, whoever placed the chest there. Safe on a database without the table. */
+export function unshareChest(store: CivilizationStore, dimension: string, position: Vec3): void {
+  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='community_building_chests'").get())
+    return;
+  const key = physicalBlockKey(dimension.replace(/^minecraft:/, ""), position);
+  store.db.prepare("DELETE FROM community_building_chests WHERE resource_key=?").run(key);
 }
 
 function emptyState(communityId: string): SettlementState {
@@ -199,26 +216,34 @@ export class CitizenPhysicalState {
     });
   }
 
-  loadConstructionProject(): string | undefined {
+  /**
+   * A building for the group has a table of its own. Being in it is the whole record that a building is the group's, and
+   * only the citizen's choice to start one writes there: no personal or earlier project can turn into one.
+   */
+  loadConstructionProject(forGroup = false): string | undefined {
     return this.transaction(() => {
       const row = this.store.db
         .prepare(
-          "SELECT project_json FROM citizen_construction_projects WHERE citizen_id=? AND community_id=?",
+          `SELECT project_json FROM ${projectTable(forGroup)} WHERE citizen_id=? AND community_id=?`,
         )
         .get(this.citizenId, this.communityId) as { project_json: string } | undefined;
       return row?.project_json;
     });
   }
 
-  saveConstructionProject(projectJson: string): void {
+  saveConstructionProject(projectJson: string, forGroup = false): void {
     this.transaction(() => {
+      if (forGroup && !this.isMember()) throw new Error("only a member can build for a community");
       this.store.db
         .prepare(
-          `INSERT INTO citizen_construction_projects(citizen_id,community_id,project_json)
+          `INSERT INTO ${projectTable(forGroup)}(citizen_id,community_id,project_json)
         VALUES (?,?,?) ON CONFLICT(citizen_id,community_id) DO UPDATE SET project_json=excluded.project_json`,
         )
         .run(this.citizenId, this.communityId, projectJson);
-      this.audit("save_construction_project", this.citizenId);
+      this.audit(
+        forGroup ? "save_community_building" : "save_construction_project",
+        this.citizenId,
+      );
     });
   }
 
@@ -339,8 +364,20 @@ export class CitizenPhysicalState {
     });
   }
 
-  /** Register only after adapter observation. Knowledge does not imply permission to open someone's chest. */
-  registerAsset(kind: PhysicalAssetKind, dimension: string, position: Vec3): boolean {
+  private isMember(): boolean {
+    return this.store.getCommunityDirectory().communityOf(this.citizenId) === this.communityId;
+  }
+
+  /**
+   * Register only after adapter observation. Knowledge does not imply permission to open someone's chest. `forGroup` is
+   * for the chest just placed in a building for the group, which is never recorded as a personal one first.
+   */
+  registerAsset(
+    kind: PhysicalAssetKind,
+    dimension: string,
+    position: Vec3,
+    forGroup = false,
+  ): boolean {
     const key = physicalBlockKey(dimension, position);
     const changed = this.transaction(() => {
       if (
@@ -364,6 +401,7 @@ export class CitizenPhysicalState {
         .run(key, kind, this.communityId, this.citizenId, JSON.stringify(position));
       this.setMissing(key, false);
       if (result.changes) this.audit("register_asset", key);
+      if (result.changes && forGroup) this.shareWithGroup(key);
       return result.changes === 1;
     });
     if (changed) this.store.notifyPhysicalAssetChange(key);
@@ -391,7 +429,8 @@ export class CitizenPhysicalState {
         .prepare(
           `SELECT a.*, (a.community_id<>? AND NOT EXISTS(SELECT 1 FROM physical_asset_grants h
           WHERE h.resource_key=a.resource_key AND h.citizen_id=?)) AS moved FROM physical_assets a WHERE
-        (a.owner_id=? AND (a.community_id=? OR a.kind='chest')) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
+        (a.owner_id=? AND (a.community_id=? OR (a.kind='chest' AND NOT EXISTS(
+          SELECT 1 FROM community_building_chests b WHERE b.resource_key=a.resource_key)))) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
         )
         .all(
           this.communityId,
@@ -455,6 +494,116 @@ export class CitizenPhysicalState {
       .run(key, this.citizenId);
   }
 
+  /**
+   * For a citizen that stopped being a member just as it placed the chest of the building it had started for its group:
+   * the chest goes to that group, not to the citizen. The one write that a lost membership does not stop.
+   */
+  keepForGroup(dimension: string, position: Vec3): void {
+    const key = physicalBlockKey(dimension, position);
+    const { db } = this.store;
+    const kept = db
+      .transaction(() => {
+        const started = db
+          .prepare(
+            "SELECT 1 FROM community_building_projects WHERE citizen_id=? AND community_id=?",
+          )
+          .get(this.citizenId, this.communityId);
+        if (!started || this.store.personalChestOwner(position)) return false;
+        const added = db
+          .prepare("INSERT OR IGNORE INTO physical_assets VALUES (?,'chest',?,?,?)")
+          .run(key, this.communityId, this.citizenId, JSON.stringify(position));
+        if (!added.changes) return false;
+        db.prepare("INSERT OR IGNORE INTO community_building_chests VALUES (?,?)").run(
+          key,
+          this.communityId,
+        );
+        this.audit("share_chest", key);
+        return true;
+      })
+      .immediate();
+    if (kept) this.store.notifyPhysicalAssetChange(key);
+  }
+
+  /** The placer marks a chest it placed in a building made for its group. */
+  shareWithGroup(key: string): boolean {
+    return this.transaction(() => {
+      const asset = this.store.db
+        .prepare(
+          `SELECT a.position_json FROM physical_assets a
+           JOIN community_members m ON m.citizen_id=a.owner_id AND m.community_id=a.community_id
+           WHERE a.resource_key=? AND a.kind='chest' AND a.owner_id=? AND a.community_id=?`,
+        )
+        .get(key, this.citizenId, this.communityId) as { position_json: string } | undefined;
+      if (!asset || this.store.personalChestOwner(JSON.parse(asset.position_json) as Vec3))
+        return false;
+      this.store.db
+        .prepare("INSERT OR IGNORE INTO community_building_chests VALUES (?,?)")
+        .run(key, this.communityId);
+      this.audit("share_chest", key);
+      return true;
+    });
+  }
+
+  /**
+   * Chests this citizen may open: its own and those granted to it, then those of its current group's buildings, also
+   * once the one who placed them has left. Use only: digging, replacing, granting and abandoning stay with the owner.
+   */
+  usableChests(): PhysicalAsset[] {
+    return this.transaction(() => {
+      const marked = this.store.db.prepare(
+        "SELECT 1 FROM community_building_chests WHERE resource_key=? AND community_id=?",
+      );
+      const own = this.accessibleAssets()
+        .filter((asset) => asset.kind === "chest")
+        .map((asset) =>
+          marked.get(asset.key, this.communityId) ? { ...asset, groupOnly: true as const } : asset,
+        );
+      const rows = this.store.db
+        .prepare(
+          `SELECT a.resource_key, a.owner_id, a.position_json FROM physical_assets a
+           JOIN community_building_chests g ON g.resource_key=a.resource_key AND g.community_id=a.community_id
+           WHERE a.kind='chest' AND a.community_id=? AND a.owner_id<>?`,
+        )
+        .all(this.communityId, this.citizenId) as Array<{
+        resource_key: string;
+        owner_id: string;
+        position_json: string;
+      }>;
+      const have = new Set(own.map((asset) => asset.key));
+      const shared = rows
+        .map((row) => ({
+          key: row.resource_key,
+          kind: "chest" as const,
+          ownerId: row.owner_id,
+          position: JSON.parse(row.position_json) as Vec3,
+          groupOnly: true as const,
+        }))
+        .filter((asset) => !have.has(asset.key) && !this.store.personalChestOwner(asset.position));
+      const usable = new Set([...have, ...shared.map((asset) => asset.key)]);
+      return [...own, ...shared.filter((asset) => !this.besidePrivateChest(asset, usable))];
+    });
+  }
+
+  /** Minecraft can join two chests side by side into one, which would open the private one as well. */
+  private besidePrivateChest(chest: PhysicalAsset, usable: ReadonlySet<string>): boolean {
+    const [dimension] = JSON.parse(chest.key) as [string];
+    const registered = this.store.db.prepare(
+      "SELECT 1 FROM physical_assets WHERE resource_key=? AND kind='chest'",
+    );
+    const { x, y, z } = chest.position;
+    return [
+      { x: x + 1, y, z },
+      { x: x - 1, y, z },
+      { x, y, z: z + 1 },
+      { x, y, z: z - 1 },
+    ].some((cell) => {
+      const key = physicalBlockKey(dimension, cell);
+      const homeOwner = this.store.personalChestOwner(cell);
+      if (homeOwner && homeOwner !== this.citizenId) return true;
+      return !usable.has(key) && Boolean(registered.get(key));
+    });
+  }
+
   /** Owner may abandon a bed/home/workstation; prior ownership remains in the audit. */
   abandonAsset(key: string): boolean {
     const changed = this.transaction(() => {
@@ -465,6 +614,7 @@ export class CitizenPhysicalState {
         .get(key, this.citizenId, this.communityId) as { kind: PhysicalAssetKind } | undefined;
       if (!asset) return false;
       this.store.db.prepare("DELETE FROM physical_asset_grants WHERE resource_key=?").run(key);
+      this.store.db.prepare("DELETE FROM community_building_chests WHERE resource_key=?").run(key);
       this.store.db
         .prepare(
           "DELETE FROM physical_assets WHERE resource_key=? AND owner_id=? AND community_id=?",
@@ -522,6 +672,9 @@ export class CitizenPhysicalState {
       .run(now);
   }
 }
+
+const projectTable = (forGroup: boolean) =>
+  forGroup ? "community_building_projects" : "citizen_construction_projects";
 
 const physicalStores = new WeakMap<CivilizationStore, CommunityPhysicalState>();
 export function communityPhysicalState(store: CivilizationStore): CommunityPhysicalState {

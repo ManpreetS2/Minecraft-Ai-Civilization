@@ -738,7 +738,8 @@ export function createMineflayerCraftFixture(options: CraftFixtureOptions = {}) 
       const [dx, dz] = [cell.x - Math.floor(pos.x), cell.z - Math.floor(pos.z)];
       if (
         Math.max(Math.abs(dx), Math.abs(dz)) !== 1 ||
-        blockNameAt(cell.x, cell.y, cell.z) !== "air"
+        // As the real step does: grass is no obstacle.
+        !["air", "short_grass"].includes(blockNameAt(cell.x, cell.y, cell.z))
       )
         return false;
       pos.x = cell.x + 0.5;

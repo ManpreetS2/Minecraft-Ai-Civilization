@@ -505,6 +505,24 @@ describe("a citizen is told where its own things are", () => {
     expect(await offered()).toBe(false);
   });
 
+  it("is offered withdraw for its group's chest, which is not told as its own, until it leaves", async () => {
+    const w = world({
+      COMMUNITIES_JSON: '[{"id":"north","memberIds":["citizen_atlas","citizen_maya"]}]',
+    });
+    w.add("citizen_maya", "Maya");
+    const { own } = land(w);
+    await w.tick();
+    const offered = async () => !(await ask(w)).unavailableGoals?.includes("withdraw");
+    own("chest", [0, 64, -5], "citizen_maya");
+    expect(await offered()).toBe(false);
+    const theirs = communityPhysicalState(w.store).forCitizen("citizen_maya");
+    theirs.shareWithGroup(theirs.accessibleAssets()[0]!.key);
+    expect(await offered()).toBe(true);
+    expect(await told(w)).toBeUndefined();
+    leaveByChoice(w.store, "citizen_atlas");
+    expect(await offered()).toBe(false);
+  });
+
   it("reads how many it took out of its chest, and nobody else does", async () => {
     const w = world(community);
     const maya = w.add("citizen_maya", "Maya");

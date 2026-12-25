@@ -71,9 +71,9 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
-import { takeFromOwnChest } from "./own-chest.js";
+import { groupChests, takeFromOwnChest } from "./own-chest.js";
 import { noteGone } from "./own-places.js";
-import { chestOutOfSight, knownChest } from "./workstations.js";
+import { chestOutOfSight, hasOwnChest, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan } from "./build-structure.js";
@@ -145,21 +145,27 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
     const gained = (result.data as { foodGained?: number }).foodGained;
     return `Newly gathered food${typeof gained === "number" ? ` (+${gained})` : ""}`;
   }
-  if (task === "build_shelter") {
+  if (task === "build_shelter" || task === "build_community_shelter") {
     const complete =
       result.data &&
       typeof result.data === "object" &&
       (result.data as { complete?: unknown }).complete === true;
     if (!complete) return undefined;
     if (!persistConfirmed(result)) {
-      return `Task build_shelter succeeded physically but was not persisted`;
+      return `Task ${task} succeeded physically but was not persisted`;
     }
-    return "Completed build_shelter";
+    return `Completed ${task}`;
   }
   if ((result.data as { unfinished?: unknown } | undefined)?.unfinished === true) return undefined;
   if (task === "withdraw") {
-    const { item, collected } = result.data as { item?: string; collected?: number };
-    return item && collected ? `Took ${collected} ${item} out of your own chest` : undefined;
+    const { item, collected, whose } = result.data as {
+      item?: string;
+      collected?: number;
+      whose?: string;
+    };
+    return item && collected
+      ? `Took ${collected} ${item} out of your ${whose ?? "own"} chest`
+      : undefined;
   }
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
@@ -255,27 +261,42 @@ export async function executePlan(
         result = await depositItems(ctx);
         break;
       }
-      let chest = knownChest(ctx, store);
+      // Decided once: what it puts away is never shared because its own chest turns out to be unreachable or gone.
+      let withGroup = !hasOwnChest(ctx, store);
+      let chest = knownChest(ctx, store, withGroup);
       if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
         const placed = await withScopedGather(ctx, store, placeHeldChest);
-        if (!placed.success && !chestOutOfSight(ctx, store)) {
+        if (!placed.success && !chestOutOfSight(ctx, store, withGroup)) {
           result = placed;
           break;
         }
-        chest = knownChest(ctx, store);
+        withGroup &&= !hasOwnChest(ctx, store);
+        chest = knownChest(ctx, store, withGroup);
       }
       if (plan.source === "llm") {
-        const own = chest ?? chestOutOfSight(ctx, store);
-        const notThere = own && (await walkBackTo(ctx, own, "chest"));
+        const own = chest
+          ? { position: chest, groupOnly: undefined }
+          : chestOutOfSight(ctx, store, withGroup);
+        const notThere =
+          own && (await walkBackTo(ctx, own.position, own.groupOnly ? "group's chest" : "chest"));
         if (notThere) {
           result = notThere;
           break;
         }
-        chest = knownChest(ctx, store);
+        chest = knownChest(ctx, store, withGroup);
       }
       if (!chest) {
         noteGone(ctx, store, "chest");
-        result = fail("CONTAINER_NOT_FOUND", "No chest that you may use is available", 0, true);
+        const kept = !withGroup && groupChests(ctx, store).length > 0;
+        const why = hasOwnChest(ctx, store) ? "cannot be used from here" : "is no longer there";
+        result = fail(
+          "CONTAINER_NOT_FOUND",
+          kept
+            ? `Your own chest ${why}, and nothing was put into your group's chest`
+            : "No chest that you may use is available",
+          0,
+          true,
+        );
         break;
       }
       const access = assertMayUseChest(
@@ -304,7 +325,7 @@ export async function executePlan(
       try {
         result = await withMembershipAbort(ctx, store, (scopedCtx) =>
           withScopedContainer(scopedCtx, store, chest, (containerCtx) =>
-            depositItems(containerCtx, named, chest, count),
+            depositItems(keepingClaim(containerCtx, runtime, key), named, chest, count),
           ),
         );
       } finally {
@@ -314,7 +335,7 @@ export async function executePlan(
     }
     case "withdrawItems": {
       if (plan.source === "llm") {
-        // A choice reaches the citizen's own chests only. Every check is made again while the chest is used.
+        // Its own chests, then its current group's. Every check is made again while the chest is used.
         result = await takeFromOwnChest(ctx, store, plan.item, plan.count, async (chest, take) => {
           const key = cellClaimKey(chest.x, chest.y, chest.z);
           const claim = () =>
@@ -383,7 +404,7 @@ export async function executePlan(
       try {
         result = await withMembershipAbort(ctx, store, (scopedCtx) =>
           withScopedContainer(scopedCtx, store, chest, (containerCtx) =>
-            withdrawItems(containerCtx, plan.item!, plan.count!, chest),
+            withdrawItems(keepingClaim(containerCtx, runtime, key), plan.item!, plan.count!, chest),
           ),
         );
       } finally {
@@ -589,6 +610,9 @@ export async function executePlan(
               buildScopedShelter(scopedCtx, plan, store, runtime, events),
             )
           : await buildShelter(ctx, store));
+      break;
+    case "buildCommunityShelter":
+      result = await buildForCommunity(ctx, plan, store, runtime, events);
       break;
     case "mineBlock":
       result = store.hasScopedOwnership()
@@ -1023,6 +1047,8 @@ async function withScopedGather(
   ctx: SkillContext,
   store: CivilizationStore,
   run: (ctx: SkillContext) => Promise<ActionResult>,
+  /** The work is a building for the citizen's group: a chest it places is the group's. */
+  forGroup = false,
 ): Promise<ActionResult> {
   const rawDimension = ctx.bot.game?.dimension;
   if (!ctx.citizenId)
@@ -1114,13 +1140,29 @@ async function withScopedGather(
       // Registered only now: the change notice would otherwise cancel the work that placed it.
       for (const { kind, position } of placedAssets) {
         try {
-          if (dimension) physical.registerAsset(kind, dimension, position);
+          if (dimension)
+            physical.registerAsset(kind, dimension, position, forGroup && kind === "chest");
         } catch {
-          /* Membership changed or the store closed: the block stays unregistered. */
+          // Membership changed or the store closed: the block stays unregistered, but for a group building's chest.
+          if (forGroup && kind === "chest" && dimension && store.isOpen())
+            store.safeWrite("recordGroupChest", () => physical.keepForGroup(dimension, position));
         }
       }
     }
   });
+}
+
+/**
+ * Several transfers can outlast the claim on a chest. It is renewed at every check, and lost for good once another
+ * citizen holds it, so two members never move items in one chest at the same time.
+ */
+function keepingClaim(ctx: SkillContext, runtime: SettlementRuntime, key: string): SkillContext {
+  return {
+    ...ctx,
+    authorizeContainer: (position) =>
+      runtime.claims.tryClaim("container", key, ctx.citizenId!, 30_000) &&
+      (ctx.authorizeContainer?.(position) ?? false),
+  };
 }
 
 async function withScopedContainer(
@@ -1436,6 +1478,7 @@ async function buildScopedShelter(
   store: CivilizationStore,
   runtime: SettlementRuntime,
   events: EventBus,
+  forGroup = false,
 ): Promise<ActionResult> {
   const result = await executeConstruction(
     ctx,
@@ -1444,6 +1487,7 @@ async function buildScopedShelter(
     runtime,
     events,
     true,
+    forGroup,
   );
   if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
     return result;
@@ -1454,6 +1498,29 @@ async function buildScopedShelter(
   if (!obtained.success) return obtained;
   // Gathering, crafting and setting down a table all change what is held; a step that changed nothing got nowhere.
   return ok({ complete: false, obtained: item, gained: held() !== before }, obtained.durationMs);
+}
+
+/** One step of a shelter this citizen chose to build for its community. Only that choice makes a building the group's. */
+async function buildForCommunity(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  runtime: SettlementRuntime,
+  events: EventBus,
+): Promise<ActionResult> {
+  if (!store.groupBuildingsEnabled())
+    return fail("UNSUPPORTED_ACTION", "Buildings for a community are not available", 0, false);
+  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId))
+    return fail("ACCESS_DENIED", "Only a member of a community can build for it", 0, false);
+  return (
+    (await getClearOfDanger(ctx)) ??
+    withScopedGather(
+      ctx,
+      store,
+      (scopedCtx) => buildScopedShelter(scopedCtx, plan, store, runtime, events, true),
+      true,
+    )
+  );
 }
 
 async function procureShelterItem(
@@ -1601,6 +1668,7 @@ async function executeConstruction(
   runtime: SettlementRuntime,
   events: EventBus,
   shelter = false,
+  forGroup = false,
 ): Promise<ActionResult> {
   if (plan.goal === "contribute_to_project" && !store.hasCommunities())
     return fail(
@@ -1611,6 +1679,7 @@ async function executeConstruction(
     );
   let constructionRuntime = runtime;
   let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
+  let otherProject: OwnedProject | undefined;
   if (store.hasScopedOwnership()) {
     if (!ctx.citizenId)
       return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
@@ -1618,9 +1687,16 @@ async function executeConstruction(
       physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
       const communityId = physicalScopeOf(store, ctx.citizenId);
       constructionRuntime = runtime.forCitizen(
-        JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]),
+        JSON.stringify([
+          communityId,
+          ctx.citizenId,
+          store.membershipRevision(ctx.citizenId),
+          ...(forGroup ? ["group"] : []),
+        ]),
       );
-      const saved = physical.loadConstructionProject();
+      const other = physical.loadConstructionProject(!forGroup);
+      if (other) otherProject = JSON.parse(other) as OwnedProject;
+      const saved = physical.loadConstructionProject(forGroup);
       const project = saved ? (JSON.parse(saved) as OwnedProject) : undefined;
       if (
         shelter &&
@@ -1657,7 +1733,13 @@ async function executeConstruction(
   return executeBuildStructurePlan({
     ctx,
     plan,
-    extras: unlit ? ["chest", "crafting_table"] : undefined,
+    // Only the chest of a building for the group is shared, so it is given no table that others could not use.
+    extras: forGroup
+      ? ["chest", ...(unlit ? [] : (["lighting"] as const))]
+      : unlit
+        ? ["chest", "crafting_table"]
+        : undefined,
+    otherProject,
     runtime: constructionRuntime,
     persist: (project) => {
       if (ctx.signal?.aborted) return { ok: false, reason: "cancelled" };
@@ -1669,6 +1751,7 @@ async function executeConstruction(
         if (physical) {
           physical.saveConstructionProject(
             JSON.stringify(announce ? { ...project, completionAnnounced: true } : project),
+            forGroup,
           );
           return;
         }
@@ -1766,14 +1849,19 @@ async function executeScopedCraft(
     temporary: true,
     cleanupPolicy: "pickup_when_idle",
   };
-  const planned = plannedFootprint(physical.loadConstructionProject());
+  // Its own planned shelter and the one it plans for its group: a table stands in the way of either.
+  const footprints = [false, true]
+    .map((forGroup) => plannedFootprint(physical.loadConstructionProject(forGroup)))
+    .filter((footprint) => footprint !== undefined);
+  const inPlans = (x: number, z: number) => footprints.some((plan) => plan.covers(x, z));
+  const planned = footprints.find((plan) => plan.covers(Math.floor(pos!.x), Math.floor(pos!.z)));
   const beside = [
     { x: 1, z: 0 },
     { x: -1, z: 0 },
     { x: 0, z: 1 },
     { x: 0, z: -1 },
   ];
-  if (planned && planned.covers(Math.floor(pos.x), Math.floor(pos.z))) {
+  if (planned) {
     const walked = await navigationBackend().navigateToPosition(ctx.bot, planned.outside, {
       range: 0.5,
       timeoutMs: ctx.timeoutMs ?? 18_000,
@@ -1781,7 +1869,7 @@ async function executeScopedCraft(
     });
     pos = ctx.body.position() ?? pos;
     const { x, z } = { x: Math.floor(pos.x), z: Math.floor(pos.z) };
-    if (beside.every((offset) => planned.covers(x + offset.x, z + offset.z)))
+    if (beside.every((offset) => inPlans(x + offset.x, z + offset.z)))
       return fail(
         "PATH_BLOCKED",
         "Inside my planned shelter with no room for a crafting table, and could not step out",
@@ -1790,7 +1878,7 @@ async function executeScopedCraft(
       );
   }
   for (const offset of beside) {
-    if (planned?.covers(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
+    if (inPlans(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
     for (const dy of [0, 1]) {
       const dest = {
         x: Math.floor(pos.x) + offset.x,

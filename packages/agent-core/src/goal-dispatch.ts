@@ -33,6 +33,11 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
   mine_stone: { task: "mine_stone", action: "mineBlock", occupation: "miner" },
   craft_tools: { task: "craft_tools", action: "craftItem", occupation: "crafter" },
   build_shelter: { task: "build_shelter", action: "buildShelter", occupation: "builder" },
+  build_community_shelter: {
+    task: "build_community_shelter",
+    action: "buildCommunityShelter",
+    occupation: "builder",
+  },
   contribute_to_project: {
     task: "contribute_to_project",
     action: "buildStructure",
@@ -62,6 +67,7 @@ export const CHOICE_ONLY_ACTIONS = new Set([
   "leaveCommunity",
   "joinCommunity",
   "inviteCitizen",
+  "buildCommunityShelter",
 ]);
 
 /**
@@ -120,6 +126,7 @@ export const EXECUTOR_ACTIONS = new Set([
   "gatherFood",
   "craftItem",
   "buildShelter",
+  "buildCommunityShelter",
   "buildStructure",
   "mineBlock",
   "seekSafety",

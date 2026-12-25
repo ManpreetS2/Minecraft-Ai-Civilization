@@ -4,7 +4,11 @@ import type { SkillContext } from "@civ/skills";
 import { isCatalogPersonalChest } from "./available-homes.js";
 import type { CivilizationStore } from "./store.js";
 import { isTestFixtureChest } from "./test-fixtures.js";
-import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import {
+  communityPhysicalState,
+  physicalBlockKey,
+  type PhysicalAsset,
+} from "./community-physical-state.js";
 
 export type WorkstationKind = "crafting_table" | "chest" | "furnace";
 
@@ -92,8 +96,22 @@ export function knownCraftingTable(ctx: SkillContext, store: CivilizationStore):
   return undefined;
 }
 
-export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
-  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "chest");
+/** Whether the citizen has a recorded chest of its own, wherever it is, that it has not found gone. */
+export function hasOwnChest(ctx: SkillContext, store: CivilizationStore): boolean {
+  if (!ctx.citizenId || !store.getCitizen(ctx.citizenId)) return false;
+  const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const gone = physical.missingAssets();
+  return physical
+    .usableChests()
+    .some((chest) => !chest.groupOnly && chest.ownerId === ctx.citizenId && !gone.has(chest.key));
+}
+
+export function knownChest(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  withGroup = true,
+): Vec3 | undefined {
+  if (store.hasScopedOwnership()) return scopedKnownWorkstation(ctx, store, "chest", withGroup);
   const settlement = store.getSettlement();
   if (
     settlement.storage &&
@@ -117,6 +135,13 @@ export function knownChest(ctx: SkillContext, store: CivilizationStore): Vec3 | 
   return undefined;
 }
 
+/** Nearest first, a group's chest after the citizen's own: what it puts away is not shared while it has a place for it. */
+const ownFirst =
+  (away: (position: Vec3) => number) =>
+  (a: PhysicalAsset, b: PhysicalAsset): number =>
+    Number(a.groupOnly ?? false) - Number(b.groupOnly ?? false) ||
+    away(a.position) - away(b.position);
+
 /** Authorized metadata for planning; actual container use still verifies the live block. */
 export function scopedStorageCandidate(
   store: CivilizationStore,
@@ -125,7 +150,7 @@ export function scopedStorageCandidate(
 ): Vec3 | undefined {
   if (!rawDimension || !store.getCitizen(citizenId)) return undefined;
   const dimension = rawDimension.replace(/^minecraft:/, "");
-  const assets = communityPhysicalState(store).forCitizen(citizenId).accessibleAssets();
+  const assets = communityPhysicalState(store).forCitizen(citizenId).usableChests();
   return assets.find(
     (asset) =>
       asset.kind === "chest" &&
@@ -139,6 +164,7 @@ function scopedKnownWorkstation(
   ctx: SkillContext,
   store: CivilizationStore,
   kind: WorkstationKind,
+  withGroup = true,
 ): Vec3 | undefined {
   const citizenId = ctx.citizenId;
   const rawDimension = ctx.bot.game?.dimension;
@@ -152,13 +178,14 @@ function scopedKnownWorkstation(
   const dimension = rawDimension.replace(/^minecraft:/, "");
   const here = ctx.body?.position();
   const away = ({ x, y, z }: Vec3) => (here ? Math.hypot(x - here.x, y - here.y, z - here.z) : 0);
-  const assets = communityPhysicalState(store)
-    .forCitizen(citizenId)
-    .accessibleAssets()
-    .sort((a, b) => away(a.position) - away(b.position));
+  const physical = communityPhysicalState(store).forCitizen(citizenId);
+  const assets = (kind === "chest" ? physical.usableChests() : physical.accessibleAssets()).sort(
+    ownFirst(away),
+  );
   for (const asset of assets) {
     if (asset.kind !== kind || asset.key !== physicalBlockKey(dimension, asset.position)) continue;
     if (kind === "chest" && !usableSettlementChest(store, asset.position)) continue;
+    if (asset.groupOnly && !withGroup) continue;
     if (verifyWorkstation(ctx, asset.position, kind)) return asset.position;
   }
   // Missing blocks do not authorize a reader to delete someone else's ownership or original legacy rows.
@@ -166,7 +193,11 @@ function scopedKnownWorkstation(
 }
 
 /** The nearest chest this citizen may use that is not loaded here and not known to be gone: it can only be walked to. */
-export function chestOutOfSight(ctx: SkillContext, store: CivilizationStore): Vec3 | undefined {
+export function chestOutOfSight(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  withGroup = true,
+): PhysicalAsset | undefined {
   const here = ctx.body.position();
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
   if (!ctx.citizenId || !here || !dimension || !store.hasScopedOwnership()) return undefined;
@@ -174,17 +205,16 @@ export function chestOutOfSight(ctx: SkillContext, store: CivilizationStore): Ve
   const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
   const gone = physical.missingAssets();
   return physical
-    .accessibleAssets()
+    .usableChests()
     .filter(
       (asset) =>
-        asset.kind === "chest" &&
         !gone.has(asset.key) &&
+        (withGroup || !asset.groupOnly) &&
         asset.key === physicalBlockKey(dimension, asset.position) &&
         usableSettlementChest(store, asset.position) &&
         blockNameAt(ctx, asset.position) === undefined,
     )
-    .map((asset) => asset.position)
-    .sort((a, b) => away(a) - away(b))[0];
+    .sort(ownFirst(away))[0];
 }
 
 /** Pond/mine fixtures and unclaimed house chests are not communal settlement storage. */

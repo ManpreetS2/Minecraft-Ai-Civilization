@@ -100,6 +100,11 @@ describe("a community's own shelter", () => {
     const chest = placed("chest")[0]!.position;
     expect(chests("gpt-a").map((a) => a.key)).toEqual([physicalBlockKey("overworld", chest)]);
     expect(chests("claude-a")).toEqual([]);
+    // Its own shelter's chest is its own: a member of the same group may not use it.
+    const audit = { actor: "orchestrator-config" as const, reason: "test" };
+    w.store.removeCommunityMember("south", "claude-a", audit);
+    w.store.addCommunityMember("north", "claude-a", audit);
+    expect(communityPhysicalState(w.store).forCitizen("claude-a").usableChests()).toEqual([]);
 
     for (let t = 0; t < 4; t++) await tick();
     const completed = events("ConstructionCompleted");

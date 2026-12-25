@@ -240,6 +240,7 @@ export class CivilizationStore {
   private open = true;
   private readonly filePath: string;
   private privateOwnership = false;
+  private groupBuildings = false;
   private readonly membershipListeners = new Set<(citizenId: string) => void>();
   private readonly physicalAssetListeners = new Set<(key: string) => void>();
   readonly knowledge: KnowledgeProvenance;
@@ -1000,6 +1001,15 @@ export class CivilizationStore {
   /** Set from configuration when the run starts; it says nothing about communities and creates none. */
   enablePrivateOwnership(): void {
     this.privateOwnership = true;
+  }
+
+  /** Set from configuration when the run starts: members may start buildings for their community. */
+  enableGroupBuildings(): void {
+    this.groupBuildings = true;
+  }
+
+  groupBuildingsEnabled(): boolean {
+    return this.groupBuildings;
   }
 
   /**
