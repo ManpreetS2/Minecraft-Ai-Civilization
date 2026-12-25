@@ -134,6 +134,9 @@ function legs(nameAt: (x: number, y: number, z: number) => string): Pretend {
       loaded = true;
     },
   });
+  // As in the real body: up for air and ashore before anything else.
+  adapter.installModernMovement(bot as never);
+  adapter.installSurfaceReflex(bot as never);
   const timer = setInterval(() => {
     physics.simulatePlayer(new PlayerState(bot, control), world).apply(bot);
     const head = bot.entity.position.offset(0, 1.62, 0).floored();
@@ -522,13 +525,14 @@ describe("the body test course against a pretend server", () => {
   }, 120_000);
 
   it("walks with the real pathfinder and physics, and sees a refused drop as a pass", async () => {
-    const stations = (process.env.COURSE_TRY ?? "walk,unsafe_drop").split(",");
+    const stations = (process.env.COURSE_TRY ?? "walk,unsafe_drop,pond").split(",");
     const { table, page } = await course({ kind: "legs", stations });
     if (process.env.COURSE_TRY) process.stdout.write(page);
     else
       expect(table).toEqual({
         walk: "passed: arrived, sprinted",
         unsafe_drop: expect.stringMatching(/^passed: stayed on the ledge/),
+        pond: expect.stringMatching(/^passed: arrived/),
       });
   }, 900_000);
 

@@ -59,6 +59,19 @@ async function goTo(tools: StationTools, to: [number, number, number], tries = 3
   throw new Error(`did not arrive in ${tries} tries, last ${why(result)}`);
 }
 
+/**
+ * The pond in which Atlas drowned, from the terrain maps of smoke test 7. Per row z: the first x that is air at y -1,
+ * then the first that is water at y -2, -3 and -4, all as far as x 5. The ledge level with the water is the only way
+ * out: a bank one block above the surface block cannot be climbed by swimming up to it.
+ */
+const POND = [
+  [-2, 1, 1, 2, 2],
+  [-1, -1, 0, 0, 1],
+  [0, -2, -1, 0, 1],
+  [1, -2, -1, 0, 1],
+  [2, -2, -1, 1, 2],
+] as const;
+
 /** Water is left by trying again until the time is up, as a citizen would. */
 const outOfWater = (tools: StationTools, x: number) => goTo(tools, [x, 0, 0], 50);
 
@@ -160,14 +173,22 @@ export const STATIONS: readonly Station[] = [
   },
   {
     name: "pond",
-    what: "out of a pond with a one-block bank",
-    limitMs: 35_000,
-    start: [0, -2, 0],
+    what: "out of the pond of smoke test 7",
+    limitMs: 45_000,
+    start: [0, -3, 0],
     async build(tools) {
-      await tools.fill([-2, -3, -2], [2, -2, 2], "water");
-      await tools.fill([-2, -1, -2], [2, -1, 2], "air");
+      for (const [z, ...from] of POND)
+        for (const [i, x] of from.entries())
+          await tools.fill([x, -1 - i, z], [5, -1 - i, z], i === 0 ? "air" : "water");
+      await tools.fill([-1, -1, 3], [1, -1, 3], "air");
     },
-    run: (tools) => outOfWater(tools, 8),
+    async run(tools) {
+      // Atlas drowned while no walk was running, so for longer than a breath the body gets nothing to do.
+      await tools.wait(17_000);
+      const { y } = await tools.serverPosition();
+      if (y < tools.at(0, -1, 0).y - 0.1) throw new Error("left alone, it stayed in the water");
+      return `${await outOfWater(tools, 8)}, ashore by itself before`;
+    },
   },
   {
     name: "deep_water",
