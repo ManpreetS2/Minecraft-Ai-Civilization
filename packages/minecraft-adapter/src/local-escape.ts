@@ -9,6 +9,7 @@ import {
   isWalkableStanding,
   isWalkSurface,
 } from "./interaction.js";
+import { cellIsUnsafeToEnter } from "./hazard-nav.js";
 import { nearbyOffsets } from "./path-recovery.js";
 
 export type TerrainKind = "open" | "depression" | "walled_pit" | "deep_pit" | "clipped";
@@ -273,6 +274,32 @@ async function centerInCell(bot: Bot): Promise<void> {
   await waitTicks(bot, 1);
 }
 
+/** How far a sprinting hop can carry the body past the cell it aims for. */
+const RUN_OUT_BLOCKS = 2.5;
+
+/**
+ * The hops below hold the keys for a fixed time, so the body does not stop on the cell that was chosen.
+ * Everything it can reach in that direction has to be safe too, up to a wall that would stop it.
+ */
+function runOutIsSafe(bot: Bot, dest: Vec3): boolean {
+  const start = bot.entity?.position;
+  if (!start) return false;
+  const dx = Math.floor(dest.x) + 0.5 - start.x;
+  const dz = Math.floor(dest.z) + 0.5 - start.z;
+  const length = Math.hypot(dx, dz) || 1;
+  for (let at = 0.5; at <= length + RUN_OUT_BLOCKS; at += 0.25) {
+    const cell = {
+      x: Math.floor(start.x + (dx / length) * at),
+      y: Math.floor(dest.y),
+      z: Math.floor(start.z + (dz / length) * at),
+    };
+    if (cell.x === Math.floor(start.x) && cell.z === Math.floor(start.z)) continue;
+    if (at > length && !(canOccupyFeet(bot, cell) && hasHeadroom(bot, cell))) return true;
+    if (cellIsUnsafeToEnter(bot, cell)) return false;
+  }
+  return true;
+}
+
 async function walkToward(bot: Bot, dest: Vec3): Promise<boolean> {
   const start = bot.entity?.position;
   if (!start) return false;
@@ -395,6 +422,7 @@ export async function localEscape(
   }
   await waitTicks(bot, 2);
   for (const cell of cells) {
+    if (!runOutIsSafe(bot, cell)) continue;
     if (options.signal?.aborted)
       return fail("CANCELLED", "local escape cancelled", Date.now() - started, true);
     if (Date.now() - started > budget - 400) break;

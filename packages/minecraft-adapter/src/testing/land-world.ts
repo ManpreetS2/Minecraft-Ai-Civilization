@@ -62,6 +62,8 @@ export type LandWorld = {
   stats: { lowest: number; longestFall: number; touched: Set<string>; clicked: string[] };
   /** Change a block, and tell the body about it as the server does. */
   set(x: number, y: number, z: number, spec: BlockSpec): void;
+  /** Read the terrain again, as when chunks arrive. */
+  reload(): void;
   /** The server puts the body somewhere else. */
   teleport(x: number, y: number, z: number): void;
   /** Knockback, in blocks per tick. */
@@ -184,6 +186,9 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
       changed.set(key, spec);
       cells.delete(key);
       bot.emit("blockUpdate", old, blockAt(p));
+    },
+    reload() {
+      cells.clear();
     },
     teleport(x, y, z) {
       client.emit("position", { x, y, z, yaw: 0, pitch: 0, flags: 0, teleportId: 1 });

@@ -8,6 +8,7 @@ import {
   abortedResult,
   classifyEntityPresence,
   entityGoneMessage,
+  type ActionFailure,
   type ActionResult,
   type Vec3,
 } from "@civ/shared";
@@ -261,6 +262,9 @@ export async function moveToPosition(
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
+  const unloaded = await waitForGround(bot, target, Math.min(3_000, budget), options.signal);
+  if (unloaded) return unloaded;
+
   if (recover) {
     const report = inspectLocalTerrain(bot);
     if (report && report.kind !== "open" && report.kind !== "deep_pit") {
@@ -312,7 +316,16 @@ export async function moveToPosition(
       );
       continue;
     }
-    if (last.code === "CANCELLED" || last.code === "NOT_CONNECTED") return last;
+    if (last.code === "CANCELLED" || last.code === "NOT_CONNECTED" || last.code === "DEAD") {
+      return last;
+    }
+    if (bot.entity?.position && !groundIsLoaded(bot)) {
+      // The server moved the body somewhere it has no blocks of yet, and the trip stopped there.
+      const left = budget - (Date.now() - started);
+      const missing = await waitForGround(bot, target, Math.min(3_000, left), options.signal);
+      if (missing) return missing;
+      continue;
+    }
     if (!last.retryable) return last;
     if (
       !triedEscape &&
@@ -331,6 +344,46 @@ export async function moveToPosition(
     last ?? fail("PATH_FAILED", `goal unreachable near ${fmt(target)}`, Date.now() - started, true);
   lastPathMs = failed.durationMs;
   return failed;
+}
+
+/** The blocks at the feet and below, here and on all four sides. */
+function groundIsLoaded(bot: Bot): boolean {
+  const at = bot.entity?.position;
+  if (!at) return false;
+  const sides = [
+    [0, 0],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  return sides.every(([dx, dz]) =>
+    [0, -1].every((dy) => bot.blockAt(new Vec3Class(at.x + dx!, at.y + dy, at.z + dz!).floored())),
+  );
+}
+
+/** Just after a respawn or a teleport there may be no blocks around the body yet. Nothing if there are. */
+async function waitForGround(
+  bot: Bot,
+  target: Vec3,
+  waitMs: number,
+  signal?: AbortSignal,
+): Promise<ActionFailure | undefined> {
+  const started = Date.now();
+  while (bot.entity?.position && !groundIsLoaded(bot)) {
+    const waited = Date.now() - started;
+    if (signal?.aborted) return fail("CANCELLED", "Operation cancelled", waited, false);
+    if (waited >= waitMs) {
+      return fail(
+        "NAV_NO_INITIAL_PROGRESS",
+        `the ground around ${fmt(bot.entity.position)} has not loaded yet, so the trip to ${fmt(target)} did not start; waited ${(waited / 1000).toFixed(0)} s`,
+        waited,
+        true,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return undefined;
 }
 
 async function tryLocalReposition(
@@ -499,6 +552,7 @@ async function runGotoWithRecovery(
     if (
       last.code === "CANCELLED" ||
       last.code === "NOT_CONNECTED" ||
+      last.code === "DEAD" ||
       (last.code === "HAZARD_BLOCKED" && last.retryable === false) ||
       (last.code === "PATH_BLOCKED" && last.retryable === false)
     ) {
@@ -910,6 +964,9 @@ async function runGotoOnce(
     if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
       return abortedResult(duration);
     }
+    if (message === "DEAD") {
+      return fail("DEAD", `the body died on the way to ${fmt(target)}`, duration, false);
+    }
     if (message === "NOT_CONNECTED" || !bot.entity?.position) {
       return fail("NOT_CONNECTED", `lost body heading to ${fmt(target)}`, duration);
     }
@@ -1036,10 +1093,15 @@ function startStallWatch(
     if (stall) clearInterval(stall);
     bot.removeListener("end", onLost);
     bot.removeListener("kicked", onLost);
+    bot.removeListener("death", onDeath);
   };
   const onLost = () => {
     cancel();
     rejectLost(new Error("NOT_CONNECTED"));
+  };
+  const onDeath = () => {
+    cancel();
+    rejectLost(new Error("DEAD"));
   };
   let rejectLost: (error: Error) => void = () => undefined;
   const promise = new Promise<never>((_, reject) => {
@@ -1055,6 +1117,7 @@ function startStallWatch(
     }, timeoutMs);
     bot.once("end", onLost);
     bot.once("kicked", onLost);
+    bot.once("death", onDeath);
     stall = setInterval(() => {
       const reason = unsafe?.();
       if (reason) {
