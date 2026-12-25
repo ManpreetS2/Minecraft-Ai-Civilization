@@ -302,20 +302,50 @@ describe.concurrent("shutting a door", () => {
     expect(stays.clicked).toHaveLength(1);
   }, 40_000);
 
-  it("shuts it when the trip is called off or fails", async () => {
-    for (const ms of [0, 250, 500]) {
+  it.each<[string, number]>([
+    ["before it is in", 0],
+    ["once it is through", 5.5],
+  ])(
+    "shuts it when the trip is called off %s",
+    async (_name, from) => {
       const stop = new AbortController();
       const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
         signal: stop.signal,
         start: ({ bot }) =>
-          bot.on("blockUpdate", (_old, block) => {
-            if (block?.getProperties().open) setTimeout(() => stop.abort(), ms);
+          bot.on("physicsTick", () => {
+            const isOpened = bot.blockAt(new Vec3(4, 64, 0))?.getProperties().open;
+            if (isOpened && bot.entity.position.x >= from) stop.abort();
           }),
       });
       expect(result).toMatchObject({ success: false, code: "CANCELLED" });
       expect(open).toEqual([]);
-    }
-  }, 40_000);
+    },
+    20_000,
+  );
+
+  it("says so when the trip is called off in the doorway, and shuts it once it has moved", async () => {
+    const world = landWorld(house(CLOSED), OUTSIDE);
+    await sleep(150);
+    const stop = new AbortController();
+    world.bot.on("physicsTick", () => {
+      if (world.bot.entity.position.x >= 4.3) stop.abort();
+    });
+    const result = await moveToPosition(world.bot, at([8, 64, 1]), {
+      range: 1,
+      timeoutMs: 15_000,
+      signal: stop.signal,
+    });
+    expect(result).toMatchObject({
+      success: false,
+      code: "CANCELLED",
+      details: { doorsLeftOpen: [expect.stringContaining("the body stands in it")] },
+    });
+    world.teleport(6.5, 64, 0.5);
+    await sleep(1_000);
+    const open = openDoors(world);
+    world.close();
+    expect(open).toEqual([]);
+  }, 20_000);
 
   it("says so when it is carried off before it could", async () => {
     const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
