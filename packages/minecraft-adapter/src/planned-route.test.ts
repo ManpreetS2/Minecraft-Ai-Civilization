@@ -154,6 +154,55 @@ describe.concurrent("still refused when things change on the way", () => {
     20_000,
   );
 
+  it.each([0.8, 0.9, 1, 1.1])(
+    "a body knocked across a pit at %s goes back round it, not over it",
+    async (speed) => {
+      const pit = (x: number, z: number) => x >= 3 && x <= 10 && z >= 1 && z <= 2;
+      const { result, lowest } = await trip(
+        island((x, z) => z >= -1 && z <= 8 && !pit(x, z)),
+        START,
+        [16, 64, 0],
+        (world) => {
+          const knock = () => {
+            if (world.bot.entity.position.x < 3.2) return;
+            world.bot.removeListener("physicsTick", knock);
+            world.push(0, 0.4, speed);
+          };
+          world.bot.on("physicsTick", knock);
+        },
+      );
+      expect(lowest).toBe(64);
+      expect(result).toMatchObject({ success: true });
+    },
+    20_000,
+  );
+
+  it.each<[number, number]>([
+    [0.3, 0.35],
+    [0.6, 0.35],
+    [-0.3, 0.35],
+  ])(
+    "a body knocked past an edge by %s, %s steers back onto it",
+    async (along, out) => {
+      const { result, lowest } = await trip(
+        island((_x, z) => z >= -2 && z <= 0),
+        START,
+        [16, 64, 0],
+        (world) => {
+          const knock = () => {
+            if (world.bot.entity.position.x < 5) return;
+            world.bot.removeListener("physicsTick", knock);
+            world.push(along, 0.4, out);
+          };
+          world.bot.on("physicsTick", knock);
+        },
+      );
+      expect(lowest).toBe(64);
+      expect(result).toMatchObject({ success: true });
+    },
+    20_000,
+  );
+
   /** The floor of the cell goes, and the body stands on the last bit of the block beside it. */
   const holeAt = (world: LandWorld, x: number) => {
     for (let y = 63; y > 45; y -= 1) world.set(x, y, 0, "air");
