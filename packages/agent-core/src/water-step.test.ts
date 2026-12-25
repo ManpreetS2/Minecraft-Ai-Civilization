@@ -3,6 +3,7 @@ import { installSurfaceReflex, isSurfacing, navigationBackend } from "@civ/minec
 import { realPhysicsBody, type BlockNameAt } from "@civ/minecraft-adapter/testing";
 import { EventBus } from "@civ/shared";
 import type { SkillContext } from "@civ/skills";
+import { Vec3 } from "vec3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cellClaimKey } from "./claims.js";
 import { communityPhysicalState } from "./community-physical-state.js";
@@ -72,7 +73,11 @@ function scene(
     body: {
       getBot: () => bot,
       position: () => bot.entity.position,
-      nearbyEntities: () => [],
+      nearbyEntities: (reach: number) =>
+        Object.values(bot.entities)
+          .map((mob) => ({ ...mob, distance: mob.position.distanceTo(bot.entity.position) }))
+          .filter((mob) => mob.distance <= reach)
+          .map((mob) => ({ ...mob, hostile: true })),
       observe: () => ({ nearby: [] }),
       stopPathfinding: () => undefined,
     },
@@ -308,5 +313,125 @@ describe("no step is placed", () => {
     await building.settle(6);
     expect(await building.act()).toMatchObject({ error: expect.stringContaining("no spare") });
     expect(crafting.server.sent + building.server.sent).toBe(0);
+  });
+});
+
+describe("afloat between banks too high to climb", () => {
+  /** A pool 24 long and 5 wide. */
+  const long = (x: number, y: number, z: number) =>
+    x >= -4 && x <= 20 && Math.abs(z) <= 2
+      ? y > 62
+        ? "air"
+        : y > 58
+          ? "water"
+          : "stone"
+      : y <= 64
+        ? "dirt"
+        : "air";
+  const mob = (s: ReturnType<typeof scene>, name: string, x: number, y: number, z: number) => {
+    const entity = { id: 7, name, type: "hostile", position: new Vec3(x, y, z) };
+    (s.bot.entities as Record<number, unknown>)[7] = entity;
+    return entity;
+  };
+  /** As Mineflayer and the server: 1.6 s for a bite, nothing when the hand is let go. */
+  const mouth = (s: ReturnType<typeof scene>) => {
+    const eaten = { started: 0, stopped: 0, startedUnder: 0 };
+    let letGo: () => void = () => undefined;
+    Object.assign(s.bot, {
+      food: 5,
+      usingHeldItem: false,
+      deactivateItem: () => {
+        s.bot.usingHeldItem = false;
+        eaten.stopped += 1;
+        letGo();
+      },
+      consume: () =>
+        new Promise<void>((resolve, reject) => {
+          eaten.started += 1;
+          if (s.eyesUnderWater()) eaten.startedUnder += 1;
+          s.bot.usingHeldItem = true;
+          const bite = setTimeout(() => {
+            s.bot.usingHeldItem = false;
+            s.items.bread! -= 1;
+            s.bot.food += 5;
+            resolve();
+          }, 1_600);
+          letGo = () => {
+            clearTimeout(bite);
+            reject(new Error("let go"));
+          };
+        }),
+    });
+    return eaten;
+  };
+
+  it("eats, once it has its breath, and stays at the surface", async () => {
+    const s = scene(long, { bread: 2 }, { action: "eatFood" });
+    const eaten = mouth(s);
+    await s.settle(1.5);
+    const under = s.stats.eyesUnder;
+    expect(await s.act()).toMatchObject({ success: true, data: { consumed: true } });
+    expect(eaten).toMatchObject({ started: 1, stopped: 0, startedUnder: 0 });
+    expect(s.stats.eyesUnder - under).toBeLessThan(40);
+    const settled = s.stats.eyesUnder;
+    await s.act();
+    expect(s.stats.eyesUnder).toBe(settled);
+    expect(isSurfacing(s.bot)).toBe(true);
+  });
+
+  it("lets go of its food when it is held under, and gets its air first", async () => {
+    const s = scene(long, { bread: 2 }, { action: "eatFood" });
+    const eaten = mouth(s);
+    await s.settle(8);
+    const timer = setInterval(() => s.push(0, -0.3, 0), 50);
+    cleanups.push(() => clearInterval(timer));
+    const meal = s.act(10);
+    await s.settle(3);
+    clearInterval(timer);
+    expect(await meal).toMatchObject({ success: false });
+    expect(eaten).toMatchObject({ started: 1, stopped: 1 });
+    await s.settle(4);
+    expect(s.eyesUnderWater()).toBe(false);
+    expect(s.stats.drownings).toBe(0);
+  });
+
+  it("swims away from a zombie on the bank along the surface", async () => {
+    const s = scene(long, { dirt: 5 }, { action: "flee" });
+    await s.settle(8);
+    mob(s, "zombie", s.bot.entity.position.x - 4, 65, 0);
+    const under = s.stats.eyesUnder;
+    expect(await s.act()).toMatchObject({ success: true });
+    expect(s.bot.entity.position.x).toBeGreaterThan(12);
+    expect(s.stats.eyesUnder).toBe(under);
+    expect(s.server.placed).toEqual([]);
+  });
+
+  it("does not flee through a waterfall or past the mob, and takes the step instead", async () => {
+    // One place in the bank is low enough for a step. At x = 4 water stands head-high across the pool.
+    const fall = (x: number, y: number, z: number) => {
+      if (x === 4 && y === 63 && Math.abs(z) <= 2) return "water";
+      return x === 0 && z === 3 && y === 64 ? "air" : long(x, y, z);
+    };
+    const s = scene(fall, { dirt: 5 }, { action: "flee" });
+    await s.settle(8);
+    expect(s.bot.entity.position.x).toBeLessThan(2);
+    mob(s, "drowned", -3.5, 62, 0);
+    const running = s.act();
+    let furthest = -9;
+    for (let i = 0; i < 100 && s.server.placed.length === 0; i += 1) {
+      await s.settle(0.1);
+      furthest = Math.max(furthest, s.bot.entity.position.x);
+    }
+    await running;
+    expect(furthest).toBeLessThan(3);
+    expect(s.server.placed).toHaveLength(1);
+    expect(s.stats.drownings).toBe(0);
+  });
+
+  it("still starts nothing that needs the ground", async () => {
+    const s = scene(long, { bread: 2 }, { action: "wander" });
+    await s.settle(8);
+    expect(await s.act()).toMatchObject({ code: "INTERRUPTED" });
+    expect(s.seen).toEqual([]);
   });
 });

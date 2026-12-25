@@ -1,0 +1,105 @@
+/** Placing, hoeing and planting when the server's answer is late: Mineflayer's own bot against a model of the server. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { plantCrop, tillSoil } from "./farm.js";
+import { obtainItem } from "./obtain.js";
+import {
+  createPaperServer,
+  standStill,
+  walkAgain,
+  type PaperOptions,
+} from "./testing/paper-server.js";
+import { placeBlock } from "./world.js";
+
+const at = { x: 7, y: 64, z: 8 };
+let server: Awaited<ReturnType<typeof createPaperServer>>;
+const placed = vi.fn();
+
+async function start(
+  item: string,
+  blocks: PaperOptions["blocks"] = [],
+  more: PaperOptions["inventory"] = {},
+) {
+  const inventory = { ...more, 36: { name: item, count: 1 } };
+  server = await createPaperServer({ inventory, blocks });
+  server.ctx.onBlockPlaced = placed;
+}
+
+beforeEach(() => {
+  placed.mockClear();
+  standStill();
+});
+afterEach(async () => {
+  await server.stop();
+  walkAgain();
+});
+
+describe("placing", () => {
+  it("counts a block the server confirms after Mineflayer stopped waiting", async () => {
+    await start("oak_log");
+    server.rules.placeDelayMs = 5_400;
+    const result = await placeBlock(server.ctx, "oak_log", at);
+    expect(result.success).toBe(true);
+    expect(placed).toHaveBeenCalledWith("oak_log", at);
+  }, 20_000);
+
+  it("still reports a refusal at once", async () => {
+    await start("oak_log");
+    server.rules.refusePlace = true;
+    const result = await placeBlock(server.ctx, "oak_log", at);
+    expect(result).toMatchObject({ success: false, code: "PLACE_FAILED" });
+    expect(result.success ? "" : result.error).toContain("Server refused to place oak_log");
+    expect(placed).not.toHaveBeenCalled();
+    expect(server.held()).toEqual({ oak_log: 1 });
+  });
+
+  it("waits for the upper half of a door", async () => {
+    const walls = [6, 8].flatMap((x) =>
+      [64, 65].map((y) => ({ at: { x, y, z: 8 }, name: "dirt" })),
+    );
+    await start("oak_door", walls);
+    server.rules.secondHalfDelayMs = 150;
+    const result = await placeBlock(server.ctx, "oak_door", at, { purpose: "doorway" });
+    expect(result).toMatchObject({ success: true });
+    expect(placed).toHaveBeenCalledWith("oak_door", at);
+  });
+
+  it("waits for the head of a bed", async () => {
+    await start("white_bed");
+    server.rules.secondHalfDelayMs = 150;
+    const result = await placeBlock(server.ctx, "white_bed", at, { purpose: "chosen_sleep" });
+    expect(result).toMatchObject({ success: true });
+    expect(placed).toHaveBeenCalledWith("white_bed", at);
+  });
+
+  it("does not lose track of its crafting table when the answer is late", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await start("crafting_table", [], { 37: { name: "oak_planks", count: 8 } });
+    server.rules.placeDelayMs = 5_400;
+    const result = await obtainItem(server.ctx, "chest", 1);
+    expect(result).toMatchObject({ success: true });
+    expect(placed.mock.calls.map(([name]) => name)).toEqual(["crafting_table"]);
+  }, 30_000);
+});
+
+describe("farming with late block updates", () => {
+  it("sees the soil it hoed", async () => {
+    await start("wooden_hoe", [{ at, name: "dirt" }]);
+    server.rules.placeDelayMs = 700;
+    expect(await tillSoil(server.ctx, at)).toMatchObject({ success: true });
+  });
+
+  it("sees the crop it planted", async () => {
+    await start("wheat_seeds", [{ at, name: "farmland" }]);
+    server.rules.placeDelayMs = 700;
+    expect(await plantCrop(server.ctx, "wheat", { ...at, y: 65 })).toMatchObject({ success: true });
+  });
+
+  it("still says when the hoe did nothing", async () => {
+    await start("wooden_hoe", [{ at, name: "dirt" }]);
+    server.rules.refuseHoe = true;
+    expect(await tillSoil(server.ctx, at)).toMatchObject({
+      success: false,
+      error: "Hoe did not till farmland, still dirt",
+    });
+  });
+});
