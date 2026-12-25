@@ -26,6 +26,7 @@ import {
   depositItems,
   eatFood,
   huntAnimal,
+  hasNameTag,
   isHuntable,
   equipItem,
   findBlock,
@@ -889,9 +890,9 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
     return finalizeFoodGather(ctx, foodBefore, mined, "sweet_berry_bush");
   }
 
-  const animals = ctx.body
-    .nearbyEntities(20)
-    .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()) && isHuntable(ctx, e.id))
+  const foodMobs = ctx.body.nearbyEntities(20).filter((e) => FOOD_MOBS.has(e.name.toLowerCase()));
+  const animals = foodMobs
+    .filter((e) => isHuntable(ctx, e.id))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, MAX_HUNT_CANDIDATES);
   for (const [index, animal] of animals.entries()) {
@@ -906,10 +907,13 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
     return finalizeFoodGather(ctx, foodBefore, hunted, animal.name);
   }
 
+  const spared = foodMobs.some((e) => hasNameTag(ctx, e.id))
+    ? ". Food animals with a name tag are nearby, and those are never killed"
+    : "";
   if (foodBefore > 0) {
     return fail(
       "FOOD_NOT_ACQUIRED",
-      `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)`,
+      `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)${spared}`,
       0,
       true,
     );
@@ -917,7 +921,7 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
 
   return fail(
     "FOOD_NOT_FOUND",
-    "No edible berries, food animals, or food items available — not mining wood as food",
+    `No edible berries, food animals, or food items available — not mining wood as food${spared}`,
     0,
     true,
   );
