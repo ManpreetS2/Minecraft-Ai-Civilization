@@ -6,7 +6,7 @@ The first demo in `project.md`: two GPT and two Claude citizens, two groups, 60 
 test or the rehearsal shows it with pretend bodies, a pretend world and pretend models.
 
 It describes the code on December 24, 2026, with every pull request up to #202 that was merged by then. The rehearsal below
-is older. Paths are under `packages/` unless they start with `apps/`.
+ran on newer code (#222 included). Paths are under `packages/` unless they start with `apps/`.
 
 ## Running it
 
@@ -46,36 +46,55 @@ is older. Paths are under `packages/` unless they start with `apps/`.
 
 ## Rehearsal: 60 minutes, offline
 
-`apps/orchestrator/src/demo/rehearsal.test.ts`, skipped unless `REHEARSAL=1`. The real demo path, one restart, four
-injected deaths, one citizen's model failing for a while. The stand-in picks at random among all goals: it shows the
-body copes, not how a model behaves.
+`apps/orchestrator/src/demo/rehearsal.test.ts`, skipped unless `REHEARSAL=1`. The real demo path with one restart, one
+injected death per citizen, and one citizen's model failing for a while. The stand-in picks **at random** among the goals
+offered: it shows the body copes, not how a model behaves.
 
-| Checked                                               | Result                                             |
-| ----------------------------------------------------- | -------------------------------------------------- |
-| Length, tick rate (pretend server)                    | 60 minutes, mean 20.0 TPS                          |
-| Private memory or messages reaching the wrong citizen | none                                               |
-| Crashes, unhandled errors, stuck citizens             | none                                               |
-| Goals offered and chosen at least once                | 18 of 18                                           |
-| Decisions, actions                                    | 218 decisions; 1,151 actions succeeded, 244 failed |
-| Deaths and respawns                                   | 4 and 4                                            |
-| Run report against what happened                      | matched, including across the restart              |
-| Longest run of the same failure                       | 2                                                  |
-| Shelters completed                                    | **none** in this random run: see below             |
+Repeated on December 24, 2026 (Pacific) on `main` at `9fcb546e`, four runs: four citizens in two groups, and one citizen
+alone, each with seeds 1 and 2. Settings: 2400 ticks of 1500 ms, 60 s between decisions, nothing excluded,
+`REHEARSAL_CLOCK=fast`. The fast clock jumps between timers, so the 60 minutes are simulated.
 
-Never succeeded in this run: gathering wood, crafting, giving, depositing, farming, sleeping, joining, inviting,
-attacking, defending, contributing. Most often the random choice made no sense (no name given, no food held, daytime,
-no invitation). Three of the four left their group early, and at the time of this run a citizen with no group could not gather or
-build. It can now; the rehearsal has not been repeated since.
+| Checked                                               | Group, seed 1 | Group, seed 2 | Solo, seed 1 | Solo, seed 2 |
+| ----------------------------------------------------- | ------------- | ------------- | ------------ | ------------ |
+| Crashes, unhandled errors                             | none          | none          | none         | none         |
+| Private memory or messages reaching the wrong citizen | none          | none          | none         | none         |
+| Decisions                                             | 213           | 214           | 44           | 44           |
+| Actions succeeded, failed                             | 1,654, 130    | 1,520, 151    | 491, 38      | 755, 42      |
+| Deaths (all injected) and respawns                    | 4 and 4       | 4 and 4       | 1 and 1      | 1 and 1      |
+| Longest run of the same failure                       | 2             | 2             | 1            | 1            |
+| Shelters completed                                    | 1             | 2             | **none**     | **none**     |
 
-To see whether the demo itself can produce a shelter, a separate 6-minute check on the same path let the stand-in pick
-only `build_shelter` (`REHEARSAL_EXCLUDE` with every other goal). All four citizens finished one from an empty inventory,
-one of them after dying partway; the run report said two complete per community. All were done before the first night and
-before the restart. It shows the builder works when chosen, not that a model will choose it, and it is not a rehearsal
-result.
+Successes out of attempts. One choice can lead to many attempts.
 
-That check left about 1 second between decisions. Slower decisions finished fewer shelters. With 20 seconds between
-decisions, two of the four citizens finished one. With 60 seconds, the demo's pace, no shelter project was seen in about
-4 minutes; that run was incomplete.
+| Action                | Group, seed 1 | Group, seed 2 | Solo, seed 1 | Solo, seed 2 |
+| --------------------- | ------------- | ------------- | ------------ | ------------ |
+| Gather food           | 135/144       | 162/175       | 75/85        | 79/95        |
+| Eat                   | 9/16          | 4/10          | 0/1          | 3/3          |
+| Gather wood           | 493/496       | 239/239       | 73/74        | 128/128      |
+| Mine stone            | 420/427       | 340/354       | 83/88        | 320/329      |
+| Craft tools           | 9/15          | 16/19         | 2/4          | 2/2          |
+| Shelter steps         | 198/202       | 235/240       | 58/58        | 41/41        |
+| Explore               | 104/105       | 247/263       | 33/43        | 18/24        |
+| Defend                | 0/13          | 2/20          | 3/6          | 4/6          |
+| Store in a chest      | 4/13          | 2/14          | 0/4          | 1/4          |
+| Take out of own chest | 1/6           | 0/6           | not offered  | never chosen |
+| Farm                  | **0/12**      | **0/17**      | **0/1**      | **0/2**      |
+| Sleep                 | **0/13**      | **0/16**      | **0/1**      | **0/4**      |
+| Give                  | **0/14**      | **0/8**       | not offered  | not offered  |
+| Attack a citizen      | **0/18**      | **0/15**      | not offered  | not offered  |
+| Invite                | **0/9**       | never chosen  | not offered  | not offered  |
+| Leave the group       | 3/3           | 4/4           | not offered  | not offered  |
+
+Why some never succeeded, from the recorded reasons:
+
+- **Farm:** no hoe, every time.
+- **Sleep:** it was not night, or the citizen had no bed.
+- **Give, attack, invite:** mostly no name or item given, a citizen not in sight, or an item not held.
+
+These fit random choices. Joining a group was never offered, since nobody was invited.
+
+Both solo runs started a shelter and did not finish it. Do not compare these counts closely with older
+rehearsals: the pretend world has changed too, and timing makes runs with the same seed differ.
 
 ## Not proven without a live run
 
@@ -88,8 +107,8 @@ decisions, two of the four citizens finished one. With 60 seconds, the demo's pa
 Change any of these if you want it otherwise.
 
 - Joining a group needs a member's invitation; your config file can still remove anyone.
-- A citizen that leaves its group can still gather, craft, farm and build alone. What it placed as a member stays with
-  the group, and it loses shared storage and homes.
+- A citizen that leaves its group can still gather, craft, farm and build alone. It keeps its own chest; other things it
+  placed as a member stay with the group, and it cannot claim a home.
 - A group chest, bed or crafting table is usable only by the citizen who placed it.
 - Fighting happens only by choice, against one visible citizen, for at most 15 seconds.
 - While a citizen has no choice at all, it still eats when starving and goes to bed at curfew.
