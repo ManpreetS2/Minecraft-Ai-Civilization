@@ -397,7 +397,7 @@ export class CitizenPhysicalState {
     });
   }
 
-  /** What it placed belongs to the scope it was in then, but a personal chest stays with its owner; a home's does not. */
+  /** What it placed belongs to the scope it was in then, but its own chest stays with it; a home's does not. */
   accessibleAssets(): PhysicalAsset[] {
     return this.transaction(() => {
       const rows = this.store.db

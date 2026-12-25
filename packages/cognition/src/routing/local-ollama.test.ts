@@ -287,6 +287,42 @@ describe("a decision", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("does not count a request that was dropped before it left", async () => {
+    const store = createInMemoryCitizenSessionStore();
+    const { made, calls, atlas: session } = router({}, store);
+    const unsent: string[] = [];
+    // The run stops in the same moment: the request exists, but its connection is not open yet.
+    made.onPrompt({
+      sending: () => queueMicrotask(() => session.cancel()),
+      notSent: ({ id }) => unsent.push(id),
+    });
+    await expect(session.decide(prompt)).rejects.toThrow(/cancelled/);
+    // Time for the server to read it, had it been sent.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent).toHaveLength(0);
+    expect(made.accounting().experiment.requestsUsed).toBe(0);
+    expect(store.load("citizen_atlas")!.account.requests).toBe(0);
+    expect(calls).toMatchObject([{ ok: false, notSent: true, id: unsent[0] }]);
+  });
+
+  it("still counts a request that was cancelled after it had left", async () => {
+    answer = () => ({ hang: true });
+    const store = createInMemoryCitizenSessionStore();
+    const { made, calls, atlas: session } = router({}, store);
+    const unsent: string[] = [];
+    made.onPrompt({ sending: () => undefined, notSent: ({ id }) => unsent.push(id) });
+    const asked = session.decide(prompt);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    session.cancel();
+    await expect(asked).rejects.toThrow(/cancelled/);
+    expect(made.accounting().experiment.requestsUsed).toBe(1);
+    expect(store.load("citizen_atlas")!.account.requests).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ ok: false });
+    expect(calls[0]!.notSent).toBeUndefined();
+    expect(unsent).toEqual([]);
+  });
+
   it("counts requests across a restart and stops at the limit", async () => {
     const store = createInMemoryCitizenSessionStore();
     await router({}, store, 2).atlas.decide(prompt);
@@ -297,6 +333,41 @@ describe("a decision", () => {
     expect(again.calls.at(-1)).toMatchObject({ ok: false, notSent: true });
     expect(again.made.accounting().experiment.requestsUsed).toBe(2);
     expect(() => router({ model: "qwen3.5:4b" }, store)).toThrow(/refusing to continue/);
+  });
+});
+
+describe("small mistakes in a reply", () => {
+  const blank = "(the model gave no reason)";
+  it.each<[string, object, object, string[]]>([
+    ["a priority of 8", { priority: 8 }, { priority: 1 }, ["priority"]],
+    ["a priority of -2", { priority: -2 }, { priority: 0 }, ["priority"]],
+    ["an empty reason", { reason: "" }, { reason: blank }, ["reason"]],
+    ["both", { priority: 8, reason: "  " }, { priority: 1, reason: blank }, ["priority", "reason"]],
+  ])("keeps the choice despite %s, and records it", async (_name, wrong, repaired, repairs) => {
+    answer = () => chat({ ...good, targetResource: "oak_log", ...wrong });
+    const { calls, atlas: session } = router();
+    const expected = { goal: "gather_wood", targetResource: "oak_log", ...repaired };
+    expect(await session.decide(prompt)).toMatchObject(expected);
+    expect(calls).toMatchObject([{ ok: true, repairs }]);
+  });
+
+  it("records no repair for a correct reply", async () => {
+    const { calls, atlas: session } = router();
+    await session.decide(prompt);
+    expect(calls[0]!.repairs).toBeUndefined();
+  });
+
+  it.each<[string, object]>([
+    ["an unknown goal", { goal: "fly" }],
+    ["no goal", { goal: null }],
+    ["a priority in words", { priority: "very high" }],
+    ["no reason field", { reason: null }],
+  ])("still refuses %s", async (_name, wrong) => {
+    answer = () => chat({ ...good, priority: 8, ...wrong });
+    const { calls, atlas: session } = router();
+    await expect(session.decide(prompt)).rejects.toThrow();
+    expect(calls[0]).toMatchObject({ ok: false });
+    expect(calls[0]!.repairs).toBeUndefined();
   });
 });
 

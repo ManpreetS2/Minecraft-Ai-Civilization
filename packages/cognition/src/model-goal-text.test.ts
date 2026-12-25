@@ -17,7 +17,20 @@ describe("model goal text", () => {
     expect(goal.description).toMatch(
       /leave_community: .*lose the use of what you placed.*can still gather, mine, craft, farm and build alone/,
     );
+    expect(goal.description).toMatch(/join_community: [^.]*\. [^.]*except your own chests\./);
+    expect(goal.description).toMatch(
+      /leave_community: [^.]*except your own chests\. The chest of a home you claimed stays behind\./,
+    );
+    // There is no such storage to be kept out of.
+    expect(goal.description).not.toMatch(/community storage/);
     expect(goal.description).not.toMatch(/should|avoid|recommend|careful|best|prefer/i);
+  });
+
+  it("says a citizen takes items out of its own chest, the only one it can", () => {
+    const { description } = OPENAI_DECISION_SCHEMA.properties.goal as { description?: string };
+    expect(description).toContain(
+      "withdraw: take targetCount of targetResource back out of your own chest.",
+    );
   });
 
   it("says idle rest is allowed", () => {

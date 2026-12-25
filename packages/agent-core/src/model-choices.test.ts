@@ -1468,7 +1468,7 @@ describe("what is not the citizen's", () => {
     member.registerAsset("crafting_table", "overworld", { x: 31, y: 64, z: 30 });
     await w.run("leave_community");
     const alone = () => communityPhysicalState(w.store).forCitizen("citizen_atlas");
-    // What it placed as a member stays behind, except its personal chest.
+    // What it placed as a member stays behind, except its own chest.
     const kept = [expect.objectContaining({ kind: "chest", position: chest })];
     expect(alone().accessibleAssets()).toEqual(kept);
 

@@ -5,6 +5,7 @@ import {
   CloudDecisionLedger,
   type CloudDecisionRecord,
   type PromptObserver,
+  type ReplyRepair,
 } from "../decision-record.js";
 import { decisionSchemaFor } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
@@ -92,6 +93,8 @@ function post(
   path: "/api/chat" | "/api/show",
   body: object,
   signal: AbortSignal,
+  /** Called when the connection opens. Until then, nothing has left this program. */
+  onConnected?: () => void,
 ): Promise<Reply> {
   const address = localAddress(assignment.host);
   if (!address) return Promise.reject(new Error("the Ollama address is not on this PC"));
@@ -127,6 +130,7 @@ function post(
         });
       },
     );
+    request.on("socket", (socket) => socket.on("connect", () => onConnected?.()));
     request.on("error", (error: NodeJS.ErrnoException) =>
       reject(
         error.code === "ECONNREFUSED"
@@ -196,6 +200,8 @@ class LocalOllamaProvider implements CognitionProvider {
     private readonly assignment: LocalCitizenAssignment,
     /** Counts the request, or says why there may not be another. */
     private readonly takeRequest: () => string | undefined,
+    /** Takes one back that was dropped before it left. */
+    private readonly returnRequest: () => void,
     private readonly used: (inputTokens: number, outputTokens: number) => void,
     private readonly ledger: CloudDecisionLedger,
   ) {}
@@ -238,6 +244,7 @@ class LocalOllamaProvider implements CognitionProvider {
     };
     const controller = new AbortController();
     let timedOut = false;
+    let connected = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (this.closedFor) throw new Error(this.closedFor);
@@ -281,6 +288,7 @@ class LocalOllamaProvider implements CognitionProvider {
           ],
         },
         controller.signal,
+        () => (connected = true),
       );
       record.httpStatus = reply.status;
       assertLocalReply(reply, model);
@@ -290,10 +298,12 @@ class LocalOllamaProvider implements CognitionProvider {
       if (reply.body.done_reason === "length")
         throw new Error("the model's reply was cut off at maxOutputTokens");
       const content = (reply.body.message as { content?: unknown } | undefined)?.content;
-      const decision = validateDecisionForLogging(
+      const { value, repairs } = repairReply(
         extractJson(typeof content === "string" ? content : ""),
       );
+      const decision = validateDecisionForLogging(value);
       record.ok = true;
+      if (repairs.length > 0) record.repairs = repairs;
       record.acceptedGoal = decision.goal;
       return decision;
     } catch (thrown) {
@@ -303,6 +313,12 @@ class LocalOllamaProvider implements CognitionProvider {
         : controller.signal.aborted
           ? new Error("the local model request was cancelled")
           : redactError(thrown);
+      // A run can stop in the moment between making a request and opening its connection.
+      if (controller.signal.aborted && !connected) {
+        record.notSent = true;
+        this.returnRequest();
+        this.ledger.notSent({ id, citizenName: prompt.citizenName });
+      }
       record.failureReason = error instanceof Error ? error.message : String(error);
       throw error;
     } finally {
@@ -313,6 +329,27 @@ class LocalOllamaProvider implements CognitionProvider {
       this.ledger.push(record);
     }
   }
+}
+
+/**
+ * Ollama's reply format cannot hold a number to a range or a text to a length. Neither field changes what the citizen
+ * does: priority is not used at all, and the reason is only shown. So a slip in one of them does not cost the choice.
+ * The goal, its target and its parameters are never touched here.
+ */
+function repairReply(reply: unknown): { value: unknown; repairs: ReplyRepair[] } {
+  const repairs: ReplyRepair[] = [];
+  if (!reply || typeof reply !== "object" || Array.isArray(reply)) return { value: reply, repairs };
+  const value = { ...reply } as Record<string, unknown>;
+  const { priority, reason } = value;
+  if (typeof priority === "number" && Number.isFinite(priority) && (priority < 0 || priority > 1)) {
+    value.priority = priority < 0 ? 0 : 1;
+    repairs.push("priority");
+  }
+  if (typeof reason === "string" && !reason.trim()) {
+    value.reason = "(the model gave no reason)";
+    repairs.push("reason");
+  }
+  return { value, repairs };
 }
 
 function count(value: unknown): number | undefined {
@@ -372,6 +409,10 @@ export class LocalModelRouter {
         save();
         return undefined;
       },
+      () => {
+        this.account.requests -= 1;
+        save();
+      },
       (inputTokens, outputTokens) => {
         this.account.inputTokens += inputTokens;
         this.account.outputTokens += outputTokens;
@@ -386,7 +427,9 @@ export class LocalModelRouter {
           sending: (prompt) => {
             for (const observer of this.promptObservers) observer.sending({ ...prompt, citizenId });
           },
-          notSent: () => undefined,
+          notSent: (prompt) => {
+            for (const observer of this.promptObservers) observer.notSent({ ...prompt, citizenId });
+          },
         },
       ),
     );
