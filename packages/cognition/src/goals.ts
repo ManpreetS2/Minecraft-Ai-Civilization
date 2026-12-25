@@ -28,6 +28,7 @@ export const GOALS = [
   "join_community",
   "invite_citizen",
   "withdraw",
+  "build_community_shelter",
 ] as const;
 
 export type Goal = (typeof GOALS)[number];
@@ -45,6 +46,20 @@ const GOAL_FACTS = [
   "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member, except your own chests.",
   `leave_community: you stop being a member and lose the use of what you placed as one, except your own chests. The chest of a home you claimed stays behind. ${NON_MEMBER_FACT}`,
 ];
+
+/**
+ * What a member reads instead or as well where buildings for a community exist or may be started. Kept out of the lists
+ * above, so that every other prompt stays as it is.
+ */
+const GROUP_BUILDING_GOAL = "build_community_shelter" satisfies Goal;
+const GROUP_BUILDING_FACTS: Record<string, string> = {
+  withdraw:
+    "withdraw: take targetCount of targetResource back out of your own chest, or, when yours has none, out of the chest of a building made for your community.",
+  deposit:
+    "deposit: with no chest of your own to use, what you put away goes into the chest of a building made for your community.",
+  [GROUP_BUILDING_GOAL]:
+    "build_community_shelter: build a shelter with a chest for your community, apart from your own shelter. Every current member may put things into that chest and take them out. If you leave, it stays with the community and you lose the use of it. build_shelter builds your own, whose chest stays yours alone.",
+};
 
 export const MODEL_GOAL_FACTS = GOAL_FACTS.join(" ");
 
@@ -162,10 +177,18 @@ export const PRIVILEGED_FIELDS = new Set([
  */
 export function decisionSchemaFor<
   S extends { properties: { goal: object; communication: object } },
->(schema: S, prompt: { community?: string; unavailableGoals?: readonly string[] }): S {
+>(
+  schema: S,
+  prompt: {
+    community?: string;
+    unavailableGoals?: readonly string[];
+    groupBuildings?: boolean;
+  },
+): S {
   const solo = prompt.community === undefined;
+  const group = !solo && prompt.groupBuildings === true;
   const without = new Set([...(prompt.unavailableGoals ?? []), ...(solo ? COMMUNITY_GOALS : [])]);
-  if (without.size === 0) return schema;
+  if (without.size === 0 && !group) return schema;
   const copy = structuredClone(schema) as S & {
     properties: {
       goal: { enum: string[]; description: string };
@@ -173,8 +196,13 @@ export function decisionSchemaFor<
     };
   };
   const { goal, communication } = copy.properties;
+  if (group) goal.enum.push(GROUP_BUILDING_GOAL);
   goal.enum = goal.enum.filter((name) => !without.has(name));
-  const facts = GOAL_FACTS.filter((fact) => !without.has(fact.slice(0, fact.indexOf(":"))));
+  const goalOf = (fact: string) => fact.slice(0, fact.indexOf(":"));
+  const facts = [
+    ...GOAL_FACTS.filter((fact) => !group || !Object.hasOwn(GROUP_BUILDING_FACTS, goalOf(fact))),
+    ...(group ? Object.values(GROUP_BUILDING_FACTS) : []),
+  ].filter((fact) => !without.has(goalOf(fact)));
   // The rule still holds for a citizen that has already left and is no longer offered to.
   if (!solo && without.has("leave_community")) facts.push(NON_MEMBER_FACT);
   goal.description = facts.join(" ");

@@ -209,14 +209,13 @@ const partial = (placed: unknown, total: unknown): string =>
  * Each group's starter shelter as last recorded; "complete" was verified in the world then. `owners` maps the scope a
  * shelter is recorded under to the name shown for it.
  */
-function shelters(db: Database.Database, owners: Map<string, string>): string[] {
-  const hasTable = db
-    .prepare(`SELECT 1 FROM sqlite_master WHERE name = 'citizen_construction_projects'`)
-    .get();
-  const rows = hasTable
-    ? (db
-        .prepare(`SELECT community_id, project_json FROM citizen_construction_projects`)
-        .all() as Row[])
+function shelters(
+  db: Database.Database,
+  owners: Map<string, string>,
+  table = "citizen_construction_projects",
+): string[] {
+  const rows = hasTable(db, table)
+    ? (db.prepare(`SELECT community_id, project_json FROM ${table}`).all() as Row[])
     : [];
   return [...owners].map(([community, name]) => {
     const projects = rows
@@ -230,6 +229,14 @@ function shelters(db: Database.Database, owners: Map<string, string>): string[] 
       ? `${name}: ${partial(most!.placed, most!.total)}`
       : `${name}: none`;
   });
+}
+
+/** Shelters that members built for their group. No line where nobody started one. */
+function groupShelters(db: Database.Database, groups: string[]): string[] {
+  const owners = new Map(groups.map((id) => [id, `${id}, built for the community`]));
+  return shelters(db, owners, "community_building_projects").filter(
+    (line) => !line.endsWith(": none"),
+  );
 }
 
 /**
@@ -425,7 +432,10 @@ function report(db: Database.Database): string {
     "",
     "## Shelters",
     ...(groups.length
-      ? shelters(db, new Map([...new Set(groups)].sort().map((id) => [id, id])))
+      ? [
+          ...shelters(db, new Map([...new Set(groups)].sort().map((id) => [id, id]))),
+          ...groupShelters(db, [...new Set(groups)].sort()),
+        ]
       : sheltersWithoutGroups(db, manifest.citizens)),
   ];
 

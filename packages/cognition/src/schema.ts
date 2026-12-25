@@ -77,6 +77,8 @@ export type CognitionPrompt = {
   communityMembers?: readonly string[];
   /** Goals that cannot succeed for this citizen as things stand, whatever it does with them: not offered. */
   unavailableGoals?: readonly string[];
+  /** Its community has a building with a chest its members share, or it may start one. */
+  groupBuildings?: boolean;
   occupation?: string;
   inventory: string[];
   settlementNeeds: string[];

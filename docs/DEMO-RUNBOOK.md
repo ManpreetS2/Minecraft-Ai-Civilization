@@ -286,6 +286,10 @@ The demo refuses to start unless every citizen in the file spawns. It stops by i
 A restarted run is not an uninterrupted 60 minutes: record it as a restart. A restart keeps the
 spending and the approval's request count, and needs the same citizens.
 
+`"groupBuildings": true` in the demo file (off by default, leave it out of the first solo and 1v1 runs) offers
+members of a group `build_community_shelter`: a shelter they choose to build for the group, whose chest every current
+member may use. Without it no citizen is told of such a choice.
+
 After the run type `stop` in the Paper console. For the report:
 
 ```
