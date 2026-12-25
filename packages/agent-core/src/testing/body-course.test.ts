@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -6,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { courseReport, runCourse, type CourseHost, type Station } from "./body-course.js";
+import { killOwnServer } from "./body-course-run.js";
 import { pickStations, STATIONS } from "./body-course-stations.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -288,11 +290,34 @@ ${server}
     const { pid, cwd } = seen();
     process.kill(Number(readFileSync(join(cwd, "parent.txt"), "utf8")), "SIGKILL");
     expect(await ended).not.toBe(0);
-    expect(said).toContain("still running and was stopped");
+    // On Windows a program that Node started ends with it.
+    if (process.platform !== "win32") expect(said).toContain("still running and was stopped");
     expect(said).toContain("Server stopped, world deleted.");
     expect(running(pid)).toBe(false);
     expect(existsSync(cwd)).toBe(false);
   }, 120_000);
+
+  it("finds a server that was left running by its own word, and leaves another one alone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "civ-course-token-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const program = join(dir, "idle.mjs");
+    writeFileSync(program, "setInterval(() => undefined, 1000);");
+    const start = (word: string) => {
+      const child = spawn(process.execPath, [program, `-Dciv.course=${word}`], { stdio: "ignore" });
+      cleanups.push(() => child.kill("SIGKILL"));
+      return child;
+    };
+    const mine = `civ-body-course-${randomUUID()}`;
+    const [own, other] = [start(mine), start(`civ-body-course-${randomUUID()}`)];
+    const ended = new Promise((resolve) => own.once("exit", resolve));
+    await sleep(500);
+    expect(killOwnServer(dir)).toBe(0);
+    writeFileSync(join(dir, "server-token.txt"), mine);
+    expect(killOwnServer(dir)).toBe(1);
+    await ended;
+    await sleep(200);
+    expect(other.exitCode ?? other.signalCode).toBeNull();
+  }, 90_000);
 
   it("starts nothing for a station that does not exist", async () => {
     const { args, env, started, result } = await setup("");
