@@ -20,11 +20,32 @@ const SEARCH_CELLS = 4_000;
 const REPLAN_TICKS = 40;
 /** With no way found, look again only this often. */
 const RETRY_TICKS = 100;
+const MAX_STEPS_JUDGED = 24;
 const PLANTS_IN_WATER = new Set(["kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
 const CONTROLS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"] as const;
 
 type Sampled = { name: string; boundingBox?: string; metadata?: number; isWaterlogged?: boolean };
-type Reflex = { active: boolean; waiters: Set<() => void>; listeners: Set<() => void> };
+/** One block that would let the body out: `at` is the water cell to fill, `hold` the one beside it to float in. */
+export type WaterStep = {
+  at: Vec3;
+  hold: Vec3;
+  /** A placement may be on its way, so no other cell may be chosen. */
+  sent?: boolean;
+  /** The block has stood there: this escape has had its one block. */
+  placed?: boolean;
+};
+type Reflex = {
+  active: boolean;
+  waiters: Set<() => void>;
+  listeners: Set<() => void>;
+  /** At the surface, and no shore was found that the body can climb. */
+  stranded: boolean;
+  /** Chosen once per escape and then kept, so that no escape ever fills two cells. */
+  step?: WaterStep;
+  /** The step is being placed: the body may turn to the block. */
+  placing: boolean;
+  searchAgain: boolean;
+};
 
 const reflexes = new WeakMap<Bot, Reflex>();
 
@@ -61,7 +82,7 @@ export function eyesUnderWater(bot: Bot): boolean {
  */
 function findWay(
   bot: Bot,
-  wanted: (kind: "air" | "ground") => boolean,
+  wanted: (kind: "air" | "ground", cell: Vec3) => boolean,
   dive: boolean,
 ): Vec3[] | undefined {
   const at = bot.entity.position;
@@ -94,8 +115,8 @@ function findWay(
     const breathes = !wet(x, y + 1, z) && open(x, y + 1, z);
     const stands = !floats && breathes && isVerifiedStanding(bot, node.cell);
     if (
-      (stands && !cellIsUnsafeToEnter(bot, node.cell) && wanted("ground")) ||
-      (breathes && wanted("air"))
+      (stands && !cellIsUnsafeToEnter(bot, node.cell) && wanted("ground", node.cell)) ||
+      (breathes && wanted("air", node.cell))
     ) {
       const way: Vec3[] = [];
       for (let step: Node | undefined = node; step; step = step.from) way.unshift(step.cell);
@@ -128,10 +149,114 @@ function findWay(
   return undefined;
 }
 
+const sameCell = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+const SIDES = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+/** A block in this water cell, at the surface, would be a stair to safe ground one block above the water. */
+function leadsOut(bot: Bot, { x, y, z }: Vec3): boolean {
+  if (sample(bot, x, y, z)?.name !== "water") return false;
+  for (const dy of [1, 2, 3]) {
+    const above = sample(bot, x, y + dy, z);
+    if (!above || above.boundingBox === "block" || classifyHazardName(above.name)) return false;
+  }
+  return SIDES.some(([dx, dz]) => {
+    const bank = { x: x + dx, y: y + 2, z: z + dz };
+    return (
+      sample(bot, bank.x, y, bank.z)?.boundingBox === "block" &&
+      isVerifiedStanding(bot, bank) &&
+      !cellIsUnsafeToEnter(bot, bank)
+    );
+  });
+}
+
+/**
+ * The nearest place where one block lets a stranded body out, among those `refused` gives no reason against. The body
+ * then floats beside it until the block is there. A string says why there is none.
+ */
+export function chooseWaterStep(
+  bot: Bot,
+  refused: (at: Vec3) => string | undefined,
+): WaterStep | string {
+  const reflex = reflexes.get(bot);
+  if (!reflex?.active) return "not in the water";
+  if (reflex.step) return reflex.step;
+  const judged = new Map<string, string | undefined>();
+  let step: WaterStep | undefined;
+  let why: string | undefined;
+  findWay(
+    bot,
+    (_kind, hold) => {
+      if (!holdsWater(sample(bot, hold.x, hold.y, hold.z))) return false;
+      for (const [dx, dz] of SIDES) {
+        const at = { x: hold.x + dx, y: hold.y, z: hold.z + dz };
+        const key = `${at.x},${at.y},${at.z}`;
+        if (!judged.has(key)) {
+          if (!leadsOut(bot, at)) continue;
+          if (judged.size >= MAX_STEPS_JUDGED) return true;
+          judged.set(key, refused(at));
+        }
+        const reason = judged.get(key);
+        if (reason) why ??= reason;
+        else {
+          step = { at, hold };
+          return true;
+        }
+      }
+      return false;
+    },
+    false,
+  );
+  if (!step) return why ?? "every bank is too high for one block to help";
+  reflex.step = step;
+  reflex.searchAgain = true;
+  return step;
+}
+
+/** Forget a step that was refused, unless a block may already be on its way there. */
+export function dropWaterStep(bot: Bot): void {
+  const reflex = reflexes.get(bot);
+  if (reflex && !reflex.step?.sent) reflex.step = undefined;
+}
+
+/** Floating beside the step's cell, head out of the water and clear of the cell, so that a block fits in there. */
+export function isBesideWaterStep(bot: Bot, { at }: WaterStep): boolean {
+  const body = bot.entity?.position;
+  if (!body || eyesUnderWater(bot) || Math.abs(body.y - at.y) > 1.2) return false;
+  const away = Math.max(Math.abs(body.x - at.x - 0.5), Math.abs(body.z - at.z - 0.5));
+  return away > 0.85 && away < 1.6;
+}
+
+/** Runs `place` while the body may turn to the block; its keys stay with the reflex. */
+export async function whilePlacingStep<T>(bot: Bot, place: () => Promise<T>): Promise<T> {
+  const reflex = reflexes.get(bot);
+  if (reflex) reflex.placing = true;
+  try {
+    return await place();
+  } finally {
+    if (reflex) {
+      reflex.placing = false;
+      reflex.searchAgain = true;
+    }
+  }
+}
+
 /** Watch this body from now on. Call it after the movement patches, so that no other code can press its keys. */
 export function installSurfaceReflex(bot: Bot): void {
   if (reflexes.has(bot) || typeof bot.once !== "function") return;
-  const reflex: Reflex = { active: false, waiters: new Set(), listeners: new Set() };
+  const reflex: Reflex = {
+    active: false,
+    waiters: new Set(),
+    listeners: new Set(),
+    stranded: false,
+    placing: false,
+    searchAgain: false,
+  };
   reflexes.set(bot, reflex);
 
   let press: Bot["setControlState"] = () => undefined;
@@ -143,7 +268,7 @@ export function installSurfaceReflex(bot: Bot): void {
       if (!reflex.active) press(key, on);
     }) as Bot["setControlState"];
     bot.look = (async (...args: Parameters<Bot["look"]>) => {
-      if (!reflex.active) await look(...args);
+      if (!reflex.active || reflex.placing) await look(...args);
     }) as Bot["look"];
   };
   // Mineflayer adds these functions only after `createBot` has returned.
@@ -163,11 +288,14 @@ export function installSurfaceReflex(bot: Bot): void {
     if (!reflex.active) return;
     release();
     reflex.active = false;
+    reflex.stranded = false;
     under = 0;
     for (const done of [...reflex.waiters]) done();
   };
   const begin = () => {
     reflex.active = true;
+    reflex.stranded = false;
+    reflex.step = undefined;
     way = undefined;
     sinceSearch = Infinity;
     const at = bot.entity.position;
@@ -199,13 +327,21 @@ export function installSurfaceReflex(bot: Bot): void {
     }
     sinceSearch += 1;
     idle += 1;
-    const wrongGoal = submerged !== forAir;
+    const wrongGoal = submerged !== forAir || reflex.searchAgain;
     if (way ? wrongGoal || idle > REPLAN_TICKS : wrongGoal || sinceSearch > RETRY_TICKS) {
       forAir = submerged;
-      way = submerged
-        ? findWay(bot, (kind) => kind === "air", true)
-        : (findWay(bot, (kind) => kind === "ground", false) ??
-          findWay(bot, (kind) => kind === "ground", true));
+      reflex.searchAgain = false;
+      const step = reflex.step;
+      if (submerged) {
+        way = findWay(bot, (kind) => kind === "air", true);
+      } else if (step && holdsWater(sample(bot, step.at.x, step.at.y, step.at.z))) {
+        way = findWay(bot, (_kind, cell) => sameCell(cell, step.hold), false);
+      } else {
+        way =
+          findWay(bot, (kind) => kind === "ground", false) ??
+          findWay(bot, (kind) => kind === "ground", true);
+        reflex.stranded = !way;
+      }
       sinceSearch = 0;
       idle = 0;
     }
@@ -243,6 +379,12 @@ export function installSurfaceReflex(bot: Bot): void {
 /** True from the moment the body starts up for air until it breathes and stands on dry ground. */
 export function isSurfacing(bot: Bot): boolean {
   return reflexes.get(bot)?.active ?? false;
+}
+
+/** Afloat, with no shore in reach that the body can climb. */
+export function isStranded(bot: Bot): boolean {
+  const reflex = reflexes.get(bot);
+  return Boolean(reflex?.active && reflex.stranded);
 }
 
 /** Calls `told` when the reflex takes the body over. Returns how to stop listening. */

@@ -114,11 +114,17 @@ export {
   writeTickEnd,
 } from "./movement-sync.js";
 export {
+  chooseWaterStep,
+  dropWaterStep,
   eyesUnderWater,
   installSurfaceReflex,
+  isBesideWaterStep,
+  isStranded,
   isSurfacing,
   onSurfacing,
   waitUntilAshore,
+  whilePlacingStep,
+  type WaterStep,
 } from "./surface-reflex.js";
 export {
   LocalTerrainMemory,

@@ -2,6 +2,7 @@ import {
   alreadyInsideClaimedHome,
   cellCenter,
   executeReturnHome,
+  isStranded,
   isSurfacing,
   navigationBackend,
   onSurfacing,
@@ -52,6 +53,7 @@ import {
 } from "@civ/skills";
 import { heldPlank, nextUnplaced, starterHut, worldBlocks } from "./blueprint.js";
 import { plankForLog } from "./recipes.js";
+import { stepOutOfWater } from "./water-step.js";
 import {
   attackNamedCitizen,
   defendAgainstHostile,
@@ -183,6 +185,38 @@ const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 /** How long an action waits for a body that is on its way out of the water. */
 const ASHORE_WAIT_MS = 20_000;
 
+/** Nothing once the body is ashore. A body that found no shore to climb gets one try at a step per call. */
+async function waitForDryLand(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  runtime: SettlementRuntime,
+): Promise<ActionResult | undefined> {
+  const started = Date.now();
+  let tried = false;
+  let why = "";
+  while (isSurfacing(ctx.bot)) {
+    const spent = Date.now() - started;
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Stopped while getting out of the water", spent, false);
+    if (spent >= ASHORE_WAIT_MS)
+      return fail("INTERRUPTED", `Still in the water${why}`, spent, true);
+    if (!tried && isStranded(ctx.bot)) {
+      tried = true;
+      const refused = await stepOutOfWater(ctx, plan, store, runtime, (work) =>
+        store.hasScopedOwnership() ? withScopedGather(ctx, store, work) : work(ctx),
+      );
+      if (refused) {
+        why = `: ${refused}`;
+        console.log(`[diag water] no step out of the water: ${refused}`);
+      }
+      continue;
+    }
+    await waitUntilAshore(ctx.bot, Math.min(250, ASHORE_WAIT_MS - spent), ctx.signal);
+  }
+  return undefined;
+}
+
 /**
  * Every action of a citizen starts here. None starts while its body comes up for air, and one that runs when that
  * begins is stopped: nothing it does would work, and starting it again is how Atlas drowned.
@@ -194,11 +228,8 @@ export async function executePlan(
   events: EventBus,
   runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
-  const started = Date.now();
-  if (isSurfacing(ctx.bot) && !(await waitUntilAshore(ctx.bot, ASHORE_WAIT_MS, ctx.signal)))
-    return ctx.signal?.aborted
-      ? fail("CANCELLED", "Stopped while getting out of the water", Date.now() - started, false)
-      : fail("INTERRUPTED", "Still in the water", Date.now() - started, true);
+  const inWater = await waitForDryLand(ctx, plan, store, runtime);
+  if (inWater) return inWater;
   const water = new AbortController();
   const stopListening = onSurfacing(ctx.bot, () => water.abort());
   try {
