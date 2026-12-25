@@ -353,11 +353,8 @@ Moving on depends on working capabilities and completed trials, never on a citiz
 ### 1. Immediate engineering fixes
 
 - Verify connection, movement, gathering, crafting, building, eating, combat and respawn on Windows. Fix offered actions that cannot succeed.
-- Send each citizen the time and its visible surroundings. Mark unknown as unknown, and never include what it could not have observed. This is the next engineering priority after Windows verification. PR #170 covers the last action's result.
-- Show how long ago each memory happened.
-- In review: a one-citizen launcher, the group rule above, and memory that keeps successes and older events when one failure repeats.
-- Replace `gpt-4.1-mini` before its January 14, 2027 shutdown, and add the replacement's price to the budget guard.
-- Before Phase 3: record verified gifts for both citizens, and store heard speech as that speaker's claim.
+- On `main` since December 24, tested offline only: the time and visible surroundings, separate results for chosen and automatic actions, the age of memories, a one-citizen launcher, the group rule above, `gpt-6-luna` in place of `gpt-4.1-mini`, and gifts remembered by both citizens.
+- Before Phase 3: confirm in a live run that gifts and heard speech are remembered correctly, with speech kept as that speaker's claim.
 
 ### 2. V1 acceptance requirements
 
@@ -403,12 +400,25 @@ Citizen A lives in a world and leaves. Citizen B then enters a copy of that worl
 - **Freedom of action:** today's goal menu against placing and digging at chosen spots, in short sequences that stop at the first failure. First test separately whether each model can place blocks where it means to.
 - **Learning:** memories only, against memories plus a private notebook the citizen may use or ignore. Notes are its beliefs, not facts. Test by changing one game rule, and count changed behavior, not the note.
 
+#### Later: building designs (not required for V1 or the first live run)
+
+`main` already holds seven designs that produce real blocks (two of them the same house), but citizens can only choose the basic shelter. Order, after building is verified on a real server:
+
+1. **Expose the existing designs.** The citizen chooses one, and later its place and direction. This is a convenience, never a recommendation. The citizen is not asked for a purpose. No new templates for now.
+2. **Free building:** placing and digging at chosen spots, as above.
+3. **Citizen designs:** a citizen may save something it built, reuse it elsewhere, and teach it to another citizen.
+
+Bridges and towers wait until crossing gaps and climbing work reliably. They are deferred, not ruled out.
+
+Record where every building's design came from: **developer-provided**, **the citizen's own**, or **learned from another citizen**, and in that case whether it was told or saw the building. Keep the parent design, so changes can be followed. No designs, library designs and free building are separate conditions.
+
 ### 4. Long-term civilization research
 
 These are open questions, not engineering requirements.
 
 - First: whether influence follows measured task competence in mixed-model groups.
 - Then: whether customs survive newcomers replacing older citizens, with isolated newcomers as the control.
+- Architecture as culture: does a citizen's design spread, change and outlast its maker? Matching buildings made from a developer design are not evidence. Compare with citizens who never met the maker, since models may share the same ideas from training.
 - Curiosity, read from logs once perception works: does a citizen pay a cost to check something that could prove it wrong? There is no "investigate" action, because counting its use would measure our menu.
 - Later: rumors, group problem-solving and response to environmental change.
 
@@ -434,16 +444,16 @@ These are open questions, not engineering requirements.
 
 Estimates for **one citizen making one decision a minute**, assuming 2,000 input and 300 output tokens, at the prices in `cloud-prices.ts`. They are not measurements.
 
-| Model        | Per hour |
-| ------------ | -------- |
-| Haiku 5.5    | $0.02    |
-| GPT-4.1-mini | $0.08    |
-| Sonnet 5.6   | $0.42    |
-| Opus 5.6     | $0.84    |
+| Model      | Per hour |
+| ---------- | -------- |
+| Haiku 5.5  | $0.02    |
+| GPT-6 Luna | $0.03    |
+| Sonnet 5.6 | $0.42    |
+| Opus 5.6   | $0.84    |
 
 - Local inference on the RTX 4080 Super would remove API charges, but electricity remains and the GPU may be shared with Minecraft. Speed and quality have not been measured.
 - At one citizen, small hosted models are already cheap. Local models matter more for unlimited debugging, long runs and larger groups.
-- `sim:start` can already use a local Ollama model. That path does not yet match the hosted one: its instructions ask only for a goal, priority and reason, without listing the allowed goals, naming targets or offering speech. Fix this before comparing local and hosted models.
+- PR #214 added a free solo run on a local Ollama model. Before comparing local and hosted models, check that both get the same instructions and choices.
 - Use local models for debugging first. Treat each one as its own experimental condition, never as a silent substitute.
 
 ### Conversational model behavior comparison — December 23, 2026 (post-demo research candidates, not implemented)
