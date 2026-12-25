@@ -164,6 +164,7 @@ export const GOALS = [
   "contribute_to_project",
   "help_citizen",
   "deposit",
+  "withdraw",
   "rest",
   "explore",
   "defend",

@@ -205,6 +205,8 @@ type Mind = {
   bed?: boolean;
   /** Choices since it last read that farm work was done; undefined before the first time. */
   sinceFarm?: number;
+  /** What it has read that it put away. */
+  stored?: Set<string>;
   last?: string;
   again?: number;
   social?: SocialMind;
@@ -268,6 +270,13 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
   if (/^sleep .*— completed/.test(receipt)) mind.bed = true;
   if (/^work_farm .*— completed/.test(receipt)) mind.sinceFarm = 0;
   else if (mind.sinceFarm !== undefined) mind.sinceFarm += 1;
+  const stored = (mind.stored ??= new Set());
+  const [lastGoal, lastItem = ""] = (mind.last ?? "").split(" ");
+  if (lastGoal === "deposit" && /^deposit .*— completed/.test(receipt)) stored.add(lastItem);
+  if (lastGoal === "withdraw" && receipt.includes("ITEM_NOT_FOUND")) stored.delete(lastItem);
+  // With more kinds held than the prompt lists, "none held" cannot be read from it.
+  const listed = !line("Inventory: ").includes("not listed");
+  const logs = [...stored].find((item) => item.endsWith("_log"));
   const meals =
     /^(bread|apple|sweet_berries|beef|porkchop|mutton|chicken|carrot|potato|cooked_\w+)$/;
   const food = held(meals);
@@ -276,12 +285,19 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
     (colour) => held(new RegExp(`^${colour}_wool$`)) >= 3,
   );
   const bed = mind.bed || holds(/_bed/) || sees(/_bed/);
-  const needs: Array<[wanted: boolean, goal: string, item?: string]> = [
+  const needs: Array<[wanted: boolean, goal: string, item?: string, count?: number]> = [
     [mob < 12 && holds(/_sword|_axe/), "defend"],
     [hunger <= 14 && food > 0, "eat"],
     [hunger <= 14 || food === 0, "gather_food"],
     [night && bed, "sleep"],
     [!mind.sheltered, "build_shelter"],
+    [listed && logs !== undefined && held(/_(log|planks)$/) === 0, "withdraw", logs, 8],
+    [
+      listed && stored.has("cobblestone") && held(/^cobblestone$/) === 0,
+      "withdraw",
+      "cobblestone",
+      8,
+    ],
     [!holds(/_pickaxe/), "craft_tools"],
     [!bed && wool !== undefined, "craft_tools", `${wool}_bed`],
     [!bed && !night && line("- Animals: ").includes("sheep"), "craft_tools", "white_bed"],
@@ -304,7 +320,7 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
   ];
   // What has just failed is left alone for one choice, and so is what has been chosen five times running.
   const failed = receipt.includes("did not complete") && !receipt.includes("INTERRUPTED");
-  const [, goal, item] = needs.find(
+  const [, goal, item, count] = needs.find(
     ([wanted, name, what]) =>
       wanted &&
       offered.includes(name) &&
@@ -313,7 +329,7 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
   const chosen = `${goal} ${item ?? ""}`;
   mind.again = mind.last === chosen ? (mind.again ?? 0) + 1 : 1;
   mind.last = chosen;
-  return { goal, item };
+  return { goal, item, count };
 }
 
 describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {

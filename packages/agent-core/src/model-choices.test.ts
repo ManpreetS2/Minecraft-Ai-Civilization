@@ -16,7 +16,7 @@ import {
 import { attackHostile, gatherSeeds, obtainItem, type SkillContext } from "@civ/skills";
 import { applyCommunityConfig, inviteByChoice, joinByChoice } from "./community-config.js";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { executePlan } from "./executor.js";
+import { completionMemoryForTask, executePlan } from "./executor.js";
 import { dispatchCognitionGoal } from "./goal-dispatch.js";
 import { claimHome } from "./homes.js";
 import { ownPlaces } from "./own-places.js";
@@ -1096,16 +1096,32 @@ describe("a citizen in a run without communities", () => {
     };
     return self;
   };
-  const openChest = (w: ReturnType<typeof world>) => {
+  const openChest = (w: ReturnType<typeof world>, took = () => {}) => {
     const inside: Record<string, number> = {};
     Object.assign(w.bot, {
       openContainer: async () => ({
         containerItems: () =>
-          Object.entries(inside).map(([name, count]) => ({ name, count, type: 0 })),
+          // As in the game, no stack is larger than 64.
+          Object.entries(inside).flatMap(([name, held], i) =>
+            Array.from({ length: Math.ceil(held / 64) }, (_, n) => ({
+              name,
+              count: Math.min(64, held - n * 64),
+              type: 100 + i,
+            })),
+          ),
         deposit: async (type: number, _meta: null, count: number) => {
           const held = w.items.find((item) => item.type === type)!;
           held.count -= count;
           inside[held.name] = (inside[held.name] ?? 0) + count;
+        },
+        withdraw: async (type: number, _meta: null, count: number) => {
+          const [name, held] = Object.entries(inside)[type - 100]!;
+          if (held < count) throw new Error("missing item");
+          inside[name] = held - count;
+          const stack = w.items.find((item) => item.name === name && item.count + count <= 64);
+          if (stack) stack.count += count;
+          else w.give(name, count);
+          took();
         },
         close: () => {},
       }),
@@ -1156,6 +1172,120 @@ describe("a citizen in a run without communities", () => {
     expect(await w.run("deposit")).toMatchObject({
       success: false,
       error: expect.stringMatching(/^Could not get back to my chest/),
+    });
+  });
+
+  describe("withdraw", () => {
+    const chestAt = (w: ReturnType<typeof world>, x: number, id = "citizen_atlas") => {
+      w.blocks.set(`${x},64,0`, "chest");
+      own(w, id).registerAsset("chest", "overworld", { x, y: 64, z: 0 });
+    };
+    const heldOf = (w: ReturnType<typeof world>, name: string) =>
+      w.items.filter((i) => i.name === name).reduce((sum, i) => sum + i.count, 0);
+
+    it.each([
+      [{ bread: 9, dirt: 3 }, 4, 4],
+      [{ bread: 9, dirt: 3 }, 20, 9],
+      [{ bread: 9, dirt: 3 }, undefined, 9],
+    ])("from %j, asking for %s, takes and reports %i", async (stored, count, took) => {
+      const w = world(true);
+      chestAt(w, 2);
+      const inside = openChest(w);
+      Object.assign(inside, stored);
+      const result = await w.run("withdraw", { item: "bread", count });
+      expect(result).toMatchObject({
+        success: true,
+        data: { item: "bread", count: took, collected: took },
+      });
+      expect(completionMemoryForTask("withdraw", result)).toBe(
+        `Took ${took} bread out of your own chest`,
+      );
+      expect(heldOf(w, "bread")).toBe(took);
+      expect(inside).toEqual({ bread: 9 - took, dirt: 3 });
+    });
+
+    it("says what its chest holds when the item is not in it, and takes nothing", async () => {
+      const w = world(true);
+      chestAt(w, 2);
+      const inside = openChest(w);
+      inside.dirt = 3;
+      expect(await w.run("withdraw", { item: "bread", count: 2 })).toMatchObject({
+        success: false,
+        code: "ITEM_NOT_FOUND",
+        error: "Your own chest holds no bread; it holds dirt x3",
+      });
+      expect(code(await w.run("withdraw", { count: 2 }))).toBe("INVALID_ARGUMENT");
+      expect(inside).toEqual({ dirt: 3 });
+      expect(w.items).toEqual([]);
+    });
+
+    it("takes only what fits, and says so when nothing does", async () => {
+      const w = world(true);
+      chestAt(w, 2);
+      const inside = openChest(w);
+      inside.bread = 9;
+      for (let i = 0; i < 35; i++) w.give("dirt", 64);
+      w.give("bread", 60);
+      expect(await w.run("withdraw", { item: "bread", count: 9 })).toMatchObject({
+        success: true,
+        data: { count: 4 },
+      });
+      expect(inside.bread).toBe(5);
+      expect(code(await w.run("withdraw", { item: "bread", count: 9 }))).toBe("INVENTORY_FULL");
+      expect(inside.bread).toBe(5);
+    });
+
+    it("reports what it had taken when it is stopped halfway, and neither loses nor adds any", async () => {
+      const w = world(true);
+      chestAt(w, 2);
+      const stop = new AbortController();
+      const inside = openChest(w, () => stop.abort());
+      inside.cobblestone = 100;
+      w.ctx.signal = stop.signal;
+      const result = await w.run("withdraw", { item: "cobblestone", count: 100 });
+      expect(result).toMatchObject({ success: true, data: { count: 64 } });
+      expect([heldOf(w, "cobblestone"), inside.cobblestone]).toEqual([64, 36]);
+    });
+
+    it.each([true, false])(
+      "never opens another citizen's chest, not even one it was let into (alone: %s)",
+      async (alone) => {
+        const w = world(alone);
+        chestAt(w, 2, "citizen_maya");
+        const theirs = own(w, "citizen_maya");
+        theirs.grantAsset(theirs.accessibleAssets()[0]!.key, "citizen_atlas");
+        const inside = openChest(w);
+        inside.bread = 9;
+        expect(code(await w.run("withdraw", { item: "bread" }))).toBe("CONTAINER_NOT_FOUND");
+        expect(inside).toEqual({ bread: 9 });
+      },
+    );
+
+    it("does not reach into a neighbour's chest joined to its own", async () => {
+      const w = world(true);
+      chestAt(w, 2);
+      chestAt(w, 3, "citizen_maya");
+      const inside = openChest(w);
+      inside.bread = 9;
+      expect(code(await w.run("withdraw", { item: "bread" }))).toBe("ACCESS_DENIED");
+      expect(inside).toEqual({ bread: 9 });
+    });
+
+    it("walks back to its far-off chest, and forgets one that is gone", async () => {
+      const w = world(true);
+      const self = wideWorld(w);
+      chestAt(w, 200);
+      const inside = openChest(w);
+      inside.bread = 9;
+      expect(code(await w.run("withdraw", { item: "bread", count: 1 }))).toBe("ok");
+      expect(self.x).toBeGreaterThan(150);
+      self.x = 0;
+      w.blocks.delete("200,64,0");
+      expect(await w.run("withdraw", { item: "bread" })).toMatchObject({
+        code: "CONTAINER_NOT_FOUND",
+        error: "Your own chest is no longer there",
+      });
+      expect(ownPlaces(w.ctx, w.store)).toEqual([]);
     });
   });
 

@@ -820,7 +820,10 @@ export class AgentManager {
           ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
           : undefined,
         unavailableGoals: modelDriven
-          ? impossibleGoals(this.store, citizen.record.id, this.citizens.size)
+          ? [
+              ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
+              ...(places.some((place) => place.kind === "chest") ? [] : (["withdraw"] as const)),
+            ]
           : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,

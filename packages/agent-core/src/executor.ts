@@ -70,6 +70,7 @@ import {
 } from "./goal-dispatch.js";
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
+import { takeFromOwnChest } from "./own-chest.js";
 import { noteGone } from "./own-places.js";
 import { chestOutOfSight, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
@@ -155,6 +156,10 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
     return "Completed build_shelter";
   }
   if ((result.data as { unfinished?: unknown } | undefined)?.unfinished === true) return undefined;
+  if (task === "withdraw") {
+    const { item, collected } = result.data as { item?: string; collected?: number };
+    return item && collected ? `Took ${collected} ${item} out of your own chest` : undefined;
+  }
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
   return undefined;
@@ -307,6 +312,31 @@ export async function executePlan(
       break;
     }
     case "withdrawItems": {
+      if (plan.source === "llm") {
+        // A choice reaches the citizen's own chests only. Every check is made again while the chest is used.
+        result = await takeFromOwnChest(ctx, store, plan.item, plan.count, async (chest, take) => {
+          const key = cellClaimKey(chest.x, chest.y, chest.z);
+          const claim = () =>
+            Boolean(ctx.citizenId) &&
+            runtime.claims.tryClaim("container", key, ctx.citizenId!, 30_000);
+          if (!claim()) return fail("CONTAINER_BUSY", "Chest is in use", 0, true);
+          try {
+            return await withMembershipAbort(ctx, store, (scopedCtx) =>
+              withScopedContainer(scopedCtx, store, chest, (chestCtx) =>
+                take({
+                  ...chestCtx,
+                  // Several stacks can outlast one claim, so it is renewed at every check.
+                  authorizeContainer: (cell) =>
+                    claim() && (chestCtx.authorizeContainer?.(cell) ?? false),
+                }),
+              ),
+            );
+          } finally {
+            runtime.claims.release("container", key, ctx.citizenId);
+          }
+        });
+        break;
+      }
       if (!plan.item || !Number.isSafeInteger(plan.count) || (plan.count ?? 0) <= 0) {
         result = fail(
           "INVALID_ARGUMENT",

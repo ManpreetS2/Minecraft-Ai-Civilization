@@ -486,6 +486,38 @@ describe("a citizen is told where its own things are", () => {
     ).toHaveLength(3);
   });
 
+  it.each([
+    ["alone", solo],
+    ["in a group", community],
+  ])("%s, is offered withdraw only while it knows of a chest of its own", async (_name, env) => {
+    const w = world(env);
+    const maya = w.add("citizen_maya", "Maya");
+    const { own, blocks } = land(w);
+    const offered = async (citizen = w.atlas) =>
+      !(await ask(w, citizen)).unavailableGoals?.includes("withdraw");
+    expect(await offered()).toBe(false);
+    own("chest", [0, 64, -5], "citizen_maya");
+    expect(await offered()).toBe(false);
+    expect(await offered(maya)).toBe(true);
+    own("chest", [0, 64, 5]);
+    expect(await offered()).toBe(true);
+    blocks.delete("0,64,5");
+    expect(await offered()).toBe(false);
+  });
+
+  it("reads how many it took out of its chest, and nobody else does", async () => {
+    const w = world(community);
+    const maya = w.add("citizen_maya", "Maya");
+    nextResult = () => ok({ item: "bread", count: 4, collected: 4 }, 0);
+    w.atlas.pendingLlm = { ...choose("withdraw"), targetResource: "bread", targetCount: 9 };
+    await w.tick();
+    expect(executed[0]).toMatchObject({ action: "withdrawItems", item: "bread", count: 9 });
+    const text = formatPrompt(await ask(w));
+    expect(text).toContain("withdrawItems — completed; reported collected count: 4");
+    expect(text).toContain("Took 4 bread out of your own chest");
+    expect(formatPrompt(await ask(w, maya))).not.toMatch(/withdraw|bread/);
+  });
+
   it("does not learn through a wall, or from afar, that one is gone", async () => {
     const w = world(solo);
     const { own, blocks } = land(w);
@@ -636,7 +668,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
     const w = world(community);
     w.add("citizen_maya", "Maya");
-    expect(await without(w)).toEqual(["contribute_to_project", "join_community"]);
+    expect(await without(w)).toEqual(["contribute_to_project", "join_community", "withdraw"]);
 
     leaveByChoice(w.store, "citizen_atlas");
     expect(await without(w)).toEqual([
@@ -644,6 +676,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "invite_citizen",
       "join_community",
       "leave_community",
+      "withdraw",
     ]);
 
     inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
@@ -652,7 +685,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     expect(invited.memories.join()).toContain("(join_community, naming Maya)");
 
     joinByChoice(w.store, "citizen_atlas", "citizen_maya");
-    expect(await without(w)).toEqual(["contribute_to_project", "join_community"]);
+    expect(await without(w)).toEqual(["contribute_to_project", "join_community", "withdraw"]);
   });
 
   it("tells a member with an invitation what stands in the way of accepting it", async () => {
