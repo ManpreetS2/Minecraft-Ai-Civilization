@@ -89,7 +89,10 @@ it("ends each tick once and reports every held key", async () => {
   await vi.waitFor(() =>
     expect(received.filter((p) => p.name === "position").length).toBeGreaterThanOrEqual(ticks - 1),
   );
-  const seen = [...received];
+  // Packets of the idle ticks before may still arrive after the list was emptied.
+  const pressed = received.findIndex((p) => p.keys.length > 0);
+  expect(pressed, "the server was never told of a pressed key").toBeGreaterThanOrEqual(0);
+  const seen = received.slice(pressed);
 
   expect(walked).toBeGreaterThan(1);
   // One movement, then one end, never two ends in a row.
