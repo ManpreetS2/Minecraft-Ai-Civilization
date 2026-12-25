@@ -246,6 +246,12 @@ async function runStation(
     new Promise<false>((resolve) => setTimeout(() => resolve(false), options.settleMs ?? 5_000)),
   ]);
   const lines = host.takeLines();
+  // The long terrain lines must not crowd out how the body moved.
+  const moves = lines.filter((line) => line.startsWith("[diag move]"));
+  const shown = [
+    ...moves.slice(0, 4),
+    ...lines.filter((line) => !moves.includes(line)).slice(0, 4),
+  ];
   const evidence =
     status === "passed"
       ? []
@@ -253,8 +259,10 @@ async function runStation(
           `lowest air ${lowestAir}, lowest health ${lowestHealth.toFixed(1)}`,
           ...(trail.length > 8 ? [...trail.slice(0, 2), "...", ...trail.slice(-6)] : trail),
           ...last,
-          ...lines.slice(0, 4),
-          ...(lines.length > 4 ? [`(${lines.length - 4} more lines in the log)`] : []),
+          ...shown,
+          ...(lines.length > shown.length
+            ? [`(${lines.length - shown.length} more lines in the log)`]
+            : []),
           ...(settled ? [] : ["the action did not stop when told to; the body was replaced"]),
         ];
   const lostBody = trouble && !trouble.died;

@@ -58,6 +58,16 @@ const short = (results: Array<{ station: string; status: string; reason: string 
   results.map((r) => `${r.station} ${r.status}: ${r.reason}`);
 const fine = async () => "fine";
 
+it("shows how the body moved even when there are many terrain lines", async () => {
+  const lines = [...Array(9).fill("[diag terrain] rock"), "[diag move] put back #1"];
+  let asked = 0;
+  const { host } = pretendHost({ takeLines: () => ((asked += 1) > 1 ? lines : []) });
+  const fails = station("wall", () => Promise.reject(new Error("stuck")));
+  const [result] = await runCourse(host, [fails], { deadline: Date.now() + 5_000 });
+  expect(result!.evidence).toContain("[diag move] put back #1");
+  expect(result!.evidence).toContain("(5 more lines in the log)");
+});
+
 it("builds the pond in which Atlas drowned, no easier and no harder", async () => {
   const pond = STATIONS.find(({ name }) => name === "pond")!;
   const cells = new Map<string, string>();
