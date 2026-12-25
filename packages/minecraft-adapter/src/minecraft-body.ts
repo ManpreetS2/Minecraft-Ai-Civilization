@@ -24,6 +24,7 @@ import {
 } from "@civ/shared";
 import { BodyLock, DuplicateBodyError } from "./body-lock.js";
 import { patchMineflayerCrafting } from "./craft-patch.js";
+import { patchMineflayerDigging } from "./dig-patch.js";
 import { TargetBlacklist } from "./path-recovery.js";
 import {
   deriveConnectionHealth,
@@ -34,6 +35,7 @@ import {
   type ConnectionTelemetry,
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
+import { installSurfaceReflex } from "./surface-reflex.js";
 import { lookAround } from "./surroundings.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { loadPathfinder } from "./pathing.js";
@@ -330,6 +332,7 @@ export class MinecraftBody extends EventEmitter {
         this.reconnectAttempt = 0;
         this.bindClientTelemetry(bot);
         patchMineflayerCrafting(bot);
+        patchMineflayerDigging(bot);
         this.emit("spawned");
         this.events?.emit(
           createEvent(
@@ -763,6 +766,7 @@ export class MinecraftBody extends EventEmitter {
     });
 
     installModernMovement(bot);
+    installSurfaceReflex(bot);
 
     bot.on("spawn", () => {
       if (this.deceased) return;

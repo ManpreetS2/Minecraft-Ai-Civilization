@@ -62,6 +62,8 @@ export type LandWorld = {
   stats: { lowest: number; longestFall: number; touched: Set<string>; clicked: string[] };
   /** Change a block, and tell the body about it as the server does. */
   set(x: number, y: number, z: number, spec: BlockSpec): void;
+  /** Read the terrain again, as when chunks arrive. */
+  reload(): void;
   /** The server puts the body somewhere else. */
   teleport(x: number, y: number, z: number): void;
   /** Knockback, in blocks per tick. */
@@ -185,6 +187,18 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
       cells.delete(key);
       bot.emit("blockUpdate", old, blockAt(p));
     },
+    reload() {
+      const missing = [...cells].filter(([, block]) => block === null).map(([key]) => key);
+      cells.clear();
+      const arrived = new Map<string, Vec3>();
+      for (const key of missing) {
+        const [x, y, z] = key.split(",").map(Number) as [number, number, number];
+        const column = new Vec3(Math.floor(x / 16) * 16, 0, Math.floor(z / 16) * 16);
+        if (!arrived.has(String(column)) && blockAt(new Vec3(x, y, z)))
+          arrived.set(String(column), column);
+      }
+      for (const column of arrived.values()) bot.emit("chunkColumnLoad", column);
+    },
     teleport(x, y, z) {
       client.emit("position", { x, y, z, yaw: 0, pitch: 0, flags: 0, teleportId: 1 });
       peak = y;
@@ -210,10 +224,10 @@ export function field(cells: (x: number, y: number, z: number) => string | undef
   return (x, y, z) => cells(x, y, z) ?? (y < 64 ? "grass_block" : "air");
 }
 
-/** One block wide between high stone walls, along x at z=0, so there is no way round anything. */
+/** One block wide between high stone walls, from x=-4 along z=0, so there is no way round anything. */
 export function corridor(cells: (x: number, y: number) => string | undefined): Terrain {
   return (x, y, z) => {
-    if (z !== 0) return y < 90 ? "stone" : "air";
+    if (z !== 0 || x < -4) return y < 90 ? "stone" : "air";
     return cells(x, y) ?? (y < 64 ? "stone" : "air");
   };
 }

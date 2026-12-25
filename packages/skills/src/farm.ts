@@ -124,6 +124,15 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** A click resolves before the server's block update arrives, and a slow server takes a while. */
+async function blockBecomes(ctx: SkillContext, position: Vec3, name: string): Promise<void> {
+  const deadline = Date.now() + 2_500;
+  while (ctx.bot.blockAt(vecAt(position))?.name !== name) {
+    if (Date.now() >= deadline || ctx.signal?.aborted) return;
+    await wait(50);
+  }
+}
+
 function cropYieldItem(kind: CropKind): string {
   if (kind === "wheat") return "wheat";
   if (kind === "beetroots") return "beetroot";
@@ -709,7 +718,7 @@ export async function tillSoil(
       true,
     );
   }
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await blockBecomes(ctx, position, "farmland");
   const soil = ctx.bot.blockAt(vecAt(position));
   if (soil?.name !== "farmland") {
     return fail(
@@ -939,7 +948,7 @@ export async function plantCrop(
       true,
     );
   }
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  await blockBecomes(ctx, position, spec.crop);
   const planted = ctx.bot.blockAt(
     new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
   );
