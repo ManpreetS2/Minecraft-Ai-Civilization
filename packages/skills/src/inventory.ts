@@ -608,8 +608,9 @@ async function runCraft(
       wait(6_000).then(() => Promise.reject(new Error(CRAFT_TIMED_OUT))),
     ]);
   const deaths = deathsOf(bot);
+  const died = () => deathsOf(bot) !== deaths;
   const cancelled = () => {
-    if (deathsOf(bot) !== deaths) return CITIZEN_DIED;
+    if (died()) return CITIZEN_DIED;
     return ctx.signal?.aborted ? "stopped while crafting" : undefined;
   };
   if (!table) {
@@ -617,21 +618,22 @@ async function runCraft(
     await syncInventoryFully(bot);
     const own = bot.inventory as unknown as ClickWindow;
     try {
-      return await craftByClicks(bot, own, 2, recipe, crafts, cancelled);
+      return await craftByClicks(bot, own, 2, recipe, crafts, cancelled, died);
     } catch (error) {
-      if (cancelled() === CITIZEN_DIED) throw new WindowOpenError(CITIZEN_DIED, false);
+      if (died()) throw new WindowOpenError(CITIZEN_DIED, false);
       throw error;
     }
   }
   const session = await WindowSession.open(ctx, "crafting table", () => bot.openBlock(table));
-  const stop = () => session.lost("crafting table")?.message ?? cancelled();
+  const lost = () => session.lost("crafting table");
+  const stop = () => lost()?.message ?? cancelled();
   const window = session.window as unknown as ClickWindow;
   try {
-    await craftByClicks(bot, window, 3, recipe, crafts, stop);
+    await craftByClicks(bot, window, 3, recipe, crafts, stop, () => lost() !== undefined);
   } catch (error) {
-    const lost = session.lost("crafting table");
-    if (lost) throw lost;
-    await clearGrid(bot, window, 3, () => session.closedByServer);
+    const reason = lost();
+    if (reason) throw reason;
+    await clearGrid(bot, window, 3, () => lost() !== undefined);
     throw error;
   } finally {
     await session.finish();

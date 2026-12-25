@@ -103,4 +103,34 @@ describe("crafting on a server that answers once per tick", () => {
     },
     30_000,
   );
+
+  it.each([
+    [1, 30],
+    [3, 52],
+    [3, 58],
+    [4, 30],
+    [4, 58],
+  ])(
+    "loses nothing when stopped before click %i is answered, %i ms after it",
+    async (nth, late) => {
+      await start({ 36: { name: "oak_planks", count: 10 } });
+      const abort = new AbortController();
+      server.ctx.signal = abort.signal;
+      const client = server.client as unknown as { write: (name: string, data: unknown) => void };
+      const { write } = client;
+      let clicks = 0;
+      client.write = (name, data) => {
+        write(name, data);
+        // The no-op click that asks for the whole window has no slot of its own.
+        if (name === "window_click" && (data as { slot: number }).slot >= 0 && ++clicks === nth)
+          setTimeout(() => abort.abort(), late);
+      };
+      await craftItem(server.ctx, "stick", 1);
+      expect(clicks).toBeGreaterThanOrEqual(nth);
+      await server.settle(300);
+      const { oak_planks = 0, stick = 0 } = server.held();
+      expect([oak_planks + stick / 2, server.stranded(), server.thrown]).toEqual([10, [], []]);
+    },
+    30_000,
+  );
 });

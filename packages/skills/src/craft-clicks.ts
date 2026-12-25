@@ -44,14 +44,15 @@ const copyOf = (stack: Stack): Stack => (stack ? { ...stack } : null);
 /**
  * Click a slot and wait for the server's own picture of it. Each click made here changes what is on
  * the cursor, so a picture with the cursor as before is an older one. False when the server did
- * nothing with it.
+ * nothing with it. Only a lost window (`lost`) ends the wait: after an interruption the answer to a
+ * click already sent is still needed, or what is put back next is worked out from an old picture.
  */
 export async function confirmedClick(
   bot: Bot,
   window: ClickWindow,
   slot: number,
   button: 0 | 1,
-  stopped: () => boolean = () => false,
+  lost: () => boolean = () => false,
 ): Promise<boolean> {
   const live = bot as unknown as Clicker;
   const before = copyOf(window.selectedItem);
@@ -70,7 +71,7 @@ export async function confirmedClick(
     ask();
     const started = Date.now();
     let asked = started;
-    while (!answered && !stopped() && Date.now() - started < ANSWER_MS) {
+    while (!answered && !lost() && Date.now() - started < ANSWER_MS) {
       await wait(5);
       if (Date.now() - asked < ASK_AGAIN_MS) continue;
       asked = Date.now();
@@ -117,10 +118,10 @@ function placeFor(window: ClickWindow, width: number, held: NonNullable<Stack>) 
 }
 
 /** Put what is on the cursor into the inventory. Nothing is ever thrown. */
-async function putDown(bot: Bot, window: ClickWindow, width: number, stopped?: () => boolean) {
+async function putDown(bot: Bot, window: ClickWindow, width: number, lost?: () => boolean) {
   while (window.selectedItem) {
     const slot = placeFor(window, width, window.selectedItem);
-    if (slot === undefined || !(await confirmedClick(bot, window, slot, 0, stopped))) return false;
+    if (slot === undefined || !(await confirmedClick(bot, window, slot, 0, lost))) return false;
   }
   return true;
 }
@@ -130,15 +131,15 @@ export async function clearGrid(
   bot: Bot,
   window: ClickWindow,
   width: number,
-  stopped?: () => boolean,
+  lost?: () => boolean,
 ): Promise<boolean> {
-  if (!(await putDown(bot, window, width, stopped))) return false;
+  if (!(await putDown(bot, window, width, lost))) return false;
   for (let slot = 1; slot <= width * width; slot += 1) {
     const there = window.slots[slot];
     if (!there) continue;
     if (placeFor(window, width, there) === undefined) return false;
-    if (!(await confirmedClick(bot, window, slot, 0, stopped))) return false;
-    if (!(await putDown(bot, window, width, stopped))) return false;
+    if (!(await confirmedClick(bot, window, slot, 0, lost))) return false;
+    if (!(await putDown(bot, window, width, lost))) return false;
   }
   return true;
 }
@@ -154,11 +155,12 @@ export async function craftByClicks(
   recipe: Layout,
   crafts: number,
   stop: () => string | undefined,
+  lost: () => boolean,
 ): Promise<void> {
   const click = async (slot: number, button: 0 | 1) => {
     const why = stop();
     if (why) throw new Error(why);
-    if (await confirmedClick(bot, window, slot, button, () => stop() !== undefined)) return;
+    if (await confirmedClick(bot, window, slot, button, lost)) return;
     throw new Error(stop() ?? "the server did not answer a click in the crafting grid");
   };
   const stow = async () => {
@@ -169,7 +171,7 @@ export async function craftByClicks(
     }
   };
   for (let done = 0; done < crafts; done += 1) {
-    if (!(await clearGrid(bot, window, width, () => stop() !== undefined)))
+    if (!(await clearGrid(bot, window, width, lost)))
       throw new Error(stop() ?? "the crafting grid could not be cleared");
     for (const { slot, id } of cellsOf(recipe, width)) {
       if (window.selectedItem && window.selectedItem.type !== id) await stow();
