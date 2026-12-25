@@ -63,6 +63,9 @@ type FurnaceWindow = {
 /** How long a stopped citizen waits for the furnace to open again to take its items back. */
 const RECOVER_WAIT_MS = 2_000;
 
+/** Longest time between the messages for two slots of one furnace. */
+const SLOT_GAP_MS = 500;
+
 class NotOursError extends Error {
   constructor(furnace: string) {
     super(`The ${furnace} no longer holds what was put in; taking nothing`);
@@ -175,26 +178,39 @@ export async function smeltItem(
    * Others can use the furnace too, above all while it is closed. It is ours only as long as it holds
    * exactly what was put in, some of it cooked, and no more fuel than that.
    */
-  const checkOurs = () => {
+  const holdsOurs = (own: { input: number; fuel: number }) => {
+    // The output first: something can finish cooking between two reads.
+    const [cooked, raw, burning] = [
+      furnace!.outputItem(),
+      furnace!.inputItem(),
+      furnace!.fuelItem(),
+    ];
+    return (
+      (!raw || raw.name === inName) &&
+      (!cooked || cooked.name === outName) &&
+      (raw?.count ?? 0) + (cooked?.count ?? 0) === own.input &&
+      (!ownFuel || !burning || (burning.name === fuel && burning.count <= own.fuel))
+    );
+  };
+  const checkOurs = async () => {
     if (!furnace) return;
     // Never confirmed: what the citizen no longer holds is what went in.
     put ??= {
       input: inputBefore - countItem(ctx, inName),
       fuel: ownFuel ? fuelBefore - countItem(ctx, fuel) : 0,
     };
-    const [raw, cooked, burning] = [furnace.inputItem(), furnace.outputItem(), furnace.fuelItem()];
-    const ours =
-      (!raw || raw.name === inName) &&
-      (!cooked || cooked.name === outName) &&
-      (raw?.count ?? 0) + (cooked?.count ?? 0) === put.input &&
-      (!ownFuel || !burning || (burning.name === fuel && burning.count <= put.fuel));
-    if (!ours) throw new NotOursError(block.name);
+    // The server tells of the used ore and of what came out of it in two messages.
+    const limit = Date.now() + SLOT_GAP_MS;
+    while (!holdsOurs(put)) {
+      if (Date.now() >= limit) throw new NotOursError(block.name);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   };
   // Take back only what this citizen put in (and what was cooked from it).
   const recover = async () => {
     if (!furnace || !loaded) return;
     if (session?.closedByServer) await reopen(ctx.signal?.aborted);
-    checkOurs();
+    await checkOurs();
     // Input first, so nothing more can cook into the output after it has been emptied.
     if (furnace.inputItem() && furnace.takeInput) await furnace.takeInput();
     if (furnace.outputItem()) await furnace.takeOutput();
@@ -219,14 +235,15 @@ export async function smeltItem(
       await furnace.putFuel(fuelType, null, units);
     }
     if (await session?.confirm()) {
-      const input = (furnace.inputItem()?.count ?? 0) + (furnace.outputItem()?.count ?? 0);
+      const cooked = furnace.outputItem()?.count ?? 0;
+      const input = cooked + (furnace.inputItem()?.count ?? 0);
       put = { input, fuel: furnace.fuelItem()?.count ?? 0 };
       if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
     }
     const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {
       if (session?.closedByServer) await reopen();
-      checkOurs();
+      await checkOurs();
       const out = furnace.outputItem();
       if (out && out.count >= count) break;
       await new Promise((resolve) => setTimeout(resolve, 400));
