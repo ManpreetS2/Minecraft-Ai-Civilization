@@ -488,6 +488,36 @@ describe("the body test course against a pretend server", () => {
     expect(existsSync(join(dir, "out", "result.log"))).toBe(true);
   }, 120_000);
 
+  it("asks only about its own zombie, and says when that one still lives", async () => {
+    // On the real server there can be others far below the course, in the dark under its ground.
+    const others = await course({
+      kind: "hands",
+      stations: ["fight"],
+      answer: (line) =>
+        line.startsWith("execute if entity") && !line.includes("tag=")
+          ? "Test passed, count: 1"
+          : undefined,
+    });
+    expect(others.table.fight).toMatch(/^passed: won in \d+ swings/);
+    expect(others.commands.find((line) => line.startsWith("summon"))).toContain(
+      'Tags:["course_fight"]',
+    );
+
+    const alive = await course({
+      kind: "hands",
+      stations: ["fight"],
+      answer(line) {
+        if (line.startsWith("execute if entity")) return "Test passed, count: 1";
+        if (line.startsWith("data get entity @e"))
+          return "Zombie has the following entity data: 12.5f";
+        return undefined;
+      },
+    });
+    expect(alive.table.fight).toBe(
+      "failed: says it won, but the server has its zombie alive with 12.5 health",
+    );
+  }, 120_000);
+
   it("goes on after a death, a lost connection and a wrong claim, and tells what happened", async () => {
     let gave = 0;
     const { code, table, page, joins, written } = await course({
