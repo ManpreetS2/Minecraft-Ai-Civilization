@@ -1,4 +1,5 @@
 import type { Bot } from "mineflayer";
+import { logMovement } from "./movement-log.js";
 
 type FeatureBot = Bot & {
   supportFeature?: (name: string) => boolean;
@@ -76,7 +77,9 @@ export function writePlayerLoaded(bot: Bot): void {
 
 /**
  * The game keeps a player's width as a 32-bit number, a hair over 0.6. Mineflayer's physics uses 0.6, so a body that
- * touches a wall is 0.00000001 blocks inside it for the server, which puts it back without a message, each time.
+ * touches a wall is 0.00000001 blocks inside it for the server. Paper 1.21.11 forgives nothing at a full block
+ * (`hasNewCollision`, and `getCollisionsForBlocksOrWorldBorder` in `CollisionUtil`): it puts the body back each time,
+ * without a message.
  */
 const PLAYER_HALF_WIDTH = Math.fround(0.6) / 2;
 
@@ -85,29 +88,7 @@ function useGameWidth(bot: Bot): void {
   if (physics?.playerHalfWidth) physics.playerHalfWidth = PLAYER_HALF_WIDTH;
 }
 
-const PUT_BACK_LOG_MS = 2_000;
 type Point = { x: number; y: number; z: number };
-
-/** The server gives no reason when it refuses a movement. Without this line nobody would know that it did. */
-function reportPutBack(bot: Bot, sent: () => Point | undefined): void {
-  const client = clientOf(bot) as
-    { on?(event: string, told: (to: Point) => void): void } | undefined;
-  if (typeof client?.on !== "function") return;
-  const say = (p: Point) => [p.x, p.y, p.z].map((n) => n.toFixed(7)).join(",");
-  let count = 0;
-  let last = 0;
-  client.on("position", (to) => {
-    const from = sent();
-    // Further than this it is a teleport.
-    if (!from || Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) > 1) return;
-    count += 1;
-    if (Date.now() - last < PUT_BACK_LOG_MS) return;
-    last = Date.now();
-    console.log(
-      `[diag move] server put the body back from ${say(from)} to ${say(to)} (${count} so far)`,
-    );
-  });
-}
 
 /**
  * Mineflayer 4.39 never reports the held keys (`player_input`) but for sneak, and that packet clears jump and forward.
@@ -124,7 +105,7 @@ export function installModernMovement(bot: Bot): void {
   if (typeof bot.once === "function") bot.once("inject_allowed", () => useGameWidth(bot));
 
   let sent: Point | undefined;
-  reportPutBack(bot, () => sent);
+  logMovement(bot, () => sent);
   const client = clientOf(bot);
   const originalWrite = client?.write?.bind(client);
   if (client && originalWrite) {

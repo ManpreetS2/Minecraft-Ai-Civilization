@@ -1,6 +1,7 @@
 /**
  * First body course on a real server: at every wall, step and bank the body hung. A real Mineflayer client against a
- * stand-in server that puts a body back, without a word, when its box reaches into a block, however little.
+ * stand-in server that puts a body back, without a word, when its box reaches into a block, however little. Paper
+ * 1.21.11 does so for full blocks: see `useGameWidth`.
  */
 import { createRequire } from "node:module";
 import mineflayer from "mineflayer";
@@ -157,22 +158,38 @@ it.each([
   40_000,
 );
 
-it("says so in the log when the server puts the body back", async () => {
+it("says in the log when the server puts the body back, and when it gets nowhere", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const { bot } = await join((x, y) => (x === 131 && y > 63 ? "stone" : ground(y)), {
+  const { bot, refused } = await join((x, y) => (x === 131 && y > 63 ? "stone" : ground(y)), {
     x: 128.5,
     y: 64,
     z: 0.5,
   });
-  bot.physics = Object.assign(bot.physics as object, { playerHalfWidth: 0.3 }) as never;
+  const lines = () =>
+    log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("[diag move]"));
   await bot.look(-Math.PI / 2, 0, true);
+  bot.setControlState("jump", true);
+  bot.setControlState("jump", false);
   bot.setControlState("forward", true);
-  await bot.waitForTicks(40);
-  const lines = log.mock.calls
-    .map(([line]) => String(line))
-    .filter((l) => l.includes("[diag move]"));
-  expect(lines[0]).toMatch(
-    /server put the body back from 130\.7000000,64\.0000000,0\.5\d* to 130\.6/,
+  await bot.waitForTicks(75);
+  expect(refused).toEqual([]);
+  expect(lines()).toHaveLength(1);
+  expect(lines()[0]).toMatch(
+    /no headway for 40 ticks body=130\.70000,64\.00000,0\.5\d* v=\S+ ground=true wall=true keys=forward released=jump by movement-walls\.test \d+ ticks ago$/,
   );
-  expect(lines.length).toBeLessThan(4);
+
+  log.mockClear();
+  (bot.physics as unknown as { playerHalfWidth: number }).playerHalfWidth = 0.3;
+  bot.setControlState("forward", false);
+  bot.setControlState("back", true);
+  await bot.waitForTicks(10);
+  bot.setControlState("back", false);
+  bot.setControlState("forward", true);
+  await bot.waitForTicks(60);
+  expect(refused.length).toBeGreaterThan(10);
+  const back = lines().filter((line) => line.includes("put back"));
+  expect(back[0]).toMatch(
+    /put back #1 sent=130\.70000,64\.00000,0\.5\d* server=130\.[56]\d*,64\.00000,0\.5\d* body=130\.\d+,64\.00000,0\.5\d* v=\S+ ground=\w+ wall=\w+ keys=forward released=back by /,
+  );
+  expect(back.length).toBeLessThan(4);
 }, 40_000);
