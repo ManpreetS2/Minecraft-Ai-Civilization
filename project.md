@@ -408,6 +408,12 @@ Citizen A lives in a world and leaves. Citizen B then enters a copy of that worl
 2. **Free building:** placing and digging at chosen spots, as above.
 3. **Citizen designs:** a citizen may save something it built, reuse it elsewhere, and teach it to another citizen.
 
+**Know the cost before building.** Together with step 1, a citizen that picks a design first gets an estimate, then decides to build, look elsewhere or drop it. Most of the numbers already come from the existing build check. Still missing: blocks to dig, foundation blocks to fill holes (needed today but not counted), and showing any of it to the citizen.
+
+- Report counts of blocks to gather, dig, fill and place, not minutes, until real runs give measured speeds. Cells not seen are reported as unknown.
+- Report facts without recommending a choice. The code never levels ground or removes a structure unasked. Today it clears only plants, leaves and snow, and refuses the site otherwise.
+- Digging out a site waits for step 2, and only ever covers ground the citizen may change.
+
 Bridges and towers wait until crossing gaps and climbing work reliably. They are deferred, not ruled out.
 
 Record where every building's design came from: **developer-provided**, **the citizen's own**, or **learned from another citizen**, and in that case whether it was told or saw the building. Keep the parent design, so changes can be followed. No designs, library designs and free building are separate conditions.
