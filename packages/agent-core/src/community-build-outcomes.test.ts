@@ -100,6 +100,10 @@ describe("a community's own shelter", () => {
     const chest = placed("chest")[0]!.position;
     expect(chests("gpt-a").map((a) => a.key)).toEqual([physicalBlockKey("overworld", chest)]);
     expect(chests("claude-a")).toEqual([]);
+    // Marked as the group's chest, so its members may use it.
+    expect(
+      w.store.db.prepare("SELECT resource_key, owner_id FROM physical_group_chests").all(),
+    ).toEqual([{ resource_key: physicalBlockKey("overworld", chest), owner_id: "gpt-a" }]);
 
     for (let t = 0; t < 4; t++) await tick();
     const completed = events("ConstructionCompleted");

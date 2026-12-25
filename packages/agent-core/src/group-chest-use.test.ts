@@ -1,0 +1,200 @@
+/** Members really using one group chest: real executor, container code and SQLite over a shared offline world. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EventBus, loadConfig, type ActionResult } from "@civ/shared";
+import { cellClaimKey } from "./claims.js";
+import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
+import { executePlan } from "./executor.js";
+import type { PlannedTask } from "./planner.js";
+import { SettlementRuntime } from "./settlement-runtime.js";
+import { OfflinePhysicalWorld } from "./testing/physical-world.js";
+
+const audit = { actor: "orchestrator-config" as const, reason: "group chest use test" };
+const chest = { x: 3, y: 64, z: -3 };
+const key = physicalBlockKey("overworld", chest);
+const worlds: OfflinePhysicalWorld[] = [];
+beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => undefined));
+afterEach(async () => {
+  for (const world of worlds.splice(0)) await world.close();
+  vi.restoreAllMocks();
+});
+
+const MEMBERS = ["gpt-a", "gpt-b"] as const;
+
+/** gpt-a and gpt-b are the group, claude-a another one. gpt-a placed the chest for its group. */
+function setup() {
+  const w = new OfflinePhysicalWorld({
+    count: 4,
+    config: loadConfig({
+      DEMO_PROFILE: "none",
+      HUMAN_DIRECTIVES_ENABLED: "false",
+      COMMUNITIES_JSON: JSON.stringify([
+        { id: "north", memberIds: MEMBERS },
+        { id: "south", memberIds: ["claude-a", "claude-b"] },
+      ]),
+    }),
+  });
+  worlds.push(w);
+  const of = (id: string) => communityPhysicalState(w.store).forCitizen(id);
+  const place = (id: string, at: typeof chest) => {
+    w.world.blocks.set(`${at.x},${at.y},${at.z}`, "chest");
+    expect(of(id).registerAsset("chest", "overworld", at)).toBe(true);
+  };
+  place("gpt-a", chest);
+  expect(of("gpt-a").shareWithGroup(key)).toBe(true);
+
+  const inside = (at = chest) => {
+    const id = `${at.x},${at.y},${at.z}`;
+    if (!w.world.chests.has(id)) w.world.chests.set(id, {});
+    return w.world.chests.get(id)!;
+  };
+  const held = (id: string, name = "oak_log") =>
+    w.bodies.get(id)!.items.reduce((sum, item) => sum + (item.name === name ? item.count : 0), 0);
+  const give = (id: string, count: number, name = "oak_log") => {
+    const fx = w.bodies.get(id)!;
+    const type = (fx.bot.registry.itemsByName as Record<string, { id: number }>)[name]!.id;
+    const slots = fx.bot.inventory.slots;
+    const stack = { name, type, count, slot: slots.indexOf(null, 9), metadata: null };
+    fx.items.push(stack);
+    slots[stack.slot] = stack;
+  };
+  const runtime = new SettlementRuntime();
+  const act = (
+    id: string,
+    action: "depositItems" | "withdrawItems",
+    over: Partial<PlannedTask> = {},
+  ): Promise<ActionResult> => {
+    const ctx = w.bodies.get(id)!.ctx;
+    ctx.citizenId = id;
+    return executePlan(
+      ctx,
+      {
+        goal: "deposit",
+        task: action === "depositItems" ? "deposit" : "withdraw",
+        action,
+        // No goal a model can choose takes items out yet.
+        source: action === "depositItems" ? "llm" : "planner",
+        reason: "chosen",
+        priority: 1,
+        item: "oak_log",
+        count: 5,
+        ...over,
+      },
+      w.store,
+      new EventBus(),
+      runtime.forCitizen(id),
+    );
+  };
+  return { w, of, place, inside, held, give, act, runtime };
+}
+const code = (result: ActionResult) => (result.success ? "ok" : result.code);
+
+describe("using the group's chest", () => {
+  it("lets another member put in and take out, and nobody of another group", async () => {
+    const t = setup();
+    t.give("gpt-b", 8);
+    expect(code(await t.act("gpt-b", "depositItems", { count: 8 }))).toBe("ok");
+    expect(t.inside()).toEqual({ oak_log: 8 });
+    expect(code(await t.act("gpt-b", "withdrawItems"))).toBe("ok");
+    expect([t.inside().oak_log, t.held("gpt-b")]).toEqual([3, 5]);
+
+    expect(code(await t.act("claude-a", "withdrawItems", { count: 1 }))).toBe(
+      "CONTAINER_NOT_FOUND",
+    );
+    expect(t.inside()).toEqual({ oak_log: 3 });
+  });
+
+  it("refuses a former member", async () => {
+    const t = setup();
+    t.inside().oak_log = 9;
+    t.w.store.removeCommunityMember("north", "gpt-b", audit);
+    expect((await t.act("gpt-b", "withdrawItems")).success).toBe(false);
+    expect(t.inside()).toEqual({ oak_log: 9 });
+  });
+
+  it.each([
+    ["the member leaves", "gpt-b"],
+    ["the one who placed it leaves", "gpt-a"],
+  ])("checks again at the open chest: nothing moves when %s meanwhile", async (_what, leaver) => {
+    const t = setup();
+    t.inside().oak_log = 9;
+    const bot = t.w.bodies.get("gpt-b")!.ctx.bot;
+    const open = bot.openContainer.bind(bot);
+    const opened = vi.fn(async (...args: Parameters<typeof open>) => {
+      const window = await open(...args);
+      t.w.store.removeCommunityMember("north", leaver, audit);
+      return window;
+    });
+    Object.assign(bot, { openContainer: opened });
+    expect((await t.act("gpt-b", "withdrawItems")).success).toBe(false);
+    expect(opened).toHaveBeenCalledOnce();
+    expect([t.inside().oak_log, t.held("gpt-b")]).toEqual([9, 0]);
+  });
+
+  it("serves one member at a time, with nothing lost or duplicated", async () => {
+    const t = setup();
+    t.inside().oak_log = 6;
+    const both = () => Promise.all(MEMBERS.map((id) => t.act(id, "withdrawItems", { count: 6 })));
+    expect((await both()).map(code).sort()).toEqual(["CONTAINER_BUSY", "ok"]);
+    expect(t.inside().oak_log! + t.held("gpt-a") + t.held("gpt-b")).toBe(6);
+
+    for (const id of MEMBERS) t.give(id, 4, "cobblestone");
+    let rounds = 0;
+    while (MEMBERS.some((id) => t.held(id, "cobblestone")) && rounds++ < 4)
+      await Promise.all(
+        MEMBERS.filter((id) => t.held(id, "cobblestone")).map((id) =>
+          t.act(id, "depositItems", { item: "cobblestone", count: 4 }),
+        ),
+      );
+    expect(t.inside().cobblestone).toBe(8);
+  });
+
+  it("moves nothing once another member has the chest because this one took too long", async () => {
+    const t = setup();
+    t.inside().oak_log = 6;
+    const bot = t.w.bodies.get("gpt-b")!.ctx.bot;
+    const open = bot.openContainer.bind(bot);
+    Object.assign(bot, {
+      openContainer: async (...args: Parameters<typeof open>) => {
+        const window = await open(...args);
+        const cell = cellClaimKey(chest.x, chest.y, chest.z);
+        expect(t.runtime.claims.ownerOf("container", cell)).toBe("gpt-b");
+        t.runtime.claims.releaseOwner("gpt-b");
+        t.runtime.claims.tryClaim("container", cell, "gpt-a", 30_000);
+        return window;
+      },
+    });
+    expect((await t.act("gpt-b", "withdrawItems")).success).toBe(false);
+    expect([t.inside().oak_log, t.held("gpt-b")]).toEqual([6, 0]);
+  });
+
+  it("uses a member's own chest before the group's, however much nearer the group's is", async () => {
+    const t = setup();
+    const own = { x: -10, y: 64, z: -6 };
+    t.place("gpt-b", own);
+    t.give("gpt-b", 5);
+    expect(code(await t.act("gpt-b", "depositItems"))).toBe("ok");
+    expect([t.inside(own).oak_log, t.inside().oak_log]).toEqual([5, undefined]);
+  });
+
+  it("does not share a chest that a member put down for its own things", async () => {
+    const t = setup();
+    t.w.world.blocks.delete(`${chest.x},${chest.y},${chest.z}`);
+    const here = t.w.bodies.get("gpt-b")!.bot.entity.position.floored();
+    for (const z of [-1, 1]) t.w.world.blocks.set(`${here.x + 1},64,${here.z + z}`, "oak_planks");
+    t.give("gpt-b", 1, "chest");
+    t.give("gpt-b", 5);
+    expect(await t.act("gpt-b", "depositItems")).toMatchObject({ success: true });
+    expect(
+      t
+        .of("gpt-b")
+        .accessibleAssets()
+        .map((asset) => asset.kind),
+    ).toEqual(["chest"]);
+    expect(
+      t
+        .of("gpt-a")
+        .usableChests()
+        .map((asset) => asset.key),
+    ).toEqual([key]);
+  });
+});
