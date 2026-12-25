@@ -1,4 +1,5 @@
 import type { Bot } from "mineflayer";
+import { Vec3 } from "vec3";
 
 /**
  * Log-only diagnostics for stuck/failed moves and far path choices (#120).
@@ -14,10 +15,13 @@ const DIAG_FAIL_CODES = new Set(["STUCK", "HAZARD_BLOCKED", "PATH_FAILED", "TIME
 
 let terrainDumps = 0;
 let pathLogs = 0;
+/** One trip can fail ten times from the same spot, and would use up every line on it. */
+const dumpedAt = new Set<string>();
 
 export function resetNavDiagnostics(): void {
   terrainDumps = 0;
   pathLogs = 0;
+  dumpedAt.clear();
 }
 
 type Cell = { x: number; y: number; z: number };
@@ -48,7 +52,8 @@ export function describeTerrainColumn(bot: Bot, center: Cell): string {
     for (let dz = -2; dz <= 2; dz += 1) {
       let row = "";
       for (let dx = -2; dx <= 2; dx += 1) {
-        const block = bot.blockAt?.({ x: cx + dx, y: cy + dy, z: cz + dz } as never);
+        // Mineflayer calls methods of the position it is given, so a plain { x, y, z } throws.
+        const block = bot.blockAt?.(new Vec3(cx + dx, cy + dy, cz + dz));
         row += block ? symbolFor(abbreviate(block.name)) : "?";
       }
       rows.push(row);
@@ -59,7 +64,7 @@ export function describeTerrainColumn(bot: Bot, center: Cell): string {
   return `${layers.join(" ")} key[${key}]`;
 }
 
-/** One terrain line per failure, max {@link MAX_TERRAIN_DUMPS_PER_RUN} per run. */
+/** One terrain line per place and failure code, max {@link MAX_TERRAIN_DUMPS_PER_RUN} per run. */
 export function logStuckTerrain(
   bot: Bot,
   code: string,
@@ -69,7 +74,10 @@ export function logStuckTerrain(
   if (!DIAG_FAIL_CODES.has(code) || terrainDumps >= MAX_TERRAIN_DUMPS_PER_RUN) return false;
   const pos = bot.entity?.position;
   if (!pos) return false;
+  const place = `${code} ${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`;
+  if (dumpedAt.has(place)) return false;
   try {
+    dumpedAt.add(place);
     terrainDumps += 1;
     const dy = target.y - pos.y;
     log(
