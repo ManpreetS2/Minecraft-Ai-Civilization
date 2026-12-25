@@ -97,7 +97,10 @@ export function watchPlacement(bot: Bot, cell: Vec3, name: string): void {
   for (const [other, { at }] of tries) if (Date.now() - at > REMEMBERED_MS) tries.delete(other);
   const earlier = tries.get(key(cell));
   // The answer to an earlier try for the same block here is as good as one to this.
-  if (earlier?.name === name && !earlier.closed) return;
+  if (earlier?.name === name && !earlier.closed) {
+    earlier.at = Date.now();
+    return;
+  }
   tries.set(key(cell), { name, at: Date.now(), closed: false, paid: false, seen: false });
 }
 

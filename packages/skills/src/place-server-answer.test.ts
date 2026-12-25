@@ -1,4 +1,6 @@
 /** Placing, hoeing and planting when the server's answer is late: Mineflayer's own bot against a model of the server. */
+import { navigationBackend } from "@civ/minecraft-adapter";
+import { ok } from "@civ/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { plantCrop, tillSoil } from "./farm.js";
 import { obtainItem } from "./obtain.js";
@@ -144,6 +146,44 @@ describe("whose block it is", () => {
     expect(result).toMatchObject({ success: true, data: { note: expect.any(String) } });
     expect(placed).not.toHaveBeenCalled();
   });
+
+  it.each(["before", "during"])(
+    "does not succeed with someone else's table that was put there %s the walk",
+    async (when) => {
+      await start("crafting_table");
+      const walk = vi.spyOn(navigationBackend(), "navigateToPlaceBlock");
+      walk.mockImplementation(async () => {
+        server.setBlock(at, "crafting_table");
+        await server.settle();
+        return ok({ reached: true }, 0) as never;
+      });
+      if (when === "before") {
+        server.setBlock(at, "crafting_table");
+        await server.settle();
+      }
+      const result = await placeBlock(server.ctx, "crafting_table", at, {
+        purpose: "temporary_worksite",
+      });
+      walk.mockRestore();
+      expect(result.success).toBe(false);
+      expect(placed).not.toHaveBeenCalled();
+      expect(server.held()).toEqual({ crafting_table: 1 });
+    },
+  );
+
+  it("knows its own from a second try, long after the first was refused", async () => {
+    await start("oak_log");
+    server.rules.refusePlace = true;
+    expect((await placeBlock(server.ctx, "oak_log", at)).success).toBe(false);
+    server.rules.refusePlace = false;
+    server.rules.placeDelayMs = 5_400;
+    const now = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 115_000);
+    const result = await placeBlock(server.ctx, "oak_log", at);
+    clock.mockRestore();
+    expect(result).toMatchObject({ success: true });
+    expect(placed.mock.calls).toEqual([["oak_log", at]]);
+  }, 20_000);
 
   it("does not record one that replaced its own", async () => {
     await start("oak_log", [], { 37: { name: "dirt", count: 1 } });

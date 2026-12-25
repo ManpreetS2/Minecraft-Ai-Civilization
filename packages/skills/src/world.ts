@@ -563,6 +563,12 @@ export async function placeBlock(
     const existingName = existing.name.replace(/^minecraft:/, "");
     // Idempotent only when the exact expected block is already present — no soft *_door wildcard.
     if (existingName === expectedName) {
+      // Whoever places one of these counts it as their own on success.
+      if (isFunctionalItem(name))
+        return fail("PLACE_FAILED", alreadyThere(existingName), Date.now() - started, true, {
+          item: name,
+          position,
+        });
       const data = { name: existing.name, position, note: alreadyThere(existingName) };
       return ok(data, Date.now() - started);
     }
