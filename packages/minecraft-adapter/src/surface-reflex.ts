@@ -14,7 +14,7 @@ import { isVerifiedStanding } from "./interaction.js";
 const UNDER_TICKS = 20;
 /** Bubbles left, of 20, at which a body whose eyes are under goes up at once. */
 const LOW_AIR = 6;
-const SEARCH_RADIUS = 24;
+const SEARCH_RADIUS = 40;
 const SEARCH_CELLS = 4_000;
 /** No step gained for this long: look for the way again. */
 const REPLAN_TICKS = 40;
@@ -57,8 +57,13 @@ export function eyesUnderWater(bot: Bot): boolean {
 /**
  * The shortest way through water to a cell that `wanted` accepts, as feet cells. It passes only cells the body fits in,
  * never lava, fire or magma, and leaves the water only where the existing hazard checks allow standing.
+ * Without `dive` it keeps to the surface: in a deep lake the cells below would use the search up before it gets far.
  */
-function findWay(bot: Bot, wanted: (kind: "air" | "ground") => boolean): Vec3[] | undefined {
+function findWay(
+  bot: Bot,
+  wanted: (kind: "air" | "ground") => boolean,
+  dive: boolean,
+): Vec3[] | undefined {
   const at = bot.entity.position;
   const start = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
   const seen = new Map<string, Sampled | null>();
@@ -118,7 +123,7 @@ function findWay(bot: Bot, wanted: (kind: "air" | "ground") => boolean): Vec3[] 
       const bank = { ...beside, y: y + 1 };
       if (floats && open(x, y + 2, z) && isVerifiedStanding(bot, bank)) visit(bank);
     }
-    if (wet(x, y - 1, z)) visit({ x, y: y - 1, z });
+    if (dive && wet(x, y - 1, z)) visit({ x, y: y - 1, z });
   }
   return undefined;
 }
@@ -197,7 +202,10 @@ export function installSurfaceReflex(bot: Bot): void {
     const wrongGoal = submerged !== forAir;
     if (way ? wrongGoal || idle > REPLAN_TICKS : wrongGoal || sinceSearch > RETRY_TICKS) {
       forAir = submerged;
-      way = findWay(bot, (kind) => kind === (submerged ? "air" : "ground"));
+      way = submerged
+        ? findWay(bot, (kind) => kind === "air", true)
+        : (findWay(bot, (kind) => kind === "ground", false) ??
+          findWay(bot, (kind) => kind === "ground", true));
       sinceSearch = 0;
       idle = 0;
     }
