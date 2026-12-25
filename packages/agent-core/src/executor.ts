@@ -207,7 +207,7 @@ export async function executePlan(
       result = await attackNamedCitizen(ctx, store, plan.targetName);
       break;
     case "leaveCommunity":
-      result = leaveCommunity(ctx, store);
+      result = leaveCommunity(ctx, store, events);
       break;
     case "inviteCitizen":
       result = inviteNamedCitizen(ctx, store, plan.targetName);
