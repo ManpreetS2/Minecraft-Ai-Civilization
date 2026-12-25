@@ -438,9 +438,10 @@ export const STATIONS: readonly Station[] = [
     async run(tools) {
       await tools.give("stone_sword", 1);
       const { x, y, z } = tools.at(6, 0, 0);
-      // The helmet keeps the sun from killing it.
+      // The helmet keeps the sun from killing it. The tag tells it from others: in the dark under the course's ground,
+      // far below, the server lets zombies live even by day.
       await tools.must(
-        `summon minecraft:zombie ${x} ${y} ${z} {IsBaby:0b,PersistenceRequired:1b,equipment:{head:{id:"minecraft:iron_helmet",count:1}}}`,
+        `summon minecraft:zombie ${x} ${y} ${z} {IsBaby:0b,PersistenceRequired:1b,Tags:["course_fight"],equipment:{head:{id:"minecraft:iron_helmet",count:1}}}`,
         /Summoned new Zombie/i,
       );
       await tools.wait(1_000);
@@ -451,7 +452,17 @@ export const STATIONS: readonly Station[] = [
       const { hits } = (last.data ?? {}) as { hits?: number };
       if (!hits) throw new Error("the zombie went away without being hit");
       await tools.wait(1_500);
-      await tools.must("execute if entity @e[type=minecraft:zombie]", /Test failed/i);
+      const mine = "@e[type=minecraft:zombie,tag=course_fight,limit=1]";
+      const [said] = await tools.must(`execute if entity ${mine}`, /Test (passed|failed)/i);
+      if (/passed/i.test(said)) {
+        const health = await tools.command(
+          `data get entity ${mine} Health`,
+          /entity data: ([\d.]+)f/,
+        );
+        throw new Error(
+          `says it won, but the server has its zombie alive with ${health?.[1] ?? "unknown"} health`,
+        );
+      }
       return `won in ${hits} swings, health ${tools.see().health.toFixed(1)}`;
     },
   },
