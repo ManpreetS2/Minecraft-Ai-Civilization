@@ -7,18 +7,20 @@ import {
 } from "@civ/minecraft-adapter";
 import { Vec3 } from "vec3";
 import type { SkillContext } from "./context.js";
+import { huntAnimal } from "./combat.js";
 import { gatherWool } from "./wool.js";
 
 afterEach(() => setNavigationBackend(createNavigationBackend("pathfinder")));
 
 /** Sheep on a meadow, each given as its distance and its wool byte. One hit fells a sheep. */
-function meadow(sheep: Array<{ x: number; wool?: number; lamb?: boolean }>) {
+function meadow(sheep: Array<{ x: number; wool?: number; lamb?: boolean; tag?: unknown }>) {
   const self = new Vec3(0, 64, 0);
   const wool: string[] = [];
   const felled: number[] = [];
   const entities = Object.fromEntries(
-    sheep.map(({ x, wool: byte, lamb }, i) => {
+    sheep.map(({ x, wool: byte, lamb, tag }, i) => {
       const metadata: unknown[] = [];
+      metadata[2] = tag;
       metadata[16] = lamb;
       metadata[17] = byte;
       return [i + 1, { id: i + 1, name: "sheep", position: new Vec3(x, 64, 0), metadata }];
@@ -101,4 +103,37 @@ describe("gathering wool", () => {
       error: "3 black_wool needed and 1 held; no more sheep with black_wool within reach",
     });
   }, 20_000);
+
+  // A name tag arrives as text on some server versions and as a tree on others.
+  it.each([["Dolly"], [{ type: "string", value: "Dolly" }]])(
+    "never takes a sheep with a name tag (%j), however near",
+    async (tag) => {
+      const { ctx, felled } = meadow([{ x: 3, tag }, { x: 6 }]);
+      expect(await gatherWool(ctx, "white_wool", 1)).toMatchObject({ success: true });
+      expect(felled).toEqual([2]);
+    },
+    20_000,
+  );
+
+  it("says that only sheep with name tags are left", async () => {
+    const { ctx, felled } = meadow([{ x: 3, tag: "Dolly" }]);
+    expect(await gatherWool(ctx, "white_wool", 3)).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/within reach; those with a name tag are never killed$/),
+    });
+    expect(felled).toEqual([]);
+  });
+
+  it("stops the hunt when the animal is given a name tag on the way", async () => {
+    const { ctx, felled } = meadow([{ x: 9 }]);
+    const sheep = ctx.bot.entities[1] as unknown as { metadata: unknown[] };
+    ctx.bot.lookAt = async () => {
+      sheep.metadata[2] = "Dolly";
+    };
+    expect(await huntAnimal(ctx, 1)).toMatchObject({
+      success: false,
+      error: "This animal has a name tag",
+    });
+    expect(felled).toEqual([]);
+  });
 });

@@ -77,6 +77,7 @@ export {
   fleeCreeper,
   huntAnimal,
   isAttackAllowed,
+  hasNameTag,
   isHuntable,
 } from "./combat.js";
 export {
