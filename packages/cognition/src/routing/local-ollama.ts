@@ -5,6 +5,7 @@ import {
   CloudDecisionLedger,
   type CloudDecisionRecord,
   type PromptObserver,
+  type ReplyRepair,
 } from "../decision-record.js";
 import { decisionSchemaFor } from "../goals.js";
 import { formatPrompt } from "../ollama.js";
@@ -297,10 +298,12 @@ class LocalOllamaProvider implements CognitionProvider {
       if (reply.body.done_reason === "length")
         throw new Error("the model's reply was cut off at maxOutputTokens");
       const content = (reply.body.message as { content?: unknown } | undefined)?.content;
-      const decision = validateDecisionForLogging(
+      const { value, repairs } = repairReply(
         extractJson(typeof content === "string" ? content : ""),
       );
+      const decision = validateDecisionForLogging(value);
       record.ok = true;
+      if (repairs.length > 0) record.repairs = repairs;
       record.acceptedGoal = decision.goal;
       return decision;
     } catch (thrown) {
@@ -326,6 +329,27 @@ class LocalOllamaProvider implements CognitionProvider {
       this.ledger.push(record);
     }
   }
+}
+
+/**
+ * Ollama's reply format cannot hold a number to a range or a text to a length. Neither field changes what the citizen
+ * does: priority is not used at all, and the reason is only shown. So a slip in one of them does not cost the choice.
+ * The goal, its target and its parameters are never touched here.
+ */
+function repairReply(reply: unknown): { value: unknown; repairs: ReplyRepair[] } {
+  const repairs: ReplyRepair[] = [];
+  if (!reply || typeof reply !== "object" || Array.isArray(reply)) return { value: reply, repairs };
+  const value = { ...reply } as Record<string, unknown>;
+  const { priority, reason } = value;
+  if (typeof priority === "number" && Number.isFinite(priority) && (priority < 0 || priority > 1)) {
+    value.priority = priority < 0 ? 0 : 1;
+    repairs.push("priority");
+  }
+  if (typeof reason === "string" && !reason.trim()) {
+    value.reason = "(the model gave no reason)";
+    repairs.push("reason");
+  }
+  return { value, repairs };
 }
 
 function count(value: unknown): number | undefined {

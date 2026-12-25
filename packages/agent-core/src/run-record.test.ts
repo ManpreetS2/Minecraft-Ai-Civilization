@@ -929,6 +929,30 @@ describe("the report does not overstate", () => {
     expect(report).toContain("Cost: $0.500000 estimated from list prices (1 call(s) had no price)");
   });
 
+  it("counts the replies of a local model that were repaired", () => {
+    const w = world();
+    w.begin();
+    const call = {
+      citizenId: "gpt-a",
+      citizenName: "GPT-A",
+      provider: "ollama-local",
+      model: "qwen3.5:9b",
+      trigger: "routine_deliberation",
+      startedAt: new Date().toISOString(),
+      ok: true,
+    };
+    w.recorder.modelCall({ ...call, id: "right" });
+    expect(runReport(w.path)).not.toContain("Replies repaired");
+    w.recorder.modelCall({ ...call, id: "one", repairs: ["priority"] });
+    w.recorder.modelCall({ ...call, id: "both", repairs: ["priority", "reason"] });
+    const said = "Replies repaired: 2 of 3 (priority out of range 2, empty reason 1)";
+    expect(runReport(w.path)).toContain(said);
+    expect(section(runReport(w.path), "GPT-A")).toContain(said);
+    // A run recorded before repairs were counted can still be read.
+    w.store.db.exec("DROP TABLE reply_repairs");
+    expect(runReport(w.path)).not.toContain("Replies repaired");
+  });
+
   it("answers a missing or wrong database path with one sentence", () => {
     const notADatabase = dbPath();
     writeFileSync(notADatabase, "this is not a database, only text ".repeat(20));

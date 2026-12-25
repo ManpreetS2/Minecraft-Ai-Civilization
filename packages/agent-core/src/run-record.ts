@@ -154,6 +154,10 @@ export function ensureRunTables(store: CivilizationStore): void {
       latency_ms INTEGER,
       not_sent INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS reply_repairs (
+      call_id TEXT NOT NULL,
+      repair TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS decisions (
       segment_id INTEGER NOT NULL,
       citizen_id TEXT NOT NULL,
@@ -372,6 +376,8 @@ export class RunRecorder {
           call.latencyMs ?? null,
           call.notSent ? 1 : 0,
         );
+      for (const repair of call.repairs ?? [])
+        this.store.db.prepare(`INSERT INTO reply_repairs VALUES (?, ?)`).run(call.id, repair);
     });
   }
 

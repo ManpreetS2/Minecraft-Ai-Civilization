@@ -32,7 +32,12 @@ function duration(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-function usage(all: Row[]): string[] {
+const REPAIRS: Record<string, string> = {
+  priority: "priority out of range",
+  reason: "empty reason",
+};
+
+function usage(all: Row[], repairs: Row[]): string[] {
   const calls = all.filter((c) => !c.not_sent);
   const refused = all.length - calls.length;
   const known = calls.filter((c) => c.input_tokens !== null && c.output_tokens !== null);
@@ -43,6 +48,8 @@ function usage(all: Row[]): string[] {
   const held = sum(calls, "unverified_hold_usd");
   // Only the provider that talks to this PC's own Ollama uses this name (local-ollama.ts).
   const local = calls.length > 0 && calls.every((c) => c.provider === "ollama-local");
+  const ids = new Set(calls.map((c) => c.id));
+  const repaired = repairs.filter((r) => ids.has(r.call_id));
   // A local request can also be dropped, when the run stops, before its connection opens.
   const notSent = all.every((c) => c.provider === "ollama-local")
     ? "Not sent (a local limit, or stopped first)"
@@ -64,6 +71,12 @@ function usage(all: Row[]): string[] {
       ? `Model calls: ${calls.length} (${tally(calls.map((c) => `${str(c.model)} ${c.ok ? "ok" : "failed"}`))})`
       : `Model calls: ${refused ? "none sent" : "none recorded"}`,
     ...(refused ? [`${notSent}: ${refused}`] : []),
+    ...(repaired.length
+      ? [
+          `Replies repaired: ${new Set(repaired.map((r) => r.call_id)).size} of ${calls.length} ` +
+            `(${tally(repaired.map((r) => REPAIRS[str(r.repair)] ?? str(r.repair)))})`,
+        ]
+      : []),
   ];
 }
 
@@ -301,6 +314,9 @@ function report(db: Database.Database): string {
   }));
   const decisions = [...ofSegments("decisions").values()].flat();
   const calls = [...ofSegments("model_calls").values()].flat();
+  const repairs = hasTable(db, "reply_repairs")
+    ? (db.prepare(`SELECT call_id, repair FROM reply_repairs`).all() as Row[])
+    : [];
   const samples = ofSegments("tick_samples");
   const distances = [...ofSegments("distance_samples").values()].flat();
 
@@ -339,7 +355,7 @@ function report(db: Database.Database): string {
           : ""),
     `World seed (operator-supplied): ${manifest.worldSeed ?? "not supplied"}`,
     ticks(samples),
-    ...usage(calls),
+    ...usage(calls, repairs),
     "",
     "## Start conditions",
     ...starts(db, segments),
@@ -411,7 +427,10 @@ function report(db: Database.Database): string {
           ? `${chosen.length}${heardBy.length ? `; heard by ${tally(heardBy.map((id) => names.get(id) ?? id))}` : ""}`
           : "none observed"
       }` + (scripted ? ` (plus ${scripted} runtime-written line(s), not counted)` : ""),
-      ...usage(calls.filter((c) => c.citizen_id === citizen.id)),
+      ...usage(
+        calls.filter((c) => c.citizen_id === citizen.id),
+        repairs,
+      ),
     );
   }
   return `${lines.join("\n")}\n`;
