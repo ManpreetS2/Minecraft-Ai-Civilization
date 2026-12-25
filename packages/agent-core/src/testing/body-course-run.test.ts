@@ -555,16 +555,25 @@ describe("the body test course against a pretend server", () => {
   }, 120_000);
 
   it("walks with the real pathfinder and physics, and sees a refused drop as a pass", async () => {
-    const stations = (process.env.COURSE_TRY ?? "walk,unsafe_drop,pond").split(",");
+    const stations = (process.env.COURSE_TRY ?? "walk,ditch,unsafe_drop,pond").split(",");
     const { table, page } = await course({ kind: "legs", stations });
     if (process.env.COURSE_TRY) process.stdout.write(page);
     else
       expect(table).toEqual({
         walk: "passed: arrived, sprinted",
+        ditch: expect.stringMatching(/^passed: arrived, (jumped over|stepped through) it$/),
         unsafe_drop: expect.stringMatching(/^passed: stayed on the ledge/),
         pond: expect.stringMatching(/^passed: arrived/),
       });
   }, 900_000);
+
+  it("does not pass the ditch when the body only turns up behind it", async () => {
+    // The pretend body with hands is put at its goal without a step.
+    const { table } = await course({ kind: "hands", stations: ["ditch"] });
+    expect(table.ditch).toBe(
+      "failed: arrived, but was not seen to jump over the ditch or step through it",
+    );
+  }, 60_000);
 
   it("starts nothing when another program has the port", async () => {
     const other = createServer();
