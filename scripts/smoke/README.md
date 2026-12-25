@@ -12,6 +12,8 @@ and respawn). Read the `smoke_step` rows. Console commands set those steps up; t
 
 - Only run it when a run is authorized (issue #81). One run per authorization, local `127.0.0.1` only, nothing paid.
 - Delete the world and the server copy afterwards. Never commit the output, the world, `smoke.sqlite` or logs.
+- Both scripts turn off Paper's update check and its bStats statistics (`local-only.sh`). Not covered: Paper fetching
+  Mojang's own server jar the first time a new `paper.jar` starts, and the game's own look-ups at Mojang.
 - The fixture is kept as `gate-a-fixture.ts.txt` so lint, typecheck and CI ignore it. The script copies it to
   `apps/orchestrator/src/zz-gate-a-fixture.tmp.ts` for the run and removes it again when it ends.
 

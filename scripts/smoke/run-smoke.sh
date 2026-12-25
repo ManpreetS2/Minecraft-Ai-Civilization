@@ -6,6 +6,7 @@ set -euo pipefail
 JAR="${1:?path to a Paper 1.21.11 paper.jar}"
 PORT="${2:-25621}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$REPO/scripts/smoke/local-only.sh"
 WORK="${3:-$(mktemp -d)}"
 SRC="$REPO/apps/orchestrator/src/zz-gate-a-fixture.tmp.ts"
 
@@ -15,6 +16,7 @@ printf 'eula=true\n' > "$WORK/server/eula.txt"
 printf '%s\n' server-ip=127.0.0.1 "server-port=$PORT" online-mode=false level-name=smoke-world \
   spawn-protection=0 enable-rcon=false enable-query=false white-list=false max-players=4 \
   view-distance=6 simulation-distance=6 > "$WORK/server/server.properties"
+keep_server_local "$WORK/server"
 
 cp "$REPO/scripts/smoke/gate-a-fixture.ts.txt" "$SRC"   # temporary, never commit; removed below
 trap 'rm -f "$SRC"' EXIT
