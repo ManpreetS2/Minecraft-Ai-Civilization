@@ -425,8 +425,21 @@ These are open questions, not engineering requirements.
 - First: whether influence follows measured task competence in mixed-model groups.
 - Then: whether customs survive newcomers replacing older citizens, with isolated newcomers as the control.
 - Architecture as culture: does a citizen's design spread, change and outlast its maker? Matching buildings made from a developer design are not evidence. Compare with citizens who never met the maker, since models may share the same ideas from training.
+- Property: do citizens develop and enforce ownership conventions when the software does not? See below.
 - Curiosity, read from logs once perception works: does a citizen pay a cost to check something that could prove it wrong? There is no "investigate" action, because counting its use would measure our menu.
 - Later: rumors, group problem-solving and response to environmental change.
+
+#### Property without enforcement (after V1)
+
+Existing protections stay for V1: chests, beds, crafting tables and farm plots remain locked to whoever placed them. The later experiment compares **locks on** with **locks off**. It needs citizens to be able to go to a place, dig a chosen block and open a chosen chest first.
+
+- **Keep three things apart.** History (who placed what) is recorded for us and never told to citizens. Physical access is what Minecraft allows. Social ownership exists only in what citizens say, remember, respect or defend.
+- **Reservations are not property.** The code may still stop two simultaneous actions from corrupting a structure or duplicating items. Such a reservation ends with the action and gives no lasting right.
+- **Always enforced:** server security, world isolation, private memory and spending limits.
+- **No hints.** Prompts and errors do not say that something belongs to someone. A victim learns only what it could see, such as an empty chest. Taking is a deliberate act, never a side effect of gathering.
+- **Evidence:** leaving a useful chest alone when unobserved, asking first, returning things, a third citizen defending the builder, or others respecting a handover.
+- **Limit:** models already know about property. Unclear cases say more: an abandoned house, a dead builder, or a house two citizens built.
+- One citizen may ruin a run for everyone. Report it, do not repair it.
 
 ### 5. Explicitly deferred
 
