@@ -5,7 +5,8 @@ import { navigationBackend } from "@civ/minecraft-adapter";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { findBlock } from "./observe.js";
-import { WindowOpenError, WindowSession } from "./window-session.js";
+import { canConfirmClicks, clearGrid, craftByClicks, type ClickWindow } from "./craft-clicks.js";
+import { CITIZEN_DIED, deathsOf, WindowOpenError, WindowSession } from "./window-session.js";
 import { lookAtPosition } from "./look.js";
 import {
   availableUnreservedCount,
@@ -368,6 +369,10 @@ async function returnCraftLeftovers(bot: SkillContext["bot"]): Promise<number> {
     );
   }
   let moved = 0;
+  if (canConfirmClicks(bot)) {
+    await clearGrid(bot, win as unknown as ClickWindow, gridEnd === 9 ? 3 : 2);
+    return stuck.length;
+  }
   const click = (
     bot as unknown as {
       clickWindow?: (slot: number, button: number, mode: number) => Promise<void>;
@@ -431,6 +436,10 @@ async function returnInventoryLeftovers(bot: SkillContext["bot"]): Promise<void>
     console.log(
       `[diag craft stuck] window=inventory grid=[${grid.join(",")}] cursor=${cursor ? `${cursor.name}x${cursor.count}` : "none"}`,
     );
+  }
+  if (canConfirmClicks(bot)) {
+    await clearGrid(bot, bot.inventory as unknown as ClickWindow, 2);
+    return;
   }
   const press = async (slot: number, mode: number) => {
     try {
@@ -583,92 +592,49 @@ async function withDelayedActivate<T>(bot: SkillContext["bot"], fn: () => Promis
   }
 }
 
-/** How long one craft may go without any answer from the server. */
-const CRAFT_STALL_MS = 6_000;
-/** Mineflayer gives up on a single unanswered click after 20 s. */
-const CLICK_GIVE_UP_MS = 21_000;
 const CRAFT_TIMED_OUT = "craft timed out waiting for the crafting window";
 
-/**
- * Run one craft and return only when nothing of it is still clicking.
- *
- * Mineflayer opens the table itself and waits for that without an end we control: a table that
- * opened after we gave up was then crafted at behind our back, and one the server closed got the
- * remaining clicks sent to the citizen's own inventory. So the table is opened here, and a craft
- * that must stop has its window closed first and is then run out against the closed window, whose
- * clicks the server ignores.
- */
+/** Run one craft and return only when nothing of it is still clicking. */
 async function runCraft(
   ctx: SkillContext,
-  craft: () => Promise<void>,
+  recipe: MineflayerRecipe,
+  crafts: number,
   table: NonNullable<ReturnType<SkillContext["bot"]["blockAt"]>> | undefined,
 ): Promise<void> {
   const bot = ctx.bot;
-  if (typeof (bot as Partial<typeof bot>).on !== "function" || typeof bot.openBlock !== "function")
+  if (!canConfirmClicks(bot))
     return Promise.race([
-      craft(),
-      wait(CRAFT_STALL_MS).then(() => Promise.reject(new Error(CRAFT_TIMED_OUT))),
+      recipeApi(bot).craft(recipe, crafts, table),
+      wait(6_000).then(() => Promise.reject(new Error(CRAFT_TIMED_OUT))),
     ]);
-
-  let answered = Date.now();
-  const seen = () => {
-    answered = Date.now();
+  const deaths = deathsOf(bot);
+  const cancelled = () => {
+    if (deathsOf(bot) !== deaths) return CITIZEN_DIED;
+    return ctx.signal?.aborted ? "stopped while crafting" : undefined;
   };
-  const updates = ["set_slot", "window_items"];
-  const client = bot._client as unknown as {
-    on(event: string, listener: () => void): void;
-    removeListener(event: string, listener: () => void): void;
-  };
-  for (const name of updates) client.on(name, seen);
-  const session = table
-    ? await WindowSession.open(ctx, "crafting table", () => bot.openBlock(table)).catch(
-        (error: unknown) => {
-          for (const name of updates) client.removeListener(name, seen);
-          throw error;
-        },
-      )
-    : undefined;
-  const { activateBlock, closeWindow } = bot;
-  if (session) {
-    // Mineflayer's craft() asks for the table again: hand it the window that is already open.
-    bot.activateBlock = async () =>
-      void setTimeout(() => bot.emit("windowOpen", session.window as never), 0);
-    bot.closeWindow = async () => {
-      if (!session.closedByServer) await session.finish();
-    };
+  if (!table) {
+    // Equipping just before leaves answers on their way: none may be taken for that to a craft click.
+    await syncInventoryFully(bot);
+    const own = bot.inventory as unknown as ClickWindow;
+    try {
+      return await craftByClicks(bot, own, 2, recipe, crafts, cancelled);
+    } catch (error) {
+      if (cancelled() === CITIZEN_DIED) throw new WindowOpenError(CITIZEN_DIED, false);
+      throw error;
+    }
   }
+  const session = await WindowSession.open(ctx, "crafting table", () => bot.openBlock(table));
+  const stop = () => session.lost("crafting table")?.message ?? cancelled();
+  const window = session.window as unknown as ClickWindow;
   try {
-    const started = Date.now();
-    answered = started;
-    let stopped: Error | undefined;
-    let settled = false;
-    const crafting = craft().finally(() => (settled = true));
-    crafting.catch(() => undefined);
-    while (!settled) {
-      await Promise.race([crafting.catch(() => undefined), wait(50)]);
-      if (settled) break;
-      if (session?.closedByServer) {
-        stopped ??= session.lost("crafting table");
-        // No answer comes for a closed window: let each of the remaining clicks go by.
-        (session.window as unknown as EventEmitter).emit("updateSlot:0", null, null);
-      } else if (session && Date.now() - answered > CRAFT_STALL_MS) {
-        stopped = new Error(CRAFT_TIMED_OUT);
-        session.abandon();
-      } else if (!session) {
-        // Mineflayer's own limit ends a stalled hand craft; before that it may still go on.
-        const limit = ctx.signal?.aborted ? CRAFT_STALL_MS : CLICK_GIVE_UP_MS;
-        if (Date.now() - answered > limit) throw new Error(CRAFT_TIMED_OUT);
-      }
-    }
-    if (stopped) throw stopped;
-    await crafting;
+    await craftByClicks(bot, window, 3, recipe, crafts, stop);
+  } catch (error) {
+    const lost = session.lost("crafting table");
+    if (lost) throw lost;
+    await clearGrid(bot, window, 3, () => session.closedByServer);
+    throw error;
   } finally {
-    for (const name of updates) client.removeListener(name, seen);
-    if (session) {
-      bot.activateBlock = activateBlock;
-      bot.closeWindow = closeWindow;
-      if (session.closedByServer) await session.finish();
-    }
+    await session.finish();
   }
 }
 
@@ -1066,11 +1032,7 @@ export async function craftItem(
     const invBefore = inventorySnapshot(ctx);
     try {
       await withDelayedActivate(bot, () =>
-        runCraft(
-          ctx,
-          () => api.craft(recipe, crafts, tableContext ?? undefined),
-          tableContext ?? undefined,
-        ),
+        runCraft(ctx, recipe, crafts, tableContext ?? undefined),
       );
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
@@ -1083,7 +1045,7 @@ export async function craftItem(
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
       if (
         error instanceof WindowOpenError &&
-        (error.message.includes("died") || !ingredientsTaken(ctx, recipe, invBefore))
+        (error.message === CITIZEN_DIED || !ingredientsTaken(ctx, recipe, invBefore))
       )
         return fail(
           error.cancelled ? "CANCELLED" : "CRAFT_FAILED",
