@@ -31,6 +31,7 @@ import {
  * Ollama itself can pass a request on to its cloud, for a model with a cloud name or a local name that points at a
  * hosted model. From version 0.18, a name ending in ":local" makes Ollama refuse both. Every request uses it, so a model
  * replaced during a run is refused too. An older Ollama does not know the ending and refuses the name.
+ * The run asks for 0.32 or newer, because before 0.31.2 Ollama drops the reply format for Qwen 3.5 with thinking off.
  */
 export type LocalCitizenAssignment = {
   citizenId: string;
@@ -146,7 +147,7 @@ function assertLocalReply({ status, body }: Reply, model: string): void {
   const why = typeof body.error === "string" ? sanitizePromptText(body.error).slice(0, 200) : "";
   throw new Error(
     `Ollama HTTP ${status}${why ? `: ${why}` : ""}` +
-      (status === 400 ? " (this needs Ollama 0.18 or newer)" : ""),
+      (status === 400 ? " (this needs Ollama 0.32 or newer)" : ""),
   );
 }
 

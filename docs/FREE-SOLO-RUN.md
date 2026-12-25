@@ -15,12 +15,18 @@ the smaller one to try if the first is too slow.
 
 Use one Command Prompt window, in the project folder.
 
-1. Check Ollama and the model. The version must be 0.18 or newer, and the list must show `qwen3.5:9b`:
+1. Check Ollama and the model. `ollama -v` prints the version, which must be 0.32 or newer. The list must show
+   `qwen3.5:9b`:
 
    ```bat
    ollama -v
    ollama list
    ```
+
+   If the version is older, first make sure that no benchmark and no E4 run is using Ollama, because updating restarts it.
+   Then click the Ollama icon in the taskbar and "Restart to update", or install the latest from https://ollama.com/download,
+   and check `ollama -v` again. Versions before 0.31.2 do not hold Qwen 3.5 to the answer format this run asks for, so
+   Atlas could lose many decisions. They would still cost nothing.
 
    If the model is missing: `ollama pull qwen3.5:9b`.
 
@@ -39,7 +45,13 @@ Use one Command Prompt window, in the project folder.
    ```
 
    It worked when it prints `Placement mode: all 1 citizens are connected and idle.` Put Atlas on dry land now, with the
-   lines for Atlas and site A in section 3 of the runbook. Then press Ctrl+C.
+   lines for Atlas and site A in section 3 of the runbook. Then press Ctrl+C, wait for it to
+   exit, and type this in the Paper window. Without it the run stays on `peaceful`, with no hostile mobs:
+
+   ```
+   difficulty easy
+   time set day
+   ```
 
 5. Start:
 

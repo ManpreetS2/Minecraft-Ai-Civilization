@@ -157,7 +157,7 @@ describe("the check before a run", () => {
   it.each<[string, Answer, RegExp]>([
     ["the model is missing", { status: 404, body: { error: "not found" } }, /no local model/],
     ["it is hosted", shown({ remote_host: "https://ollama.com:443" }), /runs on another computer/],
-    ["Ollama is too old", { status: 400, body: { error: "invalid model name" } }, /0\.18 or newer/],
+    ["Ollama is too old", { status: 400, body: { error: "invalid model name" } }, /0\.32 or newer/],
     [
       "the model holds less than the prompt needs",
       { body: { model_info: { "tiny.context_length": 8192 } } },
