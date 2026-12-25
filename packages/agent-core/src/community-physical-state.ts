@@ -384,26 +384,51 @@ export class CitizenPhysicalState {
     });
   }
 
+  /** What it placed belongs to the scope it was in then, but its own chest stays with it; a home's does not. */
   accessibleAssets(): PhysicalAsset[] {
     return this.transaction(() => {
       const rows = this.store.db
         .prepare(
-          `SELECT a.* FROM physical_assets a WHERE
-        (a.owner_id=? AND a.community_id=?) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
+          `SELECT a.*, (a.community_id<>? AND NOT EXISTS(SELECT 1 FROM physical_asset_grants h
+          WHERE h.resource_key=a.resource_key AND h.citizen_id=?)) AS moved FROM physical_assets a WHERE
+        (a.owner_id=? AND (a.community_id=? OR a.kind='chest')) OR EXISTS(SELECT 1 FROM physical_asset_grants g WHERE g.resource_key=a.resource_key AND g.citizen_id=?)`,
         )
-        .all(this.citizenId, this.communityId, this.citizenId) as Array<{
+        .all(
+          this.communityId,
+          this.citizenId,
+          this.citizenId,
+          this.communityId,
+          this.citizenId,
+        ) as Array<{
         resource_key: string;
         kind: PhysicalAssetKind;
         owner_id: string;
         position_json: string;
+        moved: number;
       }>;
-      return rows.map((r) => ({
-        key: r.resource_key,
-        kind: r.kind,
-        ownerId: r.owner_id,
-        position: JSON.parse(r.position_json) as Vec3,
-      }));
+      return rows
+        .map((r) => ({
+          key: r.resource_key,
+          kind: r.kind,
+          ownerId: r.owner_id,
+          position: JSON.parse(r.position_json) as Vec3,
+          moved: r.moved === 1,
+        }))
+        .filter(({ moved, position }) => !moved || !this.belongsToAHome(position))
+        .map(({ moved: _moved, ...asset }) => asset);
     });
+  }
+
+  /** Whoever claimed the home, and whether or not they still live there: its chest goes with the home. */
+  private belongsToAHome({ x, y, z }: Vec3): boolean {
+    return Boolean(
+      this.store.db
+        .prepare(
+          `SELECT 1 FROM home_memberships WHERE personal_chest_x=@x AND personal_chest_y=@y AND personal_chest_z=@z
+           UNION SELECT 1 FROM homes WHERE household_chest_x=@x AND household_chest_y=@y AND household_chest_z=@z`,
+        )
+        .get({ x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) }),
+    );
   }
 
   /** What this citizen has found gone. It is what it believes, not ownership: the record itself stays. */

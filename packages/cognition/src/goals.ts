@@ -35,15 +35,15 @@ export type Goal = (typeof GOALS)[number];
 export const GOAL_SET = new Set<string>(GOALS);
 
 const NON_MEMBER_FACT =
-  "A non-member can still gather, mine, craft, farm and build alone, but cannot use community storage or homes, and needs an invitation to join a community.";
+  "A non-member can still gather, mine, craft, farm and build alone, but cannot claim a home, and needs an invitation to join a community.";
 
 /** What some goals do, as facts. No advice for or against. */
 const GOAL_FACTS = [
   "rest: do nothing.",
   "withdraw: take targetCount of targetResource back out of your own chest.",
   "invite_citizen: invite the citizen in targetCitizenId, whom you can see, to your community.",
-  "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member.",
-  `leave_community: you stop being a member and lose the use of what you placed as one. ${NON_MEMBER_FACT}`,
+  "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member, except your own chests.",
+  `leave_community: you stop being a member and lose the use of what you placed as one, except your own chests. The chest of a home you claimed stays behind. ${NON_MEMBER_FACT}`,
 ];
 
 export const MODEL_GOAL_FACTS = GOAL_FACTS.join(" ");
