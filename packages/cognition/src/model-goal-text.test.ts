@@ -65,6 +65,9 @@ describe("goals the runtime found impossible", () => {
     expect(schema.properties.goal.enum).toEqual([...MODEL_GOALS]);
 
     const solo = decisionSchemaFor(schema, { unavailableGoals: ["give_item"] });
+    expect(solo.properties.goal.description).toContain("withdraw: take targetCount");
+    const chestless = decisionSchemaFor(schema, { unavailableGoals: ["withdraw"] });
+    expect(JSON.stringify(chestless)).not.toContain("withdraw");
     expect(solo.properties.goal.enum).not.toContain("give_item");
     expect(JSON.stringify(solo)).not.toMatch(/community|member/);
   });

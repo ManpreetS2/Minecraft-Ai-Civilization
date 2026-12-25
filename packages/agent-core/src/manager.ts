@@ -44,6 +44,7 @@ import {
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
+import { describeOwnPlaces, ownPlaces } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
@@ -807,6 +808,10 @@ export class AgentManager {
         ? persistentFactsForCognition(this.store, citizen.record.id, rememberedAt)
         : [];
       const surroundings = citizen.body.lookAround();
+      const bot = modelDriven ? citizen.body.getBot() : undefined;
+      const places = bot
+        ? ownPlaces({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
+        : [];
       const prompt = {
         citizenName: citizen.record.name,
         health: observation.health,
@@ -816,7 +821,10 @@ export class AgentManager {
           : undefined,
         communityMembers: fellowMembers(this.store, citizen.record.id),
         unavailableGoals: modelDriven
-          ? impossibleGoals(this.store, citizen.record.id, this.citizens.size)
+          ? [
+              ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
+              ...(places.some((place) => place.kind === "chest") ? [] : (["withdraw"] as const)),
+            ]
           : undefined,
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
@@ -830,6 +838,7 @@ export class AgentManager {
         ],
         nearbyCitizens: surroundings?.citizens.map((seen) => seen.name) ?? [],
         surroundings,
+        ownPlaces: places.length ? describeOwnPlaces(citizen.body.position(), places) : undefined,
         ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
         ...(scoped

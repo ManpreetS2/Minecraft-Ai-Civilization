@@ -804,7 +804,7 @@ function resolveModelProposal(input: PlannerInput): ModelProposalResolution {
     mapped.occupation,
   );
   planned.targetName = input.llmTargetCitizen;
-  if (["craftItem", "giveItem", "depositItems"].includes(planned.action)) {
+  if (["craftItem", "giveItem", "depositItems", "withdrawItems"].includes(planned.action)) {
     planned.item = input.llmTargetResource;
     planned.count = input.llmTargetCount;
   }

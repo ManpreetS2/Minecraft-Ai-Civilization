@@ -390,6 +390,146 @@ describe("a failed hunger reflex waits before it tries again", () => {
   );
 });
 
+describe("a citizen is told where its own things are", () => {
+  type World = ReturnType<typeof world>;
+  type Cell = [x: number, y: number, z: number];
+  const solo = { SIM_PRIVATE_OWNERSHIP: "true" };
+  /** The land around the citizen, which stands at 0,64,0. Beyond 100 blocks nothing is loaded. */
+  const land = (w: World) => {
+    const blocks = new Map<string, string>();
+    Object.assign(w.bot, {
+      game: { dimension: "overworld" },
+      blockAt: (p: { x: number; y: number; z: number }) =>
+        Math.abs(p.x) > 100
+          ? null
+          : { name: blocks.get(`${p.x},${p.y},${p.z}`) ?? (p.y < 64 ? "stone" : "air") },
+    });
+    const own = (kind: "chest" | "bed" | "farm", at: Cell, id = "citizen_atlas", block = "") => {
+      blocks.set(at.join(), block || { chest: "chest", bed: "red_bed", farm: "farmland" }[kind]);
+      const [x, y, z] = at;
+      communityPhysicalState(w.store).forCitizen(id).registerAsset(kind, "overworld", { x, y, z });
+    };
+    return { blocks, own };
+  };
+  const told = async (w: World, citizen = w.atlas) =>
+    formatPrompt(await ask(w, citizen))
+      .split("\n")
+      .find((line) => line.startsWith("Your own places"));
+
+  it("names each once, nearest first, with rough distance and direction, near or far", async () => {
+    const w = world(solo);
+    const { own } = land(w);
+    expect(await told(w)).toBeUndefined();
+    own("chest", [0, 64, -5]);
+    own("bed", [300, 64, 0]);
+    own("bed", [301, 64, 0]);
+    for (const x of [-22, -21, -20]) for (const z of [-1, 0, 1]) own("farm", [x, 63, z]);
+    const line = await told(w);
+    expect(line).toBe(
+      "Your own places, from memory (nearest first): chest 5 blocks north; farm plot 20 blocks west; bed 301 blocks east",
+    );
+    expect(line).not.toMatch(/should|best|use |remember to|go /i);
+  });
+
+  it("tells at most two of each kind, and how many it left out", async () => {
+    const w = world(solo);
+    const { own } = land(w);
+    for (const x of [10, 20, 30, 40, 50]) own("chest", [x, 64, 0]);
+    own("bed", [60, 64, 0]);
+    expect(await told(w)).toMatch(
+      /: chest 11 blocks east; chest 21 blocks east; bed 61 blocks east; 3 more farther away left out$/,
+    );
+  });
+
+  it.each([
+    ["alone", solo],
+    [
+      "in a group",
+      { COMMUNITIES_JSON: '[{"id":"north","memberIds":["citizen_atlas","citizen_maya"]}]' },
+    ],
+  ])("%s, never tells of another citizen's, even one it may use", async (_name, env) => {
+    const w = world(env);
+    const maya = w.add("citizen_maya", "Maya");
+    const { own } = land(w);
+    await w.tick();
+    own("chest", [0, 64, -5], "citizen_maya");
+    own("bed", [0, 64, 9]);
+    const theirs = communityPhysicalState(w.store).forCitizen("citizen_maya");
+    theirs.grantAsset(theirs.accessibleAssets()[0]!.key, "citizen_atlas");
+    expect(await told(w)).toMatch(/: bed 10 blocks south$/);
+    expect(await told(w, maya)).toMatch(/: chest 5 blocks north$/);
+  });
+
+  it("stops telling once it has seen that one is gone, also from far away, until it is back", async () => {
+    const w = world(solo);
+    const { own, blocks } = land(w);
+    own("chest", [0, 64, -5]);
+    own("bed", [6, 64, 0]);
+    own("bed", [6, 64, 1]);
+    expect(await told(w)).toMatch(/chest .*bed/);
+    blocks.delete("0,64,-5");
+    // Only one half of the bed can be seen from here, and it is the bed that is gone.
+    blocks.delete("6,64,0");
+    blocks.delete("6,64,1");
+    blocks.set("5,64,1", "stone");
+    blocks.set("5,65,1", "stone");
+    expect(await told(w)).toBeUndefined();
+    const { blockAt } = w.bot as unknown as { blockAt: () => unknown };
+    Object.assign(w.bot, { blockAt: () => null });
+    expect(await told(w)).toBeUndefined();
+    Object.assign(w.bot, { blockAt });
+    blocks.set("0,64,-5", "chest");
+    expect(await told(w)).toMatch(/: chest 5 blocks north$/);
+    // What it owns was never in question.
+    expect(
+      communityPhysicalState(w.store).forCitizen("citizen_atlas").accessibleAssets(),
+    ).toHaveLength(3);
+  });
+
+  it.each([
+    ["alone", solo],
+    ["in a group", community],
+  ])("%s, is offered withdraw only while it knows of a chest of its own", async (_name, env) => {
+    const w = world(env);
+    const maya = w.add("citizen_maya", "Maya");
+    const { own, blocks } = land(w);
+    const offered = async (citizen = w.atlas) =>
+      !(await ask(w, citizen)).unavailableGoals?.includes("withdraw");
+    expect(await offered()).toBe(false);
+    own("chest", [0, 64, -5], "citizen_maya");
+    expect(await offered()).toBe(false);
+    expect(await offered(maya)).toBe(true);
+    own("chest", [0, 64, 5]);
+    expect(await offered()).toBe(true);
+    blocks.delete("0,64,5");
+    expect(await offered()).toBe(false);
+  });
+
+  it("reads how many it took out of its chest, and nobody else does", async () => {
+    const w = world(community);
+    const maya = w.add("citizen_maya", "Maya");
+    nextResult = () => ok({ item: "bread", count: 4, collected: 4 }, 0);
+    w.atlas.pendingLlm = { ...choose("withdraw"), targetResource: "bread", targetCount: 9 };
+    await w.tick();
+    expect(executed[0]).toMatchObject({ action: "withdrawItems", item: "bread", count: 9 });
+    const text = formatPrompt(await ask(w));
+    expect(text).toContain("withdrawItems — completed; reported collected count: 4");
+    expect(text).toContain("Took 4 bread out of your own chest");
+    expect(formatPrompt(await ask(w, maya))).not.toMatch(/withdraw|bread/);
+  });
+
+  it("does not learn through a wall, or from afar, that one is gone", async () => {
+    const w = world(solo);
+    const { own, blocks } = land(w);
+    own("chest", [0, 64, -5]);
+    own("bed", [40, 64, 0]);
+    blocks.delete("0,64,-5");
+    blocks.delete("40,64,0");
+    for (const x of [-1, 0, 1]) for (const y of [64, 65, 66]) blocks.set(`${x},${y},-3`, "stone");
+    expect(await told(w)).toMatch(/: chest 5 blocks north; bed 41 blocks east$/);
+  });
+});
+
 describe("a step of unfinished work", () => {
   it.each([
     ["build_shelter", {}],
@@ -528,7 +668,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
     const w = world(community);
     w.add("citizen_maya", "Maya");
-    expect(await without(w)).toEqual(["contribute_to_project", "join_community"]);
+    expect(await without(w)).toEqual(["contribute_to_project", "join_community", "withdraw"]);
 
     leaveByChoice(w.store, "citizen_atlas");
     expect(await without(w)).toEqual([
@@ -536,6 +676,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "invite_citizen",
       "join_community",
       "leave_community",
+      "withdraw",
     ]);
 
     inviteByChoice(w.store, "citizen_maya", "citizen_atlas");
@@ -544,7 +685,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     expect(invited.memories.join()).toContain("(join_community, naming Maya)");
 
     joinByChoice(w.store, "citizen_atlas", "citizen_maya");
-    expect(await without(w)).toEqual(["contribute_to_project", "join_community"]);
+    expect(await without(w)).toEqual(["contribute_to_project", "join_community", "withdraw"]);
   });
 
   it("tells a member with an invitation what stands in the way of accepting it", async () => {

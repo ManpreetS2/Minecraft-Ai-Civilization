@@ -910,7 +910,9 @@ export async function withdrawItem(
     const stack = chest.containerItems().find((item) => item.name === name);
     if (!stack) {
       close();
-      return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true);
+      return fail("ITEM_NOT_FOUND", `Container has no ${name}`, Date.now() - started, true, {
+        contents: containerCounts(chest),
+      });
     }
     const beforeWithdraw = containerAccessFailure(ctx, found.data.position, started);
     if (beforeWithdraw) {
