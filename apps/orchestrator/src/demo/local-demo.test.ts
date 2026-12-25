@@ -16,6 +16,9 @@ import { runDemo } from "./run-demo.js";
 const example = readFileSync(resolveFromRoot("demo/demo-solo-local.example.json"), "utf8");
 const paidSolo = readFileSync(resolveFromRoot("demo/demo-solo.example.json"), "utf8");
 
+/** The owner's choice, with the full name that `ollama list` shows for a model pulled from Hugging Face. */
+const HERMES = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M";
+
 type Raw = Record<string, unknown> & {
   spend: Record<string, unknown>;
   citizens: Array<Record<string, unknown>>;
@@ -45,7 +48,7 @@ let mostOpen: number;
 let fetched: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "civ-local-"));
-  show = { body: { model_info: { "qwen35.context_length": 262_144 } } };
+  show = { body: { model_info: { "qwen3.context_length": 40_960 } } };
   chat = () => ({ body: decision });
   chats = open = mostOpen = 0;
   // Nothing in a local run may reach for the network the paid providers use.
@@ -152,7 +155,7 @@ describe("the free solo file", () => {
   it("is the paid solo run with a local model: same length, pace and request limit, $0", () => {
     const demo = parseDemoConfig(example);
     const paid = parseDemoConfig(paidSolo);
-    expect(demo.local).toMatchObject({ model: "qwen3.5:9b", host: "http://127.0.0.1:11434" });
+    expect(demo.local).toMatchObject({ model: HERMES, host: "http://127.0.0.1:11434" });
     expect(demo.citizens).toEqual([]);
     expect(demo.runMinutes).toBe(paid.runMinutes);
     expect(demo.decisionCooldownSeconds).toBe(paid.decisionCooldownSeconds);
@@ -187,6 +190,11 @@ describe("the free solo file", () => {
     expect(() => parseDemoConfig(edited(edit))).toThrow(message);
   });
 
+  it("accepts qwen3.5:9b, the fallback", () => {
+    const text = edited((r) => (r.citizens[0]!.model = "qwen3.5:9b"));
+    expect(parseDemoConfig(text).local?.model).toBe("qwen3.5:9b");
+  });
+
   it("cannot be continued as a paid run, or a paid run as a free one", async () => {
     const paid = parseDemoConfig(paidSolo.replace("solo-1", "solo-free-1"));
     const shared = { dataDir, env: { DEMO_KEY_ATLAS: "sk-ant-api03-synthetic" } };
@@ -219,13 +227,13 @@ describe("a free solo run", () => {
     expect(chats).toBeGreaterThan(1);
     expect(fetched).not.toHaveBeenCalled();
     const said = lines.join("\n");
-    expect(said).toContain("Free local run: qwen3.5:9b on this PC");
+    expect(said).toContain(`Free local run: ${HERMES} on this PC`);
     expect(said).toContain("run length reached");
     expect(said).toMatch(
       new RegExp(`Model accounting: .*"requestsUsed":${chats},.*"spendUsd":0[,}]`),
     );
     const report = runReport(join(dataDir, "solo-free-1", "civilization.sqlite"));
-    expect(report).toContain("Model: ollama qwen3.5:9b, none (local, free)");
+    expect(report).toContain(`Model: ollama ${HERMES}, none (local, free)`);
     expect(report).toContain("Cost: $0 (a local model on this PC; nothing is billed)");
     expect(report).toContain(`Model calls: ${chats} (`);
   }, 30_000);
@@ -248,7 +256,7 @@ describe("a free solo run", () => {
   it("connects nobody when the model is missing or Ollama is not running", async () => {
     show = { status: 404, body: { error: "model not found" } };
     const missing = launch();
-    await expect(missing.running).rejects.toThrow(/no local model 'qwen3.5:9b'/);
+    await expect(missing.running).rejects.toThrow(`no local model '${HERMES}'`);
     const stopped = launch(1_000, "http://127.0.0.1:1");
     await expect(stopped.running).rejects.toThrow(/Ollama is not running/);
     expect(missing.connects() + stopped.connects()).toBe(0);
