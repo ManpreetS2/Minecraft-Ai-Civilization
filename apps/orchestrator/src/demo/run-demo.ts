@@ -1,9 +1,11 @@
 import type { AgentManager } from "@civ/agent-core";
+import { checkLocalModel } from "@civ/cognition/routing";
 import type { AppConfig } from "@civ/shared";
 import type { DashboardHandle } from "../http-server.js";
 import type { PaperHandle, PaperHooks } from "../paper.js";
 import { run, type Logger } from "../run.js";
 import type { ProcessLike } from "../signals.js";
+import { rosterFor } from "./config.js";
 import { prepareDemo, type PrepareOptions } from "./prepare.js";
 
 export type DemoDeps = PrepareOptions & {
@@ -15,6 +17,10 @@ export type DemoDeps = PrepareOptions & {
 
 export async function runDemo(deps: DemoDeps): Promise<void> {
   const { logger, demo } = deps;
+  if (demo.local) {
+    await checkLocalModel(demo.local);
+    logger.log(`Free local run: ${demo.local.model} on this PC. No paid provider is set up.`);
+  }
   const prepared = prepareDemo(deps);
   let timer: ReturnType<typeof setTimeout> | undefined;
   // What each citizen cost, printed however the run stops.
@@ -32,7 +38,7 @@ export async function runDemo(deps: DemoDeps): Promise<void> {
     const reason = why.replace(/(?<!HTTP )\b\d[\d.,]*/g, "#");
     if (told.get(citizenId) === reason) return;
     told.set(citizenId, reason);
-    const name = demo.citizens.find((c) => c.citizenId === citizenId)?.citizenName ?? citizenId;
+    const name = rosterFor(demo).find((c) => c.citizenId === citizenId)?.citizenName ?? citizenId;
     logger.log(`${name} got no decision from its model: ${why}`);
   });
   prepared.manager.stop = async () => {
@@ -53,7 +59,9 @@ export async function runDemo(deps: DemoDeps): Promise<void> {
     createManager: () => prepared.manager,
     startDashboard: deps.startDashboard,
     startCommand: "start-demo.bat",
-    cognitionLabel: demo.citizens.map((c) => `${c.citizenName}=${c.model}`).join(", "),
+    cognitionLabel: rosterFor(demo)
+      .map((c) => `${c.citizenName}=${c.model}`)
+      .join(", "),
     onReady: (shutdown) => {
       const remainingMs = prepared.beginClock();
       logger.log(`Run '${demo.runId}' stops in ${(remainingMs / 60_000).toFixed(1)} minutes.`);

@@ -31,6 +31,12 @@ import { PaidRequestRefusedError, type PaidRequestGate } from "./paid-request-ga
 /** Experiment metadata only. Authorization code must never read this. */
 export type ProviderFamily = "gpt" | "claude";
 
+/** What a session needs to know. "ollama" is a model on this PC (local-ollama.ts); this registry never accepts it. */
+type SessionAssignment = Pick<
+  CitizenAssignment,
+  "citizenId" | "citizenName" | "model" | "timeoutMs"
+> & { family: ProviderFamily | "ollama" };
+
 export type CitizenFallback =
   | { kind: "none" }
   | { kind: "heuristic" }
@@ -76,7 +82,7 @@ export type DecisionEvidence = {
   runId: string;
   citizenId: string;
   sessionId: string;
-  family: ProviderFamily;
+  family: SessionAssignment["family"];
   model: string;
   correlationId: string;
   outcome: "decided" | "fallback" | "failed" | "cancelled" | "stale";
@@ -96,7 +102,7 @@ export type CitizenSessionRecord = {
   runId: string;
   citizenId: string;
   citizenName: string;
-  family: ProviderFamily;
+  family: SessionAssignment["family"];
   model: string;
   sessionId: string;
   decisions: number;
@@ -185,7 +191,9 @@ type ProviderWithControls = CognitionProvider & {
  * citizen cannot send one citizen's prompt to another's session. It keeps no prompts or replies between decisions:
  * what a citizen knows comes from the store's gated reads each time.
  */
-export class CitizenCognitionSession implements CognitionProvider {
+export class CitizenCognitionSession<
+  A extends SessionAssignment = CitizenAssignment,
+> implements CognitionProvider {
   readonly name: string;
   private inFlight = false;
   private epoch = 0;
@@ -193,14 +201,14 @@ export class CitizenCognitionSession implements CognitionProvider {
   private closed = false;
 
   constructor(
-    readonly assignment: CitizenAssignment,
+    readonly assignment: A,
     readonly sessionId: string,
     private readonly provider: ProviderWithControls,
     private readonly fallback: CognitionProvider | undefined,
     private readonly hooks: {
       correlationId(): string;
       now(): Date;
-      decided(session: CitizenCognitionSession): void;
+      decided(session: CitizenCognitionSession<A>): void;
       evidence(entry: Omit<DecisionEvidence, "seq" | "runId">): void;
     },
   ) {
@@ -211,7 +219,7 @@ export class CitizenCognitionSession implements CognitionProvider {
     return this.assignment.citizenId;
   }
 
-  get family(): ProviderFamily {
+  get family(): A["family"] {
     return this.assignment.family;
   }
 

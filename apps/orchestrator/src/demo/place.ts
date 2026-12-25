@@ -3,7 +3,7 @@ import { MinecraftBody } from "@civ/minecraft-adapter";
 import { loadConfig } from "@civ/shared";
 import type { Logger } from "../run.js";
 import { EXIT_FAILURE, installShutdownHandlers, type ProcessLike } from "../signals.js";
-import type { DemoConfig } from "./config.js";
+import { rosterFor, type DemoConfig } from "./config.js";
 
 export type PlaceOptions = {
   demo: DemoConfig;
@@ -30,7 +30,7 @@ export async function placeCitizens(options: PlaceOptions): Promise<void> {
     },
   });
   try {
-    for (const citizen of demo.citizens) {
+    for (const citizen of rosterFor(demo)) {
       if (handle.isShuttingDown()) return;
       const body = create({
         username: citizen.citizenName,
