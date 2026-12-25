@@ -81,6 +81,98 @@ describe("placing", () => {
   }, 30_000);
 });
 
+describe("whose block it is", () => {
+  /** Someone else puts the same block there, and the server refuses ours. */
+  const someoneElse = (name: string) => {
+    server.rules.refusePlace = true;
+    const client = server.client as unknown as { write: (name: string, data: unknown) => void };
+    const { write } = client;
+    client.write = (packet, data) => {
+      if (packet === "block_place") setTimeout(() => server.setBlock(at, name), 100);
+      else write(packet, data);
+    };
+  };
+
+  it("does not record one that someone else put there first", async () => {
+    await start("oak_log");
+    someoneElse("oak_log");
+    const result = await placeBlock(server.ctx, "oak_log", at);
+    expect(result).toMatchObject({
+      success: true,
+      data: { note: "oak_log was already there; nothing was placed" },
+    });
+    expect(placed).not.toHaveBeenCalled();
+    expect(server.held()).toEqual({ oak_log: 1 });
+  });
+
+  it("does not pass someone else's crafting table off as its own", async () => {
+    await start("crafting_table");
+    someoneElse("crafting_table");
+    const result = await placeBlock(server.ctx, "crafting_table", at, {
+      purpose: "temporary_worksite",
+    });
+    // Callers record a workstation as theirs on success.
+    expect(result).toMatchObject({ success: false, code: "PLACE_FAILED" });
+    expect(placed).not.toHaveBeenCalled();
+  });
+
+  it.each(["oak_log", "crafting_table"])(
+    "records its own %s on the next try after an interruption",
+    async (item) => {
+      await start(item);
+      server.rules.placeDelayMs = 5_600;
+      const stop = new AbortController();
+      setTimeout(() => stop.abort(), 1_000);
+      const intent = { purpose: "temporary_worksite" as const };
+      const first = await placeBlock({ ...server.ctx, signal: stop.signal }, item, at, intent);
+      expect(first.success).toBe(false);
+      expect(placed).not.toHaveBeenCalled();
+      await server.settle(1_000);
+      expect(server.block(at)).toBe(item);
+      expect(await placeBlock(server.ctx, item, at, intent)).toMatchObject({ success: true });
+      expect(placed.mock.calls).toEqual([[item, at]]);
+      // Once is enough.
+      await placeBlock(server.ctx, item, at, intent);
+      expect(placed).toHaveBeenCalledTimes(1);
+    },
+    20_000,
+  );
+
+  it("does not record one that was there before", async () => {
+    await start("oak_log", [{ at, name: "oak_log" }]);
+    const result = await placeBlock(server.ctx, "oak_log", at);
+    expect(result).toMatchObject({ success: true, data: { note: expect.any(String) } });
+    expect(placed).not.toHaveBeenCalled();
+  });
+
+  it("does not record one that replaced its own", async () => {
+    await start("oak_log", [], { 37: { name: "dirt", count: 1 } });
+    server.rules.placeDelayMs = 5_600;
+    await placeBlock({ ...server.ctx, signal: AbortSignal.timeout(1_000) }, "oak_log", at);
+    await server.settle(1_000);
+    server.setBlock(at, "air");
+    server.setBlock(at, "oak_log");
+    await server.settle();
+    await placeBlock(server.ctx, "oak_log", at);
+    expect(placed).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it("does not take an item used elsewhere meanwhile for this block", async () => {
+    await start("oak_log");
+    server.rules.refusePlace = true;
+    const other = { x: 9, y: 64, z: 8 };
+    server.give(36, { name: "oak_log", count: 5 });
+    await server.settle();
+    expect((await placeBlock(server.ctx, "oak_log", at)).success).toBe(false);
+    server.rules.refusePlace = false;
+    expect((await placeBlock(server.ctx, "oak_log", other)).success).toBe(true);
+    server.setBlock(at, "oak_log");
+    await server.settle();
+    await placeBlock(server.ctx, "oak_log", at);
+    expect(placed.mock.calls).toEqual([["oak_log", other]]);
+  });
+});
+
 describe("farming with late block updates", () => {
   it("sees the soil it hoed", async () => {
     await start("wooden_hoe", [{ at, name: "dirt" }]);

@@ -8,6 +8,7 @@ import { craftItem, inventoryCount } from "./inventory.js";
 import { lookAtPosition } from "./look.js";
 import { findBlock } from "./observe.js";
 import { evaluateFunctionalPlacement, worldGetterFromBot } from "./placement.js";
+import { claimPlaced, unrecordedPlacements } from "./placed-by-us.js";
 import { placeAgainst, PlacementUnansweredError } from "./world.js";
 
 export type RecipeStep = {
@@ -332,6 +333,13 @@ async function ensureCraftingTable(
   depth: number,
   stack: string[],
 ): Promise<ActionResult<{ item: string; count: number } | { name: string }>> {
+  // One from an earlier try can have appeared after it was given up.
+  for (const cell of unrecordedPlacements(ctx.bot, "crafting_table")) {
+    const stands = () =>
+      ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z))?.name === "crafting_table";
+    if (stands() && (await claimPlaced(ctx.bot, cell, "crafting_table")))
+      ctx.onBlockPlaced?.("crafting_table", cell);
+  }
   // One this citizen may not use is no table for it: crafting there would be refused.
   const close = await findBlock(ctx, ["crafting_table"], 24, (position) =>
     Boolean(ctx.authorizeCraftingTable && !ctx.authorizeCraftingTable(position)),
@@ -437,6 +445,17 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
       }
       const after = bot.blockAt(dest);
       if (after?.name === "crafting_table") {
+        if (
+          (await claimPlaced(bot, dest, "crafting_table")) === false &&
+          bot.game?.gameMode !== "creative"
+        )
+          return fail(
+            "PLACE_FAILED",
+            "Someone else put a crafting table there first",
+            Date.now() - started,
+            true,
+            { item: "crafting_table" },
+          );
         ctx.onBlockPlaced?.("crafting_table", { x: dest.x, y: dest.y, z: dest.z });
         ctx.events?.emit(
           createEvent(
