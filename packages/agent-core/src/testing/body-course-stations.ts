@@ -125,6 +125,36 @@ export const STATIONS: readonly Station[] = [
     run: (tools) => goTo(tools, [12, 0, 0]),
   },
   {
+    // One block deep is what a walk may cross. It reaches from side to side, so there is no way round.
+    name: "ditch",
+    what: "over or through a one-block ditch",
+    limitMs: 14_000,
+    async build(tools) {
+      await tools.fill([5, -1, -SIDE], [5, -1, SIDE], "air");
+    },
+    async run(tools) {
+      const ditch = tools.at(5, 0, 0);
+      let highest = -Infinity;
+      let lowest = Infinity;
+      const look = setInterval(() => {
+        const p = tools.see().position;
+        if (!p || Math.floor(p.x) !== ditch.x) return;
+        highest = Math.max(highest, p.y - ditch.y);
+        lowest = Math.min(lowest, p.y - ditch.y);
+      }, 25);
+      try {
+        const arrived = await goTo(tools, [12, 0, 0]);
+        if (!(await tools.serverBlockIs(tools.at(5, -1, 0), "air")))
+          throw new Error(`${arrived}, but the ditch is no longer open`);
+        if (lowest < -0.9) return `${arrived}, stepped through it`;
+        if (highest > 0.2) return `${arrived}, jumped over it`;
+        throw new Error(`${arrived}, but was not seen to jump over the ditch or step through it`);
+      } finally {
+        clearInterval(look);
+      }
+    },
+  },
+  {
     name: "ladder",
     what: "climb a ladder",
     limitMs: 25_000,
