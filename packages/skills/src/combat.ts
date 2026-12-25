@@ -5,6 +5,7 @@ import {
   classifyEntityPresence,
   entityGoneMessage,
   type ActionResult,
+  type Vec3,
 } from "@civ/shared";
 import type { SkillContext } from "./context.js";
 import { floorCell } from "./fish.js";
@@ -12,7 +13,7 @@ import { hasLineOfSight } from "./mine.js";
 import { botWorldGetter, inWater } from "./gather.js";
 import { flee, moveTo } from "./movement.js";
 import { pickupDroppedItem } from "./inventory-service.js";
-import { equipItem } from "./inventory-service.js";
+import { equipItem, unequip } from "./inventory-service.js";
 
 const WEAPONS = [
   "netherite_sword",
@@ -344,6 +345,44 @@ export function isHuntable(ctx: SkillContext, entityId: number): boolean {
   return !inWater(floorCell(entity.position), botWorldGetter(ctx.bot));
 }
 
+/**
+ * A sword's sweep hurts whatever stands within one block of its target's body. Between the middles of two large animals
+ * that is about 2.4 blocks; the rest is for how far one may have walked since the server last said where it is.
+ */
+const SWEEP_REACH = 3;
+
+/** Whether a sword swung at this entity could hurt something with a name tag beside it. */
+function namedInSweep(ctx: SkillContext, target: { id: number; position: Vec3 }): boolean {
+  return Object.values(ctx.bot.entities).some((other) => {
+    if (!other?.position || other.id === target.id || !hasNameTag(ctx, other.id)) return false;
+    const { x, y, z } = other.position;
+    return (
+      Math.abs(x - target.position.x) <= SWEEP_REACH &&
+      Math.abs(y - target.position.y) <= SWEEP_REACH &&
+      Math.abs(z - target.position.z) <= SWEEP_REACH
+    );
+  });
+}
+
+const holdsSword = (ctx: SkillContext) => ctx.bot.heldItem?.name.endsWith("_sword") ?? false;
+
+/**
+ * An empty hand, or else something that is no weapon, so that equipWeapon takes the sword again in the next fight.
+ * With no free slot, mineflayer empties the hand by throwing away what is in it, so it is not asked to.
+ */
+async function putSwordAway(ctx: SkillContext): Promise<boolean> {
+  const { slots } = ctx.bot.inventory;
+  const room = [...slots.slice(9, 45)].some((item) => !item);
+  if (room) await unequip(ctx, "hand");
+  if (holdsSword(ctx)) {
+    const other = ctx.bot.inventory
+      .items()
+      .find(({ name }) => !name.endsWith("_sword") && !WEAPONS.includes(name));
+    if (other) await equipItem(ctx, other.name);
+  }
+  return !holdsSword(ctx);
+}
+
 const HUNT_REACH = 3;
 const HUNT_SWING_MS = 600;
 
@@ -419,6 +458,15 @@ export async function huntAnimal(
         if (ctx.signal?.aborted) return cancelled();
         // It may have been given one since the hunt began.
         if (hasNameTag(ctx, entityId)) return named();
+        if (holdsSword(ctx) && namedInSweep(ctx, live)) {
+          if (await putSwordAway(ctx)) continue;
+          return fail(
+            "TARGET_UNREACHABLE",
+            "An animal with a name tag is too close to it to use a sword",
+            Date.now() - started,
+            true,
+          );
+        }
         ctx.bot.attack(live);
         hits += 1;
       } catch (error) {
