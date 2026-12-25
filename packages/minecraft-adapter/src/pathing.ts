@@ -50,6 +50,7 @@ import {
   MAX_HAZARD_REROUTES,
   SAFE_FALL_MAX_DROP,
   retreatFromHazard,
+  type HazardKind,
 } from "./hazard-nav.js";
 import { planLandRoutes, type RoutePlanner } from "./land-movements.js";
 import { installModernMovement } from "./movement-sync.js";
@@ -89,7 +90,14 @@ type MovementSettings = {
   placeCost?: number;
   allowSprinting?: boolean;
   exclusionAreasStep?: Array<(block: { position?: Vec3; name?: string }) => number>;
+  getMoveParkourForward?: (node: Vec3, dir: { x: number; z: number }, neighbors: Vec3[]) => void;
 };
+
+/** Extra steps worth taking to stay a block away from lava. */
+const NEAR_LAVA_COST = 6;
+const HARM_MEMORY_MS = 1_000;
+/** The pathfinder takes no step that costs more than 100. */
+const NEVER_STEP_COST = 101;
 
 /** Normal walking never mines. Explicit mining skills dig the chosen block themselves. */
 export const NORMAL_NAVIGATION_CAN_DIG = false;
@@ -202,19 +210,71 @@ export function configureMovements(
     "cactus",
     "campfire",
     "soul_campfire",
+    // No obstacle to the pathfinder, but each hurts whoever walks through it.
     "powder_snow",
+    "sweet_berry_bush",
     "wither_rose",
   ];
   for (const name of hazards) {
     const id = bot.registry.blocksByName[name]?.id;
     if (typeof id === "number") movements.blocksToAvoid?.add(id);
   }
+  refuseJumpsOverHarm(bot, movements);
   protectFromPathfinder(bot, movements);
   planLandRoutes(bot, movements as unknown as RoutePlanner);
   const api = botPathfinder(bot);
   api.setMovements(movements);
   configured.set(bot, { api, key });
   return api;
+}
+
+/**
+ * The hazard check stops a walk as soon as the body is over a fall, lava or fire, also in the middle of a jump, and a
+ * body stopped in the air drops straight in. So never plan a jump over a cell that check refuses, nor a step onto
+ * magma or a campfire, and keep a block away from lava where there is room: a body that cuts its corner touches it.
+ */
+function refuseJumpsOverHarm(bot: Bot, movements: MovementSettings): void {
+  const planJumps = movements.getMoveParkourForward?.bind(movements);
+  if (!planJumps) return;
+  movements.getMoveParkourForward = (node, dir, neighbors) => {
+    const jumps: Vec3[] = [];
+    planJumps(node, dir, jumps);
+    for (const landing of jumps) {
+      const length = Math.max(Math.abs(landing.x - node.x), Math.abs(landing.z - node.z));
+      let clear = true;
+      for (let d = 1; clear && d < length; d += 1) {
+        const over = { x: node.x + dir.x * d, y: node.y, z: node.z + dir.z * d };
+        // The body rises into the next cell up at the top of the jump.
+        clear =
+          !cellIsUnsafeToEnter(bot, over) && !cellIsUnsafeToEnter(bot, { ...over, y: over.y + 1 });
+      }
+      if (clear) neighbors.push(landing);
+    }
+  };
+  // One search asks about the same cells many times over.
+  const known = new Map<string, HazardKind | undefined>();
+  let knownSince = 0;
+  const harmAt = (x: number, y: number, z: number) => {
+    const key = `${x},${y},${z}`;
+    if (known.has(key)) return known.get(key);
+    const kind = classifyHazardName(bot.blockAt(new Vec3Class(x, y, z))?.name);
+    const harm = kind === "water" ? undefined : kind;
+    known.set(key, harm);
+    return harm;
+  };
+  movements.exclusionAreasStep?.push((block) => {
+    const at = block.position;
+    if (!at) return 0;
+    if (Date.now() - knownSince > HARM_MEMORY_MS) {
+      known.clear();
+      knownSince = Date.now();
+    }
+    if (harmAt(at.x, at.y - 1, at.z)) return NEVER_STEP_COST;
+    for (const dx of [-1, 0, 1])
+      for (const dz of [-1, 0, 1])
+        if (harmAt(at.x + dx, at.y, at.z + dz) === "lava") return NEAR_LAVA_COST;
+    return 0;
+  });
 }
 
 function protectFromPathfinder(bot: Bot, movements: MovementSettings): void {

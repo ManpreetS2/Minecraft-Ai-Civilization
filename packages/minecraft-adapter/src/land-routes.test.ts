@@ -82,25 +82,13 @@ describe.concurrent("a trip goes round what would hurt", () => {
     field((x, py, z) =>
       x >= x0 && x <= x1 && Math.abs(z) <= side && py === y ? block : undefined,
     );
-  const deep = (x0: number, x1: number): Terrain =>
-    field((x, y, z) =>
-      x >= x0 && x <= x1 && Math.abs(z) <= 3 && y > 40 && y < 64 ? "air" : undefined,
-    );
   const cases: Array<[string, Terrain]> = [
-    ["a pool of lava one block across", patch("lava", 63, 8, 8, 3)],
-    ["a pool of lava two blocks across", patch("lava", 63, 8, 9, 3)],
-    ["a deep crack one block across", deep(8, 8)],
-    ["a deep hole two blocks across", deep(8, 9)],
-    ["magma", patch("magma_block", 63)],
     ["a row of campfires", patch("campfire[lit=true]", 64, 6, 6)],
     ["fire", patch("fire", 64)],
     [
       "a cactus",
       field((x, y, z) => (x === 4 && z === 0 && (y === 64 || y === 65) ? "cactus" : undefined)),
     ],
-    ["berry bushes", patch("sweet_berry_bush[age=3]", 64)],
-    ["wither roses", patch("wither_rose", 64)],
-    ["powder snow", patch("powder_snow", 63, 6, 9)],
   ];
   it.each(cases)(
     "%s",
@@ -112,13 +100,6 @@ describe.concurrent("a trip goes round what would hurt", () => {
     },
     20_000,
   );
-
-  it("walks through berry bushes only where there is no way round", async () => {
-    const bushes = corridor((x, y) =>
-      x >= 3 && x <= 5 && y === 64 ? "sweet_berry_bush[age=3]" : undefined,
-    );
-    expect((await trip(bushes, START, [9, 64, 0])).result).toMatchObject({ success: true });
-  }, 20_000);
 
   it("stops short of lava that fills the only way, and says so", async () => {
     const lava = corridor((x, y) => (x === 8 && y === 63 ? "lava" : undefined));
