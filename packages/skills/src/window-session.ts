@@ -33,6 +33,16 @@ export class WindowOpenError extends Error {
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const deaths = new WeakMap<object, number>();
+/** How often this bot has died, counted from the first time this was asked. */
+function deathsOf(bot: EventBot): number {
+  if (!deaths.has(bot)) {
+    deaths.set(bot, 0);
+    bot.on?.("death", () => void deaths.set(bot, deaths.get(bot)! + 1));
+  }
+  return deaths.get(bot)!;
+}
+
 /** The newest open request per bot: a window that arrives late may only be closed if nobody else wants one. */
 const requests = new WeakMap<object, number>();
 
@@ -47,6 +57,7 @@ const requests = new WeakMap<object, number>();
 export class WindowSession<T extends OpenedWindow> {
   /** The server closed the window (or another took its place) before we were done. */
   closedByServer = false;
+  private readonly livesBefore: number;
   private ending = false;
   private finished = false;
 
@@ -55,6 +66,13 @@ export class WindowSession<T extends OpenedWindow> {
     readonly window: T,
   ) {
     bot.on?.("windowClose", this.onClose);
+    this.livesBefore = deathsOf(bot);
+    bot.on?.("death", this.onDeath);
+  }
+
+  /** The citizen has died since it was opened, also after it closed: what was carried lies on the ground. */
+  get died(): boolean {
+    return deathsOf(this.bot) !== this.livesBefore;
   }
 
   static async open<T extends OpenedWindow>(
@@ -114,11 +132,24 @@ export class WindowSession<T extends OpenedWindow> {
     this.bot.currentWindow = this.window;
   };
 
+  private readonly onDeath = () => {
+    // The server closes it too, but its word for that can come later.
+    if (!this.ending) this.abandon();
+  };
+
+  /** Why this window can no longer be used, or undefined while it can. */
+  lost(what: string): Error | undefined {
+    if (this.died) return new WindowOpenError("The citizen died meanwhile", false);
+    if (this.closedByServer) return new WindowOpenError(`The ${what} was closed meanwhile`, false);
+    return undefined;
+  }
+
   /** Give up on the window while Mineflayer may still be clicking in it. */
   abandon(): void {
     if (this.closedByServer || this.finished) return;
     this.ending = true;
-    this.bot.closeWindow?.(this.window);
+    if (this.window.close) this.window.close();
+    else this.bot.closeWindow?.(this.window);
     this.ending = false;
     this.closedByServer = true;
     this.bot.currentWindow = this.window;
@@ -159,6 +190,7 @@ export class WindowSession<T extends OpenedWindow> {
     this.finished = true;
     this.ending = true;
     this.bot.removeListener?.("windowClose", this.onClose);
+    this.bot.removeListener?.("death", this.onDeath);
     if (!this.closedByServer) {
       if (this.window.close) this.window.close();
       else this.bot.closeWindow?.(this.window);

@@ -161,6 +161,8 @@ export async function smeltItem(
   /** The server can close the window while the food cooks: open it again, or our items stay inside. */
   const reopen = async (stopped = false) => {
     await session?.finish();
+    // It may be far away now.
+    if (session?.died) throw session.lost(block.name);
     await open(stopped);
   };
   let ownFuel = false;

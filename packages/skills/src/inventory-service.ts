@@ -853,6 +853,8 @@ export async function depositItem(
     citizenAfter: number;
     containerAfter: number;
     position: Vec3;
+    /** Set when the chest holds less than was put in: someone took it out again. */
+    note?: string;
   }>
 > {
   const started = Date.now();
@@ -924,7 +926,9 @@ export async function depositItem(
     let contents = confirmed ? containerCounts(chest) : undefined;
     await close();
     // The clicks may have worked all the same: only the chest itself can tell.
-    contents ??= await lookAgain(ctx, block);
+    if (!session.died) contents ??= await lookAgain(ctx, block);
+    // Everything carried fell to the ground: what is gone from the inventory proves nothing.
+    if (session.died) throw session.lost(block.name);
     if (!contents) {
       rememberUnconfirmed(ctx.bot, key, before);
       return fail(
@@ -935,7 +939,7 @@ export async function depositItem(
       );
     }
     const containerAfter = contents[name] ?? 0;
-    if (session.closedByServer) moveError ??= new Error(`The ${block.name} was closed meanwhile`);
+    moveError ??= session.lost(block.name);
     // After a failed transfer there may be nothing to wait for: an abort ends it.
     const citizenAfter = await waitForCount(
       ctx,
@@ -944,13 +948,12 @@ export async function depositItem(
       undefined,
       moveError ? ctx.signal : undefined,
     );
-    // Never claim more than the chest actually gained.
-    const depositedCitizen = Math.min(
-      citizenBefore - citizenAfter,
-      containerAfter - containerBefore,
-    );
-    const depositedContainer = containerAfter - containerBefore;
-    if (depositedCitizen <= 0 || depositedContainer <= 0) {
+    if (session.died) throw session.lost(block.name);
+    // What left the citizen went through this window. Others may have taken it out again since, so the
+    // chest can hold less than that, but nothing is claimed that is still held.
+    const deposited = citizenBefore - citizenAfter;
+    const gained = containerAfter - containerBefore;
+    if (deposited <= 0) {
       if (moveError) throw moveError;
       return fail(
         "DEPOSIT_FAILED",
@@ -962,17 +965,22 @@ export async function depositItem(
     ctx.events?.emit(
       createEvent(
         "ItemDeposited",
-        { item: name, count: depositedCitizen, position: found.data.position },
+        { item: name, count: deposited, position: found.data.position },
         ctx.citizenId,
       ),
     );
     return ok(
       {
-        deposited: depositedCitizen,
+        deposited,
         item: name,
         citizenAfter,
         containerAfter,
         position: found.data.position,
+        ...(gained < deposited
+          ? {
+              note: `${deposited} left the inventory, the ${block.name} no longer holds ${gained > 0 ? "all of " : ""}them`,
+            }
+          : {}),
       },
       Date.now() - started,
     );
@@ -1073,7 +1081,9 @@ export async function withdrawItem(
     let contents = confirmed ? containerCounts(chest) : undefined;
     await close();
     // The clicks may have worked all the same: only the chest itself can tell.
-    contents ??= await lookAgain(ctx, block);
+    if (!session.died) contents ??= await lookAgain(ctx, block);
+    // Everything carried fell to the ground: what is gone from the inventory proves nothing.
+    if (session.died) throw session.lost(block.name);
     if (!contents) {
       rememberUnconfirmed(ctx.bot, key, before);
       return fail(
@@ -1084,7 +1094,7 @@ export async function withdrawItem(
       );
     }
     const containerAfter = contents[name] ?? 0;
-    if (session.closedByServer) moveError ??= new Error(`The ${block.name} was closed meanwhile`);
+    moveError ??= session.lost(block.name);
     // After a failed transfer there may be nothing to wait for: an abort ends it.
     const citizenAfter = await waitForCount(
       ctx,
@@ -1093,6 +1103,7 @@ export async function withdrawItem(
       undefined,
       moveError ? ctx.signal : undefined,
     );
+    if (session.died) throw session.lost(block.name);
     const removed = containerBefore - containerAfter;
     const gained = Math.min(citizenAfter - citizenBefore, removed);
     if (gained <= 0 || removed <= 0) {

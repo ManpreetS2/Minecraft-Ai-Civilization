@@ -174,6 +174,69 @@ describe("what a chest move is counted from", () => {
     await expectHeld({ oak_log: 4 });
   }, 30_000);
 
+  it("counts what left the citizen when someone empties the chest at once", async () => {
+    await start("chest", logs);
+    const emptied = setInterval(() => {
+      if (server.chest(at).oak_log === 6 && server.held().oak_log === 4) server.fill(at, {});
+    }, 1);
+    const result = await deposit();
+    clearInterval(emptied);
+    expect(result).toMatchObject({
+      success: true,
+      data: {
+        deposited: 6,
+        citizenAfter: 4,
+        containerAfter: 0,
+        note: "6 left the inventory, the chest no longer holds them",
+      },
+    });
+  }, 20_000);
+
+  it.each(["chest", "furnace", "crafting_table"])(
+    "tells of a death while the %s was open, and claims nothing",
+    async (block) => {
+      await start(block, {
+        36: { name: "raw_iron", count: 3 },
+        37: { name: "coal", count: 2 },
+        38: { name: "oak_planks", count: 10 },
+      });
+      server.rules.cookMs = 60_000;
+      // As a server does: the window closes, and everything carried falls to the ground.
+      const die = () => {
+        server.closeFromServer();
+        for (const slot of [36, 37, 38]) server.give(slot, null);
+        server.client.emit("update_health", { health: 0, food: 20, foodSaturation: 5 });
+        server.client.emit("update_health", { health: 20, food: 20, foodSaturation: 5 });
+      };
+      const clicks = () => server.sent.filter(({ name }) => name === "window_click").length;
+      const after = block === "furnace" ? 5 : 1;
+      let started: number | undefined;
+      const watch = setInterval(() => {
+        if (!server.windowOpen()) return;
+        started ??= clicks();
+        if (clicks() < started + after) return;
+        clearInterval(watch);
+        die();
+      }, 1);
+      const began = Date.now();
+      const { ctx } = server;
+      const result =
+        block === "chest"
+          ? await depositItem(ctx, "oak_planks", 6, at)
+          : block === "furnace"
+            ? await smeltItem(ctx, "raw_iron", "iron_ingot", 3, at)
+            : await craftItem(ctx, "chest", 1, at);
+      clearInterval(watch);
+      expect(result.success).toBe(false);
+      expect(result).toHaveProperty("error", expect.stringMatching(/The citizen died meanwhile/));
+      expect(Date.now() - began).toBeLessThan(6_000);
+      await server.settle(300);
+      expect(server.believed()).toEqual(server.held());
+      expect([server.windowOpen(), server.bot.currentWindow]).toEqual([false, null]);
+    },
+    15_000,
+  );
+
   it("a second withdrawal takes only what is still missing", async () => {
     await start("chest", {});
     server.fill(at, { 0: { name: "oak_log", count: 10 } });

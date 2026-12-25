@@ -480,7 +480,12 @@ export async function createPaperServer(options: PaperOptions = {}) {
 
   // Connected by MinecraftBody, so the bot is set up and patched exactly as a citizen's is.
   const lockDir = mkdtempSync(join(tmpdir(), "civ-paper-"));
-  const body = new MinecraftBody({ username: "Tester", config: loadConfig({}), lockDir });
+  const body = new MinecraftBody({
+    username: "Tester",
+    config: loadConfig({}),
+    lockDir,
+    allowRespawn: true,
+  });
   const createBot = mineflayer.createBot;
   let bot!: Bot;
   mineflayer.createBot = (given) =>
@@ -545,11 +550,13 @@ export async function createPaperServer(options: PaperOptions = {}) {
         bot.inventory.slots.slice(9, 45).map((s) => (s ? { name: s.name, count: s.count } : null)),
       ),
     chest: (at: Pos) => count(containers.get(key(at)) ?? []),
-    fill: (at: Pos, slots: Record<number, { name: string; count: number }>) =>
-      containers.set(
-        key(at),
-        Array.from({ length: 27 }, (_, slot) => copy(slots[slot])),
-      ),
+    /** Someone else changes what is inside, also while the citizen has it open. */
+    fill: (at: Pos, slots: Record<number, { name: string; count: number }>) => {
+      const inside = containers.get(key(at)) ?? [];
+      containers.set(key(at), inside);
+      for (let slot = 0; slot < 27; slot += 1) inside[slot] = copy(slots[slot]);
+      if (open?.at === key(at)) sendChanges();
+    },
     block: (at: Pos) => nameOf(stateAt(at)),
     setBlock: (at: Pos, name: string) => setBlock(at, stateOf(name)),
     give: (slot: number, stack: Stack) => {

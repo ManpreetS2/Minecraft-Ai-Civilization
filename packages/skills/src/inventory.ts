@@ -648,7 +648,7 @@ async function runCraft(
       await Promise.race([crafting.catch(() => undefined), wait(50)]);
       if (settled) break;
       if (session?.closedByServer) {
-        stopped ??= new WindowOpenError("The crafting table was closed meanwhile", false);
+        stopped ??= session.lost("crafting table");
         // No answer comes for a closed window: let each of the remaining clicks go by.
         (session.window as unknown as EventEmitter).emit("updateSlot:0", null, null);
       } else if (session && Date.now() - answered > CRAFT_STALL_MS) {
@@ -1081,7 +1081,10 @@ export async function craftItem(
       await wait(250);
       const gained = countItem(ctx, name) - beforeNow;
       if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
-      if (error instanceof WindowOpenError && !ingredientsTaken(ctx, recipe, invBefore))
+      if (
+        error instanceof WindowOpenError &&
+        (error.message.includes("died") || !ingredientsTaken(ctx, recipe, invBefore))
+      )
         return fail(
           error.cancelled ? "CANCELLED" : "CRAFT_FAILED",
           `Couldn't craft ${name.replaceAll("_", " ")}: ${lastError}`,
