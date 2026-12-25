@@ -26,6 +26,8 @@ import type { Bot } from "mineflayer";
 import type { SkillContext } from "./context.js";
 import { ItemReservationBook } from "./inventory-reservations.js";
 import { expectedDropItems } from "./drop-mapping.js";
+import { floorCell } from "./fish.js";
+import { botWorldGetter, inWater } from "./gather.js";
 import { lookAtPosition } from "./look.js";
 import { moveTo } from "./movement.js";
 import { findBlock } from "./observe.js";
@@ -555,6 +557,9 @@ export async function dropStack(
   return dropItem(ctx, stack.name, stack.count, purpose);
 }
 
+/** A drop this near is picked up without a step. */
+const PICKUP_REACH = 1.6;
+
 export async function pickupDroppedItem(
   ctx: SkillContext,
   itemName?: string,
@@ -573,11 +578,27 @@ export async function pickupDroppedItem(
   const before = name
     ? countItem(ctx, name)
     : ctx.bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
-  const nearby = findDroppedEntities(ctx.bot, name, maxDistance);
-  if (nearby.length === 0) {
-    await wait(400);
+  const lying = () => findDroppedEntities(ctx.bot, name, maxDistance);
+  if (lying().length === 0) await wait(400);
+  // Never walk into water for a drop, as in collectItem (Atlas drowned doing this). One already within
+  // reach needs no walking.
+  const getBlock = botWorldGetter(ctx.bot);
+  const drops = lying();
+  const origin = ctx.bot.entity?.position;
+  const inReach = (pos: NonNullable<typeof origin>) =>
+    origin !== undefined && origin.distanceTo(pos) <= PICKUP_REACH;
+  const found = drops.filter(
+    ({ position }) => inReach(position) || !inWater(floorCell(position), getBlock),
+  );
+  if (found.length === 0 && drops.length > 0) {
+    return fail(
+      "PICKUP_FAILED",
+      `The dropped ${name ?? "items"} lie in water, out of safe reach`,
+      Date.now() - started,
+      true,
+      { reached: 0 },
+    );
   }
-  const found = nearby.length > 0 ? nearby : findDroppedEntities(ctx.bot, name, maxDistance);
   if (found.length === 0) {
     const sample = Object.values(ctx.bot.entities)
       .slice(0, 12)
@@ -593,13 +614,17 @@ export async function pickupDroppedItem(
     );
   }
   let reached = 0;
-  const origin = ctx.bot.entity?.position;
+  let drifted = 0;
   for (const entity of found.slice(0, 8)) {
     if (ctx.signal?.aborted) break;
     const pos = entity.position;
     if (!pos) continue;
-    const dist = origin ? origin.distanceTo(pos) : 99;
-    if (dist > 1.6) {
+    if (!inReach(pos)) {
+      // It can have drifted into water while an earlier one was waited for.
+      if (inWater(floorCell(pos), getBlock)) {
+        drifted += 1;
+        continue;
+      }
       const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 2);
       if (!move.success) continue;
     }
@@ -625,7 +650,9 @@ export async function pickupDroppedItem(
   if (collected <= 0) {
     return fail(
       "PICKUP_FAILED",
-      "Walked to drops but inventory did not increase",
+      reached === 0 && drifted > 0
+        ? `The dropped ${name ?? "items"} lie in water, out of safe reach`
+        : "Walked to drops but inventory did not increase",
       Date.now() - started,
       true,
       {
