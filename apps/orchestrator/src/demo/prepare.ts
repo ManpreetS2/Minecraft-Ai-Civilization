@@ -235,6 +235,9 @@ function assertMayResume(
       `run '${demo.runId}' was started with different citizens (${prior.roster}); choose a new runId`,
     );
   }
+  if (prior.endsAt !== undefined && !Number.isFinite(Date.parse(prior.endsAt))) {
+    throw new Error(`run '${demo.runId}' has a damaged end time; choose a new runId`);
+  }
   if (prior.endsAt && now.getTime() >= Date.parse(prior.endsAt)) {
     throw new Error(`run '${demo.runId}' has already ended; choose a new runId for a new run`);
   }
