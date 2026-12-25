@@ -46,6 +46,7 @@ import {
   classifyHazardName,
   headingToward,
   hazardAhead,
+  type HazardSighting,
   pathContainsUnsafeCell,
   planHazardRecovery,
   MAX_HAZARD_REROUTES,
@@ -54,6 +55,7 @@ import {
   type HazardKind,
 } from "./hazard-nav.js";
 import { planLandRoutes, type RoutePlanner } from "./land-movements.js";
+import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
 import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
 
@@ -308,6 +310,26 @@ type MoveOptions = {
 };
 
 const recoveryLock = new WeakSet<Bot>();
+
+/** Where the last search for a route gave up, for the reason a failed trip gives. */
+type RouteEnd = { at: Vec3; searchedAll: boolean };
+const routeEnds = new WeakMap<Bot, RouteEnd>();
+
+function noSafeRoute(
+  bot: Bot,
+  target: Vec3,
+): { hazard: HazardSighting; at: Vec3; reason: string; searchedAll: boolean } | undefined {
+  const end = routeEnds.get(bot);
+  const hazard = end && hazardAhead(bot, target, end.at);
+  if (!hazard || hazard.kind === "water") return undefined;
+  const { x, y, z } = hazard.cell;
+  return {
+    hazard,
+    at: end.at,
+    searchedAll: end.searchedAll,
+    reason: `no safe route to ${fmt(target)}: ${hazard.kind} at ${x},${y},${z}, past ${fmt(end.at)}`,
+  };
+}
 
 type Arrival = ActionResult<{ position: Vec3; distance: number }>;
 
@@ -603,16 +625,18 @@ function setSprinting(pf: PathfinderApi, allowed: boolean): void {
 }
 
 function haltPathfinder(bot: Bot, pf: PathfinderApi): void {
-  try {
-    pf.stop();
-  } catch {
-    // ignore
-  }
-  try {
-    pf.setGoal(null);
-  } catch {
-    // ignore
-  }
+  stopWithoutFalling(bot, () => {
+    try {
+      pf.stop();
+    } catch {
+      // ignore
+    }
+    try {
+      pf.setGoal(null);
+    } catch {
+      // ignore
+    }
+  });
   releaseMovementControls(bot);
 }
 
@@ -625,6 +649,46 @@ async function runGoto(
   const result = await runGotoWithRecovery(bot, goal, target, options);
   if (!result.success) logStuckTerrain(bot, result.code, target);
   return result;
+}
+
+function notLoaded(target: Vec3, cell: Vec3, waitedMs: number): ActionFailure {
+  return fail(
+    "PATH_FAILED",
+    `the ground at ${fmt(cell)}, on the way to ${fmt(target)}, has not loaded yet`,
+    waitedMs,
+    true,
+  );
+}
+
+/**
+ * The known world ends on the way. Blocks arrive as the body gets nearer, so it goes as far as it can see, and only then
+ * waits for more. Nothing if there is something new to try.
+ */
+async function towardsUnloaded(
+  bot: Bot,
+  target: Vec3,
+  end: { at: Vec3; hazard: HazardSighting },
+  leftMs: number,
+  signal?: AbortSignal,
+): Promise<ActionResult<{ position: Vec3; distance: number }> | undefined> {
+  const started = Date.now();
+  const from = bot.entity?.position.clone();
+  const { at, hazard } = end;
+  if (from && Math.hypot(at.x + 0.5 - from.x, at.z + 0.5 - from.z) > 2.5) {
+    const edge = new goals.GoalNear(at.x, at.y, at.z, 1);
+    const walked = await runGotoOnce(bot, edge, { ...at, range: 1 }, { timeoutMs: leftMs, signal });
+    if (!walked.success && !walked.retryable) return walked;
+    const now = bot.entity?.position;
+    if (now && Math.hypot(now.x - from.x, now.z - from.z) > 1) return undefined;
+  }
+  const cell = new Vec3Class(hazard.cell.x, hazard.cell.y - 1, hazard.cell.z);
+  const until = Math.min(Date.now() + 3_000, started + leftMs - 500);
+  while (!bot.blockAt(cell)) {
+    if (signal?.aborted) return abortedResult(Date.now() - started);
+    if (Date.now() >= until) return notLoaded(target, hazard.cell, Date.now() - started);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return undefined;
 }
 
 async function runGotoWithRecovery(
@@ -664,6 +728,28 @@ async function runGotoWithRecovery(
       last.code === "PATH_BLOCKED" ||
       last.code === "HAZARD_BLOCKED";
     if (!stallLike) break;
+    const unsafe = noSafeRoute(bot, target);
+    if (unsafe?.hazard.name === "unloaded") {
+      const left = options.timeoutMs - (Date.now() - started);
+      const missing = await towardsUnloaded(bot, target, unsafe, left, options.signal);
+      if (missing) return missing;
+      continue;
+    }
+    if (unsafe?.searchedAll) {
+      // Every step the body could take was looked at, so walking to and fro here finds nothing new.
+      const here = bot.entity?.position;
+      const plan = here && planHazardRecovery(bot, here, target, unsafe.hazard);
+      if (plan?.action !== "bypass" || plan.drop === 0) {
+        haltPathfinder(bot, configureMovements(bot));
+        return fail("HAZARD_BLOCKED", unsafe.reason, Date.now() - started, false, {
+          goal: target,
+          position: here,
+          attempts: recoveries,
+          obstacle: unsafe.hazard.name,
+          teleported: false,
+        });
+      }
+    }
     if (recoveryLock.has(bot)) break;
     recoveryLock.add(bot);
     try {
@@ -882,6 +968,20 @@ async function runGotoWithRecovery(
   const failed =
     last ?? fail("STUCK", `stuck at ${here} heading to ${fmt(target)}`, Date.now() - started, true);
   if (failed.success) return failed;
+  const unsafe = failed.code === "NOT_CONNECTED" ? undefined : noSafeRoute(bot, target);
+  if (unsafe?.hazard.name === "unloaded") {
+    return notLoaded(target, unsafe.hazard.cell, Date.now() - started);
+  }
+  if (unsafe) {
+    haltPathfinder(bot, configureMovements(bot));
+    return fail("HAZARD_BLOCKED", unsafe.reason, Date.now() - started, false, {
+      goal: target,
+      position: pos,
+      attempts: recoveries,
+      obstacle: unsafe.hazard.name,
+      teleported: false,
+    });
+  }
   if (failed.code === "HAZARD_BLOCKED") {
     haltPathfinder(bot, configureMovements(bot));
     return fail(
@@ -930,6 +1030,16 @@ async function runGotoWithRecovery(
   );
 }
 
+/** Off the last bit of a block beside a hole, back onto safe ground. */
+async function stepBackFromEdge(
+  bot: Bot,
+  lastSafe: Vec3 | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  const cell = cellToStepBackTo(bot, lastSafe);
+  if (cell) await stepToStandingCell(bot, cell, signal, { maxDrop: 0 });
+}
+
 async function runGotoOnce(
   bot: Bot,
   goal: unknown,
@@ -947,29 +1057,8 @@ async function runGotoOnce(
     await waitUntilOnGround(bot, 8);
   }
   terrainMemory(bot).observeVisible(bot);
-  const preHazard = hazardAhead(bot, target);
-  if (
-    preHazard &&
-    (preHazard.kind === "lava" ||
-      preHazard.kind === "magma" ||
-      preHazard.kind === "fire" ||
-      preHazard.kind === "fall")
-  ) {
-    releaseMovementControls(bot);
-    haltPathfinder(bot, pf);
-    const here0 = bot.entity.position;
-    const recovery = planHazardRecovery(bot, here0, target, preHazard);
-    return fail(
-      "HAZARD_BLOCKED",
-      recovery.action === "blocked"
-        ? recovery.reason
-        : `${preHazard.kind} at ${preHazard.cell.x},${preHazard.cell.y},${preHazard.cell.z}; halted at ${fmt(here0)}; ${recovery.reason}`,
-      Date.now() - started,
-      recovery.action === "bypass",
-      { goal: target, position: here0, obstacle: preHazard.name, teleported: false },
-    );
-  }
   let pathStatus = "running";
+  routeEnds.delete(bot);
   let unsafePath = false;
   const originPos = {
     x: bot.entity.position.x,
@@ -1001,15 +1090,28 @@ async function runGotoOnce(
     return undefined;
   });
   let pathLogged = false;
+  const route = followRoute(bot, () => pf.setGoal(goal));
   const onUpdate = (result: { status?: string; path?: unknown[] }) => {
     if (result.status) pathStatus = result.status;
     if (!pathLogged && result.path && result.path.length > 0) {
       pathLogged = logChosenPath(result.path as { x: number; y: number; z: number }[], target);
     }
     if (result.path && result.path.length > 0) stall.markPathStarted();
-    if (result.path && pathContainsUnsafeCell(bot, result.path, originPos.y)) {
+    if (!result.path) return;
+    const at = (result.path as Vec3[]).at(-1) ?? bot.entity?.position;
+    if (result.status === "success" || !at) routeEnds.delete(bot);
+    else {
+      const cell = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+      routeEnds.set(bot, { at: cell, searchedAll: result.status === "noPath" });
+    }
+    if (
+      pathContainsUnsafeCell(bot, result.path, originPos.y) ||
+      !route.accept(result.path as Vec3[])
+    ) {
       unsafePath = true;
       haltPathfinder(bot, pf);
+      // The pathfinder would still take a step along the route it was about to return.
+      result.path.length = 0;
     }
   };
   const pathBot = bot as Bot & {
@@ -1031,6 +1133,7 @@ async function runGotoOnce(
   } catch (error) {
     abort();
     await gotoPromise.catch(() => undefined);
+    await stepBackFromEdge(bot, route.lastSafe(), options.signal);
     await new Promise((resolve) => setTimeout(resolve, 250));
     const duration = Date.now() - started;
     const message = error instanceof Error ? error.message : String(error);
@@ -1122,6 +1225,7 @@ async function runGotoOnce(
     return fail("PATH_FAILED", message, duration, true);
   } finally {
     stall.cancel();
+    route.stop();
     setSprinting(pf, true);
     activePaths = Math.max(0, activePaths - 1);
     pathBot.removeListener("path_update", onUpdate);
@@ -1130,6 +1234,7 @@ async function runGotoOnce(
 
   if (unsafePath) {
     haltPathfinder(bot, pf);
+    await stepBackFromEdge(bot, route.lastSafe(), options.signal);
     const here = bot.entity?.position;
     const inHazard = Boolean(
       here &&

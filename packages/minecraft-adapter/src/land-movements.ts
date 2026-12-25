@@ -69,10 +69,42 @@ function cornerHarms(bot: Bot, from: Vec3, to: Vec3): boolean {
   return false;
 }
 
+/** The cells beside a diagonal step, which part of the body passes over. */
+function cornerCells(from: Vec3, to: Vec3): Vec3[] {
+  if (from.x === to.x || from.z === to.z) return [];
+  const y = Math.max(from.y, to.y);
+  return [
+    { x: from.x, y, z: to.z },
+    { x: to.x, y, z: from.z },
+  ];
+}
+
+/**
+ * Whether the body can go straight from one cell of a route to the next without part of it being over
+ * a drop, lava or anything else a trip is stopped for.
+ */
+export function isSafeStep(bot: Bot, from: Vec3, to: Vec3): boolean {
+  if (cellIsUnsafeToEnter(bot, to)) return false;
+  if (jumpsOverUnsafeCell(bot, from, to)) return false;
+  return !cornerCells(from, to).some((cell) => cellIsUnsafeToEnter(bot, cell));
+}
+
+/** A jump is only as safe as what it passes over: any delay on the way, and the body lands there. */
+function jumpsOverUnsafeCell(bot: Bot, from: Vec3, to: Vec3): boolean {
+  const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.z - from.z));
+  const dx = Math.sign(to.x - from.x);
+  const dz = Math.sign(to.z - from.z);
+  for (let step = 1; step < steps; step += 1) {
+    const cell = { x: from.x + dx * step, y: from.y, z: from.z + dz * step };
+    if (cellIsUnsafeToEnter(bot, cell)) return true;
+  }
+  return false;
+}
+
 function isSafeMove(bot: Bot, from: Vec3, move: RouteMove): boolean {
   // Digging and building routes change the blocks this would look at.
   if (move.toBreak.length > 0 || move.toPlace.some((place) => !place.useOne)) return true;
-  if (cellIsUnsafeToEnter(bot, move)) return false;
+  if (!isSafeStep(bot, from, move)) return false;
   if (nameAt(bot, move.x, move.y - 1, move.z) === "cactus") return false;
   return !cornerHarms(bot, from, move);
 }
