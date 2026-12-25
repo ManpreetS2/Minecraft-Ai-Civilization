@@ -251,4 +251,74 @@ describe("a mob at the nearest shore", () => {
     expect(made.dry()).toBe(true);
     expect(made.stats.drownings).toBe(0);
   });
+
+  /** Three deep, with low ground at both ends, and `extra` in the way of the detour to the east. */
+  const strait =
+    (extra: BlockNameAt | ((x: number, y: number, z: number) => string | undefined)) =>
+    (x: number, y: number, z: number) => {
+      const inside = Math.abs(z) <= 1;
+      const own = inside && x >= -4 && x <= 8 ? extra(x, y, z) : undefined;
+      if (own) return own;
+      if (inside && x >= -4 && x <= 8) return y > 62 ? "air" : y > 59 ? "water" : "stone";
+      return y <= 62 + (inside ? 0 : 3) ? "dirt" : "air";
+    };
+  const inTheWay: Array<[string, (x: number, y: number, z: number) => string | undefined]> = [
+    ["falling water", (x, y) => (x === 1 && y > 62 && y < 70 ? "water 8" : undefined)],
+    ["a tall sheet of water", (x, y) => (x === 1 && y > 62 ? "water" : undefined)],
+    ["a wide fall", (x, y) => (x >= -1 && x <= 4 && y > 62 ? "water" : undefined)],
+    [
+      "a bubble column that pulls down",
+      (x, y) => (x >= 1 && x <= 2 && y > 59 && y <= 62 ? "bubble_column" : undefined),
+    ],
+    [
+      "water that flows against it",
+      (x, y) => (x >= 0 && x <= 6 && y === 62 ? `water ${7 - x}` : undefined),
+    ],
+    [
+      "a roof close above the water",
+      (x, y) => (x >= 1 && x <= 5 && y === 64 ? "stone" : undefined),
+    ],
+    ["a roof on the water", (x, y) => (x >= 1 && x <= 5 && y === 63 ? "stone" : undefined)],
+  ];
+  const cases = inTheWay.flatMap(([name, extra]) =>
+    [300, 20, 0].map((air) => [name, air, extra] as const),
+  );
+  it.each(cases)(
+    "costs nothing when the other way leads through %s, with %i ticks of air",
+    async (_name, air, extra) => {
+      const escape = async (mob: string) => {
+        const made = body(strait(extra), -1.5, 60, 0.5);
+        made.setAir(air);
+        at(made, mob, -6, 0.5);
+        await seconds(12);
+        made.stop();
+        return { ashore: made.dry(), drownings: made.stats.drownings };
+      };
+      const alone = await escape("cow");
+      const { ashore, drownings } = await escape("zombie");
+      expect(ashore).toBe(true);
+      expect(drownings).toBeLessThanOrEqual(alone.drownings);
+    },
+  );
+
+  it("takes the nearest shore when something keeps it from the other one", async () => {
+    const made = body(
+      strait(() => undefined),
+      -1.5,
+      60,
+      0.5,
+    );
+    at(made, "zombie", -6, 0.5);
+    let furthest = -9;
+    const timer = setInterval(() => {
+      const { x } = made.bot.entity.position;
+      furthest = Math.max(furthest, x);
+      if (x > 2) made.push(-0.2, 0, 0);
+    }, 50);
+    cleanups.push(() => clearInterval(timer));
+    await seconds(15);
+    expect(furthest).toBeGreaterThan(2);
+    expect(made.dry()).toBe(true);
+    expect(made.bot.entity.position.x).toBeLessThan(-4);
+  });
 });

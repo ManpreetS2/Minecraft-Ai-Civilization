@@ -18,8 +18,16 @@ const MAX_AIR = 300;
 const CONTROLS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"];
 /** A water source fills eight ninths of its block. */
 const WATER_TOP = 8 / 9;
-const HOLDS_WATER = new Set(["water", "kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
+const HOLDS_WATER = new Set([
+  "water",
+  "bubble_column",
+  "kelp",
+  "kelp_plant",
+  "seagrass",
+  "tall_seagrass",
+]);
 
+/** A block's name, or "water 3" for water of that level: 1 to 7 flows, 8 falls. */
 export type BlockNameAt = (x: number, y: number, z: number) => string;
 
 /** Moves with the clock: use fake timers to run faster than real time. */
@@ -29,7 +37,9 @@ export function realPhysicsBody(nameAt: BlockNameAt, start: { x: number; y: numb
     const p = at.floored();
     const key = p.toString();
     if (!cache.has(key)) {
-      const block = Block.fromStateId(registry.blocksByName[nameAt(p.x, p.y, p.z)].defaultState, 1);
+      const [name, level] = nameAt(p.x, p.y, p.z).split(" ") as [string, string?];
+      const { defaultState } = registry.blocksByName[name];
+      const block = Block.fromStateId(defaultState + Number(level ?? 0), 1);
       block.position = p;
       cache.set(key, block);
     }

@@ -25,6 +25,8 @@ const MAX_STEPS_JUDGED = 24;
 const MOB_NEAR = 6;
 const DETOUR_CELLS = 10;
 const DETOUR_TICKS = 400;
+/** No cell nearer to that other shore for this long, three seconds: take the nearest one after all. */
+const DETOUR_STALL_TICKS = 60;
 /** Eyes out of the water this long: 40 ticks give back air for eight seconds. */
 const BREATHED_TICKS = 40;
 /** Swimming away from a mob keeps this far from it on the way, and is worth it only for so much more distance. */
@@ -173,30 +175,44 @@ function hostileMobs(bot: Bot): Vec3[] {
     .map((mob) => mob.position);
 }
 
-/** The nearest shore, or one about as near that no hostile mob stands at. */
-function findShore(bot: Bot, detour: boolean): Vec3[] | undefined {
-  const ground = (kind: "air" | "ground") => kind === "ground";
-  const nearest = findWay(bot, ground, false);
-  if (!nearest) return findWay(bot, ground, true);
-  const mobs = detour ? hostileMobs(bot) : [];
-  const watched = (cell: Vec3) =>
-    mobs.some((mob) => apart(cell, mob) < MOB_NEAR && Math.abs(cell.y - mob.y) < MOB_NEAR);
-  if (!watched(nearest.at(-1)!)) return nearest;
-  const other = findWay(
-    bot,
-    (kind, cell) => ground(kind) && !watched(cell),
-    false,
-    (cell) => mobs.some((mob) => apart(cell, mob) < MOB_REACH),
-  );
-  return other && other.length <= nearest.length + DETOUR_CELLS ? other : nearest;
-}
-
 /** Under or right beside falling water: it pulls a body in, and the head under. */
 const nearFall =
   (bot: Bot) =>
   ({ x, y, z }: Vec3) =>
     holdsWater(sample(bot, x, y + 1, z)) ||
     SIDES.some(([dx, dz]) => holdsWater(sample(bot, x + dx, y + 1, z + dz)));
+
+/** Still, open water, or land. A way that nobody has to take leads through nothing that pulls, pushes or covers. */
+const calm = (bot: Bot) => {
+  const falls = nearFall(bot);
+  return (cell: Vec3) => {
+    const here = sample(bot, cell.x, cell.y, cell.z);
+    if (falls(cell) || sample(bot, cell.x, cell.y + 2, cell.z)?.boundingBox === "block")
+      return false;
+    return !holdsWater(here) || (here!.name === "water" && !here!.metadata);
+  };
+};
+
+/** The nearest shore, or as a detour one about as near that no hostile mob stands at. */
+function findShore(bot: Bot, mayDetour: boolean): { way?: Vec3[]; detour: boolean } {
+  const ground = (kind: "air" | "ground") => kind === "ground";
+  const nearest = findWay(bot, ground, false);
+  if (!nearest) return { way: findWay(bot, ground, true), detour: false };
+  const mobs = mayDetour ? hostileMobs(bot) : [];
+  const watched = (cell: Vec3) =>
+    mobs.some((mob) => apart(cell, mob) < MOB_NEAR && Math.abs(cell.y - mob.y) < MOB_NEAR);
+  if (!watched(nearest.at(-1)!)) return { way: nearest, detour: false };
+  const easy = calm(bot);
+  const other = findWay(
+    bot,
+    (kind, cell) => ground(kind) && !watched(cell),
+    false,
+    (cell) => mobs.some((mob) => apart(cell, mob) < MOB_REACH) || !easy(cell),
+  );
+  return other && other.length <= nearest.length + DETOUR_CELLS
+    ? { way: other, detour: true }
+    : { way: nearest, detour: false };
+}
 
 const sameCell = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
 
@@ -384,6 +400,9 @@ export function installSurfaceReflex(bot: Bot): void {
   let idle = 0;
   let sinceSearch = Infinity;
   let escaping = 0;
+  /** The detour under way: the fewest cells that were left of it, and for how long it has been so. */
+  let detour: { left: number; stalled: number } | undefined;
+  let mayDetour = true;
 
   const release = () => {
     for (const key of CONTROLS) press(key, false);
@@ -403,6 +422,8 @@ export function installSurfaceReflex(bot: Bot): void {
     reflex.refuge = undefined;
     reflex.breathed = 0;
     escaping = 0;
+    detour = undefined;
+    mayDetour = true;
     way = undefined;
     sinceSearch = Infinity;
     const at = bot.entity.position;
@@ -439,6 +460,14 @@ export function installSurfaceReflex(bot: Bot): void {
     if (under >= UNDER_TICKS && reflex.stranded && bot.usingHeldItem) bot.deactivateItem();
     sinceSearch += 1;
     idle += 1;
+    if (detour) {
+      detour.stalled += 1;
+      if (detour.stalled > DETOUR_STALL_TICKS || under >= UNDER_TICKS) {
+        detour = undefined;
+        mayDetour = false;
+        reflex.searchAgain = true;
+      }
+    }
     const wrongGoal = submerged !== forAir || reflex.searchAgain;
     if (way ? wrongGoal || idle > REPLAN_TICKS : wrongGoal || sinceSearch > RETRY_TICKS) {
       forAir = submerged;
@@ -451,7 +480,9 @@ export function installSurfaceReflex(bot: Bot): void {
       } else if (step && holdsWater(sample(bot, step.at.x, step.at.y, step.at.z))) {
         way = findWay(bot, (_kind, cell) => sameCell(cell, step.hold), false, nearFall(bot));
       } else {
-        way = findShore(bot, escaping < DETOUR_TICKS);
+        const shore = findShore(bot, mayDetour && escaping < DETOUR_TICKS);
+        way = shore.way;
+        detour = shore.detour ? (detour ?? { left: Infinity, stalled: 0 }) : undefined;
         reflex.stranded = !way;
       }
       sinceSearch = 0;
@@ -463,6 +494,8 @@ export function installSurfaceReflex(bot: Bot): void {
       way.shift();
       idle = 0;
     }
+    if (detour && way && !submerged && way.length < detour.left)
+      detour = { left: way.length, stalled: 0 };
     const next = way?.[0];
     const [dx, dz] = next ? [next.x + 0.5 - at.x, next.z + 0.5 - at.z] : [0, 0];
     const far = Math.hypot(dx, dz) > 0.15;
