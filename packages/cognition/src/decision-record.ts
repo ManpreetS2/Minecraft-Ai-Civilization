@@ -17,6 +17,8 @@ export type PromptObserver = {
   notSent(prompt: Pick<SentPrompt, "id" | "citizenId" | "citizenName">): void;
 };
 
+export type ReplyRepair = "priority" | "reason";
+
 export type CloudDecisionRecord = {
   id: string;
   citizenId?: string;
@@ -41,6 +43,8 @@ export type CloudDecisionRecord = {
   acceptedGoal?: string;
   rejectedGoal?: string;
   httpStatus?: number;
+  /** Local models only: parts of an accepted reply that broke a rule and were put right (local-ollama.ts). */
+  repairs?: ReplyRepair[];
 };
 
 export class CloudDecisionLedger {

@@ -300,6 +300,41 @@ describe("a decision", () => {
   });
 });
 
+describe("small mistakes in a reply", () => {
+  const blank = "(the model gave no reason)";
+  it.each<[string, object, object, string[]]>([
+    ["a priority of 8", { priority: 8 }, { priority: 1 }, ["priority"]],
+    ["a priority of -2", { priority: -2 }, { priority: 0 }, ["priority"]],
+    ["an empty reason", { reason: "" }, { reason: blank }, ["reason"]],
+    ["both", { priority: 8, reason: "  " }, { priority: 1, reason: blank }, ["priority", "reason"]],
+  ])("keeps the choice despite %s, and records it", async (_name, wrong, repaired, repairs) => {
+    answer = () => chat({ ...good, targetResource: "oak_log", ...wrong });
+    const { calls, atlas: session } = router();
+    const expected = { goal: "gather_wood", targetResource: "oak_log", ...repaired };
+    expect(await session.decide(prompt)).toMatchObject(expected);
+    expect(calls).toMatchObject([{ ok: true, repairs }]);
+  });
+
+  it("records no repair for a correct reply", async () => {
+    const { calls, atlas: session } = router();
+    await session.decide(prompt);
+    expect(calls[0]!.repairs).toBeUndefined();
+  });
+
+  it.each<[string, object]>([
+    ["an unknown goal", { goal: "fly" }],
+    ["no goal", { goal: null }],
+    ["a priority in words", { priority: "very high" }],
+    ["no reason field", { reason: null }],
+  ])("still refuses %s", async (_name, wrong) => {
+    answer = () => chat({ ...good, priority: 8, ...wrong });
+    const { calls, atlas: session } = router();
+    await expect(session.decide(prompt)).rejects.toThrow();
+    expect(calls[0]).toMatchObject({ ok: false });
+    expect(calls[0]!.repairs).toBeUndefined();
+  });
+});
+
 describe("the size of the prompt", () => {
   const seen = (prefix: string) =>
     Array.from({ length: 50 }, (_, i) => ({
