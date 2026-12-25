@@ -100,3 +100,37 @@ it("keeps the original survival wording unchanged", () => {
   };
   expect(formatPrompt(prompt)).toMatch(/Choose the single most useful high-level goal\.$/);
 });
+
+describe("buildings for a community", () => {
+  const schemas = [
+    ["openai", OPENAI_DECISION_SCHEMA],
+    ["claude", CLAUDE_DECISION_SCHEMA],
+  ] as const;
+
+  it.each(schemas)("%s: are not named unless the runtime says there are any", (_n, schema) => {
+    expect(JSON.stringify(schema)).not.toMatch(/build_community_shelter|building made for/);
+    expect(DECISION_SYSTEM_PROMPT).not.toContain("build_community_shelter");
+    expect(decisionSchemaFor(schema, { community: "north" })).toBe(schema);
+    const solo = decisionSchemaFor(schema, { groupBuildings: true });
+    expect(solo).toEqual(decisionSchemaFor(schema, {}));
+  });
+
+  it.each(schemas)("%s: are offered as facts, without advice, where there are", (_n, schema) => {
+    const on = decisionSchemaFor(schema, { community: "north", groupBuildings: true });
+    const { goal } = on.properties;
+    expect(goal.enum).toEqual([...MODEL_GOALS, "build_community_shelter"]);
+    expect(goal.description).toMatch(
+      /build_community_shelter: [^:]*If you leave, it stays with the community and you lose the use of it\. build_shelter builds your own, whose chest stays yours alone\./,
+    );
+    expect(goal.description!.match(/withdraw: /g)).toHaveLength(1);
+    expect(goal.description).not.toMatch(/should|avoid|recommend|careful|best|prefer/i);
+    const { goal: later } = decisionSchemaFor(schema, {
+      community: "north",
+      groupBuildings: true,
+      unavailableGoals: ["build_community_shelter"],
+    }).properties;
+    expect(later.enum).toEqual([...MODEL_GOALS]);
+    expect(later.description).not.toContain("build_community_shelter");
+    expect(later.description).toContain("the chest of a building made for your community");
+  });
+});

@@ -54,6 +54,10 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
+      CREATE TABLE IF NOT EXISTS community_building_projects (
+        citizen_id TEXT NOT NULL, community_id TEXT NOT NULL, project_json TEXT NOT NULL,
+        PRIMARY KEY(citizen_id, community_id)
+      );
       CREATE TABLE IF NOT EXISTS community_building_chests (
         resource_key TEXT PRIMARY KEY, community_id TEXT NOT NULL
       );
@@ -109,7 +113,7 @@ export type PhysicalAsset = {
   kind: PhysicalAssetKind;
   ownerId: string;
   position: Vec3;
-  /** Usable only as a member of the group whose chest it is. */
+  /** The chest of a building made for the citizen's group: members share it, its builder too. */
   groupOnly?: true;
 };
 
@@ -212,26 +216,34 @@ export class CitizenPhysicalState {
     });
   }
 
-  loadConstructionProject(): string | undefined {
+  /**
+   * A building for the group has a table of its own. Being in it is the whole record that a building is the group's, and
+   * only the citizen's choice to start one writes there: no personal or earlier project can turn into one.
+   */
+  loadConstructionProject(forGroup = false): string | undefined {
     return this.transaction(() => {
       const row = this.store.db
         .prepare(
-          "SELECT project_json FROM citizen_construction_projects WHERE citizen_id=? AND community_id=?",
+          `SELECT project_json FROM ${projectTable(forGroup)} WHERE citizen_id=? AND community_id=?`,
         )
         .get(this.citizenId, this.communityId) as { project_json: string } | undefined;
       return row?.project_json;
     });
   }
 
-  saveConstructionProject(projectJson: string): void {
+  saveConstructionProject(projectJson: string, forGroup = false): void {
     this.transaction(() => {
+      if (forGroup && !this.isMember()) throw new Error("only a member can build for a community");
       this.store.db
         .prepare(
-          `INSERT INTO citizen_construction_projects(citizen_id,community_id,project_json)
+          `INSERT INTO ${projectTable(forGroup)}(citizen_id,community_id,project_json)
         VALUES (?,?,?) ON CONFLICT(citizen_id,community_id) DO UPDATE SET project_json=excluded.project_json`,
         )
         .run(this.citizenId, this.communityId, projectJson);
-      this.audit("save_construction_project", this.citizenId);
+      this.audit(
+        forGroup ? "save_community_building" : "save_construction_project",
+        this.citizenId,
+      );
     });
   }
 
@@ -352,8 +364,20 @@ export class CitizenPhysicalState {
     });
   }
 
-  /** Register only after adapter observation. Knowledge does not imply permission to open someone's chest. */
-  registerAsset(kind: PhysicalAssetKind, dimension: string, position: Vec3): boolean {
+  private isMember(): boolean {
+    return this.store.getCommunityDirectory().communityOf(this.citizenId) === this.communityId;
+  }
+
+  /**
+   * Register only after adapter observation. Knowledge does not imply permission to open someone's chest. `forGroup` is
+   * for the chest just placed in a building for the group, which is never recorded as a personal one first.
+   */
+  registerAsset(
+    kind: PhysicalAssetKind,
+    dimension: string,
+    position: Vec3,
+    forGroup = false,
+  ): boolean {
     const key = physicalBlockKey(dimension, position);
     const changed = this.transaction(() => {
       if (
@@ -377,6 +401,7 @@ export class CitizenPhysicalState {
         .run(key, kind, this.communityId, this.citizenId, JSON.stringify(position));
       this.setMissing(key, false);
       if (result.changes) this.audit("register_asset", key);
+      if (result.changes && forGroup) this.shareWithGroup(key);
       return result.changes === 1;
     });
     if (changed) this.store.notifyPhysicalAssetChange(key);
@@ -469,10 +494,7 @@ export class CitizenPhysicalState {
       .run(key, this.citizenId);
   }
 
-  /**
-   * The placer marks a chest it placed in a building made for its group. Nothing calls this while playing yet: no
-   * project records that it is the group's and not its builder's own, and until one does every chest is personal.
-   */
+  /** The placer marks a chest it placed in a building made for its group. */
   shareWithGroup(key: string): boolean {
     return this.transaction(() => {
       const asset = this.store.db
@@ -498,7 +520,14 @@ export class CitizenPhysicalState {
    */
   usableChests(): PhysicalAsset[] {
     return this.transaction(() => {
-      const own = this.accessibleAssets().filter((asset) => asset.kind === "chest");
+      const marked = this.store.db.prepare(
+        "SELECT 1 FROM community_building_chests WHERE resource_key=? AND community_id=?",
+      );
+      const own = this.accessibleAssets()
+        .filter((asset) => asset.kind === "chest")
+        .map((asset) =>
+          marked.get(asset.key, this.communityId) ? { ...asset, groupOnly: true as const } : asset,
+        );
       const rows = this.store.db
         .prepare(
           `SELECT a.resource_key, a.owner_id, a.position_json FROM physical_assets a
@@ -613,6 +642,9 @@ export class CitizenPhysicalState {
       .run(now);
   }
 }
+
+const projectTable = (forGroup: boolean) =>
+  forGroup ? "community_building_projects" : "citizen_construction_projects";
 
 const physicalStores = new WeakMap<CivilizationStore, CommunityPhysicalState>();
 export function communityPhysicalState(store: CivilizationStore): CommunityPhysicalState {

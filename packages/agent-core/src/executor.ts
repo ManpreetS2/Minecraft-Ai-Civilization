@@ -145,16 +145,16 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
     const gained = (result.data as { foodGained?: number }).foodGained;
     return `Newly gathered food${typeof gained === "number" ? ` (+${gained})` : ""}`;
   }
-  if (task === "build_shelter") {
+  if (task === "build_shelter" || task === "build_community_shelter") {
     const complete =
       result.data &&
       typeof result.data === "object" &&
       (result.data as { complete?: unknown }).complete === true;
     if (!complete) return undefined;
     if (!persistConfirmed(result)) {
-      return `Task build_shelter succeeded physically but was not persisted`;
+      return `Task ${task} succeeded physically but was not persisted`;
     }
-    return "Completed build_shelter";
+    return `Completed ${task}`;
   }
   if ((result.data as { unfinished?: unknown } | undefined)?.unfinished === true) return undefined;
   if (task === "withdraw") {
@@ -597,6 +597,9 @@ export async function executePlan(
             )
           : await buildShelter(ctx, store));
       break;
+    case "buildCommunityShelter":
+      result = await buildForCommunity(ctx, plan, store, runtime, events);
+      break;
     case "mineBlock":
       result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, (scopedCtx) => gatherByTask(scopedCtx, plan.task))
@@ -1030,6 +1033,8 @@ async function withScopedGather(
   ctx: SkillContext,
   store: CivilizationStore,
   run: (ctx: SkillContext) => Promise<ActionResult>,
+  /** The work is a building for the citizen's group: a chest it places is the group's. */
+  forGroup = false,
 ): Promise<ActionResult> {
   const rawDimension = ctx.bot.game?.dimension;
   if (!ctx.citizenId)
@@ -1121,7 +1126,8 @@ async function withScopedGather(
       // Registered only now: the change notice would otherwise cancel the work that placed it.
       for (const { kind, position } of placedAssets) {
         try {
-          if (dimension) physical.registerAsset(kind, dimension, position);
+          if (dimension)
+            physical.registerAsset(kind, dimension, position, forGroup && kind === "chest");
         } catch {
           /* Membership changed or the store closed: the block stays unregistered. */
         }
@@ -1456,6 +1462,7 @@ async function buildScopedShelter(
   store: CivilizationStore,
   runtime: SettlementRuntime,
   events: EventBus,
+  forGroup = false,
 ): Promise<ActionResult> {
   const result = await executeConstruction(
     ctx,
@@ -1464,6 +1471,7 @@ async function buildScopedShelter(
     runtime,
     events,
     true,
+    forGroup,
   );
   if (result.success || result.details?.nextTask !== "obtain_item" || ctx.signal?.aborted)
     return result;
@@ -1474,6 +1482,29 @@ async function buildScopedShelter(
   if (!obtained.success) return obtained;
   // Gathering, crafting and setting down a table all change what is held; a step that changed nothing got nowhere.
   return ok({ complete: false, obtained: item, gained: held() !== before }, obtained.durationMs);
+}
+
+/** One step of a shelter this citizen chose to build for its community. Only that choice makes a building the group's. */
+async function buildForCommunity(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+  runtime: SettlementRuntime,
+  events: EventBus,
+): Promise<ActionResult> {
+  if (!store.groupBuildingsEnabled())
+    return fail("UNSUPPORTED_ACTION", "Buildings for a community are not available", 0, false);
+  if (!ctx.citizenId || !store.getCommunityDirectory().communityOf(ctx.citizenId))
+    return fail("ACCESS_DENIED", "Only a member of a community can build for it", 0, false);
+  return (
+    (await getClearOfDanger(ctx)) ??
+    withScopedGather(
+      ctx,
+      store,
+      (scopedCtx) => buildScopedShelter(scopedCtx, plan, store, runtime, events, true),
+      true,
+    )
+  );
 }
 
 async function procureShelterItem(
@@ -1621,6 +1652,7 @@ async function executeConstruction(
   runtime: SettlementRuntime,
   events: EventBus,
   shelter = false,
+  forGroup = false,
 ): Promise<ActionResult> {
   if (plan.goal === "contribute_to_project" && !store.hasCommunities())
     return fail(
@@ -1631,6 +1663,7 @@ async function executeConstruction(
     );
   let constructionRuntime = runtime;
   let physical: ReturnType<ReturnType<typeof communityPhysicalState>["forCitizen"]> | undefined;
+  let otherProject: OwnedProject | undefined;
   if (store.hasScopedOwnership()) {
     if (!ctx.citizenId)
       return fail("ACCESS_DENIED", "Construction requires an authenticated citizen", 0, false);
@@ -1638,9 +1671,16 @@ async function executeConstruction(
       physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
       const communityId = physicalScopeOf(store, ctx.citizenId);
       constructionRuntime = runtime.forCitizen(
-        JSON.stringify([communityId, ctx.citizenId, store.membershipRevision(ctx.citizenId)]),
+        JSON.stringify([
+          communityId,
+          ctx.citizenId,
+          store.membershipRevision(ctx.citizenId),
+          ...(forGroup ? ["group"] : []),
+        ]),
       );
-      const saved = physical.loadConstructionProject();
+      const other = physical.loadConstructionProject(!forGroup);
+      if (other) otherProject = JSON.parse(other) as OwnedProject;
+      const saved = physical.loadConstructionProject(forGroup);
       const project = saved ? (JSON.parse(saved) as OwnedProject) : undefined;
       if (
         shelter &&
@@ -1677,7 +1717,13 @@ async function executeConstruction(
   return executeBuildStructurePlan({
     ctx,
     plan,
-    extras: unlit ? ["chest", "crafting_table"] : undefined,
+    // Only the chest of a building for the group is shared, so it is given no table that others could not use.
+    extras: forGroup
+      ? ["chest", ...(unlit ? [] : (["lighting"] as const))]
+      : unlit
+        ? ["chest", "crafting_table"]
+        : undefined,
+    otherProject,
     runtime: constructionRuntime,
     persist: (project) => {
       if (ctx.signal?.aborted) return { ok: false, reason: "cancelled" };
@@ -1689,6 +1735,7 @@ async function executeConstruction(
         if (physical) {
           physical.saveConstructionProject(
             JSON.stringify(announce ? { ...project, completionAnnounced: true } : project),
+            forGroup,
           );
           return;
         }
@@ -1786,14 +1833,19 @@ async function executeScopedCraft(
     temporary: true,
     cleanupPolicy: "pickup_when_idle",
   };
-  const planned = plannedFootprint(physical.loadConstructionProject());
+  // Its own planned shelter and the one it plans for its group: a table stands in the way of either.
+  const footprints = [false, true]
+    .map((forGroup) => plannedFootprint(physical.loadConstructionProject(forGroup)))
+    .filter((footprint) => footprint !== undefined);
+  const inPlans = (x: number, z: number) => footprints.some((plan) => plan.covers(x, z));
+  const planned = footprints.find((plan) => plan.covers(Math.floor(pos!.x), Math.floor(pos!.z)));
   const beside = [
     { x: 1, z: 0 },
     { x: -1, z: 0 },
     { x: 0, z: 1 },
     { x: 0, z: -1 },
   ];
-  if (planned && planned.covers(Math.floor(pos.x), Math.floor(pos.z))) {
+  if (planned) {
     const walked = await navigationBackend().navigateToPosition(ctx.bot, planned.outside, {
       range: 0.5,
       timeoutMs: ctx.timeoutMs ?? 18_000,
@@ -1801,7 +1853,7 @@ async function executeScopedCraft(
     });
     pos = ctx.body.position() ?? pos;
     const { x, z } = { x: Math.floor(pos.x), z: Math.floor(pos.z) };
-    if (beside.every((offset) => planned.covers(x + offset.x, z + offset.z)))
+    if (beside.every((offset) => inPlans(x + offset.x, z + offset.z)))
       return fail(
         "PATH_BLOCKED",
         "Inside my planned shelter with no room for a crafting table, and could not step out",
@@ -1810,7 +1862,7 @@ async function executeScopedCraft(
       );
   }
   for (const offset of beside) {
-    if (planned?.covers(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
+    if (inPlans(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
     for (const dy of [0, 1]) {
       const dest = {
         x: Math.floor(pos.x) + offset.x,

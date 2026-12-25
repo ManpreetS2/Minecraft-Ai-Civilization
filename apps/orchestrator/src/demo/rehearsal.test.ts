@@ -25,6 +25,9 @@
  * REHEARSAL_CHOOSER=social is the same, and once nothing is urgent it also talks, gives a spare item to a citizen in
  * sight, invites, and takes up every invitation (leaving its own group for it). Also only from its own prompt.
  *
+ * REHEARSAL_GROUP_BUILDINGS=1 turns on groupBuildings in the demo file. Under `sensible` and `social` one citizen of
+ * each pair then builds for its group after its own shelter, and the other builds none and uses its group's chest.
+ *
  * REHEARSAL_PAID_REQUESTS (default a million) is the approved number of model requests for the whole run.
  *
  * REHEARSAL_EXCLUDE (comma-separated goals, default none) is a diagnostic only: it removes goals from what the
@@ -210,6 +213,9 @@ type Mind = {
   last?: string;
   again?: number;
   social?: SocialMind;
+  /** Builds nothing of its own while its group may have a chest for it. */
+  sharing?: boolean;
+  builtForGroup?: boolean;
 };
 type SocialMind = { turn: number; gave: number; asked: Record<string, number> };
 type Answer = { goal: string; item?: string; target?: string; count?: number };
@@ -277,6 +283,10 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
   const receipt = line("Your last chosen action receipt: ");
   if (/^build_shelter .*— completed/.test(receipt) || prompt.includes("Completed build_shelter"))
     mind.sheltered = true;
+  if (prompt.includes("Completed build_community_shelter")) mind.builtForGroup = true;
+  const grouped = offered.includes("build_community_shelter");
+  const relies = grouped && mind.sharing === true;
+  const stores = mind.sheltered === true || (relies && offered.includes("withdraw"));
   if (/^sleep .*— completed/.test(receipt)) mind.bed = true;
   if (/^work_farm .*— completed/.test(receipt)) mind.sinceFarm = 0;
   else if (mind.sinceFarm !== undefined) mind.sinceFarm += 1;
@@ -300,7 +310,8 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
     [hunger <= 14 && food > 0, "eat"],
     [hunger <= 14 || food === 0, "gather_food"],
     [night && bed, "sleep"],
-    [!mind.sheltered, "build_shelter"],
+    [!mind.sheltered && !relies, "build_shelter"],
+    [grouped && !relies && !mind.builtForGroup, "build_community_shelter"],
     [listed && logs !== undefined && held(/_(log|planks)$/) === 0, "withdraw", logs, 8],
     [
       listed && stored.has("cobblestone") && held(/^cobblestone$/) === 0,
@@ -320,9 +331,9 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
       !night && holds(/_hoe/) && mind.sinceFarm === undefined && sees(/water|farmland|wheat/),
       "farm",
     ],
-    [mind.sheltered === true && held(/^cobblestone$/) >= 16, "deposit", "cobblestone"],
-    [mind.sheltered === true && held(/^oak_log$/) >= 16, "deposit", "oak_log"],
-    [mind.sheltered === true && held(/^birch_log$/) >= 16, "deposit", "birch_log"],
+    [stores && held(/^cobblestone$/) >= 16, "deposit", "cobblestone"],
+    [stores && held(/^oak_log$/) >= 16, "deposit", "oak_log"],
+    [stores && held(/^birch_log$/) >= 16, "deposit", "birch_log"],
     [food < 8, "gather_food"],
     [holds(/_pickaxe/) && held(/^cobblestone$/) < 16, "mine_stone"],
     [held(/_log$/) < 16, "gather_wood"],
@@ -1304,7 +1315,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           });
         }
         if (CHOOSER === "sensible" || CHOOSER === "social") {
-          const mind = (minds[id] ??= {});
+          const mind = (minds[id] ??= { sharing: IDS.indexOf(id) % 2 === 1 });
           const social = CHOOSER === "social" ? socialChoice(prompt, enumerated, mind) : undefined;
           const answer: Answer = social ?? sensibleChoice(prompt, enumerated, mind);
           const speech = CHOOSER === "social" ? socialSpeech(id, prompt, mind) : null;
@@ -1446,6 +1457,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         runId: string;
         runMinutes: number;
         decisionCooldownSeconds: number;
+        groupBuildings?: boolean;
         paidRequests: unknown;
         spend: { maxRequestsPerRun: number };
         citizens: Array<{ limits: { maxRequests: number } }>;
@@ -1453,6 +1465,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       const perCitizenCalls = Math.ceil(DURATION / (COOLDOWN * 1000)) + 20;
       raw.runMinutes = DURATION / 60_000;
       raw.decisionCooldownSeconds = COOLDOWN;
+      if (process.env.REHEARSAL_GROUP_BUILDINGS) raw.groupBuildings = true;
       raw.paidRequests = {
         ownerApprovalReference: "offline rehearsal, fake",
         maxRequests: Number(process.env.REHEARSAL_PAID_REQUESTS ?? 1_000_000),
@@ -1700,7 +1713,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           };
         }
         const projects = store.db
-          .prepare("SELECT citizen_id, project_json FROM citizen_construction_projects")
+          .prepare(
+            `SELECT citizen_id, project_json FROM citizen_construction_projects UNION ALL
+             SELECT citizen_id || ' for its group', project_json FROM community_building_projects`,
+          )
           .all() as Array<{ citizen_id: string; project_json: string }>;
         for (const row of projects) {
           const project = JSON.parse(row.project_json) as Record<string, unknown> & {

@@ -23,7 +23,7 @@ type OpenChest = (
 
 type Chest = { at: Vec3; whose: "own" | "group's" };
 
-/** Chests of the citizen's current group that others placed and it may use, nearest first, but for any it found gone. */
+/** The chests of its current group's buildings that a citizen may use, nearest first, but for any it found gone. */
 export function groupChests(ctx: SkillContext, store: CivilizationStore): Vec3[] {
   const here = ctx.body.position();
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");

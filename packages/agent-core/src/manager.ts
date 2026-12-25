@@ -196,6 +196,7 @@ export class AgentManager {
     this.config = config;
     this.store = store ?? new CivilizationStore(resolveFromRoot(config.DATABASE_PATH));
     if (config.SIM_PRIVATE_OWNERSHIP) this.store.enablePrivateOwnership();
+    if (config.SIM_GROUP_BUILDINGS) this.store.enableGroupBuildings();
     this.hooks =
       cognitionOrHooks && "decide" in cognitionOrHooks ? hooks : (cognitionOrHooks ?? hooks);
     this.recorder = new RunRecorder(this.store, config, this.hooks.cognitionRouter);
@@ -814,11 +815,17 @@ export class AgentManager {
         ? ownPlaces({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
         : [];
       // Its own, or one its group lets it use: the second is offered for use, and not told as a place of its own.
-      const hasChest =
-        places.some((place) => place.kind === "chest") ||
-        (bot != null &&
-          groupChests({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
-            .length > 0);
+      const hasGroupChest =
+        bot != null &&
+        groupChests({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store).length >
+          0;
+      const hasChest = places.some((place) => place.kind === "chest") || hasGroupChest;
+      const mayBuildForGroup = this.store.groupBuildingsEnabled();
+      // Also with the setting off, when an earlier run left such a building: what it reads of chests stays true.
+      const groupBuildings =
+        modelDriven &&
+        this.store.getCommunityDirectory().communityOf(citizen.record.id) !== undefined &&
+        (mayBuildForGroup || hasGroupChest);
       const prompt = {
         citizenName: citizen.record.name,
         health: observation.health,
@@ -831,8 +838,12 @@ export class AgentManager {
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
               ...(hasChest ? [] : (["withdraw"] as const)),
+              ...(groupBuildings && !mayBuildForGroup
+                ? (["build_community_shelter"] as const)
+                : []),
             ]
           : undefined,
+        ...(groupBuildings ? { groupBuildings } : {}),
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
@@ -1032,6 +1043,7 @@ export class AgentManager {
         "withdrawItems",
         "buildStructure",
         "buildShelter",
+        "buildCommunityShelter",
         "gatherFood",
         "eatFood",
         "mineBlock",
@@ -1570,7 +1582,7 @@ function emptySnapshot(): DashboardSnapshot {
 }
 
 const ONGOING_TASKS = new Set(["gather_wood", "gather_food", "mine_stone", "explore"]);
-const BUILD_TASKS = new Set(["build_shelter", "contribute_to_project"]);
+const BUILD_TASKS = new Set(["build_shelter", "build_community_shelter", "contribute_to_project"]);
 
 /** A step that worked while its task is not done: a build says when it is complete, other tasks say when they are not. */
 function unfinishedStep(task: string, result: ActionResult): boolean {
