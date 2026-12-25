@@ -210,10 +210,10 @@ export function field(cells: (x: number, y: number, z: number) => string | undef
   return (x, y, z) => cells(x, y, z) ?? (y < 64 ? "grass_block" : "air");
 }
 
-/** One block wide between high stone walls, along x at z=0, so there is no way round anything. */
+/** One block wide between high stone walls, from x=-4 along z=0, so there is no way round anything. */
 export function corridor(cells: (x: number, y: number) => string | undefined): Terrain {
   return (x, y, z) => {
-    if (z !== 0) return y < 90 ? "stone" : "air";
+    if (z !== 0 || x < -4) return y < 90 ? "stone" : "air";
     return cells(x, y) ?? (y < 64 ? "stone" : "air");
   };
 }

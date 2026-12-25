@@ -105,8 +105,8 @@ export function pathContainsUnsafeCell(bot: Bot, path: unknown, fromY?: number):
   return false;
 }
 
-export function hazardAhead(bot: Bot, goal?: Vec3): HazardSighting | undefined {
-  const origin = bot.entity?.position;
+export function hazardAhead(bot: Bot, goal?: Vec3, from?: Vec3): HazardSighting | undefined {
+  const origin = from ?? bot.entity?.position;
   if (!origin) return undefined;
   const heading = goal ? headingToward(origin, goal) : { dx: 1, dz: 0 };
   const x = Math.floor(origin.x);
