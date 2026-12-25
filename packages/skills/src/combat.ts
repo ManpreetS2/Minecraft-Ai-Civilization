@@ -43,7 +43,7 @@ function swingsPerSecond(held: string | undefined): number {
  * How long to wait after a blow. A blow struck before the weapon has recharged does only part of its damage, and a mob
  * takes nothing from a second blow within half a second, hence at least eleven ticks.
  */
-export function swingWaitMs(held: string | undefined): number {
+function swingWaitMs(held: string | undefined): number {
   return 50 * Math.max(11, Math.ceil(20 / swingsPerSecond(held)));
 }
 
