@@ -452,6 +452,10 @@ function report(db: Database.Database): string {
     const actions = (type: string) =>
       acted.filter((e) => e.type === type && !NOT_PHYSICAL.has(str(e.payload.action)));
     const others = acted.map((e) => str(e.payload.action)).filter((a) => NOT_PHYSICAL.has(a));
+    // Numbers differ between two failures of one kind. An HTTP status is a kind of its own.
+    const skipped = mine
+      .filter((e) => e.type === "LLMSkipped")
+      .map((e) => str(e.payload.error).replace(/(?<!HTTP |[\w/.:])\d[\d.,]*/g, "#") || "unknown");
     const deaths = mine.filter((e) => e.type === "CitizenDied" || e.type === "CitizenBodyDied");
     const spoke = mine.filter((e) => e.type === "ConversationOccurred");
     // Lines with cause joint_work are written by the runtime, not chosen by the citizen.
@@ -465,7 +469,8 @@ function report(db: Database.Database): string {
       `## ${citizen.name}${citizen.community ? ` (${citizen.community})` : ""}`,
       `Model: ${citizen.provider} ${citizen.model}, ${citizen.authentication}`,
       `Decisions by the model: ${goals("model").length ? counted(goals("model")) : "none recorded"}` +
-        (answered("none").length ? `; ${answered("none").length} request(s) got no answer` : ""),
+        (answered("none").length ? `; ${answered("none").length} request(s) brought none` : ""),
+      ...(skipped.length ? [`Why there was no decision: ${counted(skipped)}`] : []),
       ...(goals("not_model").length
         ? [
             `Answers from a fallback or heuristic, not a model: ${counted(goals("not_model"))}; any calls the fallback made are not measured`,
