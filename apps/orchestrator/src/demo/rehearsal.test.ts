@@ -784,6 +784,8 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         Object.assign(bot, EventEmitter.prototype, {
           blockAt,
           _client: new EventEmitter(),
+          // No server confirms clicks here, so crafting goes through the craft call of the test world below.
+          _syncWindow: undefined,
           username: NAMES[id],
           uuid: id,
           players: {},

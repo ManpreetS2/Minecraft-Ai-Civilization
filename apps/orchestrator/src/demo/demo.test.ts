@@ -350,6 +350,9 @@ describe("solo run", () => {
     const said = lines.filter((line) => line.startsWith("Atlas got no decision"));
     expect(said).toHaveLength(1);
     expect(said[0]).toMatch(/401/);
+    const advice = lines.filter((line) => line.startsWith("What to do: "));
+    expect(advice).toHaveLength(1);
+    expect(advice[0]).toMatch(/key is wrong/);
   }, 20_000);
 
   it("ignores amounts that change between two reasons, but not the HTTP status", async () => {

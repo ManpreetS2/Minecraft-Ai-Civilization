@@ -41,11 +41,12 @@ async function trip(terrain: Terrain, from: Spot, to: Spot, options: Options = {
 const openDoors = (world: LandWorld): string[] => {
   const found: string[] = [];
   for (let x = 3; x <= 15; x += 1)
-    for (let z = -8; z <= 8; z += 1) {
-      const block = world.bot.blockAt(new Vec3(x, 64, z));
-      if (block && /_door$|_gate$/.test(block.name) && block.getProperties().open)
-        found.push(`${x},${z}`);
-    }
+    for (let z = -8; z <= 8; z += 1)
+      for (const y of [64, 65]) {
+        const block = world.bot.blockAt(new Vec3(x, y, z));
+        if (!block || !/_door$|_gate$/.test(block.name) || !block.getProperties().open) continue;
+        if (block.getProperties().half !== "upper") found.push(`${x},${z}`);
+      }
   return found;
 };
 
@@ -336,6 +337,68 @@ describe.concurrent("which doors a trip uses", () => {
     expect(shut.result.success).toBe(false);
     expect(shut.clicked).toEqual([]);
   }, 40_000);
+});
+
+describe.concurrent("a door or gate where the ground goes up or down", () => {
+  const GATE = "oak_fence_gate[facing=east,open=false]";
+  const DOOR = "oak_door[facing=east,half=lower,open=false]";
+  /** Ground up to `west` before x=4 and up to `east` behind it, with a wall across at x=4 and `ways` through it. */
+  const step =
+    (west: number, east: number, sill: number, ...ways: string[]): Terrain =>
+    (x, y, z) => {
+      if (Math.abs(x) > 14 || Math.abs(z) > 14) return y < 75 ? "stone" : "air";
+      const way = z === 0 ? ways[x - 4] : undefined;
+      const ground = x === 4 ? sill : x < 4 ? west : east;
+      if (y < ground) return "stone";
+      if (way && y === ground) return way;
+      if (way?.includes("door") && y === ground + 1) return way.replace("lower", "upper");
+      return x === 4 && y < 72 && !(way && y < ground + 3) ? "stone" : "air";
+    };
+  const cases: Array<[string, Terrain, number, number]> = [
+    ["up a step into a door", step(64, 65, 65, DOOR), 64, 65],
+    ["down a step into a door", step(65, 64, 64, DOOR), 65, 64],
+    ["up a step into a gate", step(64, 65, 65, GATE), 64, 65],
+    ["down a step into a gate", step(65, 64, 64, GATE), 65, 64],
+    ["down a step behind a gate", step(65, 64, 65, GATE), 65, 64],
+    ["two gates, one behind the other", step(64, 64, 64, GATE, GATE), 64, 64],
+    ["a gate right before a door", step(64, 64, 64, GATE, DOOR), 64, 64],
+  ];
+  it.each(cases)(
+    "%s",
+    async (_name, terrain, from, to) => {
+      const { result, clicked, open, longestFall } = await trip(
+        terrain,
+        [0.5, from, 0.5],
+        [9, to, 0],
+      );
+      expect(result).toMatchObject({ success: true });
+      expect(clicked.length).toBeGreaterThan(0);
+      expect(open).toEqual([]);
+      expect(longestFall).toBeLessThan(1.3);
+    },
+    20_000,
+  );
+
+  it.each<[string, Terrain, number, number]>([
+    ["an open gate", step(64, 64, 64, GATE.replace("false", "true")), 64, 64],
+    ["an open gate up a step", step(64, 65, 65, GATE.replace("false", "true")), 64, 65],
+    ["a closed gate down a step", step(65, 64, 64, GATE), 65, 64],
+    ["a door up a step", step(64, 65, 65, DOOR), 64, 65],
+  ])(
+    "does not use %s of someone else, or climb over it",
+    async (_name, terrain, from, to) => {
+      const { result, clicked, at } = await trip(terrain, [0.5, from, 0.5], [9, to, 0], {
+        records: () => ({
+          buildings: [{ min: { x: 4, y: 64, z: -14 }, max: { x: 14, y: 70, z: 14 }, mine: false }],
+          things: [],
+        }),
+      });
+      expect(result.success).toBe(false);
+      expect(clicked).toEqual([]);
+      expect(at.x).toBeLessThan(4);
+    },
+    30_000,
+  );
 });
 
 describe.concurrent("shutting a door", () => {

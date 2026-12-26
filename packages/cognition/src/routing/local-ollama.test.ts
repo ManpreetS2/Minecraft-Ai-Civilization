@@ -14,7 +14,7 @@ import {
 } from "./local-ollama.js";
 
 type Sent = { path: string; body: Record<string, unknown> };
-type Answer = { status?: number; body?: unknown; raw?: string; hang?: boolean };
+type Answer = { status?: number; body?: unknown; raw?: string; hang?: boolean; half?: boolean };
 
 const good = {
   goal: "gather_wood",
@@ -58,9 +58,10 @@ beforeEach(async () => {
       if (request.url === "/api/version") return response.end(JSON.stringify({ version }));
       const call = { path: request.url!, body: JSON.parse(text) as Record<string, unknown> };
       sent.push(call);
-      const { status = 200, body, raw, hang } = answer(call);
+      const { status = 200, body, raw, hang, half } = answer(call);
       response.on("close", () => (dropped += response.writableFinished ? 0 : 1));
-      if (!hang) response.writeHead(status).end(raw ?? JSON.stringify(body));
+      if (half) response.write('{"message":');
+      else if (!hang) response.writeHead(status).end(raw ?? JSON.stringify(body));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -216,7 +217,7 @@ describe("the check before a run", () => {
     expect(sent).toEqual([]);
   });
 
-  it.each(["0.32.0", "0.32.0-rc1", "0.40.26", "1.0.0", "0.0.0"])(
+  it.each(["0.32.0", "0.32.0-rc1", "0.40.26", "1.0.0", "0.0.0", "0.32", "0.40", "0.40-rc1", "1.0"])(
     "accepts Ollama %s",
     async (ok) => {
       version = ok;
@@ -294,6 +295,28 @@ describe("a decision", () => {
     );
     expect(calls).toMatchObject([{ ok: false }]);
     expect(calls[0]!.notSent).toBeUndefined();
+  });
+
+  it("says so when Ollama stops in the middle of its reply", async () => {
+    const { atlas: session, calls } = router();
+    answer = () => {
+      setTimeout(() => server.closeAllConnections(), 50);
+      return { half: true };
+    };
+    const message = "Ollama closed the connection before it answered; it may have stopped";
+    await expect(session.decide(prompt)).rejects.toThrow(message);
+    expect(calls).toMatchObject([{ ok: false, failureReason: message }]);
+  });
+
+  it("calls half a reply that never ends too slow, not stopped", async () => {
+    answer = () => ({ half: true });
+    await expect(router({ timeoutMs: 100 }).atlas.decide(prompt)).rejects.toThrow(
+      /gave no answer within 0.1 seconds/,
+    );
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(100));
+    await expect(loadLocalModel(atlas())).rejects.toThrow(/did not load .* within 5 minutes/);
+    spy.mockRestore();
   });
 
   it("does not blame the version for a prompt that is too long", async () => {
