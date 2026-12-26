@@ -2,7 +2,7 @@
  * Opening a large world took over 30 seconds: the startup review looked up each record's audit
  * history by scanning the whole audit table, once per record.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -30,12 +30,15 @@ function plan(path: string): string {
   }
 }
 
-/** A world with memories that the review has already seen and set aside. */
+/**
+ * A world with memories that the review has already seen and set aside. It is made in memory and written in one go: a
+ * new database file waits for the disk several times, which takes seconds on a busy Windows machine.
+ */
 function world(count: number) {
   const dir = mkdtempSync(join(tmpdir(), "civ-open-"));
   dirs.push(dir);
   const path = join(dir, "state.sqlite");
-  const store = new CivilizationStore(path);
+  const store = new CivilizationStore(":memory:");
   for (let i = 0; i < count; i += 1) {
     store.addMemory({
       id: `m${i}`,
@@ -46,6 +49,7 @@ function world(count: number) {
       createdAt: "2026-01-01T00:00:00.000Z",
     });
   }
+  writeFileSync(path, store.db.serialize());
   store.close();
   return path;
 }
@@ -69,6 +73,9 @@ describe("opening an existing world", () => {
   it("adds the index to a database made without it, changing no rows", () => {
     const path = world(50);
     const raw = new Database(path);
+    // This connection only prepares the file, as a closed store leaves it. The store below opens it with its own settings.
+    raw.pragma("synchronous = OFF");
+    raw.pragma("journal_mode = WAL");
     raw.exec("DROP INDEX IF EXISTS idx_knowledge_audit_record");
     raw.close();
     const before = rows(path);
