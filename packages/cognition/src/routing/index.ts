@@ -33,6 +33,7 @@ export {
 export {
   checkLocalModel,
   localCitizenSchema,
+  loadLocalModel,
   localContextTokens,
   LocalModelRouter,
   type LocalCitizenAssignment,

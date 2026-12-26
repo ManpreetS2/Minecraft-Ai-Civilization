@@ -891,7 +891,7 @@ describe("the report does not overstate", () => {
     expect(fallback).toMatch(/Answers from a fallback or heuristic, not a model: 1 \(/);
     expect(fallback).toContain("Model calls: none sent");
     expect(fallback).toContain("Refused before sending (local limits): 1");
-    expect(fallback).not.toMatch(/Model calls:.*failed|got no answer/);
+    expect(fallback).not.toMatch(/Model calls:.*failed|brought none/);
 
     const refused = section(report, "Claude-B");
     expect(refused).toContain("Refused before sending (local limits): 1");
@@ -1007,6 +1007,23 @@ describe("the report does not overstate", () => {
     // A run recorded before repairs were counted can still be read.
     w.store.db.exec("DROP TABLE reply_repairs");
     expect(runReport(w.path)).not.toContain("Replies repaired");
+  });
+
+  it("says why a citizen got no decision, counting one kind of failure once", () => {
+    const w = world();
+    w.begin();
+    expect(runReport(w.path)).not.toContain("Why there was no decision");
+    for (const error of [
+      "no answer within 45 seconds",
+      "no answer within 44.5 seconds",
+      "Ollama HTTP 500: stopped",
+      "Ollama is not running at http://127.0.0.1:11434",
+    ])
+      w.manager.events.emit(at("LLMSkipped", { error }, "gpt-a"));
+    expect(section(runReport(w.path), "GPT-A")).toContain(
+      "Why there was no decision: 4 (no answer within # seconds 2, Ollama HTTP 500: stopped 1, " +
+        "Ollama is not running at http://127.0.0.1:11434 1)",
+    );
   });
 
   it("answers a missing or wrong database path with one sentence", () => {

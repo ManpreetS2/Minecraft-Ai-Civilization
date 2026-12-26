@@ -71,25 +71,35 @@ Use one Command Prompt window, in the project folder.
    start-demo.bat demo/demo-solo-local.json
    ```
 
-   It first asks Ollama for the model and stops with the reason if something is wrong. Then wait for `Simulation ready`.
+   It first checks Ollama's version and the model, then prints `Loading the model.` and waits up to 5 minutes for it. If
+   something is wrong it stops with the reason, and Atlas does not join. Then wait for `Simulation ready`.
    Atlas stands still for about the first minute. Watch it at http://127.0.0.1:3000.
 
-6. It stops by itself after 20 minutes. Ctrl+C stops it earlier.
+6. It stops by itself after 20 minutes. Ctrl+C stops it earlier. If Windows asks "Terminate batch job (Y/N)?", answer
+   `Y` once the program has finished. Step 5 again carries on with the same run until its 20 minutes are over, counted
+   from the first start. After that it says `has already ended`: do step 8.
 7. Make the report, which prints in this window:
 
    ```bat
    pnpm report data/demo/solo-free-1/civilization.sqlite
    ```
 
-   Everything the run printed is in `data\demo\solo-free-1\console.log`.
+   `Why there was no decision` counts the times Atlas got no usable answer. Everything the run printed is in `data\demo\solo-free-1\console.log`.
 
 8. For another run, change `runId` in the file and use that name in step 7.
 
 **If it goes wrong**
 
 - `Ollama is not running`: open the Ollama app and start again.
+- `is too old`: update Ollama, as in step 1.
+- `did not load ... within 5 minutes`, or an error about memory: close other programs that use the graphics card and start
+  again, or use the fallback of step 1.
+- `closed the connection before it answered`: Ollama stopped or crashed during the run. Open the Ollama app again. Atlas
+  carries on and asks again at the next decision, so the run does not have to be restarted.
+- `No JSON object`, `Garbage JSON` or `failed decision validation`: the model gave a useless answer, for example an action
+  that does not exist. It is dropped and Atlas asks again at the next decision. Many of them mean the model does not suit.
 - `no local model`: do step 1 again. The name in the file must match the list exactly, with `hf.co/` and `:Q4_K_M`.
-- `gave no answer within 45 seconds`: the model is too slow or still loading. Atlas carries on and asks again at the
+- `gave no answer within 45 seconds`: the model is too slow. Atlas carries on and asks again at the
   next decision. If it keeps happening, stop, and use the fallback of step 1. While it runs, `ollama ps` should
   say `100% GPU`.
 

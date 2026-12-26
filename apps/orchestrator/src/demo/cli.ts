@@ -18,7 +18,13 @@ async function main(): Promise<void> {
   const place = args[0] === "--place";
   const path = resolveFromRoot(args[place ? 1 : 0] ?? "demo/demo.json");
   if (!existsSync(path)) {
-    throw new Error(`No demo file at ${path}. Copy demo/demo.example.json to demo/demo.json.`);
+    const example = path.replace(/\.json$/, ".example.json");
+    throw new Error(
+      `No demo file at ${path}. ` +
+        (example !== path && existsSync(example)
+          ? `Copy ${example} to that name.`
+          : "Copy demo/demo.example.json to demo/demo.json."),
+    );
   }
   const demo = parseDemoConfig(readFileSync(path, "utf8"));
   if (place) {
