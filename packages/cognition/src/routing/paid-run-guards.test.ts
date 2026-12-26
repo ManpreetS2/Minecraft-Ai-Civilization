@@ -14,6 +14,23 @@ import { liveClaudeTransportFactory } from "./claude-sdk-transport.js";
 import { OFFLINE_2V2_ASSIGNMENTS, createScriptedClaudeTransport } from "./offline-fixture.js";
 import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "./paid-request-gate.js";
 
+/**
+ * The session files are real, but the wait for the disk is only counted: each save waits twice, and on a busy Windows
+ * machine these tests spent seconds on it.
+ */
+const flushes = vi.hoisted(() => ({ content: 0, name: 0 }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return {
+    ...fs,
+    writeFileSync: (path: string, data: string, options?: { flush?: boolean }) => {
+      if (options?.flush) flushes.content += 1;
+      fs.writeFileSync(path, data, { ...options, flush: false });
+    },
+    fsyncSync: () => void (flushes.name += 1),
+  };
+});
+
 /** Offline only: injected fetches, synthetic keys and approvals. The platform fetch is a tripwire. */
 const RUN = "paid-run";
 const DECISION = JSON.stringify({
@@ -202,6 +219,17 @@ describe("a relaunch continues the approved count", () => {
     await expect(decide(relaunched, gptA)).rejects.toThrow(/ceiling/);
     expect(relaunchedGate.snapshot.requestsTaken).toBe(2);
     expect(net.sent).toHaveLength(2);
+  });
+
+  it("flushes every save to the disk, the content and then the new name", () => {
+    const store = fileStore();
+    const before = { ...flushes };
+    registry(network(), gate(), { store });
+    const { sessionId } = store.load(claudeA.citizenId)!;
+    expect(sessionId).toBeTruthy();
+    const saves = flushes.content - before.content;
+    expect(saves).toBeGreaterThan(0);
+    expect(flushes.name - before.name).toBe(saves);
   });
 
   it("saves the count before the request leaves", async () => {

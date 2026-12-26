@@ -1,6 +1,3 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SkillContext } from "@civ/skills";
 import { persistCitizenHomeClaim } from "./available-homes.js";
@@ -9,7 +6,8 @@ import { WORLD_LAB_COMMUNAL_CHEST } from "./test-fixtures.js";
 import { knownChest, rememberWorkstation, usableSettlementChest } from "./workstations.js";
 
 function tempStore(): CivilizationStore {
-  return new CivilizationStore(join(mkdtempSync(join(tmpdir(), "civ-ws-")), "test.sqlite"));
+  // In memory: nothing here is about the file, and a busy disk takes seconds to flush a new one.
+  return new CivilizationStore(":memory:");
 }
 
 function chestCtx(chests: Array<{ x: number; y: number; z: number }>): SkillContext {
