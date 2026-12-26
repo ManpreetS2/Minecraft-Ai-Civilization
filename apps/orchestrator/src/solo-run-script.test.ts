@@ -258,6 +258,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     ["another name", "solo-1\n", undefined, "Not approved"],
     ["only Enter", "\n", undefined, "Not approved"],
     ["a subscription token", undefined, "sk-ant-oat01-abc\n", "not a Claude Console API key"],
+    ["a key with a space at its end", undefined, `${KEY} \n`, "stray character"],
     ["five empty lines for the key", undefined, "\n\n\n\n\n", "not a Claude Console API key"],
   ])(
     "starts nothing after %s",

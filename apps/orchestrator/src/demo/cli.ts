@@ -33,8 +33,11 @@ async function main(): Promise<void> {
   }
   const env = { ...process.env };
   // For scripts/solo-run.sh. A key in process.env would be inherited by every child process, also tsx's own compiler.
-  const [first] = demo.citizens;
-  if (args[1] === "--key-stdin" && first) env[first.credential.env] = readFileSync(0, "utf8");
+  if (args[1] === "--key-stdin") {
+    const [only, ...others] = demo.citizens;
+    if (!only || others.length > 0) throw new Error("--key-stdin is for a demo with one citizen.");
+    env[only.credential.env] = readFileSync(0, "utf8");
+  }
   const dataDir = resolveFromRoot("data/demo");
   // Never closed here: the lines printed while stopping matter too, and the exit closes the file.
   copyConsoleTo({
