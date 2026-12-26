@@ -55,7 +55,7 @@ import {
   type HazardKind,
 } from "./hazard-nav.js";
 import { shuttingDoors } from "./doors.js";
-import { planLandRoutes, refusedClimb } from "./land-movements.js";
+import { climbsAway, planLandRoutes, refusedClimb } from "./land-movements.js";
 import type { RoutePlanner } from "./route-move.js";
 import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
@@ -1090,6 +1090,7 @@ async function runGotoOnce(
     z: bot.entity.position.z,
   };
   let lastSafe = { ...originPos };
+  let climbingAway = false;
   const stall = startStallWatch(bot, options.timeoutMs, options.signal, () => {
     const pos = bot.entity?.position;
     if (!pos) return undefined;
@@ -1103,6 +1104,7 @@ async function runGotoOnce(
       bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name,
     );
     if (feetKind === "lava" || feetKind === "magma" || feetKind === "fire") return "HAZARD_BLOCKED";
+    if (climbingAway && !bot.entity.onGround) return undefined;
     const below = bot.blockAt?.(
       new Vec3Class(Math.floor(pos.x), Math.floor(pos.y) - 1, Math.floor(pos.z)),
     );
@@ -1129,10 +1131,13 @@ async function runGotoOnce(
       const cell = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
       routeEnds.set(bot, { at: cell, searchedAll: result.status === "noPath" });
     }
-    if (
-      pathContainsUnsafeCell(bot, result.path, originPos.y) ||
-      !route.accept(result.path as Vec3[])
-    ) {
+    const from = Math.floor((bot.entity?.position.y ?? originPos.y) + 0.01);
+    climbingAway = climbsAway(bot, result.path as Vec3[]);
+    // Its own cell, over lava, is what a body that climbs away leaves.
+    const cells = climbingAway
+      ? (result.path as Vec3[]).filter(({ y }) => Math.floor(y + 0.01) > from)
+      : result.path;
+    if (pathContainsUnsafeCell(bot, cells, originPos.y) || !route.accept(result.path as Vec3[])) {
       unsafePath = true;
       haltPathfinder(bot, pf);
       // The pathfinder would still take a step along the route it was about to return.
