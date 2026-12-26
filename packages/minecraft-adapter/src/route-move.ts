@@ -14,6 +14,8 @@ export type RouteBlock = {
   physical: boolean;
   safe: boolean;
   liquid: boolean;
+  /** Where its top is, as a height in the world. */
+  height: number;
   climbable?: boolean;
   position?: Vec3;
   name?: string;

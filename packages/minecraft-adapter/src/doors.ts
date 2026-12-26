@@ -16,8 +16,10 @@ const DOOR_COST = 20;
 
 const isDoor = (block: { name?: string } | null | undefined): boolean =>
   Boolean(block?.name?.endsWith("_door"));
+const isGate = (block: { name?: string } | null | undefined): boolean =>
+  Boolean(block?.name?.endsWith("_fence_gate"));
 const isBarrier = (block: { name?: string } | null | undefined): boolean =>
-  isDoor(block) || Boolean(block?.name?.endsWith("_fence_gate"));
+  isDoor(block) || isGate(block);
 
 function blockAt(bot: Bot, { x, y, z }: Vec3): RouteBlock | null {
   return bot.blockAt(new Vec3Class(x, y, z)) as unknown as RouteBlock | null;
@@ -46,26 +48,55 @@ function laneIsFree(door: RouteBlock, dir: Direction): boolean {
   return (door.shapes ?? []).every((shape) => shape[low]! >= 0.8 || shape[high]! <= 0.2);
 }
 
+/** The highest step up, in blocks, that the pathfinder jumps. */
+const JUMP = 1.2;
+
+/** Is the way free from a cell to the one beside it that is one block higher (1), level (0) or one block lower (-1)? */
+function canStepInto(planner: RoutePlanner, node: RouteMove, dir: Direction, dy: number): boolean {
+  const floor = planner.getBlock(node, dir.x, dy - 1, dir.z);
+  if (!floor.physical || isGate(floor)) return false;
+  // Going down, the body is still up here when its head comes in under the lintel.
+  if (dy < 0) return planner.getBlock(node, dir.x, 1, dir.z).safe;
+  if (dy === 0) return true;
+  const start = planner.getBlock(node, 0, -1, 0);
+  return planner.getBlock(node, 0, 2, 0).safe && floor.height - start.height <= JUMP;
+}
+
 /**
- * Into the cell of a door. The pathfinder takes every door, open or not, for a wall. A closed door is
- * opened once, by hand, so not an iron one. An open door is never closed to get past it.
+ * Into the cell of a door or gate, level, one block up or one block down. The pathfinder takes every door, open or not,
+ * for a wall, an open gate for a block to stand on, and a closed one it only enters on the level. A closed one is opened
+ * once, by hand, so not an iron one. An open one is never closed to get past it.
  */
-export function throughDoor(
+function through(
   planner: RoutePlanner,
   node: RouteMove,
   dir: Direction,
+  dy: number,
 ): RouteMove | undefined {
-  const lower = planner.getBlock(node, dir.x, 0, dir.z);
-  const upper = planner.getBlock(node, dir.x, 1, dir.z);
-  if (!isDoor(lower) || lower.name !== upper.name) return undefined;
+  const lower = planner.getBlock(node, dir.x, dy, dir.z);
+  const gate = isGate(lower);
+  if (!gate && !isDoor(lower)) return undefined;
+  const head = planner.getBlock(node, dir.x, dy + 1, dir.z);
   const { open, half } = lower.getProperties?.() ?? {};
-  if (half !== "lower" || !planner.getBlock(node, dir.x, -1, dir.z).physical) return undefined;
-  const x = node.x + dir.x;
-  const z = node.z + dir.z;
-  if (laneIsFree(lower, dir)) return new Move(x, node.y, z, node.remainingBlocks, DOOR_COST);
+  if (gate ? !head.safe : lower.name !== head.name || half !== "lower") return undefined;
+  if (gate && !open && dy === 0) return undefined;
+  if (!canStepInto(planner, node, dir, dy)) return undefined;
+  const cost = gate ? 1 + Math.abs(dy) : DOOR_COST;
+  const cell = { x: node.x + dir.x, y: node.y + dy, z: node.z + dir.z };
+  const into = (clicks: RouteMove["toPlace"]) =>
+    new Move(cell.x, cell.y, cell.z, node.remainingBlocks, cost, [], clicks);
+  if (gate ? open : laneIsFree(lower, dir)) return into([]);
   if (open || lower.name === "iron_door") return undefined;
-  const click = { x, y: node.y, z, dx: 0, dy: 0, dz: 0, useOne: true };
-  return new Move(x, node.y, z, node.remainingBlocks, DOOR_COST, [], [click]);
+  return into([{ ...cell, dx: 0, dy: 0, dz: 0, useOne: true }]);
+}
+
+export function throughDoor(planner: RoutePlanner, node: RouteMove, dir: Direction): RouteMove[] {
+  return [0, 1, -1].flatMap((dy) => through(planner, node, dir, dy) ?? []);
+}
+
+/** The pathfinder would stand on top of a gate, also of an open one, which holds nobody. */
+export function standsOnGate(bot: Bot, { x, y, z }: Vec3): boolean {
+  return isGate(blockAt(bot, { x, y: y - 1, z }));
 }
 
 /** Out of the cell of a door: not through its panel, and not cutting the corner of its frame. */
@@ -173,6 +204,11 @@ export function mayUseDoor(bot: Bot, from: Vec3, move: RouteMove): boolean {
   if (!clicked && owner.inside(from)) return true;
   care?.notMine.add(keyOf(lower));
   return false;
+}
+
+/** The same for a cell that the body steps into without a route. */
+export function mayEnterCell(bot: Bot, from: Vec3, { x, y, z }: Vec3): boolean {
+  return mayUseDoor(bot, from, new Move(x, y, z, 0, 0));
 }
 
 const BLOCKED = "the body stands in it";

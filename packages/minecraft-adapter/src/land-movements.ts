@@ -7,6 +7,7 @@ import {
   careForDoors,
   leavesDoorFreely,
   mayUseDoor,
+  standsOnGate,
   throughDoor,
 } from "./doors.js";
 import { cellIsUnsafeToEnter } from "./hazard-nav.js";
@@ -400,14 +401,14 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
     for (const dir of DIRECTIONS) {
       const down = stepDown(planner, node, dir);
       if (down) moves.push(down);
-      const door = throughDoor(planner, node, dir);
-      if (door) moves.push(door);
+      moves.push(...throughDoor(planner, node, dir));
     }
     return moves.filter(
       (move) =>
         isSafeMove(bot, node, move) &&
         !startsUnsafeClimb(bot, planner, node, move) &&
         leavesDoorFreely(planner, node, move) &&
+        !standsOnGate(bot, move) &&
         mayUseDoor(bot, node, move),
     );
   };
