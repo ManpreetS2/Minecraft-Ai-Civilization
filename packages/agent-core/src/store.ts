@@ -242,6 +242,7 @@ export class CivilizationStore {
   private privateOwnership = false;
   private groupBuildings = false;
   private readonly membershipListeners = new Set<(citizenId: string) => void>();
+  private eventById: Database.Statement | undefined;
   private readonly physicalAssetListeners = new Set<(key: string) => void>();
   readonly knowledge: KnowledgeProvenance;
 
@@ -1529,8 +1530,9 @@ export class CivilizationStore {
 
   /** One stored event by id (the trusted source for sharing and write-time audience re-checks). */
   getEventById(id: string): SimEvent | undefined {
-    const row = this.db.prepare(`SELECT * FROM events WHERE id = ?`).get(id) as
-      EventRow | undefined;
+    // Asked for every memory on every read, and preparing it takes longer than running it.
+    this.eventById ??= this.db.prepare(`SELECT * FROM events WHERE id = ?`);
+    const row = this.eventById.get(id) as EventRow | undefined;
     if (!row) return undefined;
     try {
       return {
