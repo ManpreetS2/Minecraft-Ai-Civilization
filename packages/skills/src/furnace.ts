@@ -169,6 +169,7 @@ export async function smeltItem(
     await open(stopped);
   };
   let ownFuel = false;
+  let fuelUnits = 0;
   let loaded = false;
   const inputBefore = countItem(ctx, inName);
   const fuelBefore = countItem(ctx, fuel);
@@ -230,15 +231,21 @@ export async function smeltItem(
     loaded = true;
     await furnace.putInput(inType, null, count);
     if (!furnace.fuelItem()) {
-      const units = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
+      fuelUnits = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
       ownFuel = true;
-      await furnace.putFuel(fuelType, null, units);
+      await furnace.putFuel(fuelType, null, fuelUnits);
     }
     if (await session?.confirm()) {
       const cooked = furnace.outputItem()?.count ?? 0;
       const input = cooked + (furnace.inputItem()?.count ?? 0);
-      put = { input, fuel: furnace.fuelItem()?.count ?? 0 };
+      // Someone else can have filled the empty furnace at the same moment: only what was put in is ours.
+      put = {
+        input: Math.min(input, count),
+        fuel: Math.min(furnace.fuelItem()?.count ?? 0, fuelUnits),
+      };
       if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
+      if (input > count)
+        throw new Error(`Someone else put ${inName} in the ${block.name} at the same moment`);
     }
     const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {

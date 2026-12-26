@@ -427,6 +427,33 @@ describe("furnace", () => {
     15_000,
   );
 
+  it.each([
+    ["all of the ore", 3, 2],
+    ["part of the ore", 1, 1],
+  ])(
+    "leaves the other's items when two fill one empty furnace at once: %s",
+    async (_what, count, coal) => {
+      await start("furnace", ore);
+      server.rules.cookMs = 60_000;
+      const theirs = { 0: { name: "raw_iron", count: 4 }, 1: { name: "coal", count: coal } };
+      server.rules.beforeClick = (click) => {
+        if (click === 1) server.fill(at, theirs);
+      };
+      const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", count, at, 500);
+      await server.settle(300);
+      expect(server.chest(at).raw_iron).toBe(4 + count);
+      expect(server.held()).toMatchObject(
+        count < 3 ? { raw_iron: 3 - count, coal: 1 } : { coal: 1 },
+      );
+      expect(result).toMatchObject({
+        success: false,
+        error:
+          "Someone else put raw_iron in the furnace at the same moment. The furnace no longer holds what was put in; taking nothing",
+      });
+    },
+    15_000,
+  );
+
   it("does not wait for food the furnace never took", async () => {
     await start("furnace", ore);
     server.rules.refuseClicks = true;
