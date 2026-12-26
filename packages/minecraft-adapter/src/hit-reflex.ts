@@ -2,7 +2,8 @@ import type { Bot, ControlState } from "mineflayer";
 import { Vec3 as Vec3Class } from "vec3";
 import type { Vec3 } from "@civ/shared";
 import { steerToSafety } from "./air-steering.js";
-import { cellIsUnsafeToEnter } from "./hazard-nav.js";
+import { cellIsUnsafeToEnter, classifyHazardName } from "./hazard-nav.js";
+import { HARMS_ON_TOUCH } from "./land-movements.js";
 import { cellToStepBackTo } from "./route-guard.js";
 import { isSurfacing } from "./surface-reflex.js";
 
@@ -29,6 +30,37 @@ const installed = new WeakSet<Bot>();
 function isClimb(bot: Bot, x: number, y: number, z: number): boolean {
   const name = bot.blockAt(new Vec3Class(x, y, z))?.name;
   return name === "ladder" || name === "vine";
+}
+
+/** A hit takes the body no further than this from its ladder before it is back at it. */
+const NEAR = [-2, -1, 0, 1, 2];
+
+const harms = (name: string | undefined) =>
+  HARMS_ON_TOUCH.has(name ?? "") || classifyHazardName(name) === "magma";
+
+/**
+ * Is there nothing on this ladder or vine, around it or at its foot that harms? A body that comes back to it slides down
+ * a bit, and can miss it. Where that ends badly it is better off wherever the push takes it.
+ */
+function isSafeToReturnTo(bot: Bot, x: number, top: number, z: number): boolean {
+  for (let y = top; ; y -= 1) {
+    for (const level of [y - 2, y - 1, y, y + 1])
+      for (const dx of NEAR)
+        for (const dz of NEAR) {
+          const name = bot.blockAt(new Vec3Class(x + dx, level, z + dz))?.name;
+          if (name === undefined || harms(name)) return false;
+        }
+    if (isClimb(bot, x, y - 1, z)) continue;
+    const foot = bot.blockAt(new Vec3Class(x, y - 1, z))?.name;
+    return !harms(foot) && !cellIsUnsafeToEnter(bot, { x, y, z });
+  }
+}
+
+/** A player with a window open cannot walk or turn: a chest, or its own inventory while it moves items in it. */
+function hasWindowOpen(bot: Bot): boolean {
+  if (bot.currentWindow) return true;
+  const { selectedItem, slots } = bot.inventory ?? {};
+  return Boolean(selectedItem || slots?.slice(0, 5).some(Boolean));
 }
 
 /** The middle of the ladder or vine that the body hangs on. */
@@ -60,7 +92,7 @@ function safeSpot(bot: Bot): Vec3 | undefined {
 /**
  * What a player's hands do by themselves after a blow: back to the ladder and hold on, or away from the lava or the drop
  * that the push leads to. It only presses keys, only after a push from the server, and lets go as soon as the body
- * stands or hangs safely. On a walk over land the route's own steering does this already (route-guard.ts).
+ * stands or hangs safely, or when a window is open. On a walk over land the route's own steering does this already (route-guard.ts).
  *
  * Install it after patchMineflayerVelocity: it reads the speed that the push gave the body.
  */
@@ -117,6 +149,8 @@ export function installHitReflex(bot: Bot): void {
     const takesOff = ticks === 0 && body?.velocity?.y > 0;
     ticks += 1;
     if (!body?.position || bot.health <= 0 || isSurfacing(bot) || ticks > MAX_TICKS) return end();
+    // Closing the window for this could leave a transfer half done.
+    if (hasWindowOpen(bot)) return letGo();
     if (climb) {
       if ((body.onGround && !takesOff) || backToLadder(climb)) end();
       return;
@@ -139,8 +173,15 @@ export function installHitReflex(bot: Bot): void {
 
   const pushed = (speed: Vec3 | undefined) => {
     if (!speed || !bot.entity?.position || Math.hypot(speed.x, speed.z) < PUSHED) return;
-    climb = climbOf(bot) ?? climb;
-    safe = safeSpot(bot) ?? safe;
+    const hangsOn = climbOf(bot);
+    if (hangsOn) {
+      const { x, y, z } = bot.entity.position;
+      const back = isSafeToReturnTo(bot, Math.floor(x), Math.floor(y), Math.floor(z));
+      climb = back ? hangsOn : undefined;
+      safe = undefined;
+    } else {
+      safe = safeSpot(bot) ?? safe;
+    }
     ticks = 0;
     // Heard last, after whatever else sets the keys on this tick.
     bot.removeListener("physicsTick", react);

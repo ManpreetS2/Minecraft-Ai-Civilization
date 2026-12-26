@@ -27,7 +27,7 @@ const DIRECTIONS: Direction[] = [
 ];
 
 /** Hurts or holds a body that only brushes past it. */
-const HARMS_ON_TOUCH = new Set([
+export const HARMS_ON_TOUCH: ReadonlySet<string> = new Set([
   "cactus",
   "lava",
   "flowing_lava",

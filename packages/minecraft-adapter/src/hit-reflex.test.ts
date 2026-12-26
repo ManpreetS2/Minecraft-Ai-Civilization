@@ -14,6 +14,21 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const KEYS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"] as const;
 const held = ({ bot }: LandWorld) => KEYS.filter((key) => bot.getControlState(key));
 
+/** Every key pressed and every turn of the head from now on. Not a spy: a test that starts meanwhile would clear it. */
+function watchHands({ bot }: LandWorld): string[] {
+  const done: string[] = [];
+  const { setControlState, look } = bot;
+  bot.setControlState = (key, on) => {
+    done.push(key);
+    setControlState.call(bot, key, on);
+  };
+  bot.look = async (...args) => {
+    done.push("look");
+    await look.apply(bot, args);
+  };
+  return done;
+}
+
 /** A zombie's hit, as the server sends it. `towards` in quarter turns: 0 is +x, 1 is +z. */
 function hit({ bot }: LandWorld, towards: number) {
   const angle = (towards * Math.PI) / 2;
@@ -63,22 +78,70 @@ describe.concurrent("a body that stands and is hit", () => {
     20_000,
   );
 
+  /** The keys count towards a real player only while no window is open. */
+  it.each(["a chest is open", "an item is on the cursor", "the crafting grid is in use"])(
+    "presses nothing while %s, and steers once that is over",
+    async (what) => {
+      const world = landWorld(DROP, [8.5, 64, 1.5]);
+      const bot = world.bot as unknown as {
+        currentWindow: unknown;
+        inventory: { selectedItem: unknown; slots: unknown[] };
+      };
+      let closed = 0;
+      Object.assign(world.bot, { closeWindow: () => void (closed += 1) });
+      const busy = (on: boolean) => {
+        const thing = on ? { name: "oak_planks" } : null;
+        if (what.includes("chest")) bot.currentWindow = thing;
+        else if (what.includes("cursor")) bot.inventory.selectedItem = thing;
+        else bot.inventory.slots[1] = thing;
+      };
+      installHitReflex(world.bot);
+      const hands = watchHands(world);
+      await sleep(200);
+      busy(true);
+      hit(world, 1);
+      await sleep(120);
+      expect(hands).toEqual([]);
+      busy(false);
+      await sleep(2_000);
+      const keys = held(world);
+      world.close();
+      expect(hands).toContain("forward");
+      expect(closed).toBe(0);
+      expect(keys).toEqual([]);
+    },
+    20_000,
+  );
+
+  it("lets go of the keys when a window opens while it steers", async () => {
+    const world = landWorld(DROP, [8.5, 64, 1.5]);
+    installHitReflex(world.bot);
+    await sleep(200);
+    hit(world, 1);
+    await sleep(120);
+    const before = held(world);
+    (world.bot as { currentWindow: unknown }).currentWindow = { id: 1 };
+    await sleep(120);
+    const during = held(world);
+    world.close();
+    expect(before).toContain("forward");
+    expect(during).toEqual([]);
+  }, 20_000);
+
   it("touches no key when the push leads nowhere bad", async () => {
     const world = landWorld(
       field(() => undefined),
       [8.5, 64, 0.5],
     );
     installHitReflex(world.bot);
-    const press = vi.spyOn(world.bot, "setControlState");
-    const look = vi.spyOn(world.bot, "look");
+    const hands = watchHands(world);
     await sleep(200);
     hit(world, 1);
     await sleep(1_500);
     const { z } = world.bot.entity.position;
     world.close();
     expect(z).toBeGreaterThan(1.5);
-    expect(press).not.toHaveBeenCalled();
-    expect(look).not.toHaveBeenCalled();
+    expect(hands).toEqual([]);
   }, 20_000);
 });
 
@@ -119,5 +182,34 @@ describe.concurrent("a body on a ladder that is hit", () => {
       expect(result).toMatchObject({ success: true });
     },
     40_000,
+  );
+
+  /** A ladder down to `bottom`, over grass, with something else in some cells. */
+  const over = (bottom: number, cells: Record<string, string>) =>
+    field((x, y, z) => {
+      if (x === 4 && z === 0 && y >= bottom && y <= 75) return "ladder[facing=west]";
+      return x >= 5 && y < 76 ? "stone" : cells[`${x} ${y} ${z}`];
+    });
+  it.each<[string, number, Record<string, string>]>([
+    ["lava at its foot", 65, { "4 64 0": "lava" }],
+    ["lava far below it", 68, { "4 63 0": "lava" }],
+    ["fire beside its foot", 64, { "4 64 1": "fire" }],
+    ["a cactus on the way back", 64, { "3 66 0": "cactus" }],
+  ])(
+    "does not go back to it over %s",
+    async (_what, bottom, cells) => {
+      const world = landWorld(over(bottom, cells), [4.4, 71, 0.5]);
+      installHitReflex(world.bot);
+      const hands = watchHands(world);
+      world.bot.entity.onGround = false;
+      await sleep(50);
+      // Away from the wall, and off to the side.
+      hit(world, 2.6);
+      await sleep(2_500);
+      world.close();
+      expect(hands).toEqual([]);
+      if (!cells["3 66 0"]) expect([...world.stats.touched]).toEqual([]);
+    },
+    20_000,
   );
 });
