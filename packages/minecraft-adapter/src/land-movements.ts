@@ -1,47 +1,22 @@
 import type { EventEmitter } from "node:events";
-import { createRequire } from "node:module";
 import type { Bot } from "mineflayer";
 import { Vec3 as Vec3Class } from "vec3";
 import type { Vec3 } from "@civ/shared";
+import {
+  aimThroughDoorways,
+  careForDoors,
+  leavesDoorFreely,
+  mayUseDoor,
+  throughDoor,
+} from "./doors.js";
 import { cellIsUnsafeToEnter } from "./hazard-nav.js";
-
-const require = createRequire(import.meta.url);
-
-type RouteMove = Vec3 & {
-  cost: number;
-  remainingBlocks: number;
-  toBreak: unknown[];
-  toPlace: Array<Vec3 & { dx: number; dy: number; dz: number; useOne?: boolean }>;
-  parkour?: boolean;
-};
-type RouteBlock = {
-  physical: boolean;
-  safe: boolean;
-  liquid: boolean;
-  climbable?: boolean;
-  position?: Vec3;
-  name?: string;
-  getProperties?: () => { facing?: string };
-};
-type Direction = { x: number; z: number };
-
-/** The parts of the pathfinder's Movements that are used or replaced here. */
-export type RoutePlanner = {
-  getNeighbors(node: RouteMove): RouteMove[];
-  getBlock(pos: Vec3, dx: number, dy: number, dz: number): RouteBlock;
-  safeOrBreak(block: RouteBlock, toBreak: unknown[]): number;
-  getNumEntitiesAt(pos: Vec3, dx: number, dy: number, dz: number): number;
-};
-
-const Move = require("mineflayer-pathfinder/lib/move") as new (
-  x: number,
-  y: number,
-  z: number,
-  remainingBlocks: number,
-  cost: number,
-  toBreak?: unknown[],
-  toPlace?: RouteMove["toPlace"],
-) => RouteMove;
+import {
+  Move,
+  type Direction,
+  type RouteBlock,
+  type RouteMove,
+  type RoutePlanner,
+} from "./route-move.js";
 
 const DIRECTIONS: Direction[] = [
   { x: -1, z: 0 },
@@ -323,8 +298,10 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
   prepared.set(bot, planner);
   if (!known) {
     holdOn(bot, () => prepared.get(bot)!);
+    careForDoors(bot);
     // Heard before the pathfinder takes the first step along the route.
     (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) => {
+      aimThroughDoorways(bot, route.path ?? []);
       aimDownLadders(bot, route.path ?? []);
     });
   }
@@ -334,9 +311,15 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
     for (const dir of DIRECTIONS) {
       const down = stepDown(planner, node, dir);
       if (down) moves.push(down);
+      const door = throughDoor(planner, node, dir);
+      if (door) moves.push(door);
     }
     return moves.filter(
-      (move) => isSafeMove(bot, node, move) && !startsUnsafeClimb(bot, planner, node, move),
+      (move) =>
+        isSafeMove(bot, node, move) &&
+        !startsUnsafeClimb(bot, planner, node, move) &&
+        leavesDoorFreely(planner, node, move) &&
+        mayUseDoor(bot, node, move),
     );
   };
 }

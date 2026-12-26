@@ -69,13 +69,34 @@ export type LandWorld = {
   /** Knockback, in blocks per tick. */
   push(x: number, y: number, z: number): void;
   close(): void;
+  /** The server ignores every click on a door or gate. */
+  doorsStuck: boolean;
 };
+
+const CLICK_ANSWER_MS = 200;
 
 let bodies = 0;
 
-export function landWorld(terrain: Terrain, at: [number, number, number]): LandWorld {
-  const cells = new Map<string, AnyBlock | null>();
-  const changed = new Map<string, BlockSpec>();
+/** What bodies in the same world have in common. */
+type Shared = {
+  cells: Map<string, AnyBlock | null>;
+  changed: Map<string, BlockSpec>;
+  bodies: Array<EventEmitter & { username: string; entity: { id: number } }>;
+};
+const worlds = new WeakMap<LandWorld, Shared>();
+
+/** `beside`: a world this body is in too. */
+export function landWorld(
+  terrain: Terrain,
+  at: [number, number, number],
+  beside?: LandWorld,
+): LandWorld {
+  const shared: Shared = (beside && worlds.get(beside)) ?? {
+    cells: new Map(),
+    changed: new Map(),
+    bodies: [],
+  };
+  const { cells, changed } = shared;
   const blockAt = (point: Vec3) => {
     const p = point.floored();
     const key = `${p.x},${p.y},${p.z}`;
@@ -101,11 +122,12 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
     blockAt,
     _client: client,
     entities: {} as Record<string, unknown>,
-    players: {},
+    players: {} as Record<string, unknown>,
     isAlive: true,
     food: 20,
     entity: {
-      id: 1,
+      id: bodies,
+      type: "player",
       position: new Vec3(...at),
       velocity: new Vec3(0, 0, 0),
       onGround: true,
@@ -123,9 +145,8 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
     supportFeature: (name: string) => registry.supportFeature(name),
     async activateBlock(block: AnyBlock) {
       stats.clicked.push(block.name);
-      await new Promise((resolve) => setTimeout(resolve, 50));
       const { open, half, facing } = block.getProperties();
-      if (open === undefined || block.name.startsWith("iron_")) return;
+      if (open === undefined || block.name.startsWith("iron_") || world.doorsStuck) return;
       const p = block.position;
       const flip = (q: Vec3) => {
         const old = blockAt(q);
@@ -134,9 +155,12 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
         const list = Object.entries(props).map(([key, value]) => `${key}=${String(value)}`);
         world.set(q.x, q.y, q.z, `${block.name}[${list.join(",")}]`);
       };
-      flip(p);
-      if (half === "lower" && facing) flip(p.offset(0, 1, 0));
-      if (half === "upper" && facing) flip(p.offset(0, -1, 0));
+      // As in the game: the click is over once it is sent, and the server's answer comes later.
+      setTimeout(() => {
+        flip(p);
+        if (half === "lower" && facing) flip(p.offset(0, 1, 0));
+        if (half === "upper" && facing) flip(p.offset(0, -1, 0));
+      }, CLICK_ANSWER_MS);
     },
     async dig(block: AnyBlock) {
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -179,13 +203,14 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
   const world: LandWorld = {
     bot: bot as unknown as Bot,
     stats,
+    doorsStuck: false,
     set(x, y, z, spec) {
       const p = new Vec3(x, y, z);
       const old = blockAt(p);
       const key = `${x},${y},${z}`;
       changed.set(key, spec);
       cells.delete(key);
-      bot.emit("blockUpdate", old, blockAt(p));
+      for (const body of shared.bodies) body.emit("blockUpdate", old, blockAt(p));
     },
     reload() {
       const missing = [...cells].filter(([, block]) => block === null).map(([key]) => key);
@@ -214,6 +239,17 @@ export function landWorld(terrain: Terrain, at: [number, number, number]): LandW
       bot.emit("end");
     },
   };
+  for (const other of shared.bodies as unknown as (typeof bot)[]) {
+    for (const [me, them] of [
+      [bot, other],
+      [other, bot],
+    ] as const) {
+      me.players[them.username] = { entity: them.entity };
+      me.entities[them.entity.id] = them.entity;
+    }
+  }
+  shared.bodies.push(bot);
+  worlds.set(world, shared);
   bot.emit("login");
   world.teleport(...at);
   return world;
