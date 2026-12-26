@@ -209,8 +209,11 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
   else bot.once("inject_allowed", takeHold);
 
   let now = 0;
-  /** Cells near the body that changed, with lava in or beside them, and when. */
-  const changes = new Map<string, { cell: Vec3; at: number }>();
+  /** Cells near the body that changed, with lava in or beside them, when, and since when they hold lava. */
+  const changes = new Map<string, { cell: Vec3; at: number[]; lavaSince?: number }>();
+  /** Windows that are closed. The skill that uses one can still keep it as `currentWindow` (window-session.ts). */
+  const closed = new WeakSet<object>();
+  bot.on("windowClose", (window) => void (window && closed.add(window)));
   let here = "";
   let stays = 0;
   /** Told that there is no way out of this danger. It goes on looking for one. */
@@ -235,19 +238,33 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
       nameAt(bot, { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz }) === "lava";
     if (!around.some(isLava)) return;
     const { x, y, z } = cell;
-    changes.set(keyOf(cell), { cell: { x, y, z }, at: now });
+    const known = changes.get(keyOf(cell));
+    // Lava that was there lately may have left its next move behind for what comes after it.
+    let lavaSince = known?.lavaSince;
+    if (!before || before.name === "lava") lavaSince ??= -Infinity;
+    else if (after?.name === "lava") lavaSince ??= now;
+    changes.set(keyOf(cell), { cell: { x, y, z }, at: [...(known?.at ?? []), now], lavaSince });
     if (reflex.walk) reflex.walk.lookAgain = true;
   });
 
   const danger = (): Danger | undefined => {
     const at = bot.entity.position;
     const settled = settledAfter(bot);
-    for (const [key, change] of changes) if (now - change.at > settled) changes.delete(key);
+    for (const [key, change] of changes) {
+      change.at = change.at.filter((when) => now - when <= settled);
+      if (change.at.length === 0) changes.delete(key);
+    }
     const kind = touching(bot, at);
     if (!kind && changes.size === 0) return undefined;
     const arrivals = lavaArrivals(
       bot,
-      [...changes.values()].map(({ cell, at: when }) => ({ cell, ago: now - when })),
+      [...changes.values()].flatMap(({ cell, at: times, lavaSince }) =>
+        times.map((when) => ({
+          cell,
+          ago: now - when,
+          lavaFor: lavaSince === undefined ? undefined : now - lavaSince,
+        })),
+      ),
     );
     if (kind) return { kind, touching: true, arrivals };
     return soonest(arrivals, cellsOf(at)) <= ALARM_TICKS
