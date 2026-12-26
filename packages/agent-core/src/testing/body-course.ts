@@ -32,6 +32,11 @@ export type StationTools = {
   serverCount(item: string): Promise<number>;
   serverBlockIs(cell: Vec3, block: string): Promise<boolean>;
   see(): BodyState;
+  /**
+   * Look after every movement tick of the body. A timer can miss ticks: on a busy computer several run in one go.
+   * Returns how to stop.
+   */
+  eachTick(look: (now: BodyState) => void): () => void;
   wait(ms: number): Promise<void>;
   until(ms: number, done: () => boolean): Promise<boolean>;
   respawns(): number;

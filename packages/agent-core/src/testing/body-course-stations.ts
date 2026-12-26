@@ -15,6 +15,7 @@ import {
   tillAndPlant,
   withdrawItems,
 } from "@civ/skills";
+import type { Vec3 } from "@civ/shared";
 import type { Attempt, Station, StationTools } from "./body-course.js";
 
 const SIDE = 20;
@@ -59,6 +60,37 @@ async function goTo(tools: StationTools, to: [number, number, number], tries = 3
   throw new Error(`did not arrive in ${tries} tries, last ${why(result)}`);
 }
 
+/**
+ * How a body gets across a ditch one block wide and one deep, from its position after every tick. It counts only when
+ * the body came from the near side and left on the far side on its own feet: not when it was put there or fell in from
+ * above, and not when it went across level, as over a ditch that is not there.
+ */
+export function watchCrossing(ditch: Vec3) {
+  let before: Vec3 | undefined;
+  let heights: number[] | undefined;
+  let how: string | undefined;
+  return {
+    look(p: Vec3 | undefined): void {
+      // No walk, jump or fall this short moves a whole block in one tick.
+      const moved = before && p && Math.hypot(p.x - before.x, p.y - before.y, p.z - before.z) < 1;
+      const near = before && before.x < ditch.x;
+      before = p;
+      if (!p || p.x < ditch.x || !moved) heights = undefined;
+      if (!p || !moved || p.x < ditch.x) return;
+      if (p.x < ditch.x + 1) {
+        if (near) heights = [];
+        heights?.push(p.y - ditch.y);
+        return;
+      }
+      if (!heights) return;
+      if (Math.min(...heights) < -0.9) how = "stepped through it";
+      else if (Math.max(...heights) > 0.2) how = "jumped over it";
+      heights = undefined;
+    },
+    how: () => how,
+  };
+}
+
 async function dropOf(tools: StationTools, depth: number): Promise<void> {
   await tools.fill([4, -depth, -SIDE], [28, -1, SIDE], "air");
 }
@@ -95,13 +127,13 @@ export const STATIONS: readonly Station[] = [
     limitMs: 25_000,
     async run(tools) {
       let sprinted = false;
-      const look = setInterval(() => (sprinted ||= tools.see().sprinting), 50);
+      const stop = tools.eachTick((now) => (sprinted ||= now.sprinting));
       try {
         const arrived = await goTo(tools, [24, 0, 0]);
         if (!sprinted) throw new Error(`${arrived}, but never sprinted`);
         return `${arrived}, sprinted`;
       } finally {
-        clearInterval(look);
+        stop();
       }
     },
   },
@@ -133,24 +165,17 @@ export const STATIONS: readonly Station[] = [
       await tools.fill([5, -1, -SIDE], [5, -1, SIDE], "air");
     },
     async run(tools) {
-      const ditch = tools.at(5, 0, 0);
-      let highest = -Infinity;
-      let lowest = Infinity;
-      const look = setInterval(() => {
-        const p = tools.see().position;
-        if (!p || Math.floor(p.x) !== ditch.x) return;
-        highest = Math.max(highest, p.y - ditch.y);
-        lowest = Math.min(lowest, p.y - ditch.y);
-      }, 25);
+      const crossing = watchCrossing(tools.at(5, 0, 0));
+      const stop = tools.eachTick(({ position }) => crossing.look(position));
       try {
         const arrived = await goTo(tools, [12, 0, 0]);
         if (!(await tools.serverBlockIs(tools.at(5, -1, 0), "air")))
           throw new Error(`${arrived}, but the ditch is no longer open`);
-        if (lowest < -0.9) return `${arrived}, stepped through it`;
-        if (highest > 0.2) return `${arrived}, jumped over it`;
+        const how = crossing.how();
+        if (how) return `${arrived}, ${how}`;
         throw new Error(`${arrived}, but was not seen to jump over the ditch or step through it`);
       } finally {
-        clearInterval(look);
+        stop();
       }
     },
   },
