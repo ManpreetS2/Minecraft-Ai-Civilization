@@ -54,7 +54,7 @@ import {
   retreatFromHazard,
   type HazardKind,
 } from "./hazard-nav.js";
-import { planLandRoutes, type RoutePlanner } from "./land-movements.js";
+import { planLandRoutes, refusedClimb, type RoutePlanner } from "./land-movements.js";
 import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
 import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
@@ -86,6 +86,7 @@ type MovementSettings = {
   dontMineUnderFallingBlock: boolean;
   blocksCantBreak: Set<number>;
   blocksToAvoid?: Set<number>;
+  climbables?: Set<number>;
   canOpenDoors?: boolean;
   entityCost?: number;
   liquidCost?: number;
@@ -222,6 +223,8 @@ export function configureMovements(
     const id = bot.registry.blocksByName[name]?.id;
     if (typeof id === "number") movements.blocksToAvoid?.add(id);
   }
+  const vine = bot.registry.blocksByName["vine"]?.id;
+  if (typeof vine === "number") movements.climbables?.add(vine);
   refuseJumpsOverHarm(bot, movements);
   protectFromPathfinder(bot, movements);
   planLandRoutes(bot, movements as unknown as RoutePlanner);
@@ -354,9 +357,13 @@ async function untilDeath(
   if (signal?.aborted) onAbort();
   signal?.addEventListener("abort", onAbort, { once: true });
   bot.once("death", onDeath);
+  refusedClimb(bot);
   try {
     const result = await trip(stop.signal);
-    if (!died || signal?.aborted) return result;
+    if (!died || signal?.aborted) {
+      const climb = result.success || signal?.aborted ? undefined : refusedClimb(bot);
+      return result.success || !climb ? result : { ...result, error: `${result.error}; ${climb}` };
+    }
     releaseMovementControls(bot);
     return fail("DEAD", `the body died on the way to ${fmt(target)}`, Date.now() - started, false);
   } finally {

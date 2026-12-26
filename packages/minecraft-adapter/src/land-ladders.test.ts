@@ -1,0 +1,156 @@
+/** Ladders and vines on a trip, with the installed physics and 1.21.11 blocks. */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { moveToPosition } from "./pathing.js";
+import { field, landWorld, type Terrain } from "./testing/land-world.js";
+
+beforeAll(() => {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+});
+afterAll(() => vi.restoreAllMocks());
+
+type Spot = [number, number, number];
+
+async function trip(terrain: Terrain, from: Spot, to: Spot) {
+  const world = landWorld(terrain, from);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const target = { x: to[0], y: to[1], z: to[2] };
+  let climbed = 0;
+  let before = from[1];
+  world.bot.on("physicsTick", () => {
+    const { y } = world.bot.entity.position;
+    climbed += Math.max(0, y - before);
+    before = y;
+  });
+  const result = await moveToPosition(world.bot, target, { range: 1, timeoutMs: 15_000 });
+  const { y } = world.bot.entity.position;
+  world.close();
+  return { result, climbed, y, ...world.stats };
+}
+
+const OUTSIDE: Spot = [0.5, 64, 0.5];
+
+describe.concurrent("climbing", () => {
+  const cliff = (climb: string): Terrain =>
+    field((x, y, z) => {
+      if (x === 4 && z === 0 && y >= 64 && y <= 68) return climb;
+      return x >= 5 && y < 69 ? "stone" : undefined;
+    });
+  it.each(["ladder[facing=west]", "vine[east=true]"])(
+    "up and down %s",
+    async (climb) => {
+      expect((await trip(cliff(climb), OUTSIDE, [8, 69, 0])).result).toMatchObject({
+        success: true,
+      });
+      const down = await trip(cliff(climb), [7.5, 69, 0.5], [0, 64, 0]);
+      expect(down.result).toMatchObject({ success: true });
+      expect(down.longestFall).toBeLessThan(3);
+    },
+    40_000,
+  );
+
+  it.each([7.2, 7.4, 7.6, 7.8])(
+    "does not climb back up a ladder on the way down, from x %f",
+    async (x) => {
+      const down = await trip(cliff("ladder[facing=west]"), [x, 69, 0.5], [0, 64, 0]);
+      expect(down.result).toMatchObject({ success: true });
+      expect(down.climbed).toBeLessThan(0.5);
+    },
+    20_000,
+  );
+
+  /** A cliff 5 high with a way down at x 4, z 0. `more` changes what is around it. */
+  const downTo = (climb: string, more: Terrain) =>
+    trip((x, y, z) => more(x, y, z) ?? cliff(climb)(x, y, z), [7.5, 69, 0.5], [0, 64, 0]);
+  const LADDER = "ladder[facing=west]";
+  const VINE = "vine[east=true]";
+  const at =
+    (cells: Array<[number, number, number]>, name: string): Terrain =>
+    (x, y, z) =>
+      cells.some((cell) => cell[0] === x && cell[1] === y && cell[2] === z) ? name : undefined;
+  const staysUp = ({ result, y, touched }: Awaited<ReturnType<typeof trip>>, why: string) => {
+    expect([...touched]).toEqual([]);
+    expect(y).toBe(69);
+    expect(result.success).toBe(false);
+    expect(result.success ? "" : result.error).toContain(why);
+  };
+
+  const beside: Array<[string, string, [number, number, number]]> = [];
+  for (const climb of [LADDER, VINE])
+    for (const name of ["lava", "fire"])
+      for (const y of [64, 66, 67, 68]) beside.push([climb, name, [3, y, 0]]);
+  beside.push([LADDER, "lava", [4, 66, 1]], [LADDER, "lava", [3, 66, -1]]);
+  it.each(beside)(
+    "does not climb down %s past %s at %j",
+    async (climb, name, cell) => {
+      staysUp(await downTo(climb, at([cell], name)), `the way down at 4 68 0 passes ${name}`);
+    },
+    40_000,
+  );
+
+  it.each([LADDER, VINE])(
+    "does not climb down %s into a field of cactus",
+    async (climb) => {
+      const field: Terrain = (x, y, z) =>
+        y === 64 && x < 5 && x > -8 && Math.abs(z) < 8 && !(x === 4 && z === 0)
+          ? "cactus"
+          : undefined;
+      staysUp(await downTo(climb, field), "passes cactus");
+    },
+    40_000,
+  );
+
+  it("does not climb down onto a cactus under the last rung", async () => {
+    staysUp(await downTo(VINE, at([[4, 64, 0]], "cactus")), "ends on cactus");
+  }, 40_000);
+
+  it("climbs down into shallow water", async () => {
+    const pool: Terrain = (x, y) => (y === 63 && x < 5 ? "water" : undefined);
+    const shallow = await downTo(LADDER, (x, y, z) =>
+      x < 5 && x > 0 && y === 63 ? pool(x, y, z) : undefined,
+    );
+    expect(shallow.result).toMatchObject({ success: true });
+  }, 40_000);
+
+  it("does not climb down into deep water", async () => {
+    const pool: Terrain = (x, y) => (y < 65 && y > 50 && x < 5 ? "water" : undefined);
+    staysUp(await downTo(LADDER, pool), "deep water");
+  }, 40_000);
+
+  it.each<[string, Terrain]>([
+    ["ends above a deadly drop", (x, y) => (x < 5 && y < 66 && y > 40 ? "air" : undefined)],
+    [
+      "has two broken rungs",
+      at(
+        [
+          [4, 66, 0],
+          [4, 65, 0],
+        ],
+        "air",
+      ),
+    ],
+  ])(
+    "does not start down a ladder that %s",
+    async (_name, more) => {
+      staysUp(await downTo(LADDER, more), "the way down at 4 68 0");
+    },
+    40_000,
+  );
+
+  it("climbs down over one missing rung, which is no real fall", async () => {
+    const down = await downTo(LADDER, at([[4, 66, 0]], "air"));
+    expect(down.result).toMatchObject({ success: true });
+    expect(down.longestFall).toBeLessThan(3);
+  }, 40_000);
+
+  it("gets off half-way at a ledge above lava", async () => {
+    const ledge: Terrain = (x, y) =>
+      y === 66 && x < 4 && x > -3 ? "stone" : x < 5 && y === 64 ? "lava" : undefined;
+    const world = await trip(
+      (x, y, z) => ledge(x, y, z) ?? cliff(LADDER)(x, y, z),
+      [7.5, 69, 0.5],
+      [0, 67, 0],
+    );
+    expect(world.result).toMatchObject({ success: true });
+    expect([...world.touched]).toEqual([]);
+  }, 40_000);
+});
