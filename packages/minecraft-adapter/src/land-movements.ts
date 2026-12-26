@@ -88,8 +88,10 @@ function jumpsOverUnsafeCell(bot: Bot, from: Vec3, to: Vec3): boolean {
   return false;
 }
 
-/** The highest step up, in blocks, that the pathfinder jumps. */
-const JUMP = 1.2;
+/** The top of a jump in 1.21.11, in blocks: a rise of 1.25 can be jumped, and the next higher one of 1.375 cannot. */
+const JUMP = 1.2522;
+/** A higher rise than this takes the whole jump, so nothing may be in the way of the head. */
+const EASY_JUMP = 1.2;
 
 /** Where the feet are on this cell, with what lies in it. The pathfinder takes snow of any depth for empty. */
 function standsAt(bot: Bot, { x, y, z }: Vec3): number {
@@ -100,10 +102,47 @@ function standsAt(bot: Bot, { x, y, z }: Vec3): number {
   return nameAt(bot, x, y, z) === "snow" ? y + top(y) : y - 1 + top(y - 1);
 }
 
-/** With deep snow on top, a step of one block is too high to jump. */
+const BODY = { height: 1.8, halfWidth: 0.3 };
+
+/** Is there anything between these two heights over a body that stands at this point? */
+function isBlockedOver(bot: Bot, at: { x: number; z: number }, low: number, high: number): boolean {
+  const reach = BODY.halfWidth - 1e-3;
+  for (const x of new Set([Math.floor(at.x - reach), Math.floor(at.x + reach)]))
+    for (const z of new Set([Math.floor(at.z - reach), Math.floor(at.z + reach)]))
+      for (let y = Math.floor(low); y < high; y += 1) {
+        const block = bot.blockAt(new Vec3Class(x, y, z)) as unknown as RouteBlock | null;
+        const isHit = (block?.shapes ?? []).some(
+          ([x0, y0, z0, x1, , z1]) =>
+            x + x0! < at.x + reach &&
+            x + x1! > at.x - reach &&
+            z + z0! < at.z + reach &&
+            z + z1! > at.z - reach &&
+            y + y0! >= low - 1e-3 &&
+            y + y0! < high - 1e-3,
+        );
+        if (isHit) return true;
+      }
+  return false;
+}
+
+/** With snow on top, a step of one block can be too high to jump, or the ceiling too low to jump that high. */
 function isBuriedStep(bot: Bot, from: Vec3, to: Vec3): boolean {
   if (nameAt(bot, to.x, to.y, to.z) !== "snow" || to.y < from.y) return false;
-  return standsAt(bot, to) - standsAt(bot, from) > JUMP;
+  const start = standsAt(bot, from);
+  const landing = standsAt(bot, to);
+  const rise = landing - start;
+  if (rise <= EASY_JUMP) return false;
+  if (rise > JUMP) return true;
+  const [head, highest] = [start + BODY.height, landing + BODY.height];
+  const middle = (part: number) => ({
+    x: from.x + (to.x - from.x) * part + 0.5,
+    z: from.z + (to.z - from.z) * part + 0.5,
+  });
+  return (
+    isBlockedOver(bot, middle(0), head, highest) ||
+    isBlockedOver(bot, middle(0.5), head, highest) ||
+    isBlockedOver(bot, middle(1), landing, highest)
+  );
 }
 
 function isSafeMove(bot: Bot, from: Vec3, move: RouteMove): boolean {
