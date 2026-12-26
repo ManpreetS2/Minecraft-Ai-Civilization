@@ -35,6 +35,7 @@ import {
   type ConnectionTelemetry,
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
+import { installHitReflex } from "./hit-reflex.js";
 import { installSurfaceReflex } from "./surface-reflex.js";
 import { lookAround } from "./surroundings.js";
 import { Vec3 as Vec3Class } from "vec3";
@@ -335,6 +336,7 @@ export class MinecraftBody extends EventEmitter {
         patchMineflayerCrafting(bot);
         patchMineflayerDigging(bot);
         patchMineflayerVelocity(bot);
+        installHitReflex(bot);
         this.emit("spawned");
         this.events?.emit(
           createEvent(

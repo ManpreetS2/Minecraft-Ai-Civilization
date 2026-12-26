@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import mineflayer from "mineflayer";
 import { afterEach, describe, expect, it } from "vitest";
+import { installHitReflex } from "./hit-reflex.js";
 import { patchMineflayerVelocity } from "./velocity-patch.js";
 
 const VERSION = "1.21.11";
@@ -17,12 +18,12 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-/** One loaded chunk with a stone floor, and the body on it. */
-function welcome(client: Client) {
+/** One loaded chunk with a stone floor as far as z `floor` and nothing beyond, and the body on it. */
+function welcome(client: Client, floor: number, z: number) {
   client.write("login", { ...registry.loginPacket, entityId: 1 });
   const chunk = new Chunk({ minY: -64, worldHeight: 384 });
   for (let x = 0; x < 16; x += 1)
-    for (let z = 0; z < 16; z += 1)
+    for (let z = 0; z < floor; z += 1)
       chunk.setBlockStateId(new Vec3(x, 60, z), registry.blocksByName.stone.defaultState);
   client.write("map_chunk", {
     x: 0,
@@ -38,11 +39,11 @@ function welcome(client: Client) {
     blockLight: [],
   });
   client.write("update_health", { health: 20, food: 20, foodSaturation: 5 });
-  const at = { x: 8, y: 61, z: 3, dx: 0, dy: 0, dz: 0, yaw: 0, pitch: 0 };
+  const at = { x: 8, y: 61, z, dx: 0, dy: 0, dz: 0, yaw: 0, pitch: 0 };
   client.write("position", { teleportId: 1, ...at, flags: {} });
 }
 
-async function join() {
+async function join(floor = 16, z = 3) {
   const server = protocol.createServer({
     version: VERSION,
     "online-mode": false,
@@ -53,7 +54,7 @@ async function join() {
   await new Promise((resolve) => server.once("listening", resolve));
   const joined = new Promise<Client>((resolve) =>
     server.on("playerJoin", (client: Client) => {
-      welcome(client);
+      welcome(client, floor, z);
       resolve(client);
     }),
   );
@@ -68,6 +69,7 @@ async function join() {
   await new Promise<void>((resolve) => bot.once("spawn", () => resolve()));
   patchMineflayerVelocity(bot);
   patchMineflayerVelocity(bot);
+  installHitReflex(bot);
   await bot.waitForTicks(20);
   expect(bot.entity.onGround).toBe(true);
   return { bot, client: await joined };
@@ -104,5 +106,13 @@ describe("a blow moves the body as the server says", () => {
     });
     await bot.waitForTicks(10);
     expect(first).toBeCloseTo(0.5, 3);
+  }, 30_000);
+
+  it("does not go over the edge when it is hit towards it", async () => {
+    const { bot, client } = await join(5, 4.5);
+    client.write("entity_velocity", { entityId: 1, velocity: { x: 0, y: 0.36, z: 0.4 } });
+    await bot.waitForTicks(40);
+    expect(bot.entity.position.y).toBeCloseTo(61, 3);
+    expect(bot.entity.position.z).toBeLessThan(5.3);
   }, 30_000);
 });
