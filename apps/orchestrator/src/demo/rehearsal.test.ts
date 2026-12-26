@@ -11,6 +11,11 @@
  * REHEARSAL_CLOCK=fast jumps from one timer to the next, and REHEARSAL_DAYS (2) is how many days the ticks spread
  * over. Several days: 4000 ticks, 1500 ms, 60 s, 5 days, fast, takes about two minutes.
  *
+ * REHEARSAL_START="x,z,time" starts the citizens on ordinary land away from the usual, replenished start.
+ *
+ * REHEARSAL_DIFFICULTY=easy gives zombies the health and blows they have in the game on easy, and a
+ * citizen's blows need the time to recharge that they need there.
+ *
  * REHEARSAL_DEMO: the demo file to run (default demo/demo.example.json; demo/demo-solo.example.json for one citizen).
  *
  * The pretend land has what those choices need (trees, grass, ponds, stone, bushes, animals), walking takes as long as
@@ -24,6 +29,9 @@
  *
  * REHEARSAL_CHOOSER=social is the same, and once nothing is urgent it also talks, gives a spare item to a citizen in
  * sight, invites, and takes up every invitation (leaving its own group for it). Also only from its own prompt.
+ *
+ * REHEARSAL_GROUP_BUILDINGS=1 turns on groupBuildings in the demo file. Under `sensible` and `social` one citizen of
+ * each pair then builds for its group after its own shelter, and the other builds none and uses its group's chest.
  *
  * REHEARSAL_PAID_REQUESTS (default a million) is the approved number of model requests for the whole run.
  *
@@ -159,6 +167,31 @@ const START_X: Record<string, number> = {
   citizen_theo: 30,
   citizen_ava: 36,
 };
+/**
+ * REHEARSAL_START="x,z" or "x,z,time": everybody begins that far from the usual start (and at that time of day), on
+ * ordinary land, where nothing grows back and no animals are added.
+ */
+const [SHIFT_X = 0, SHIFT_Z = 0, FIRST_TIME = 1000] = (process.env.REHEARSAL_START ?? "")
+  .split(",")
+  .filter(Boolean)
+  .map(Number);
+const startOf = (id: string) => ({ x: START_X[id]! + SHIFT_X + 0.5, y: 64, z: SHIFT_Z + 0.5 });
+/** REHEARSAL_DIFFICULTY=easy: zombies hit and last as in the game on easy, where the default ones only scratch. */
+const EASY = process.env.REHEARSAL_DIFFICULTY === "easy";
+/** Damage and swings a second of what a citizen may hit with, as in Java Edition. */
+const weapon = (held = ""): [damage: number, speed: number] => {
+  const [, material = "", tool = ""] = /^(\w+?)_(sword|axe|pickaxe)$/.exec(held) ?? [];
+  const tier = { stone: 1, iron: 2, diamond: 3 }[material] ?? 0;
+  if (tool === "sword") return [4 + tier, 1.6];
+  if (tool === "axe") return [tier ? 9 : 7, material === "iron" ? 0.9 : tier === 3 ? 1 : 0.8];
+  if (tool === "pickaxe") return [2 + tier, 1.2];
+  return [1, 4];
+};
+/** The share of its damage a blow does, this many ticks after the last one. */
+const charged = (ticks: number, speed: number) =>
+  0.2 + 0.8 * Math.min(1, ((ticks + 0.5) * speed) / 20) ** 2;
+/** A body that was just hit takes nothing for this long, except what a harder blow adds. */
+const IMMUNE_MS = 500;
 const HEARING = 8;
 
 class FakeProcess extends EventEmitter implements ProcessLike {
@@ -210,6 +243,9 @@ type Mind = {
   last?: string;
   again?: number;
   social?: SocialMind;
+  /** Builds nothing of its own while its group may have a chest for it. */
+  sharing?: boolean;
+  builtForGroup?: boolean;
 };
 type SocialMind = { turn: number; gave: number; asked: Record<string, number> };
 type Answer = { goal: string; item?: string; target?: string; count?: number };
@@ -277,6 +313,10 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
   const receipt = line("Your last chosen action receipt: ");
   if (/^build_shelter .*— completed/.test(receipt) || prompt.includes("Completed build_shelter"))
     mind.sheltered = true;
+  if (prompt.includes("Completed build_community_shelter")) mind.builtForGroup = true;
+  const grouped = offered.includes("build_community_shelter");
+  const relies = grouped && mind.sharing === true;
+  const stores = mind.sheltered === true || (relies && offered.includes("withdraw"));
   if (/^sleep .*— completed/.test(receipt)) mind.bed = true;
   if (/^work_farm .*— completed/.test(receipt)) mind.sinceFarm = 0;
   else if (mind.sinceFarm !== undefined) mind.sinceFarm += 1;
@@ -300,7 +340,8 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
     [hunger <= 14 && food > 0, "eat"],
     [hunger <= 14 || food === 0, "gather_food"],
     [night && bed, "sleep"],
-    [!mind.sheltered, "build_shelter"],
+    [!mind.sheltered && !relies, "build_shelter"],
+    [grouped && !relies && !mind.builtForGroup, "build_community_shelter"],
     [listed && logs !== undefined && held(/_(log|planks)$/) === 0, "withdraw", logs, 8],
     [
       listed && stored.has("cobblestone") && held(/^cobblestone$/) === 0,
@@ -320,9 +361,9 @@ function sensibleChoice(prompt: string, offered: string[], mind: Mind) {
       !night && holds(/_hoe/) && mind.sinceFarm === undefined && sees(/water|farmland|wheat/),
       "farm",
     ],
-    [mind.sheltered === true && held(/^cobblestone$/) >= 16, "deposit", "cobblestone"],
-    [mind.sheltered === true && held(/^oak_log$/) >= 16, "deposit", "oak_log"],
-    [mind.sheltered === true && held(/^birch_log$/) >= 16, "deposit", "birch_log"],
+    [stores && held(/^cobblestone$/) >= 16, "deposit", "cobblestone"],
+    [stores && held(/^oak_log$/) >= 16, "deposit", "oak_log"],
+    [stores && held(/^birch_log$/) >= 16, "deposit", "birch_log"],
     [food < 8, "gather_food"],
     [holds(/_pickaxe/) && held(/^cobblestone$/) < 16, "mine_stone"],
     [held(/_log$/) < 16, "gather_wood"],
@@ -525,9 +566,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const stands = bed && world.blocks.get(`${bed.x},${bed.y},${bed.z}`)?.endsWith("_bed");
         return Object.assign(
           bot.entity.position,
-          stands
-            ? { x: bed.x + 0.5, y: 64, z: bed.z + 1.5 }
-            : { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
+          stands ? { x: bed.x + 0.5, y: 64, z: bed.z + 1.5 } : startOf(id),
         );
       };
       const dead = new Set<string>();
@@ -539,18 +578,45 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         count(id, "deaths");
         truth[how === "injected" ? "injectedDeaths" : "combatDeaths"] += 1;
         bot.health = 0;
+        // The death message the server sends: /kill for the planned deaths, else a zombie's blow.
+        const text = (value: string) => ({ type: "string", value });
+        (bot["_client"] as EventEmitter).emit("death_combat_event", {
+          message: {
+            type: "compound",
+            value:
+              how === "injected"
+                ? { translate: text("death.attack.genericKill") }
+                : {
+                    translate: text("death.attack.mob"),
+                    with: { type: "list", value: [{ translate: text("entity.minecraft.zombie") }] },
+                  },
+          },
+        });
         bot.emit("death");
         broadcast("entityDead", bot.entity);
+        // As in the game, the pack lies where the citizen died for five minutes.
+        const { x, y, z } = bot.entity.position;
+        const Vec = bot.entity.position.constructor;
+        for (const stack of items) {
+          const drop = dropItem(stack.name, stack.count, new Vec(x, y + 0.25, z));
+          setTimeout(() => {
+            const at = world.dropped.indexOf(drop);
+            if (at < 0) return;
+            world.dropped.splice(at, 1);
+            delete world.entities[String(drop.id)];
+            broadcast("entityGone", drop);
+          }, 300_000);
+        }
         items.splice(0);
         bot.inventory.slots.fill(null);
         bot.heldItem = null;
         return true;
       };
-      const hurt = (id: string, damage: number) => {
+      const hurt = (id: string, damage: number, by: unknown) => {
         const { bot } = fx.get(id)!;
         if (dead.has(id)) return;
         bot.health = Math.max(0, bot.health - damage);
-        broadcast("entityHurt", bot.entity);
+        broadcast("entityHurt", bot.entity, by);
         bot.emit("health");
         if (bot.health <= 0) die(id, "combat");
       };
@@ -629,13 +695,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           position: new Vec(x, 64, z),
           height: 1.4,
           width: 0.9,
-          health: 10,
+          health: EASY && type === "hostile" ? 20 : 10,
           metadata: [],
           until: elapsed() + lifeMs,
         };
         mobs.set(mob.id, mob);
         world.entities[String(mob.id)] = mob;
       };
+      const lastBlow = new Map<number, { at: number; damage: number }>();
       const removeMob = (id: number, killed: boolean) => {
         const mob = mobs.get(id);
         if (!mob) return;
@@ -668,13 +735,14 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         };
         world.dropped.push(drop);
         world.entities[String(drop.id)] = drop;
+        return drop;
       };
 
       // Wheat ripens in about 1.4 days, as it does on wet soil.
       /** Ticks of night that sleeping has skipped. Crops do not grow in them, as in the game. */
       let skipped = 0;
       const timeOfDayNow = () =>
-        SCRIPT?.timeOfDay ?? Math.floor(1000 + worldTicks() + skipped) % 24_000;
+        SCRIPT?.timeOfDay ?? Math.floor(FIRST_TIME + worldTicks() + skipped) % 24_000;
       const worldTicks = () => (elapsed() / DURATION) * DAYS * 24_000;
       const planted = new Map<string, number>();
       const wheatAge = ({ x, y, z }: Pos) =>
@@ -684,7 +752,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const fixture = fixtures.createMineflayerCraftFixture({
           sharedWorld: world,
           pickupDelayMs: 500,
-          start: { x: START_X[id]! + 0.5, y: 64, z: 0.5 },
+          start: startOf(id),
         });
         fx.set(id, fixture);
         bodiesByName.set(NAMES[id]!, fixture);
@@ -711,6 +779,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         const activate = bot.activateBlock.bind(bot);
         const dig = bot["dig"] as (target: Block) => Promise<void>;
         const consume = bot["consume"] as () => Promise<void>;
+        let lastSwing = 0;
         const craft = bot["craft"] as (...args: unknown[]) => Promise<void>;
         Object.assign(bot, EventEmitter.prototype, {
           blockAt,
@@ -831,11 +900,23 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const victim = IDS.find((other) => fx.get(other)!.bot.entity.id === target.id);
             if (victim) {
               bump(truth.attacksOnCitizens, `${id}->${victim}`);
-              return void hurt(victim, 3);
+              return void hurt(victim, 3, bot.entity);
             }
             const mob = mobs.get(target.id);
             if (!mob) return;
-            mob.health = (mob.health ?? 10) - 5;
+            let damage = 5;
+            if (EASY) {
+              const [full, speed] = weapon(bot.heldItem?.name);
+              damage = full * charged((Date.now() - lastSwing) / 50, speed);
+              lastSwing = Date.now();
+              const last = lastBlow.get(mob.id);
+              if (last && Date.now() - last.at < IMMUNE_MS) {
+                if (damage <= last.damage) return;
+                lastBlow.set(mob.id, { at: last.at, damage });
+                damage -= last.damage;
+              } else lastBlow.set(mob.id, { at: Date.now(), damage });
+            }
+            mob.health = (mob.health ?? 10) - damage;
             broadcast("entityHurt", mob);
             if (mob.health <= 0) removeMob(mob.id, true);
           },
@@ -877,6 +958,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         }, 100);
       };
       IDS.forEach(wireBot);
+      if (process.env.REHEARSAL_START) layOutLand();
       for (const [id, begin] of Object.entries(SCRIPT?.start ?? {})) {
         const { bot } = fx.get(id)!;
         for (const [name, n] of Object.entries(begin.items ?? {})) give(id, name, n);
@@ -1304,7 +1386,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           });
         }
         if (CHOOSER === "sensible" || CHOOSER === "social") {
-          const mind = (minds[id] ??= {});
+          const mind = (minds[id] ??= { sharing: IDS.indexOf(id) % 2 === 1 });
           const social = CHOOSER === "social" ? socialChoice(prompt, enumerated, mind) : undefined;
           const answer: Answer = social ?? sensibleChoice(prompt, enumerated, mind);
           const speech = CHOOSER === "social" ? socialSpeech(id, prompt, mind) : null;
@@ -1446,6 +1528,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
         runId: string;
         runMinutes: number;
         decisionCooldownSeconds: number;
+        groupBuildings?: boolean;
         paidRequests: unknown;
         spend: { maxRequestsPerRun: number };
         citizens: Array<{ limits: { maxRequests: number } }>;
@@ -1453,6 +1536,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
       const perCitizenCalls = Math.ceil(DURATION / (COOLDOWN * 1000)) + 20;
       raw.runMinutes = DURATION / 60_000;
       raw.decisionCooldownSeconds = COOLDOWN;
+      if (process.env.REHEARSAL_GROUP_BUILDINGS) raw.groupBuildings = true;
       raw.paidRequests = {
         ownerApprovalReference: "offline rehearsal, fake",
         maxRequests: Number(process.env.REHEARSAL_PAID_REQUESTS ?? 1_000_000),
@@ -1597,9 +1681,9 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
             const at = fx.get(victim)!.bot.entity.position;
             const d = mob.position.distanceTo(at);
             if (d <= 2.5 && inTheOpen(mob.position, at)) {
-              if (tick % 3 !== 0) continue;
+              if (!EASY && tick % 3 !== 0) continue;
               truth.zombieHits += 1;
-              hurt(victim, 1);
+              hurt(victim, EASY ? 2.5 : 1, mob);
               continue;
             }
             const stop = route(mob.position, at).slice(
@@ -1613,7 +1697,7 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           if (tick % 8 === 0)
             for (const bot of bots())
               if (bot.health > 0 && bot.health < 20 && bot.food > 10) {
-                bot.health += 1;
+                bot.health = Math.min(20, bot.health + 1);
                 bot.emit("health");
               }
           while (injections.length && t >= injections[0]![0] * DURATION) {
@@ -1700,7 +1784,10 @@ describe.skipIf(!process.env.REHEARSAL)("offline demo rehearsal", () => {
           };
         }
         const projects = store.db
-          .prepare("SELECT citizen_id, project_json FROM citizen_construction_projects")
+          .prepare(
+            `SELECT citizen_id, project_json FROM citizen_construction_projects UNION ALL
+             SELECT citizen_id || ' for its group', project_json FROM community_building_projects`,
+          )
           .all() as Array<{ citizen_id: string; project_json: string }>;
         for (const row of projects) {
           const project = JSON.parse(row.project_json) as Record<string, unknown> & {

@@ -230,7 +230,8 @@ export function applyWorldReconcileToSession(
     session.extras ?? ["chest", "lighting", "crafting_table"],
     session.materials,
   );
-  session.placed = remaining.correct;
+  // Counted as the total is: a door's upper half comes with the lower one.
+  session.placed = Object.values(remaining.alreadySatisfied).reduce((sum, n) => sum + n, 0);
   session.total = Object.values(remaining.billOfMaterials).reduce((sum, n) => sum + n, 0);
   const complete =
     remaining.missing === 0 &&
@@ -886,6 +887,8 @@ export async function executeBuildStructurePlan(args: {
   cancelled?: boolean;
   /** Optional features for a newly planned structure. A stored project keeps its own. */
   extras?: BuildStructureIntention["extras"];
+  /** The citizen's other building, which a new site must keep clear of. */
+  otherProject?: SettlementProject;
 }): Promise<ActionResult> {
   const citizenId = args.ctx.citizenId;
   if (!citizenId) {
@@ -944,6 +947,7 @@ export async function executeBuildStructurePlan(args: {
       runtime: args.runtime,
       getBlock,
       facing,
+      otherProject: args.otherProject,
     });
     if (!selected.ok) {
       return fail(

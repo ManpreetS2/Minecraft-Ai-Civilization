@@ -51,7 +51,7 @@ function grouped(cells: PhysicalAsset[]): PhysicalAsset[][] {
   return groups;
 }
 
-/** The citizen's own recorded things in this dimension: never what it was only granted, nor another citizen's. */
+/** The citizen's own recorded things in this dimension: never what it was only granted, nor what is its group's. */
 function recorded(
   ctx: SkillContext,
   store: CivilizationStore,
@@ -59,11 +59,18 @@ function recorded(
   const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
   if (!ctx.citizenId || !dimension || !store.hasScopedOwnership()) return undefined;
   const physical = communityPhysicalState(store).forCitizen(ctx.citizenId);
+  const shared = new Set(
+    physical
+      .usableChests()
+      .filter((asset) => asset.groupOnly)
+      .map((asset) => asset.key),
+  );
   const cells = physical
     .accessibleAssets()
     .filter(
       (asset) =>
         isKind(asset.kind) &&
+        !shared.has(asset.key) &&
         asset.ownerId === ctx.citizenId &&
         asset.key === physicalBlockKey(dimension, asset.position) &&
         (asset.kind !== "chest" || usableSettlementChest(store, asset.position)),

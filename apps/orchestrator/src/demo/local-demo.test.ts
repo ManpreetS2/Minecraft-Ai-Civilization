@@ -16,6 +16,9 @@ import { runDemo } from "./run-demo.js";
 const example = readFileSync(resolveFromRoot("demo/demo-solo-local.example.json"), "utf8");
 const paidSolo = readFileSync(resolveFromRoot("demo/demo-solo.example.json"), "utf8");
 
+/** The owner's choice, with the full name that `ollama list` shows for a model pulled from Hugging Face. */
+const HERMES = "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M";
+
 type Raw = Record<string, unknown> & {
   spend: Record<string, unknown>;
   citizens: Array<Record<string, unknown>>;
@@ -39,28 +42,35 @@ let server: Server;
 let host: string;
 let show: Reply;
 let chat: () => Reply;
+let load: Reply;
+let loads: number;
 let chats: number;
 let open: number;
 let mostOpen: number;
 let fetched: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "civ-local-"));
-  show = { body: { model_info: { "qwen35.context_length": 262_144 } } };
+  show = { body: { model_info: { "qwen3.context_length": 40_960 } } };
   chat = () => ({ body: decision });
-  chats = open = mostOpen = 0;
+  load = { body: { done: true, done_reason: "load" } };
+  loads = chats = open = mostOpen = 0;
   // Nothing in a local run may reach for the network the paid providers use.
   fetched = vi.fn(async () => Promise.reject(new Error("no network in this test")));
   vi.stubGlobal("fetch", fetched);
   server = createServer((request, response) => {
-    request.resume();
+    let text = "";
+    request.on("data", (chunk: Buffer) => (text += chunk.toString()));
     request.on("end", () => {
-      const asked = request.url === "/api/chat";
+      if (request.url === "/api/version") return response.end('{"version":"0.40.26"}');
+      const loading = text.includes('"messages":[]');
+      const asked = request.url === "/api/chat" && !loading;
+      if (loading) loads += 1;
       if (asked) {
         chats += 1;
         mostOpen = Math.max(mostOpen, (open += 1));
         response.on("close", () => (open -= 1));
       }
-      const { status = 200, body, hang } = asked ? chat() : show;
+      const { status = 200, body, hang } = asked ? chat() : loading ? load : show;
       if (!hang) response.writeHead(status).end(JSON.stringify(body));
     });
   });
@@ -152,7 +162,7 @@ describe("the free solo file", () => {
   it("is the paid solo run with a local model: same length, pace and request limit, $0", () => {
     const demo = parseDemoConfig(example);
     const paid = parseDemoConfig(paidSolo);
-    expect(demo.local).toMatchObject({ model: "qwen3.5:9b", host: "http://127.0.0.1:11434" });
+    expect(demo.local).toMatchObject({ model: HERMES, host: "http://127.0.0.1:11434" });
     expect(demo.citizens).toEqual([]);
     expect(demo.runMinutes).toBe(paid.runMinutes);
     expect(demo.decisionCooldownSeconds).toBe(paid.decisionCooldownSeconds);
@@ -187,6 +197,11 @@ describe("the free solo file", () => {
     expect(() => parseDemoConfig(edited(edit))).toThrow(message);
   });
 
+  it("accepts qwen3.5:9b, the fallback", () => {
+    const text = edited((r) => (r.citizens[0]!.model = "qwen3.5:9b"));
+    expect(parseDemoConfig(text).local?.model).toBe("qwen3.5:9b");
+  });
+
   it("cannot be continued as a paid run, or a paid run as a free one", async () => {
     const paid = parseDemoConfig(paidSolo.replace("solo-1", "solo-free-1"));
     const shared = { dataDir, env: { DEMO_KEY_ATLAS: "sk-ant-api03-synthetic" } };
@@ -217,15 +232,16 @@ describe("a free solo run", () => {
     const used = Number(/"requestsUsed":(\d+)/.exec(lines.join("\n"))?.[1]);
     await vi.waitFor(() => expect(chats).toBe(used));
     expect(chats).toBeGreaterThan(1);
+    expect(loads).toBe(1);
     expect(fetched).not.toHaveBeenCalled();
     const said = lines.join("\n");
-    expect(said).toContain("Free local run: qwen3.5:9b on this PC");
+    expect(said).toContain(`Free local run: ${HERMES} on this PC`);
     expect(said).toContain("run length reached");
     expect(said).toMatch(
       new RegExp(`Model accounting: .*"requestsUsed":${chats},.*"spendUsd":0[,}]`),
     );
     const report = runReport(join(dataDir, "solo-free-1", "civilization.sqlite"));
-    expect(report).toContain("Model: ollama qwen3.5:9b, none (local, free)");
+    expect(report).toContain(`Model: ollama ${HERMES}, none (local, free)`);
     expect(report).toContain("Cost: $0 (a local model on this PC; nothing is billed)");
     expect(report).toContain(`Model calls: ${chats} (`);
   }, 30_000);
@@ -243,14 +259,23 @@ describe("a free solo run", () => {
     expect(mostOpen).toBe(1);
     const why = lines.filter((line) => line.startsWith("Atlas got no decision"));
     expect(why[0]).toContain("no answer within 1.5 seconds");
+    const report = runReport(join(dataDir, "solo-free-1", "civilization.sqlite"));
+    expect(report).toMatch(/; \d+ request\(s\) brought none/);
+    expect(report).toMatch(
+      /Why there was no decision: \d+ \(the local model gave no answer within #/,
+    );
   }, 30_000);
 
   it("connects nobody when the model is missing or Ollama is not running", async () => {
     show = { status: 404, body: { error: "model not found" } };
     const missing = launch();
-    await expect(missing.running).rejects.toThrow(/no local model 'qwen3.5:9b'/);
+    await expect(missing.running).rejects.toThrow(`no local model '${HERMES}'`);
+    show = { body: { model_info: { "qwen3.context_length": 40_960 } } };
+    load = { status: 500, body: { error: "not enough memory" } };
+    const full = launch();
+    await expect(full.running).rejects.toThrow(/not enough memory/);
     const stopped = launch(1_000, "http://127.0.0.1:1");
     await expect(stopped.running).rejects.toThrow(/Ollama is not running/);
-    expect(missing.connects() + stopped.connects()).toBe(0);
+    expect(missing.connects() + full.connects() + stopped.connects()).toBe(0);
   });
 });

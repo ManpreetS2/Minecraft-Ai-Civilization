@@ -28,6 +28,14 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /**
+   * Offer a member of a community build_community_shelter: a building it starts for its community, whose chest the
+   * current members may use. Off, nobody is offered it or told of it, and nobody can start one.
+   */
+  SIM_GROUP_BUILDINGS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   SIM_ASSIGN_WORK_ROLES: z
     .enum(["true", "false"])
     .default("false")

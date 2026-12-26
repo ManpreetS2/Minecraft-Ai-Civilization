@@ -60,7 +60,7 @@ describe("1.21 movement packet sync", () => {
     expect(inputs.shift).toBe(false);
   });
 
-  it("installs per-tick player_input and tick_end after movement packets", () => {
+  it("sends player_input every tick, and leaves tick_end to Mineflayer", () => {
     const bot = fakeModernBot();
     installModernMovement(bot);
     bot.setControlState("jump", true);
@@ -69,7 +69,7 @@ describe("1.21 movement packet sync", () => {
     (
       bot as unknown as { _client: { write: (name: string, payload?: unknown) => void } }
     )._client.write("position", { x: 0, y: 64, z: 0 });
-    expect(bot.packets.map((packet) => packet.name)).toContain("tick_end");
+    expect(bot.packets.map((packet) => packet.name)).not.toContain("tick_end");
     const input = bot.packets.filter((packet) => packet.name === "player_input").at(-1);
     expect((input?.payload as { inputs: { jump: boolean } }).inputs.jump).toBe(true);
   });

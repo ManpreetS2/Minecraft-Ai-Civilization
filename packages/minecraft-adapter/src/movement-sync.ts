@@ -1,4 +1,5 @@
-import type { Bot, ControlState } from "mineflayer";
+import type { Bot } from "mineflayer";
+import { logMovement } from "./movement-log.js";
 
 type FeatureBot = Bot & {
   supportFeature?: (name: string) => boolean;
@@ -75,23 +76,36 @@ export function writePlayerLoaded(bot: Bot): void {
 }
 
 /**
- * Mineflayer 4.39 does not send complete player_input, tick_end, or player_loaded.
- * Paper 1.21.11 needs those for jump/sprint to match client-predicted movement.
- * Mineflayer also writes a sneak-only player_input that clears jump/forward bits.
+ * The game keeps a player's width as a 32-bit number, a hair over 0.6. Mineflayer's physics uses 0.6, so a body that
+ * touches a wall is 0.00000001 blocks inside it for the server. Paper 1.21.11 forgives nothing at a full block
+ * (`hasNewCollision`, and `getCollisionsForBlocksOrWorldBorder` in `CollisionUtil`): it puts the body back each time,
+ * without a message.
+ */
+const PLAYER_HALF_WIDTH = Math.fround(0.6) / 2;
+
+function useGameWidth(bot: Bot): void {
+  const { physics } = bot as unknown as { physics?: { playerHalfWidth?: number } };
+  if (physics?.playerHalfWidth) physics.playerHalfWidth = PLAYER_HALF_WIDTH;
+}
+
+type Point = { x: number; y: number; z: number };
+
+/**
+ * Mineflayer 4.39 never reports the held keys (`player_input`) but for sneak, and that packet clears jump and forward.
+ * Paper 1.21.11 needs them for jumps and sprints to match the client's movement, so all keys are sent every tick.
+ * Mineflayer itself ends each tick with one `tick_end`: nothing may be added to that.
  */
 export function installModernMovement(bot: Bot): void {
   const tagged = bot as FeatureBot;
   if (tagged._civModernMovement) return;
   tagged._civModernMovement = true;
 
-  const originalSet = bot.setControlState?.bind(bot);
-  if (originalSet) {
-    bot.setControlState = ((name: ControlState, value: boolean) => {
-      originalSet(name, value);
-      writePlayerInput(bot);
-    }) as Bot["setControlState"];
-  }
+  // Mineflayer adds its physics only after `createBot` has returned.
+  useGameWidth(bot);
+  if (typeof bot.once === "function") bot.once("inject_allowed", () => useGameWidth(bot));
 
+  let sent: Point | undefined;
+  logMovement(bot, () => sent);
   const client = clientOf(bot);
   const originalWrite = client?.write?.bind(client);
   if (client && originalWrite) {
@@ -104,15 +118,11 @@ export function installModernMovement(bot: Bot): void {
             : {};
         nextPayload = { inputs: { ...currentPlayerInput(bot), ...given } };
       }
-      const result = originalWrite(name, nextPayload);
-      if (name === "position" || name === "look" || name === "position_look") {
-        try {
-          originalWrite("tick_end", {});
-        } catch {
-          // protocol without tick_end
-        }
+      if (name === "position" || name === "position_look") {
+        const { x, y, z } = payload as Point;
+        sent = { x, y, z };
       }
-      return result;
+      return originalWrite(name, nextPayload);
     }) as NonNullable<ClientBot["_client"]>["write"];
   }
 

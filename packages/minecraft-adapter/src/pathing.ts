@@ -8,6 +8,7 @@ import {
   abortedResult,
   classifyEntityPresence,
   entityGoneMessage,
+  type ActionFailure,
   type ActionResult,
   type Vec3,
 } from "@civ/shared";
@@ -45,12 +46,18 @@ import {
   classifyHazardName,
   headingToward,
   hazardAhead,
+  type HazardSighting,
   pathContainsUnsafeCell,
   planHazardRecovery,
   MAX_HAZARD_REROUTES,
   SAFE_FALL_MAX_DROP,
   retreatFromHazard,
+  type HazardKind,
 } from "./hazard-nav.js";
+import { shuttingDoors } from "./doors.js";
+import { climbsAway, planLandRoutes, refusedClimb } from "./land-movements.js";
+import type { RoutePlanner } from "./route-move.js";
+import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
 import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
 
@@ -81,6 +88,7 @@ type MovementSettings = {
   dontMineUnderFallingBlock: boolean;
   blocksCantBreak: Set<number>;
   blocksToAvoid?: Set<number>;
+  climbables?: Set<number>;
   canOpenDoors?: boolean;
   entityCost?: number;
   liquidCost?: number;
@@ -88,7 +96,14 @@ type MovementSettings = {
   placeCost?: number;
   allowSprinting?: boolean;
   exclusionAreasStep?: Array<(block: { position?: Vec3; name?: string }) => number>;
+  getMoveParkourForward?: (node: Vec3, dir: { x: number; z: number }, neighbors: Vec3[]) => void;
 };
+
+/** Extra steps worth taking to stay a block away from lava. */
+const NEAR_LAVA_COST = 6;
+const HARM_MEMORY_MS = 1_000;
+/** The pathfinder takes no step that costs more than 100. */
+const NEVER_STEP_COST = 101;
 
 /** Normal walking never mines. Explicit mining skills dig the chosen block themselves. */
 export const NORMAL_NAVIGATION_CAN_DIG = false;
@@ -201,16 +216,73 @@ export function configureMovements(
     "cactus",
     "campfire",
     "soul_campfire",
+    // No obstacle to the pathfinder, but each hurts whoever walks through it.
+    "powder_snow",
+    "sweet_berry_bush",
+    "wither_rose",
   ];
   for (const name of hazards) {
     const id = bot.registry.blocksByName[name]?.id;
     if (typeof id === "number") movements.blocksToAvoid?.add(id);
   }
+  const vine = bot.registry.blocksByName["vine"]?.id;
+  if (typeof vine === "number") movements.climbables?.add(vine);
+  refuseJumpsOverHarm(bot, movements);
   protectFromPathfinder(bot, movements);
+  planLandRoutes(bot, movements as unknown as RoutePlanner);
   const api = botPathfinder(bot);
   api.setMovements(movements);
   configured.set(bot, { api, key });
   return api;
+}
+
+/**
+ * The hazard check stops a walk as soon as the body is over a fall, lava or fire, also in the middle of a jump, and a
+ * body stopped in the air drops straight in. So never plan a jump over a cell that check refuses, nor a step onto
+ * magma or a campfire, and keep a block away from lava where there is room: a body that cuts its corner touches it.
+ */
+function refuseJumpsOverHarm(bot: Bot, movements: MovementSettings): void {
+  const planJumps = movements.getMoveParkourForward?.bind(movements);
+  if (!planJumps) return;
+  movements.getMoveParkourForward = (node, dir, neighbors) => {
+    const jumps: Vec3[] = [];
+    planJumps(node, dir, jumps);
+    for (const landing of jumps) {
+      const length = Math.max(Math.abs(landing.x - node.x), Math.abs(landing.z - node.z));
+      let clear = true;
+      for (let d = 1; clear && d < length; d += 1) {
+        const over = { x: node.x + dir.x * d, y: node.y, z: node.z + dir.z * d };
+        // The body rises into the next cell up at the top of the jump.
+        clear =
+          !cellIsUnsafeToEnter(bot, over) && !cellIsUnsafeToEnter(bot, { ...over, y: over.y + 1 });
+      }
+      if (clear) neighbors.push(landing);
+    }
+  };
+  // One search asks about the same cells many times over.
+  const known = new Map<string, HazardKind | undefined>();
+  let knownSince = 0;
+  const harmAt = (x: number, y: number, z: number) => {
+    const key = `${x},${y},${z}`;
+    if (known.has(key)) return known.get(key);
+    const kind = classifyHazardName(bot.blockAt(new Vec3Class(x, y, z))?.name);
+    const harm = kind === "water" ? undefined : kind;
+    known.set(key, harm);
+    return harm;
+  };
+  movements.exclusionAreasStep?.push((block) => {
+    const at = block.position;
+    if (!at) return 0;
+    if (Date.now() - knownSince > HARM_MEMORY_MS) {
+      known.clear();
+      knownSince = Date.now();
+    }
+    if (harmAt(at.x, at.y - 1, at.z)) return NEVER_STEP_COST;
+    for (const dx of [-1, 0, 1])
+      for (const dz of [-1, 0, 1])
+        if (harmAt(at.x + dx, at.y, at.z + dz) === "lava") return NEAR_LAVA_COST;
+    return 0;
+  });
 }
 
 function protectFromPathfinder(bot: Bot, movements: MovementSettings): void {
@@ -234,6 +306,9 @@ export function installSharedNavigator(bot: Bot): PathfinderApi {
   return configureMovements(bot);
 }
 
+/** Doors that were opened on the way and could not be shut again are listed in the result. */
+type Arrival = ActionResult<{ position: Vec3; distance: number; doorsLeftOpen?: string[] }>;
+
 type MoveOptions = {
   range?: number;
   timeoutMs?: number;
@@ -244,18 +319,86 @@ type MoveOptions = {
 
 const recoveryLock = new WeakSet<Bot>();
 
+/** Where the last search for a route gave up, for the reason a failed trip gives. */
+type RouteEnd = { at: Vec3; searchedAll: boolean };
+const routeEnds = new WeakMap<Bot, RouteEnd>();
+
+function noSafeRoute(
+  bot: Bot,
+  target: Vec3,
+): { hazard: HazardSighting; at: Vec3; reason: string; searchedAll: boolean } | undefined {
+  const end = routeEnds.get(bot);
+  const hazard = end && hazardAhead(bot, target, end.at);
+  if (!hazard || hazard.kind === "water") return undefined;
+  const { x, y, z } = hazard.cell;
+  return {
+    hazard,
+    at: end.at,
+    searchedAll: end.searchedAll,
+    reason: `no safe route to ${fmt(target)}: ${hazard.kind} at ${x},${y},${z}, past ${fmt(end.at)}`,
+  };
+}
+
+/**
+ * Runs a trip that ends when the body dies, whatever the trip is busy with at that moment: walking, a hop, a wait or
+ * a way round. A respawned body stands somewhere else, and nobody asked for a trip from there.
+ */
+async function untilDeath(
+  bot: Bot,
+  target: Vec3,
+  signal: AbortSignal | undefined,
+  trip: (signal: AbortSignal) => Promise<Arrival>,
+): Promise<Arrival> {
+  const started = Date.now();
+  const stop = new AbortController();
+  let died = false;
+  const onAbort = () => stop.abort();
+  const onDeath = () => {
+    died = true;
+    stop.abort();
+  };
+  if (signal?.aborted) onAbort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  bot.once("death", onDeath);
+  refusedClimb(bot);
+  try {
+    const result = await trip(stop.signal);
+    if (!died || signal?.aborted) {
+      const climb = result.success || signal?.aborted ? undefined : refusedClimb(bot);
+      return result.success || !climb ? result : { ...result, error: `${result.error}; ${climb}` };
+    }
+    releaseMovementControls(bot);
+    return fail("DEAD", `the body died on the way to ${fmt(target)}`, Date.now() - started, false);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    bot.removeListener("death", onDeath);
+  }
+}
+
 export async function moveToPosition(
   bot: Bot,
   target: Vec3,
   options: MoveOptions = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
+  // Doors last: also after a death the result says which door stayed open.
+  return shuttingDoors(bot, () =>
+    untilDeath(bot, target, options.signal, (signal) =>
+      travelTo(bot, target, { ...options, signal }),
+    ),
+  );
+}
+
+async function travelTo(bot: Bot, target: Vec3, options: MoveOptions): Promise<Arrival> {
   const started = Date.now();
   const budget = options.timeoutMs ?? 22_000;
   const recover = options.recover !== false;
   const waitStart = Date.now();
-  while (activePaths >= 3 && Date.now() - waitStart < 4_000) {
+  while (activePaths >= 3 && Date.now() - waitStart < 4_000 && !options.signal?.aborted) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+
+  const unloaded = await waitForGround(bot, target, Math.min(3_000, budget), options.signal);
+  if (unloaded) return unloaded;
 
   if (recover) {
     const report = inspectLocalTerrain(bot);
@@ -309,6 +452,13 @@ export async function moveToPosition(
       continue;
     }
     if (last.code === "CANCELLED" || last.code === "NOT_CONNECTED") return last;
+    if (bot.entity?.position && !groundIsLoaded(bot, target)) {
+      // The server moved the body somewhere it has no blocks of yet, and the trip stopped there.
+      const left = budget - (Date.now() - started);
+      const missing = await waitForGround(bot, target, Math.min(3_000, left), options.signal);
+      if (missing) return missing;
+      continue;
+    }
     if (!last.retryable) return last;
     if (
       !triedEscape &&
@@ -327,6 +477,46 @@ export async function moveToPosition(
     last ?? fail("PATH_FAILED", `goal unreachable near ${fmt(target)}`, Date.now() - started, true);
   lastPathMs = failed.durationMs;
   return failed;
+}
+
+/** The blocks at the feet and below, here and one step towards the target. What lies behind does not matter. */
+function groundIsLoaded(bot: Bot, target: Vec3): boolean {
+  const at = bot.entity?.position;
+  if (!at) return false;
+  const dx = Math.floor(target.x) + 0.5 - at.x;
+  const dz = Math.floor(target.z) + 0.5 - at.z;
+  const away = Math.max(1, Math.hypot(dx, dz));
+  return [0, 1].every((step) =>
+    [0, -1].every((dy) =>
+      bot.blockAt(
+        new Vec3Class(at.x + (dx / away) * step, at.y + dy, at.z + (dz / away) * step).floored(),
+      ),
+    ),
+  );
+}
+
+/** Just after a respawn or a teleport there may be no blocks around the body yet. Nothing if there are. */
+async function waitForGround(
+  bot: Bot,
+  target: Vec3,
+  waitMs: number,
+  signal?: AbortSignal,
+): Promise<ActionFailure | undefined> {
+  const started = Date.now();
+  while (bot.entity?.position && !groundIsLoaded(bot, target)) {
+    const waited = Date.now() - started;
+    if (signal?.aborted) return fail("CANCELLED", "Operation cancelled", waited, false);
+    if (waited >= waitMs) {
+      return fail(
+        "NAV_NO_INITIAL_PROGRESS",
+        `the ground around ${fmt(bot.entity.position)} has not loaded yet, so the trip to ${fmt(target)} did not start; waited ${(waited / 1000).toFixed(0)} s`,
+        waited,
+        true,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return undefined;
 }
 
 async function tryLocalReposition(
@@ -391,7 +581,7 @@ export async function moveToLookAtBlock(
   bot: Bot,
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal; reach?: number } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
   const started = Date.now();
   if (!bot.entity?.position) {
     return fail("NOT_CONNECTED", "Bot is not spawned", Date.now() - started);
@@ -401,11 +591,15 @@ export async function moveToLookAtBlock(
     bot.world,
     { reach: options.reach ?? 4.5 },
   );
-  return runGoto(
-    bot,
-    goal,
-    { ...block, range: options.reach ?? 4.5 },
-    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  return shuttingDoors(bot, () =>
+    untilDeath(bot, block, options.signal, (signal) =>
+      runGoto(
+        bot,
+        goal,
+        { ...block, range: options.reach ?? 4.5 },
+        { timeoutMs: options.timeoutMs ?? 12_000, signal },
+      ),
+    ),
   );
 }
 
@@ -413,17 +607,21 @@ export async function moveToGetToBlock(
   bot: Bot,
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
   const goal = new goals.GoalGetToBlock(
     Math.floor(block.x),
     Math.floor(block.y),
     Math.floor(block.z),
   );
-  return runGoto(
-    bot,
-    goal,
-    { ...block, range: 2 },
-    { timeoutMs: options.timeoutMs ?? 12_000, signal: options.signal },
+  return shuttingDoors(bot, () =>
+    untilDeath(bot, block, options.signal, (signal) =>
+      runGoto(
+        bot,
+        goal,
+        { ...block, range: 2 },
+        { timeoutMs: options.timeoutMs ?? 12_000, signal },
+      ),
+    ),
   );
 }
 
@@ -449,16 +647,18 @@ function setSprinting(pf: PathfinderApi, allowed: boolean): void {
 }
 
 function haltPathfinder(bot: Bot, pf: PathfinderApi): void {
-  try {
-    pf.stop();
-  } catch {
-    // ignore
-  }
-  try {
-    pf.setGoal(null);
-  } catch {
-    // ignore
-  }
+  stopWithoutFalling(bot, () => {
+    try {
+      pf.stop();
+    } catch {
+      // ignore
+    }
+    try {
+      pf.setGoal(null);
+    } catch {
+      // ignore
+    }
+  });
   releaseMovementControls(bot);
 }
 
@@ -471,6 +671,46 @@ async function runGoto(
   const result = await runGotoWithRecovery(bot, goal, target, options);
   if (!result.success) logStuckTerrain(bot, result.code, target);
   return result;
+}
+
+function notLoaded(target: Vec3, cell: Vec3, waitedMs: number): ActionFailure {
+  return fail(
+    "PATH_FAILED",
+    `the ground at ${fmt(cell)}, on the way to ${fmt(target)}, has not loaded yet`,
+    waitedMs,
+    true,
+  );
+}
+
+/**
+ * The known world ends on the way. Blocks arrive as the body gets nearer, so it goes as far as it can see, and only then
+ * waits for more. Nothing if there is something new to try.
+ */
+async function towardsUnloaded(
+  bot: Bot,
+  target: Vec3,
+  end: { at: Vec3; hazard: HazardSighting },
+  leftMs: number,
+  signal?: AbortSignal,
+): Promise<ActionResult<{ position: Vec3; distance: number }> | undefined> {
+  const started = Date.now();
+  const from = bot.entity?.position.clone();
+  const { at, hazard } = end;
+  if (from && Math.hypot(at.x + 0.5 - from.x, at.z + 0.5 - from.z) > 2.5) {
+    const edge = new goals.GoalNear(at.x, at.y, at.z, 1);
+    const walked = await runGotoOnce(bot, edge, { ...at, range: 1 }, { timeoutMs: leftMs, signal });
+    if (!walked.success && !walked.retryable) return walked;
+    const now = bot.entity?.position;
+    if (now && Math.hypot(now.x - from.x, now.z - from.z) > 1) return undefined;
+  }
+  const cell = new Vec3Class(hazard.cell.x, hazard.cell.y - 1, hazard.cell.z);
+  const until = Math.min(Date.now() + 3_000, started + leftMs - 500);
+  while (!bot.blockAt(cell)) {
+    if (signal?.aborted) return abortedResult(Date.now() - started);
+    if (Date.now() >= until) return notLoaded(target, hazard.cell, Date.now() - started);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return undefined;
 }
 
 async function runGotoWithRecovery(
@@ -510,11 +750,33 @@ async function runGotoWithRecovery(
       last.code === "PATH_BLOCKED" ||
       last.code === "HAZARD_BLOCKED";
     if (!stallLike) break;
+    const unsafe = noSafeRoute(bot, target);
+    if (unsafe?.hazard.name === "unloaded") {
+      const left = options.timeoutMs - (Date.now() - started);
+      const missing = await towardsUnloaded(bot, target, unsafe, left, options.signal);
+      if (missing) return missing;
+      continue;
+    }
+    if (unsafe?.searchedAll) {
+      // Every step the body could take was looked at, so walking to and fro here finds nothing new.
+      const here = bot.entity?.position;
+      const plan = here && planHazardRecovery(bot, here, target, unsafe.hazard);
+      if (plan?.action !== "bypass" || plan.drop === 0) {
+        haltPathfinder(bot, configureMovements(bot));
+        return fail("HAZARD_BLOCKED", unsafe.reason, Date.now() - started, false, {
+          goal: target,
+          position: here,
+          attempts: recoveries,
+          obstacle: unsafe.hazard.name,
+          teleported: false,
+        });
+      }
+    }
     if (recoveryLock.has(bot)) break;
     recoveryLock.add(bot);
     try {
       haltPathfinder(bot, configureMovements(bot));
-      await waitUntilOnGround(bot, 6);
+      await waitUntilOnGround(bot, 6, options.signal);
       const memory = terrainMemory(bot);
       memory.observeVisible(bot);
       const here = bot.entity?.position;
@@ -728,6 +990,20 @@ async function runGotoWithRecovery(
   const failed =
     last ?? fail("STUCK", `stuck at ${here} heading to ${fmt(target)}`, Date.now() - started, true);
   if (failed.success) return failed;
+  const unsafe = failed.code === "NOT_CONNECTED" ? undefined : noSafeRoute(bot, target);
+  if (unsafe?.hazard.name === "unloaded") {
+    return notLoaded(target, unsafe.hazard.cell, Date.now() - started);
+  }
+  if (unsafe) {
+    haltPathfinder(bot, configureMovements(bot));
+    return fail("HAZARD_BLOCKED", unsafe.reason, Date.now() - started, false, {
+      goal: target,
+      position: pos,
+      attempts: recoveries,
+      obstacle: unsafe.hazard.name,
+      teleported: false,
+    });
+  }
   if (failed.code === "HAZARD_BLOCKED") {
     haltPathfinder(bot, configureMovements(bot));
     return fail(
@@ -776,6 +1052,16 @@ async function runGotoWithRecovery(
   );
 }
 
+/** Off the last bit of a block beside a hole, back onto safe ground. */
+async function stepBackFromEdge(
+  bot: Bot,
+  lastSafe: Vec3 | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  const cell = cellToStepBackTo(bot, lastSafe);
+  if (cell) await stepToStandingCell(bot, cell, signal, { maxDrop: 0 });
+}
+
 async function runGotoOnce(
   bot: Bot,
   goal: unknown,
@@ -790,32 +1076,13 @@ async function runGotoOnce(
   }
   const pf = configureMovements(bot);
   if (!bot.entity.onGround) {
-    await waitUntilOnGround(bot, 8);
+    await waitUntilOnGround(bot, 8, options.signal);
   }
+  // Called off, or dead, while it came down. Nobody would hear of that later, and the walk would begin all the same.
+  if (options.signal?.aborted) return abortedResult(Date.now() - started);
   terrainMemory(bot).observeVisible(bot);
-  const preHazard = hazardAhead(bot, target);
-  if (
-    preHazard &&
-    (preHazard.kind === "lava" ||
-      preHazard.kind === "magma" ||
-      preHazard.kind === "fire" ||
-      preHazard.kind === "fall")
-  ) {
-    releaseMovementControls(bot);
-    haltPathfinder(bot, pf);
-    const here0 = bot.entity.position;
-    const recovery = planHazardRecovery(bot, here0, target, preHazard);
-    return fail(
-      "HAZARD_BLOCKED",
-      recovery.action === "blocked"
-        ? recovery.reason
-        : `${preHazard.kind} at ${preHazard.cell.x},${preHazard.cell.y},${preHazard.cell.z}; halted at ${fmt(here0)}; ${recovery.reason}`,
-      Date.now() - started,
-      recovery.action === "bypass",
-      { goal: target, position: here0, obstacle: preHazard.name, teleported: false },
-    );
-  }
   let pathStatus = "running";
+  routeEnds.delete(bot);
   let unsafePath = false;
   const originPos = {
     x: bot.entity.position.x,
@@ -823,6 +1090,7 @@ async function runGotoOnce(
     z: bot.entity.position.z,
   };
   let lastSafe = { ...originPos };
+  let climbingAway = false;
   const stall = startStallWatch(bot, options.timeoutMs, options.signal, () => {
     const pos = bot.entity?.position;
     if (!pos) return undefined;
@@ -830,11 +1098,13 @@ async function runGotoOnce(
       return "HAZARD_BLOCKED";
     }
     lastSafe = { x: pos.x, y: pos.y, z: pos.z };
-    if (cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
+    // In the air the body can still steer to safe ground. Letting go drops it straight down.
+    if (bot.entity.onGround && cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
     const feetKind = classifyHazardName(
       bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name,
     );
     if (feetKind === "lava" || feetKind === "magma" || feetKind === "fire") return "HAZARD_BLOCKED";
+    if (climbingAway && !bot.entity.onGround) return undefined;
     const below = bot.blockAt?.(
       new Vec3Class(Math.floor(pos.x), Math.floor(pos.y) - 1, Math.floor(pos.z)),
     );
@@ -847,15 +1117,31 @@ async function runGotoOnce(
     return undefined;
   });
   let pathLogged = false;
+  const route = followRoute(bot, () => pf.setGoal(goal));
   const onUpdate = (result: { status?: string; path?: unknown[] }) => {
     if (result.status) pathStatus = result.status;
     if (!pathLogged && result.path && result.path.length > 0) {
       pathLogged = logChosenPath(result.path as { x: number; y: number; z: number }[], target);
     }
     if (result.path && result.path.length > 0) stall.markPathStarted();
-    if (result.path && pathContainsUnsafeCell(bot, result.path, originPos.y)) {
+    if (!result.path) return;
+    const at = (result.path as Vec3[]).at(-1) ?? bot.entity?.position;
+    if (result.status === "success" || !at) routeEnds.delete(bot);
+    else {
+      const cell = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+      routeEnds.set(bot, { at: cell, searchedAll: result.status === "noPath" });
+    }
+    const from = Math.floor((bot.entity?.position.y ?? originPos.y) + 0.01);
+    climbingAway = climbsAway(bot, result.path as Vec3[]);
+    // Its own cell, over lava, is what a body that climbs away leaves.
+    const cells = climbingAway
+      ? (result.path as Vec3[]).filter(({ y }) => Math.floor(y + 0.01) > from)
+      : result.path;
+    if (pathContainsUnsafeCell(bot, cells, originPos.y) || !route.accept(result.path as Vec3[])) {
       unsafePath = true;
       haltPathfinder(bot, pf);
+      // The pathfinder would still take a step along the route it was about to return.
+      result.path.length = 0;
     }
   };
   const pathBot = bot as Bot & {
@@ -877,6 +1163,7 @@ async function runGotoOnce(
   } catch (error) {
     abort();
     await gotoPromise.catch(() => undefined);
+    await stepBackFromEdge(bot, route.lastSafe(), options.signal);
     await new Promise((resolve) => setTimeout(resolve, 250));
     const duration = Date.now() - started;
     const message = error instanceof Error ? error.message : String(error);
@@ -968,6 +1255,7 @@ async function runGotoOnce(
     return fail("PATH_FAILED", message, duration, true);
   } finally {
     stall.cancel();
+    route.stop();
     setSprinting(pf, true);
     activePaths = Math.max(0, activePaths - 1);
     pathBot.removeListener("path_update", onUpdate);
@@ -976,6 +1264,7 @@ async function runGotoOnce(
 
   if (unsafePath) {
     haltPathfinder(bot, pf);
+    await stepBackFromEdge(bot, route.lastSafe(), options.signal);
     const here = bot.entity?.position;
     const inHazard = Boolean(
       here &&
@@ -1109,6 +1398,14 @@ export async function followPlayer(
   bot: Bot,
   username: string,
   options: { range?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<ActionResult<{ username: string; position: Vec3; doorsLeftOpen?: string[] }>> {
+  return shuttingDoors(bot, () => follow(bot, username, options));
+}
+
+async function follow(
+  bot: Bot,
+  username: string,
+  options: { range?: number; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ActionResult<{ username: string; position: Vec3 }>> {
   const started = Date.now();
   const range = options.range ?? 3;

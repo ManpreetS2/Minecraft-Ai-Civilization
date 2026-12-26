@@ -14,6 +14,7 @@ import {
 } from "@civ/minecraft-knowledge";
 import { blocksSiteClearing } from "@civ/skills";
 import { cellClaimKey, type ClaimBoard } from "./claims.js";
+import type { SettlementProject } from "./projects.js";
 import type { SettlementRuntime } from "./settlement-runtime.js";
 
 export type SiteCandidate = {
@@ -28,7 +29,7 @@ export type SiteSelectResult =
   | { ok: true; site: SiteCandidate; alternatives: SiteCandidate[] }
   | { ok: false; reason: string; blockers: string[]; alternatives: SiteCandidate[] };
 
-const GROUND_CLAIM_KIND = "construction_ground";
+export const GROUND_CLAIM_KIND = "construction_ground";
 const GROUND_CLAIM_MS = 30 * 60_000;
 
 function columns(origin: Vec3, size: { width: number; depth: number }, margin = 0): string[] {
@@ -121,6 +122,25 @@ function volumeObstruction(
   return undefined;
 }
 
+function overlaps(
+  origin: Vec3,
+  size: { width: number; depth: number },
+  project: SettlementProject,
+): boolean {
+  if (!project.site || project.status === "FAILED") return false;
+  const blueprint = getBlueprint(project.blueprintId);
+  const other = blueprint
+    ? rotatedFootprint(blueprint.footprint, project.facing ?? "south")
+    : { width: 4, depth: 4 };
+  const { x, z } = project.site;
+  return (
+    origin.x < x + other.width + 1 &&
+    origin.x + size.width + 1 > x &&
+    origin.z < z + other.depth + 1 &&
+    origin.z + size.depth + 1 > z
+  );
+}
+
 /**
  * Pick a construction site. Never treats undefined blocks as air.
  */
@@ -132,6 +152,8 @@ export function selectConstructionSite(args: {
   getBlock: (pos: Vec3) => string | undefined;
   facing?: Cardinal;
   knownStructures?: KnownStructureRecord[];
+  /** The citizen's other building, planned or standing: claims do not keep its own two apart. */
+  otherProject?: SettlementProject;
   radius?: number;
   now?: number;
 }): SiteSelectResult {
@@ -171,22 +193,16 @@ export function selectConstructionSite(args: {
     }
     // Active project footprint overlap
     const active = args.runtime.project;
-    if (active?.site && active.status !== "COMPLETED" && active.status !== "FAILED") {
-      const other = getBlueprint(active.blueprintId);
-      const otherSize = other
-        ? rotatedFootprint(other.footprint, active.facing ?? "south")
-        : { width: 4, depth: 4 };
-      const ox = active.site.x;
-      const oz = active.site.z;
-      const overlap =
-        origin.x < ox + otherSize.width + 1 &&
-        origin.x + size.width + 1 > ox &&
-        origin.z < oz + otherSize.depth + 1 &&
-        origin.z + size.depth + 1 > oz;
-      if (overlap && (active as { ownerCitizenId?: string }).ownerCitizenId !== args.citizenId) {
-        scored.push({ origin, facing, score: 0, ok: false, reason: "overlaps active project" });
-        continue;
-      }
+    const { otherProject } = args;
+    if (
+      (active &&
+        active.status !== "COMPLETED" &&
+        (active as { ownerCitizenId?: string }).ownerCitizenId !== args.citizenId &&
+        overlaps(origin, size, active)) ||
+      (otherProject && overlaps(origin, size, otherProject))
+    ) {
+      scored.push({ origin, facing, score: 0, ok: false, reason: "overlaps active project" });
+      continue;
     }
 
     const check = evaluateBlueprintSite({

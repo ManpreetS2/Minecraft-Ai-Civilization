@@ -174,6 +174,8 @@ export function expandedFromSession(session: BuildSession): ExpandedBlueprint {
 export function revalidateSession(ctx: SkillContext, session: BuildSession): BuildSession {
   if (!session.origin) return session;
   const expanded = expandedFromSession(session);
+  // Ground that was already there, and a door's upper half, are not blocks anybody has to place.
+  const counts = (block: PlannedBlock) => !block.skipIfSolid && !block.impliedBySibling;
   let placed = 0;
   let firstIncomplete: BuildStage | undefined;
   for (const stage of expanded.blueprint.stages) {
@@ -193,7 +195,7 @@ export function revalidateSession(ctx: SkillContext, session: BuildSession): Bui
       const actual = blockName(ctx, pos);
       const okBlock = blockMatchesPlan(block, actual, session.materials);
       if (okBlock || (block.skipIfSolid && actual && !isReplaceableName(actual))) {
-        placed += 1;
+        if (counts(block)) placed += 1;
         return false;
       }
       if (block.optional) return false;
@@ -202,7 +204,7 @@ export function revalidateSession(ctx: SkillContext, session: BuildSession): Bui
     if (incomplete && !firstIncomplete) firstIncomplete = stage;
   }
   session.placed = placed;
-  session.total = expanded.blocks.filter((block) => !block.skipIfSolid).length;
+  session.total = expanded.blocks.filter(counts).length;
   if (firstIncomplete) {
     if (
       session.stage === "FINAL_VALIDATION" ||

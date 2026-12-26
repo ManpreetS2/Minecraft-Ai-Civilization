@@ -88,10 +88,11 @@ type Reply = { status: number; body: Record<string, unknown> };
  * node:http with its own agent, not fetch: it follows no redirect, and a proxy set for Node in the environment does not
  * apply. Aborting closes the connection, which makes Ollama stop generating.
  */
-function post(
+function ask(
   assignment: LocalCitizenAssignment,
-  path: "/api/chat" | "/api/show",
-  body: object,
+  path: "/api/chat" | "/api/show" | "/api/version",
+  /** Without one, this is a GET. */
+  body: object | undefined,
   signal: AbortSignal,
   /** Called when the connection opens. Until then, nothing has left this program. */
   onConnected?: () => void,
@@ -99,11 +100,20 @@ function post(
   const address = localAddress(assignment.host);
   if (!address) return Promise.reject(new Error("the Ollama address is not on this PC"));
   return new Promise((resolve, reject) => {
+    // The request reports what goes wrong before the reply starts, the response what goes wrong after.
+    const failed = (error: NodeJS.ErrnoException) =>
+      reject(
+        error.code === "ECONNREFUSED"
+          ? new Error(`Ollama is not running at ${assignment.host}`)
+          : error.code === "ECONNRESET" && !signal.aborted
+            ? new Error("Ollama closed the connection before it answered; it may have stopped")
+            : error,
+      );
     const request = httpRequest(
       {
         ...address,
         path,
-        method: "POST",
+        method: body ? "POST" : "GET",
         agent: new Agent(),
         signal,
         headers: { "content-type": "application/json" },
@@ -116,7 +126,7 @@ function post(
           if (size > MAX_REPLY_BYTES) request.destroy(new Error("Ollama's reply was too large"));
           else chunks.push(chunk);
         });
-        response.on("error", reject);
+        response.on("error", failed);
         response.on("end", () => {
           let parsed: unknown;
           try {
@@ -131,18 +141,12 @@ function post(
       },
     );
     request.on("socket", (socket) => socket.on("connect", () => onConnected?.()));
-    request.on("error", (error: NodeJS.ErrnoException) =>
-      reject(
-        error.code === "ECONNREFUSED"
-          ? new Error(`Ollama is not running at ${assignment.host}`)
-          : error,
-      ),
-    );
-    request.end(JSON.stringify(body));
+    request.on("error", failed);
+    request.end(body && JSON.stringify(body));
   });
 }
 
-function assertLocalReply({ status, body }: Reply, model: string): void {
+function assertLocalReply({ status, body }: Reply, model: string, checking = false): void {
   if (body.remote_host || body.remote_model)
     throw new HostedModelError(`Ollama says '${model}' runs on another computer`);
   if (status === 200) return;
@@ -151,7 +155,7 @@ function assertLocalReply({ status, body }: Reply, model: string): void {
   const why = typeof body.error === "string" ? sanitizePromptText(body.error).slice(0, 200) : "";
   throw new Error(
     `Ollama HTTP ${status}${why ? `: ${why}` : ""}` +
-      (status === 400 ? " (this needs Ollama 0.32 or newer)" : ""),
+      (status === 400 && checking ? " (this needs Ollama 0.32 or newer)" : ""),
   );
 }
 
@@ -167,20 +171,43 @@ export function localContextTokens(
   return assignment.maxInputTokens + assignment.maxOutputTokens;
 }
 
-/** Before anything connects: Ollama answers, has the model on this PC, and the model can hold the whole prompt. */
-export async function checkLocalModel(assignment: LocalCitizenAssignment): Promise<void> {
-  const { model } = assignment;
-  const reply = await post(
-    assignment,
-    "/api/show",
-    { model: `${model}:local` },
-    AbortSignal.timeout(10_000),
-  ).catch((error: unknown) => {
-    if (error instanceof Error && error.name === "AbortError")
-      throw new Error(`Ollama at ${assignment.host} did not answer within 10 seconds`);
+/** The same for every request of a run: other room would make Ollama load the model again. */
+function modelOptions(assignment: LocalCitizenAssignment) {
+  return {
+    temperature: 0.2,
+    num_ctx: localContextTokens(assignment),
+    num_predict: assignment.maxOutputTokens,
+  };
+}
+
+/** For the requests before a run: `late` is the message when there is no answer in time. */
+async function askWithin(
+  milliseconds: number,
+  late: string,
+  ...[assignment, path, body]: [LocalCitizenAssignment, Parameters<typeof ask>[1], object?]
+): Promise<Reply> {
+  const signal = AbortSignal.timeout(milliseconds);
+  return ask(assignment, path, body, signal).catch((error: unknown) => {
+    if (signal.aborted) throw new Error(late);
     throw error;
   });
-  assertLocalReply(reply, model);
+}
+
+/** Before anything connects: Ollama answers, is new enough, has the model on this PC, and the model can hold the whole prompt. */
+export async function checkLocalModel(assignment: LocalCitizenAssignment): Promise<void> {
+  const { model } = assignment;
+  const late = `Ollama at ${assignment.host} did not answer within 10 seconds`;
+  const { version } = (await askWithin(10_000, late, assignment, "/api/version")).body;
+  const [, major, minor] = /^(\d+)\.(\d+)(?!\d)/.exec(String(version)) ?? [];
+  if (major === undefined)
+    throw new Error(`the program at ${assignment.host} does not say which version of Ollama it is`);
+  // 0.0.0 is an Ollama somebody built from its source.
+  if (Number(major) === 0 && Number(minor) < 32 && version !== "0.0.0")
+    throw new Error(
+      `Ollama ${sanitizePromptText(String(version)).slice(0, 40)} is too old; update it to 0.32 or newer`,
+    );
+  const reply = await askWithin(10_000, late, assignment, "/api/show", { model: `${model}:local` });
+  assertLocalReply(reply, model, true);
   const info = Object.entries((reply.body.model_info ?? {}) as Record<string, unknown>);
   const most = info.find(([key]) => key.endsWith(".context_length"))?.[1];
   const needed = localContextTokens(assignment);
@@ -189,6 +216,23 @@ export async function checkLocalModel(assignment: LocalCitizenAssignment): Promi
     throw new Error(`Ollama does not say how much text '${model}' can hold`);
   if (most < needed)
     throw new Error(`'${model}' holds ${most} tokens, but this run asks ${needed}`);
+}
+
+/**
+ * Before anything connects: Ollama loads the model into memory and writes nothing. When a request is dropped while the
+ * model still loads, Ollama gives up loading it, so a model that needs longer than one decision may take would never
+ * be ready.
+ */
+export async function loadLocalModel(assignment: LocalCitizenAssignment): Promise<void> {
+  const { model } = assignment;
+  const reply = await askWithin(
+    300_000,
+    `Ollama did not load '${model}' within 5 minutes`,
+    assignment,
+    "/api/chat",
+    { model: `${model}:local`, messages: [], stream: false, options: modelOptions(assignment) },
+  );
+  assertLocalReply(reply, model);
 }
 
 class LocalOllamaProvider implements CognitionProvider {
@@ -228,7 +272,7 @@ class LocalOllamaProvider implements CognitionProvider {
     prompt: CognitionPrompt,
     timeoutMs = this.assignment.timeoutMs,
   ): Promise<HighLevelDecision> {
-    const { model, maxInputTokens, maxOutputTokens } = this.assignment;
+    const { model, maxInputTokens } = this.assignment;
     const id = crypto.randomUUID();
     const startedMs = Date.now();
     const record: CloudDecisionRecord = {
@@ -266,7 +310,7 @@ class LocalOllamaProvider implements CognitionProvider {
         timedOut = true;
         controller.abort();
       }, timeoutMs);
-      const reply = await post(
+      const reply = await ask(
         this.assignment,
         "/api/chat",
         {
@@ -277,11 +321,7 @@ class LocalOllamaProvider implements CognitionProvider {
           // Ollama answers with an error instead of cutting the prompt or dropping its start while it writes.
           truncate: false,
           shift: false,
-          options: {
-            temperature: 0.2,
-            num_ctx: localContextTokens(this.assignment),
-            num_predict: maxOutputTokens,
-          },
+          options: modelOptions(this.assignment),
           messages: [
             { role: "system", content: system },
             { role: "user", content: user },

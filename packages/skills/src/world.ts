@@ -11,6 +11,7 @@ import { navigationBackend } from "@civ/minecraft-adapter";
 import { minecraftKnowledge, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
+import { claimPlaced, watchPlacement } from "./placed-by-us.js";
 import { findBlock } from "./observe.js";
 import { lookAtPosition } from "./look.js";
 import {
@@ -60,6 +61,57 @@ async function waitInBed(bot: SkillContext["bot"], signal?: AbortSignal): Promis
     bot.once("wake", done);
     signal?.addEventListener("abort", done, { once: true });
   });
+}
+
+/** Mineflayer waits 3 s for the server to lay the citizen down; a slow one takes longer. */
+const LATE_SLEEP_MS = 5_000;
+const GET_UP_MS = 5_000;
+
+const getUpWhenLate = new WeakMap<object, () => void>();
+
+/** Poll until the bot is (or is no longer) in bed. False when that did not happen in time. */
+async function bedState(
+  bot: SkillContext["bot"],
+  asleep: boolean,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Boolean(bot.isSleeping) !== asleep) {
+    if (Date.now() >= deadline || signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+/** Lie down. When the attempt is given up, a late answer must not leave the citizen lying in bed. */
+async function lieDown(
+  bot: SkillContext["bot"],
+  bed: Parameters<SkillContext["bot"]["sleep"]>[0],
+  signal?: AbortSignal,
+): Promise<void> {
+  getUpWhenLate.get(bot)?.();
+  try {
+    await bot.sleep(bed);
+  } catch (error) {
+    const unanswered = error instanceof Error && error.message === "bot is not sleeping";
+    if (!unanswered || typeof bot.once !== "function") throw error;
+    if (await bedState(bot, true, LATE_SLEEP_MS, signal)) return;
+    const getUp = () => {
+      forget();
+      bot.wake().catch(() => undefined);
+    };
+    const timer = setTimeout(() => forget(), 60_000);
+    timer.unref?.();
+    const forget = () => {
+      clearTimeout(timer);
+      bot.removeListener("sleep", getUp);
+      getUpWhenLate.delete(bot);
+    };
+    getUpWhenLate.set(bot, forget);
+    bot.once("sleep", getUp);
+    throw error;
+  }
 }
 
 /** A bed explodes when used in the Nether or the End, so it is neither used nor put down there, or where that is not known. */
@@ -198,7 +250,7 @@ export async function sleep(
   if (ctx.authorizeBed && !ctx.authorizeBed(target.position))
     return fail("ACCESS_DENIED", "Bed access is no longer authorized", Date.now() - started, false);
   try {
-    await bot.sleep(bed);
+    await lieDown(bot, bed, ctx.signal);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const lower = message.toLowerCase();
@@ -235,6 +287,14 @@ export async function sleep(
   } catch {
     // already awake is fine
   }
+  if (!(await bedState(bot, false, GET_UP_MS)))
+    return fail(
+      "INTERACTION_FAILED",
+      "Still in bed: the server has not let the citizen get up",
+      Date.now() - started,
+      true,
+      { designated, position: target.position },
+    );
   if (ctx.signal?.aborted) {
     return fail("CANCELLED", "Got out of bed: rest cancelled", Date.now() - started, false);
   }
@@ -302,6 +362,79 @@ export async function attack(
   return ok({ entityId: resolved.id }, Date.now() - started);
 }
 
+/** Mineflayer waits 5 s for the answer to a placement; a slow server takes longer. */
+const LATE_PLACE_MS = 6_000;
+/** A door's upper half and a bed's head are separate block updates. */
+const SECOND_HALF_MS = 2_000;
+
+const answersFromServer = (bot: SkillContext["bot"]): boolean =>
+  typeof (bot as Partial<typeof bot>).on === "function";
+
+const poll = async (done: () => boolean, ms: number, signal?: AbortSignal): Promise<boolean> => {
+  const deadline = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() >= deadline || signal?.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+};
+
+/** The server neither placed the block nor refused: it can still appear, so do not place another. */
+export class PlacementUnansweredError extends Error {}
+
+/** Place against `support`. A block the server confirms late still counts, so that it is known as placed. */
+export async function placeAgainst(
+  ctx: SkillContext,
+  support: Parameters<SkillContext["bot"]["placeBlock"]>[0],
+  dest: Vec3Class,
+  name: string,
+  face: Vec3Class,
+): Promise<void> {
+  watchPlacement(ctx.bot, dest, name);
+  try {
+    await ctx.bot.placeBlock(support, face);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/did not (answer|fire)/.test(message)) throw error;
+    const there = () => ctx.bot.blockAt(dest)?.name === name;
+    if (!(await poll(there, LATE_PLACE_MS, ctx.signal)))
+      throw new PlacementUnansweredError(
+        `The server has not answered whether the ${name} was placed`,
+      );
+  }
+}
+
+/** What a door or bed at `dest` still lacks, or undefined when all of `name` stands there. */
+async function missingPart(
+  bot: SkillContext["bot"],
+  dest: Vec3Class,
+  name: string,
+): Promise<string | undefined> {
+  const nameAt = (cell: Vec3Class) => bot.blockAt(cell)?.name?.replace(/^minecraft:/, "");
+  const whole = (met: () => boolean) =>
+    answersFromServer(bot) ? poll(met, SECOND_HALF_MS) : Promise.resolve(met());
+  if (nameAt(dest) !== name) return `No ${name} there`;
+  if (name.endsWith("_door")) {
+    const upper = dest.offset(0, 1, 0);
+    if (!(await whole(() => nameAt(upper) === name)))
+      return `Door upper half missing or wrong after place (observed ${nameAt(upper) ?? "null"})`;
+  }
+  if (name.endsWith("_bed")) {
+    // Without block properties we cannot assert facing: fail closed if no second bed cell is nearby.
+    const beside = [
+      dest.offset(1, 0, 0),
+      dest.offset(-1, 0, 0),
+      dest.offset(0, 0, 1),
+      dest.offset(0, 0, -1),
+    ];
+    if (!(await whole(() => beside.some((cell) => nameAt(cell) === name))))
+      return `Bed multiblock incomplete after place at ${dest.x},${dest.y},${dest.z}`;
+  }
+  return undefined;
+}
+
+const alreadyThere = (name: string) => `${name} was already there; nothing was placed`;
+
 export async function placeBlock(
   ctx: SkillContext,
   itemName: string,
@@ -312,11 +445,33 @@ export async function placeBlock(
    * walk to; `accepts` judges where the body actually ended up.
    */
   from?: { cell: Vec3; accepts: (body: Vec3) => boolean },
-): Promise<ActionResult<{ name: string; position: Vec3 }>> {
+): Promise<ActionResult<{ name: string; position: Vec3; note?: string }>> {
   const started = Date.now();
   const bot = ctx.bot;
   const knowledge = minecraftKnowledge();
   const name = knowledge.normalizeItemName(itemName) || itemName;
+  const expectedName = name.replace(/^minecraft:/, "");
+  const dest = new Vec3Class(
+    Math.floor(position.x),
+    Math.floor(position.y),
+    Math.floor(position.z),
+  );
+  const placementAllowed = () =>
+    !ctx.authorizePlacement ||
+    (ctx.authorizePlacement(dest) &&
+      (!name.endsWith("_door") || ctx.authorizePlacement(dest.offset(0, 1, 0))));
+  const recorded = () => {
+    ctx.onBlockPlaced?.(expectedName, { x: dest.x, y: dest.y, z: dest.z });
+    return ok({ name: expectedName, position }, Date.now() - started);
+  };
+  // An earlier try can have worked after it was given up: then this block is ours, and nothing is left to place.
+  if (
+    bot.blockAt(dest)?.name === expectedName &&
+    placementAllowed() &&
+    !(await missingPart(bot, dest, expectedName)) &&
+    (await claimPlaced(bot, dest, expectedName))
+  )
+    return recorded();
   const unsafe = name.endsWith("_bed") ? refuseBedHere(bot) : undefined;
   if (unsafe) return unsafe;
   if (isFunctionalItem(name)) {
@@ -369,15 +524,6 @@ export async function placeBlock(
       true,
     );
   }
-  const dest = new Vec3Class(
-    Math.floor(position.x),
-    Math.floor(position.y),
-    Math.floor(position.z),
-  );
-  const placementAllowed = () =>
-    !ctx.authorizePlacement ||
-    (ctx.authorizePlacement(dest) &&
-      (!name.endsWith("_door") || ctx.authorizePlacement(dest.offset(0, 1, 0))));
   if (!placementAllowed())
     return fail("ACCESS_DENIED", "Placement target is not authorized", Date.now() - started, false);
   const occupant = bot.blockAt(dest);
@@ -413,12 +559,18 @@ export async function placeBlock(
     if (!move.success) return move;
   }
   const existing = bot.blockAt(dest);
-  const expectedName = name.replace(/^minecraft:/, "");
   if (existing && !knowledge.isReplaceable(existing.name) && existing.name !== "air") {
     const existingName = existing.name.replace(/^minecraft:/, "");
     // Idempotent only when the exact expected block is already present — no soft *_door wildcard.
     if (existingName === expectedName) {
-      return ok({ name: existing.name, position }, Date.now() - started);
+      // Whoever places one of these counts it as their own on success.
+      if (isFunctionalItem(name))
+        return fail("PLACE_FAILED", alreadyThere(existingName), Date.now() - started, true, {
+          item: name,
+          position,
+        });
+      const data = { name: existing.name, position, note: alreadyThere(existingName) };
+      return ok(data, Date.now() - started);
     }
     return fail(
       "PLACE_FAILED",
@@ -427,12 +579,17 @@ export async function placeBlock(
       true,
     );
   }
-  const beforeCount = bot.inventory
-    .items()
-    .filter((i) => i.name === name)
-    .reduce((n, i) => n + i.count, 0);
+  // The walk takes time: the stack may have been used, moved or split since.
+  const inHand = bot.inventory.items().find((i) => i.name === name);
+  if (!inHand)
+    return fail(
+      "ITEM_NOT_FOUND",
+      `Cannot place ${name}; none left in inventory after the walk`,
+      Date.now() - started,
+      true,
+    );
   try {
-    await bot.equip(item, "hand");
+    await bot.equip(inHand, "hand");
   } catch (error) {
     return fail(
       "EQUIP_FAILED",
@@ -472,10 +629,15 @@ export async function placeBlock(
     if (!nb || knowledge.isReplaceable(nb.name) || nb.name === "air" || nb.name === "cave_air")
       continue;
     try {
-      await bot.placeBlock(nb, dest.minus(n));
+      await placeAgainst(ctx, nb, dest, expectedName, dest.minus(n));
       placed = true;
       break;
     } catch (error) {
+      if (error instanceof PlacementUnansweredError)
+        return fail("PLACE_FAILED", error.message, Date.now() - started, true, {
+          item: name,
+          position,
+        });
       lastError = error instanceof Error ? error.message : String(error);
     }
   }
@@ -513,43 +675,22 @@ export async function placeBlock(
       { item: name, position, observed: after.name },
     );
   }
-  // Doors: require upper half in world when Mineflayer reports properties (else leave unverified to caller).
-  if (expectedName.endsWith("_door")) {
-    const upper = bot.blockAt(dest.offset(0, 1, 0));
-    const upperName = upper?.name?.replace(/^minecraft:/, "");
-    if (!upper || upperName !== expectedName) {
-      return fail(
-        "VERIFY_FAILED",
-        `Door upper half missing or wrong after place (observed ${upper?.name ?? "null"})`,
-        Date.now() - started,
-        true,
-        { item: name, position, upper: upper?.name },
-      );
-    }
+  const missing = await missingPart(bot, dest, expectedName);
+  if (missing)
+    return fail("VERIFY_FAILED", missing, Date.now() - started, true, { item: name, position });
+  // Someone else can have put the same block there first. In creative mode placing uses nothing up.
+  const ours = await claimPlaced(bot, dest, expectedName);
+  if (ours === false && bot.game?.gameMode !== "creative") {
+    // Whoever places one of these counts it as their own on success.
+    if (isFunctionalItem(name))
+      return fail("PLACE_FAILED", alreadyThere(expectedName), Date.now() - started, true, {
+        item: name,
+        position,
+      });
+    return ok(
+      { name: after.name, position, note: alreadyThere(expectedName) },
+      Date.now() - started,
+    );
   }
-  if (expectedName.endsWith("_bed")) {
-    // Head/foot twin must exist adjacent; without block properties we cannot assert facing — fail closed if no second bed cell nearby.
-    const offsets = [
-      dest.offset(1, 0, 0),
-      dest.offset(-1, 0, 0),
-      dest.offset(0, 0, 1),
-      dest.offset(0, 0, -1),
-    ];
-    const twin = offsets.some((p) => {
-      const b = bot.blockAt(p);
-      return b?.name?.replace(/^minecraft:/, "") === expectedName;
-    });
-    if (!twin) {
-      return fail(
-        "VERIFY_FAILED",
-        `Bed multiblock incomplete after place at ${position.x},${position.y},${position.z}`,
-        Date.now() - started,
-        true,
-        { item: name, position },
-      );
-    }
-  }
-  void beforeCount; // inventory decrement is Mineflayer-side; progress counting is session/reconcile responsibility
-  ctx.onBlockPlaced?.(afterName, { x: dest.x, y: dest.y, z: dest.z });
-  return ok({ name: after.name, position }, Date.now() - started);
+  return recorded();
 }

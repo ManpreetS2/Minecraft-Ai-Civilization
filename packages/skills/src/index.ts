@@ -58,6 +58,7 @@ export {
 } from "./inventory.js";
 export { watchThrownItem, type ThrownItemOutcome } from "./thrown-item-watch.js";
 export { dropItem, approachAndCollect, pickupDroppedItem } from "./share.js";
+export { claimPlaced } from "./placed-by-us.js";
 export { attack, placeBlock, sleep } from "./world.js";
 export {
   chestStandsAlone,

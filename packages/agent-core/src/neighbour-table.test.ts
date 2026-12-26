@@ -143,6 +143,20 @@ describe("crafting beside a neighbour's table", () => {
     expect(t.fx.count("crafting_table")).toBe(1);
   }, 30_000);
 
+  it("does not take tables nobody has registered for its own", async () => {
+    const t = setup();
+    const theirs = ["1,64,0", "-1,64,0", "0,64,1", "0,64,-1"];
+    for (const cell of theirs) t.w.world.blocks.set(cell, "crafting_table");
+    await explicit(t);
+    const assets = communityPhysicalState(t.w.store).forCitizen("gpt-a").accessibleAssets();
+    for (const cell of theirs) {
+      expect(t.w.world.blocks.get(cell)).toBe("crafting_table");
+      expect(assets.map((asset) => asset.key).filter((key) => key.endsWith(`,${cell}]`))).toEqual(
+        [],
+      );
+    }
+  }, 30_000);
+
   it("crafts none when a table is only wanted to craft something else", async () => {
     const t = setup();
     t.table("gpt-a", 40, 0);

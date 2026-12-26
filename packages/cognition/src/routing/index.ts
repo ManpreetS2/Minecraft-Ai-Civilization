@@ -19,6 +19,7 @@ export {
   CitizenRoutingError,
   createInMemoryCitizenSessionStore,
   createJsonFileCitizenSessionStore,
+  DamagedRunError,
   type CitizenAssignment,
   type CitizenFallback,
   type CitizenRegistryOptions,
@@ -32,6 +33,7 @@ export {
 export {
   checkLocalModel,
   localCitizenSchema,
+  loadLocalModel,
   localContextTokens,
   LocalModelRouter,
   type LocalCitizenAssignment,

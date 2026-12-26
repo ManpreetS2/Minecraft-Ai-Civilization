@@ -624,6 +624,62 @@ describe("samples and report", () => {
     expect(report).toContain("Duration: 0m 10s");
   });
 
+  it("says what the game and the task record show about each death, and what is unknown", async () => {
+    const w = world({ SIM_RUN_ID: "demo-deaths" });
+    let now = Date.parse("2026-12-22T10:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    cleanups.unshift(() => void vi.useRealTimers());
+    const then = (type: Parameters<typeof at>[0], payload: Record<string, unknown>) => {
+      now += 1_500;
+      vi.setSystemTime(now);
+      w.manager.events.emit(at(type, payload, "claude-a"));
+    };
+    vi.setSystemTime(now);
+    w.begin();
+    then("TaskStarted", { task: "mine_stone", goal: "mine_stone", source: "llm" });
+    then("CitizenBodyDied", {
+      cause: "death.attack.mob",
+      causeSource: "server",
+      messageNames: "zombie",
+      position: { x: -12.5, y: 64, z: 30.2 },
+      healthBefore: 2.5,
+      food: 7,
+      lastHitBy: "zombie",
+      lastHitMsAgo: 40,
+    });
+    then("TaskFailed", { task: "mine_stone", code: "CANCELLED" });
+    then("CitizenBodyDied", { cause: "unknown", causeSource: "unknown" });
+    await w.manager.stop();
+
+    const report = runReport(w.path);
+    expect(report).toContain("Deaths: 2 (death.attack.mob 1, unknown 1)");
+    expect(report).toContain(
+      "- 2026-12-22T10:00:03.000Z at -13 64 30: cause death.attack.mob (the server's message, which names zombie); " +
+        "last hit by zombie, 0.0 s before; last health above zero 2.5; food 7; " +
+        "doing mine_stone, started 1.5 s before by decision (model or fallback)",
+    );
+    expect(report).toContain(
+      "- 2026-12-22T10:00:06.000Z at an unknown place: cause unknown; last hit unknown; " +
+        "last health above zero unknown; food unknown; no task running, mine_stone ended 1.5 s before",
+    );
+  });
+
+  it("reads what happened in one millisecond in the order it happened", async () => {
+    const w = world({ SIM_RUN_ID: "demo-order" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    cleanups.unshift(() => void vi.useRealTimers());
+    vi.setSystemTime(Date.parse("2026-12-22T10:00:00.000Z"));
+    w.begin();
+    // Event ids are random, so an order by id gets one of these wrong almost surely.
+    for (let i = 0; i < 12; i += 1) {
+      w.manager.events.emit(at("TaskStarted", { task: "eat", source: "llm" }, "claude-a"));
+      w.manager.events.emit(at("TaskCompleted", { task: "eat" }, "claude-a"));
+      w.manager.events.emit(at("CitizenBodyDied", { cause: "unknown" }, "claude-a"));
+    }
+    await w.manager.stop();
+    expect(runReport(w.path).match(/no task running/g)).toHaveLength(12);
+  });
+
   it("says unmeasured instead of zero, and never writes to the database", async () => {
     const w = world();
     w.bodies.clear();
@@ -835,7 +891,7 @@ describe("the report does not overstate", () => {
     expect(fallback).toMatch(/Answers from a fallback or heuristic, not a model: 1 \(/);
     expect(fallback).toContain("Model calls: none sent");
     expect(fallback).toContain("Refused before sending (local limits): 1");
-    expect(fallback).not.toMatch(/Model calls:.*failed|got no answer/);
+    expect(fallback).not.toMatch(/Model calls:.*failed|brought none/);
 
     const refused = section(report, "Claude-B");
     expect(refused).toContain("Refused before sending (local limits): 1");
@@ -951,6 +1007,23 @@ describe("the report does not overstate", () => {
     // A run recorded before repairs were counted can still be read.
     w.store.db.exec("DROP TABLE reply_repairs");
     expect(runReport(w.path)).not.toContain("Replies repaired");
+  });
+
+  it("says why a citizen got no decision, counting one kind of failure once", () => {
+    const w = world();
+    w.begin();
+    expect(runReport(w.path)).not.toContain("Why there was no decision");
+    for (const error of [
+      "no answer within 45 seconds",
+      "no answer within 44.5 seconds",
+      "Ollama HTTP 500: stopped",
+      "Ollama is not running at http://127.0.0.1:11434",
+    ])
+      w.manager.events.emit(at("LLMSkipped", { error }, "gpt-a"));
+    expect(section(runReport(w.path), "GPT-A")).toContain(
+      "Why there was no decision: 4 (no answer within # seconds 2, Ollama HTTP 500: stopped 1, " +
+        "Ollama is not running at http://127.0.0.1:11434 1)",
+    );
   });
 
   it("answers a missing or wrong database path with one sentence", () => {

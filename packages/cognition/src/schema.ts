@@ -77,6 +77,8 @@ export type CognitionPrompt = {
   communityMembers?: readonly string[];
   /** Goals that cannot succeed for this citizen as things stand, whatever it does with them: not offered. */
   unavailableGoals?: readonly string[];
+  /** Its community has a building with a chest its members share, or it may start one. */
+  groupBuildings?: boolean;
   occupation?: string;
   inventory: string[];
   settlementNeeds: string[];
@@ -129,7 +131,11 @@ export function validateDecisionForLogging(input: unknown): HighLevelDecision {
   try {
     return validateDecision(input);
   } catch (error) {
-    if (error instanceof z.ZodError) throw new Error("model output failed decision validation");
+    if (error instanceof z.ZodError) {
+      // Only names from the schema itself: unknown fields are dropped, not reported.
+      const fields = [...new Set(error.issues.map((issue) => String(issue.path[0] ?? "reply")))];
+      throw new Error(`model output failed decision validation (${fields.join(", ")})`);
+    }
     throw error;
   }
 }

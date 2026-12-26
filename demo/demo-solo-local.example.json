@@ -14,7 +14,7 @@
       "citizenId": "citizen_atlas",
       "citizenName": "Atlas",
       "family": "ollama",
-      "model": "qwen3.5:9b",
+      "model": "hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M",
       "host": "http://127.0.0.1:11434",
       "timeoutMs": 45000,
       "maxInputTokens": 16000,

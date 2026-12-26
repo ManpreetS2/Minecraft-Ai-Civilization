@@ -17,9 +17,10 @@ function wait(ms: number): Promise<void> {
 export function patchMineflayerCrafting(bot: Bot): void {
   const target = bot as PatchableBot;
   if (target.__civCraftingPatched) return;
-  target.__civCraftingPatched = true;
+  // The plugins load after createBot() returns, so the first call finds nothing to patch yet.
   const sync = target._syncWindow?.bind(bot);
   if (typeof sync !== "function") return;
+  target.__civCraftingPatched = true;
   target._syncWindow = async (window: unknown) => {
     try {
       await Promise.race([sync(window), wait(1_200)]);

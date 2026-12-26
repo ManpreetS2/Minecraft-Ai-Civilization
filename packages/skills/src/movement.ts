@@ -6,7 +6,7 @@ export async function moveTo(
   ctx: SkillContext,
   target: Vec3,
   range = 1.5,
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<ActionResult<{ position: Vec3; distance: number; doorsLeftOpen?: string[] }>> {
   return navigationBackend().navigateNear(ctx.bot, target, range, {
     timeoutMs: ctx.timeoutMs ?? 22_000,
     signal: ctx.signal,
@@ -34,7 +34,7 @@ export async function flee(
   ctx: SkillContext,
   from: Vec3,
   distanceBlocks = 16,
-): Promise<ActionResult<{ position: Vec3 }>> {
+): Promise<ActionResult<{ position: Vec3; doorsLeftOpen?: string[] }>> {
   const pos = ctx.bot.entity?.position;
   if (!pos) {
     return fail("NOT_CONNECTED", "Cannot flee without a body", 0);
@@ -51,13 +51,14 @@ export async function flee(
   if (!result.success) {
     return fail(result.code, result.error, result.durationMs, result.retryable);
   }
-  return ok({ position: result.data.position }, result.durationMs);
+  const { position, doorsLeftOpen } = result.data;
+  return ok({ position, ...(doorsLeftOpen && { doorsLeftOpen }) }, result.durationMs);
 }
 
 export async function wander(
   ctx: SkillContext,
   distanceBlocks = 24,
-): Promise<ActionResult<{ position: Vec3 }>> {
+): Promise<ActionResult<{ position: Vec3; doorsLeftOpen?: string[] }>> {
   const pos = ctx.bot.entity?.position;
   if (!pos) {
     return fail("NOT_CONNECTED", "Cannot wander without a body", 0);
@@ -72,5 +73,6 @@ export async function wander(
   if (!result.success) {
     return fail(result.code, result.error, result.durationMs, result.retryable);
   }
-  return ok({ position: result.data.position }, result.durationMs);
+  const { position, doorsLeftOpen } = result.data;
+  return ok({ position, ...(doorsLeftOpen && { doorsLeftOpen }) }, result.durationMs);
 }
