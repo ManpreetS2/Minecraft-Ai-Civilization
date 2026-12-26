@@ -357,9 +357,11 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
     if (burns) walk.touched = true;
     if (now - walk.since > MAX_WALK_TICKS) return end("not finished");
     // A player cannot walk with a window open. Whoever opened it has been told, and puts everything back first.
-    if (hasWindowOpen(bot) || bot.isSleeping) {
+    // One that is closed already holds nobody, and closing it again would copy its old slots over the inventory.
+    const gone = Boolean(bot.currentWindow && closed.has(bot.currentWindow));
+    if ((hasWindowOpen(bot) && !gone) || bot.isSleeping) {
       if (!walk.touched && now - walk.since < WINDOW_TICKS) return;
-      if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+      if (bot.currentWindow && !gone) bot.closeWindow(bot.currentWindow);
     }
     if (walk.opening) return;
     walk.idle += 1;
