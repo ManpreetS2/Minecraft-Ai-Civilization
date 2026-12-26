@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import { HOME_REACH, setHomeRecords, type HomeRecords } from "./door-owners.js";
-import { moveToPosition } from "./pathing.js";
+import { configureMovements, moveToPosition } from "./pathing.js";
 import { field, landWorld, type LandWorld, type Terrain } from "./testing/land-world.js";
 
 beforeAll(() => {
@@ -41,11 +41,12 @@ async function trip(terrain: Terrain, from: Spot, to: Spot, options: Options = {
 const openDoors = (world: LandWorld): string[] => {
   const found: string[] = [];
   for (let x = 3; x <= 15; x += 1)
-    for (let z = -8; z <= 8; z += 1) {
-      const block = world.bot.blockAt(new Vec3(x, 64, z));
-      if (block && /_door$|_gate$/.test(block.name) && block.getProperties().open)
-        found.push(`${x},${z}`);
-    }
+    for (let z = -8; z <= 8; z += 1)
+      for (const y of [64, 65]) {
+        const block = world.bot.blockAt(new Vec3(x, y, z));
+        if (!block || !/_door$|_gate$/.test(block.name) || !block.getProperties().open) continue;
+        if (block.getProperties().half !== "upper") found.push(`${x},${z}`);
+      }
   return found;
 };
 
@@ -338,6 +339,68 @@ describe.concurrent("which doors a trip uses", () => {
   }, 40_000);
 });
 
+describe.concurrent("a door or gate where the ground goes up or down", () => {
+  const GATE = "oak_fence_gate[facing=east,open=false]";
+  const DOOR = "oak_door[facing=east,half=lower,open=false]";
+  /** Ground up to `west` before x=4 and up to `east` behind it, with a wall across at x=4 and `ways` through it. */
+  const step =
+    (west: number, east: number, sill: number, ...ways: string[]): Terrain =>
+    (x, y, z) => {
+      if (Math.abs(x) > 14 || Math.abs(z) > 14) return y < 75 ? "stone" : "air";
+      const way = z === 0 ? ways[x - 4] : undefined;
+      const ground = x === 4 ? sill : x < 4 ? west : east;
+      if (y < ground) return "stone";
+      if (way && y === ground) return way;
+      if (way?.includes("door") && y === ground + 1) return way.replace("lower", "upper");
+      return x === 4 && y < 72 && !(way && y < ground + 3) ? "stone" : "air";
+    };
+  const cases: Array<[string, Terrain, number, number]> = [
+    ["up a step into a door", step(64, 65, 65, DOOR), 64, 65],
+    ["down a step into a door", step(65, 64, 64, DOOR), 65, 64],
+    ["up a step into a gate", step(64, 65, 65, GATE), 64, 65],
+    ["down a step into a gate", step(65, 64, 64, GATE), 65, 64],
+    ["down a step behind a gate", step(65, 64, 65, GATE), 65, 64],
+    ["two gates, one behind the other", step(64, 64, 64, GATE, GATE), 64, 64],
+    ["a gate right before a door", step(64, 64, 64, GATE, DOOR), 64, 64],
+  ];
+  it.each(cases)(
+    "%s",
+    async (_name, terrain, from, to) => {
+      const { result, clicked, open, longestFall } = await trip(
+        terrain,
+        [0.5, from, 0.5],
+        [9, to, 0],
+      );
+      expect(result).toMatchObject({ success: true });
+      expect(clicked.length).toBeGreaterThan(0);
+      expect(open).toEqual([]);
+      expect(longestFall).toBeLessThan(1.3);
+    },
+    20_000,
+  );
+
+  it.each<[string, Terrain, number, number]>([
+    ["an open gate", step(64, 64, 64, GATE.replace("false", "true")), 64, 64],
+    ["an open gate up a step", step(64, 65, 65, GATE.replace("false", "true")), 64, 65],
+    ["a closed gate down a step", step(65, 64, 64, GATE), 65, 64],
+    ["a door up a step", step(64, 65, 65, DOOR), 64, 65],
+  ])(
+    "does not use %s of someone else, or climb over it",
+    async (_name, terrain, from, to) => {
+      const { result, clicked, at } = await trip(terrain, [0.5, from, 0.5], [9, to, 0], {
+        records: () => ({
+          buildings: [{ min: { x: 4, y: 64, z: -14 }, max: { x: 14, y: 70, z: 14 }, mine: false }],
+          things: [],
+        }),
+      });
+      expect(result.success).toBe(false);
+      expect(clicked).toEqual([]);
+      expect(at.x).toBeLessThan(4);
+    },
+    30_000,
+  );
+});
+
 describe.concurrent("shutting a door", () => {
   const night = (world: LandWorld, x: number, z: number) => {
     const zombie = { id: 900, type: "hostile", name: "zombie", position: new Vec3(x, 64, z) };
@@ -525,7 +588,8 @@ describe.concurrent("shutting a door", () => {
     "does not wait for a door that it blocks itself when it is called off, on a server that takes %i ms more",
     async (delay) => {
       const cancel = new AbortController();
-      let since = 0;
+      // Ticks since then, not time: a busy machine is slow without the body waiting for anything.
+      let ticks = -1;
       const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
         signal: cancel.signal,
         start: ({ bot }) => {
@@ -534,13 +598,15 @@ describe.concurrent("shutting a door", () => {
             setTimeout(() => void activateBlock(block, ...rest), delay);
           };
           bot.on("physicsTick", () => {
-            if (since > 0 || bot.entity.position.x < 4.3) return;
-            since = Date.now();
+            if (ticks >= 0) ticks += 1;
+            if (ticks >= 0 || bot.entity.position.x < 4.3) return;
+            ticks = 0;
             cancel.abort();
           });
         },
       });
-      expect(Date.now() - since).toBeLessThan(900);
+      expect(ticks).toBeGreaterThanOrEqual(0);
+      expect(ticks).toBeLessThan(18);
       expect(open).toEqual(["4,0"]);
       expect(JSON.stringify(result)).toContain("4 64 0 (the body stands in it)");
     },
@@ -601,4 +667,53 @@ describe("two bodies at one door", () => {
     expect(results).toMatchObject([{ success: true }, { success: true }]);
     expect(open).toEqual([]);
   }, 30_000);
+});
+
+describe("the search for a way", () => {
+  /** The cells of the way from in front of a wall to behind it. A little is searched at a time, as in busy ticks. */
+  const way = (terrain: Terrain, sliceMs: number) => {
+    const { bot, close } = landWorld(terrain, [1.5, 64, 0.5]);
+    type Route = { status: string; path: Array<{ x: number; y: number; z: number }> };
+    const pathfinder = configureMovements(bot) as unknown as {
+      movements: unknown;
+      getPathFromTo(
+        movements: unknown,
+        from: unknown,
+        goal: unknown,
+        options: { timeout: number; tickTimeout: number },
+      ): Iterable<{ result: Route }>;
+    };
+    const goal = {
+      heuristic: (n: { x: number; z: number }) => Math.abs(9 - n.x) + Math.abs(n.z),
+      isEnd: (n: { x: number; z: number }) => Math.floor(n.x) === 9 && Math.floor(n.z) === 0,
+      hasChanged: () => false,
+      isValid: () => true,
+    };
+    const options = { timeout: 20_000, tickTimeout: sliceMs };
+    let slices = 0;
+    let last: Route | undefined;
+    for (const { result } of pathfinder.getPathFromTo(
+      pathfinder.movements,
+      bot.entity.position,
+      goal,
+      options,
+    )) {
+      slices += 1;
+      last = result;
+      // Every route so far is walked at once, for which its steps are moved to the middle of their cells.
+      bot.emit("path_update" as never, result as never);
+    }
+    close();
+    const cells = last!.path.map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`);
+    return { status: last!.status, cells, slices };
+  };
+
+  it.each([OPEN, CLOSED])("finds the way through %s also when it takes many ticks", (door) => {
+    const atOnce = way(longWall(door), 10_000);
+    expect(atOnce).toMatchObject({ status: "success", slices: 1 });
+    expect(atOnce.cells).toContain("4,0");
+    const slowly = way(longWall(door), 0.01);
+    expect(slowly.slices).toBeGreaterThan(5);
+    expect(slowly).toMatchObject({ status: "success", cells: atOnce.cells });
+  });
 });

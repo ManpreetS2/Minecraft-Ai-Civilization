@@ -57,6 +57,9 @@ const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(valu
 /** Runtime/observer-only service. Never expose its write/review methods as model tools. */
 export class KnowledgeProvenance {
   private ready = false;
+  private readonly statements = new Map<string, Database.Statement>();
+  /** What the read snapshot that is open now has already answered. A snapshot does not change, so neither do these. */
+  private known: { eligible: Map<string, boolean>; directory?: CommunityDirectory } | undefined;
   constructor(
     private readonly db: Database.Database,
     private readonly source: {
@@ -136,28 +139,31 @@ export class KnowledgeProvenance {
     }
   }
 
+  /** Asked for every record on every read: preparing it anew each time takes longer than running it. */
+  private statement(sql: string): Database.Statement {
+    let statement = this.statements.get(sql);
+    if (!statement) this.statements.set(sql, (statement = this.db.prepare(sql)));
+    return statement;
+  }
+
   private row(kind: KnowledgeKind, id: string): Row | undefined {
-    return this.db
-      .prepare(
-        `SELECT * FROM ${kind === "fact" ? "citizen_persistent_facts" : "memories"} WHERE id=?`,
-      )
-      .get(id) as Row | undefined;
+    return this.statement(
+      `SELECT * FROM ${kind === "fact" ? "citizen_persistent_facts" : "memories"} WHERE id=?`,
+    ).get(id) as Row | undefined;
   }
 
   private flagged(kind: KnowledgeKind, row: Row): boolean {
     if (kind === "memory")
       return Boolean(
-        this.db
-          .prepare("SELECT 1 FROM citizen_memory_flags WHERE memory_id=? AND released_at IS NULL")
-          .get(row.id),
+        this.statement(
+          "SELECT 1 FROM citizen_memory_flags WHERE memory_id=? AND released_at IS NULL",
+        ).get(row.id),
       );
     return Boolean(
-      this.db
-        .prepare(
-          `SELECT 1 FROM citizen_persistent_fact_flags WHERE released_at IS NULL
+      this.statement(
+        `SELECT 1 FROM citizen_persistent_fact_flags WHERE released_at IS NULL
       AND (fact_id=? OR (citizen_id=? AND fact_key=?))`,
-        )
-        .get(row.id, row.citizen_id, row.fact_key),
+      ).get(row.id, row.citizen_id, row.fact_key),
     );
   }
 
@@ -250,51 +256,65 @@ export class KnowledgeProvenance {
 
   isEligible(kind: KnowledgeKind, id: string): boolean {
     return this.withSnapshot(() => {
-      if (!this.ready) return false;
-      const row = this.row(kind, id);
-      if (!row || this.flagged(kind, row)) return false;
-      const proof = this.db
-        .prepare("SELECT * FROM knowledge_provenance WHERE record_kind=? AND record_id=?")
-        .get(kind, id) as
-        | {
-            citizen_id: string;
-            source_event_id: string;
-            source_digest: string;
-            record_digest: string;
-          }
-        | undefined;
-      if (!proof || proof.citizen_id !== row.citizen_id || proof.record_digest !== hash(row))
-        return false;
-      const event = this.source.getEventById(proof.source_event_id);
-      return Boolean(
-        event &&
-        hash(event) === proof.source_digest &&
-        this.wasInAudienceAtEvent(row.citizen_id, event) &&
-        authorizeEventWithAudience(
-          row.citizen_id,
-          event.payload,
-          this.source.getCommunityDirectory(),
-          event.citizenId,
-        ).allowed,
-      );
+      const key = `${kind} ${id}`;
+      const answer = this.known?.eligible.get(key) ?? this.check(kind, id);
+      this.known?.eligible.set(key, answer);
+      return answer;
     });
+  }
+
+  private check(kind: KnowledgeKind, id: string): boolean {
+    if (!this.ready) return false;
+    const row = this.row(kind, id);
+    if (!row || this.flagged(kind, row)) return false;
+    const proof = this.statement(
+      "SELECT * FROM knowledge_provenance WHERE record_kind=? AND record_id=?",
+    ).get(kind, id) as
+      | {
+          citizen_id: string;
+          source_event_id: string;
+          source_digest: string;
+          record_digest: string;
+        }
+      | undefined;
+    if (!proof || proof.citizen_id !== row.citizen_id || proof.record_digest !== hash(row))
+      return false;
+    const event = this.source.getEventById(proof.source_event_id);
+    return Boolean(
+      event &&
+      hash(event) === proof.source_digest &&
+      this.wasInAudienceAtEvent(row.citizen_id, event) &&
+      authorizeEventWithAudience(row.citizen_id, event.payload, this.directory(), event.citizenId)
+        .allowed,
+    );
+  }
+
+  private directory(): CommunityDirectory {
+    const directory = this.known?.directory ?? this.source.getCommunityDirectory();
+    if (this.known) this.known.directory = directory;
+    return directory;
   }
 
   sourceFor(kind: KnowledgeKind, id: string): SimEvent | undefined {
     return this.withSnapshot(() => {
       if (!this.isEligible(kind, id)) return undefined;
-      const proof = this.db
-        .prepare(
-          "SELECT source_event_id FROM knowledge_provenance WHERE record_kind=? AND record_id=?",
-        )
-        .get(kind, id) as { source_event_id: string };
+      const proof = this.statement(
+        "SELECT source_event_id FROM knowledge_provenance WHERE record_kind=? AND record_id=?",
+      ).get(kind, id) as { source_event_id: string };
       return this.source.getEventById(proof.source_event_id);
     });
   }
 
   /** Keep source, row, flags and membership checks in one WAL read snapshot. */
   withSnapshot<T>(read: () => T): T {
-    return this.db.inTransaction ? read() : this.db.transaction(read)();
+    // Within somebody else's transaction there may be writes, so nothing is remembered there.
+    if (this.db.inTransaction) return read();
+    this.known = { eligible: new Map() };
+    try {
+      return this.db.transaction(read)();
+    } finally {
+      this.known = undefined;
+    }
   }
 
   private audit(

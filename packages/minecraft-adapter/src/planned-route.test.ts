@@ -203,6 +203,37 @@ describe.concurrent("still refused when things change on the way", () => {
     20_000,
   );
 
+  /** Soul sand, mud and slabs are lower than the lava beside them: there, part of the body is enough to burn. */
+  it.each<[string, number, number]>([
+    ["soul_sand", 63.875, 0.1],
+    ["soul_sand", 63.875, 0.2],
+    ["mud", 63.875, 0.15],
+    ["oak_slab[type=bottom]", 63.5, 0.15],
+  ])(
+    "a body on %s at %f, knocked towards lava by %f, comes down clear of it",
+    async (ground, height, out) => {
+      let burned = 0;
+      const terrain: Terrain = (_x, y, z) => {
+        if (y > 63) return "air";
+        if (y < 63) return "stone";
+        return z >= -2 && z <= 0 ? ground : "lava";
+      };
+      const { result } = await trip(terrain, [0.5, height, 0.5], [12, 64, 0], (world) => {
+        let knocked = false;
+        world.bot.on("physicsTick", () => {
+          const { position } = world.bot.entity;
+          if (position.z + 0.3 > 1.001 && position.y < 63.89) burned += 1;
+          if (knocked || position.x < 5) return;
+          knocked = true;
+          world.push(0, 0.4, out);
+        });
+      });
+      expect(burned).toBe(0);
+      expect(result).toMatchObject({ success: true });
+    },
+    20_000,
+  );
+
   /** The floor of the cell goes, and the body stands on the last bit of the block beside it. */
   const holeAt = (world: LandWorld, x: number) => {
     for (let y = 63; y > 45; y -= 1) world.set(x, y, 0, "air");

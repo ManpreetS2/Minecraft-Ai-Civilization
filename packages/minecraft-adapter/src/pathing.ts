@@ -54,7 +54,7 @@ import {
   retreatFromHazard,
   type HazardKind,
 } from "./hazard-nav.js";
-import { shuttingDoors } from "./doors.js";
+import { mayEnterCell, shuttingDoors } from "./doors.js";
 import { climbsAway, planLandRoutes, refusedClimb } from "./land-movements.js";
 import type { RoutePlanner } from "./route-move.js";
 import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
@@ -878,7 +878,10 @@ async function runGotoWithRecovery(
       }
       if (recoveries >= STEP_JUMP_LIMITS.maxRecoveries) break;
       recoveries += 1;
-      const jump = evaluateStepJump(bot, target);
+      let jump = evaluateStepJump(bot, target);
+      if (jump.ok && !mayEnterCell(bot, here, jump.landing)) {
+        jump = { ok: false, reason: "a gate of someone else", obstacle: "gate" };
+      }
       lastObstacle = jump.ok ? jump.obstacle : (jump.obstacle ?? jump.reason);
       if (jump.ok) {
         let hopped = await attemptStepJump(bot, jump.landing, options.signal);

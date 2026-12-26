@@ -615,13 +615,78 @@ describe("samples and report", () => {
     expect(report).toContain("demo-2");
     expect(report).toContain("15.0 TPS");
     expect(report).toMatch(/closest sampled distance.*3\.0 blocks/i);
-    expect(report).toContain("Cross-community conversations: 1");
+    expect(report).toContain(
+      "Cross-community conversations: 1\nCross-community gifts: none observed\nDistance",
+    );
     expect(report).toContain("NO_PATH 1");
     expect(report).toContain("eatFood 1");
     expect(report).toContain("drown");
     expect(report).toContain("Human directives: 1");
     expect(report).toContain("Restarts: 0");
     expect(report).toContain("Duration: 0m 10s");
+  });
+
+  it("keeps the contact between two groups when one citizen joins the other's, also after a restart", async () => {
+    const w = world({ SIM_RUN_ID: "demo-joined" });
+    let now = Date.parse("2026-12-22T10:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    cleanups.unshift(() => void vi.useRealTimers());
+    const later = () => vi.setSystemTime((now += 10_000));
+    const talk = () =>
+      w.manager.events.emit(
+        at(
+          "ConversationOccurred",
+          { message: "hi", speakerId: "gpt-a", listenerIds: ["claude-b"], cause: "citizen_choice" },
+          "gpt-a",
+        ),
+      );
+    vi.setSystemTime(now);
+    w.begin();
+    w.recorder.sample();
+    const give = () => {
+      const summary = "Atlas gave 2 bread to Theo";
+      const gift = { item: "bread", count: 2, receiver: "claude-b", gift: true, summary };
+      w.manager.events.emit(at("ItemTransferCompleted", gift, "gpt-a"));
+    };
+    later();
+    talk();
+    give();
+    later();
+    // As leave_community and join_community record it: claude-b goes from south to north.
+    w.manager.events.emit(at("ActionCompleted", { action: "leaveCommunity" }, "claude-b"));
+    later();
+    talk();
+    later();
+    w.manager.events.emit(at("CommunityJoined", { communityId: "north" }, "claude-b"));
+    later();
+    talk();
+    give();
+    await w.manager.stop();
+
+    const contact = () => runReport(w.path).split("## Contact between communities\n")[1]!;
+    const counted = [
+      "Cross-community conversations: 2",
+      "Cross-community gifts: 1 (Atlas gave 2 bread to Theo)",
+      "(a citizen that left its community still counts here with it, until it joins another)",
+      "Distance between communities: closest",
+    ].join("\n");
+    expect(contact().startsWith(counted)).toBe(true);
+
+    // The next start lists everybody in one group.
+    const db = new Database(w.path);
+    const first = db.prepare("SELECT * FROM run_segments").get() as Record<string, string>;
+    const manifest = JSON.parse(first.manifest!) as { citizens: Array<{ community: string }> };
+    for (const citizen of manifest.citizens) citizen.community = "north";
+    db.prepare(
+      "INSERT INTO run_segments (run_id, started_at, ended_at, manifest) VALUES (?, ?, ?, ?)",
+    ).run(
+      first.run_id,
+      new Date(now + 10_000).toISOString(),
+      new Date(now + 20_000).toISOString(),
+      JSON.stringify(manifest),
+    );
+    db.close();
+    expect(contact().startsWith(counted)).toBe(true);
   });
 
   it("says what the game and the task record show about each death, and what is unknown", async () => {

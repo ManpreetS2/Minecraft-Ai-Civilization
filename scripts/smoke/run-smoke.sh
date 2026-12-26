@@ -7,6 +7,7 @@ JAR="${1:?path to a Paper 1.21.11 paper.jar}"
 PORT="${2:-25621}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$REPO/scripts/smoke/local-only.sh"
+. "$REPO/scripts/smoke/time-limit.sh"
 WORK="${3:-$(mktemp -d)}"
 SRC="$REPO/apps/orchestrator/src/zz-gate-a-fixture.tmp.ts"
 
@@ -24,7 +25,7 @@ cd "$REPO/apps/orchestrator"
 set +e
 SMOKE_DIR="$WORK" MINECRAFT_HOST=127.0.0.1 MINECRAFT_PORT="$PORT" MINECRAFT_AUTH_MODE=offline \
   DATABASE_PATH="$WORK/smoke.sqlite" PAPER_DIR="$WORK/server" LLM_ENABLED=false OLLAMA_ENABLED=false \
-  timeout 3000 npx tsx src/zz-gate-a-fixture.tmp.ts > "$WORK/fixture-stdout.log" 2>&1
+  with_time_limit 3000 all npx tsx src/zz-gate-a-fixture.tmp.ts > "$WORK/fixture-stdout.log" 2>&1
 echo "exit=$?" >> "$WORK/fixture-stdout.log"
 echo "Logs: $WORK/fixture-stdout.log and $WORK/fixture-events.jsonl"
 echo "Report: blocks placed (verify_blocks), deaths, [diag ...] lines. Then delete $WORK (world + server copy)."

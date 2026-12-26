@@ -7,6 +7,7 @@ import {
   careForDoors,
   leavesDoorFreely,
   mayUseDoor,
+  standsOnGate,
   throughDoor,
 } from "./doors.js";
 import { cellIsUnsafeToEnter } from "./hazard-nav.js";
@@ -87,10 +88,29 @@ function jumpsOverUnsafeCell(bot: Bot, from: Vec3, to: Vec3): boolean {
   return false;
 }
 
+/** The highest step up, in blocks, that the pathfinder jumps. */
+const JUMP = 1.2;
+
+/** Where the feet are on this cell, with what lies in it. The pathfinder takes snow of any depth for empty. */
+function standsAt(bot: Bot, { x, y, z }: Vec3): number {
+  const top = (level: number) => {
+    const block = bot.blockAt(new Vec3Class(x, level, z)) as unknown as RouteBlock | null;
+    return Math.max(0, ...(block?.shapes ?? []).map((shape) => shape[4]!));
+  };
+  return nameAt(bot, x, y, z) === "snow" ? y + top(y) : y - 1 + top(y - 1);
+}
+
+/** With deep snow on top, a step of one block is too high to jump. */
+function isBuriedStep(bot: Bot, from: Vec3, to: Vec3): boolean {
+  if (nameAt(bot, to.x, to.y, to.z) !== "snow" || to.y < from.y) return false;
+  return standsAt(bot, to) - standsAt(bot, from) > JUMP;
+}
+
 function isSafeMove(bot: Bot, from: Vec3, move: RouteMove): boolean {
   // Digging and building routes change the blocks this would look at.
   if (move.toBreak.length > 0 || move.toPlace.some((place) => !place.useOne)) return true;
   if (!isSafeStep(bot, from, move)) return false;
+  if (isBuriedStep(bot, from, move)) return false;
   if (nameAt(bot, move.x, move.y - 1, move.z) === "cactus") return false;
   return !cornerHarms(bot, from, move);
 }
@@ -379,6 +399,18 @@ function careOnClimbs(bot: Bot, planner: () => RoutePlanner): void {
 
 const prepared = new WeakMap<Bot, RoutePlanner>();
 /**
+ * A route is handed out also while the search for it goes on, and the pathfinder then moves its steps from the corner
+ * of their cells to where the body will stand. Searched on from there, a straight step looks like a diagonal one, and
+ * the way on through a door is lost. So the search goes on from the cell as it was.
+ */
+function asSearched(node: RouteMove): RouteMove {
+  const [x, y, z] = (node.hash ?? "").split(",").map(Number);
+  if (x === undefined || y === undefined || z === undefined) return node;
+  if (x === node.x && y === node.y && z === node.z) return node;
+  return Object.assign(Object.create(node) as RouteMove, { x, y, z });
+}
+
+/**
  * Keeps the hazards that would stop a trip half-way out of its route, so that a way round is found
  * if there is one. The checks during the trip stay as they are.
  */
@@ -395,19 +427,20 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
     });
   }
   const neighbors = planner.getNeighbors.bind(planner);
-  planner.getNeighbors = (node) => {
+  planner.getNeighbors = (searched) => {
+    const node = asSearched(searched);
     const moves = [...neighbors(node), ...climbDown(planner, node)];
     for (const dir of DIRECTIONS) {
       const down = stepDown(planner, node, dir);
       if (down) moves.push(down);
-      const door = throughDoor(planner, node, dir);
-      if (door) moves.push(door);
+      moves.push(...throughDoor(planner, node, dir));
     }
     return moves.filter(
       (move) =>
         isSafeMove(bot, node, move) &&
         !startsUnsafeClimb(bot, planner, node, move) &&
         leavesDoorFreely(planner, node, move) &&
+        !standsOnGate(bot, move) &&
         mayUseDoor(bot, node, move),
     );
   };
