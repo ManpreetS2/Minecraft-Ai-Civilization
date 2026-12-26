@@ -54,12 +54,17 @@ import {
   retreatFromHazard,
   type HazardKind,
 } from "./hazard-nav.js";
-import { mayEnterCell, shuttingDoors } from "./doors.js";
+import { isWayThroughGate, mayEnterCell, shuttingDoors } from "./doors.js";
 import { climbsAway, planLandRoutes, refusedClimb } from "./land-movements.js";
 import type { RoutePlanner } from "./route-move.js";
 import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
-import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
+import {
+  obstacleCellFrom,
+  recoverTakeoffHeadroom,
+  stepToStandingCell,
+  twoBlockRecovery,
+} from "./obstacle-detour.js";
 
 const require = createRequire(import.meta.url);
 const pathfinderModule = require("mineflayer-pathfinder") as {
@@ -901,6 +906,9 @@ async function runGotoWithRecovery(
           return abortedResult(Date.now() - started);
         }
         if (door.handled) continue;
+      } else if (isWayThroughGate(bot, here, obstacleCellFrom(here, headingToward(here, target)))) {
+        // It waited there for the server, or for the search to get past the gate: look for the way again.
+        continue;
       } else if (jump.reason.includes("headroom at takeoff")) {
         const freed = await recoverTakeoffHeadroom(bot, target, memory, options.signal);
         if (options.signal?.aborted) {

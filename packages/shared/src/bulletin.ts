@@ -70,6 +70,7 @@ function urgencyFor(event: SimEvent): number {
       return 100;
     case "HumanDirectiveIssued":
     case "ErrorOccurred":
+    case "BodyReflex":
     case "SystemIncident":
       return 90;
     case "ConversationOccurred":

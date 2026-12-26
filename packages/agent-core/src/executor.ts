@@ -5,10 +5,14 @@ import {
   findRefuge,
   floatsSafely,
   floatTo,
+  describeLavaEscape,
+  isLeavingLava,
   isStranded,
   isSurfacing,
   navigationBackend,
+  onLavaEscape,
   onSurfacing,
+  waitUntilClearOfLava,
   waitUntilAshore,
   type MinecraftBody,
 } from "@civ/minecraft-adapter";
@@ -253,7 +257,7 @@ async function waitForDryLand(
 /**
  * Every action of a citizen starts here. None starts while its body comes up for air, but for what `worksAfloat`
  * allows, and one that runs when that begins is stopped: nothing it does would work, and starting it again is how
- * Atlas drowned.
+ * Atlas drowned. The same goes for a body that gets out of the way of lava.
  */
 export async function executePlan(
   ctx: SkillContext,
@@ -262,13 +266,28 @@ export async function executePlan(
   events: EventBus,
   runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
+  if (isLeavingLava(ctx.bot)) await waitUntilClearOfLava(ctx.bot, ctx.signal);
   const inWater = await waitForDryLand(ctx, plan, store, runtime);
   if (inWater) return inWater;
   const water = new AbortController();
+  const lava = new AbortController();
   const stopListening = onSurfacing(ctx.bot, () => water.abort());
+  const stopListeningForLava = onLavaEscape(ctx.bot, () => lava.abort());
   try {
-    const signal = ctx.signal ? AbortSignal.any([ctx.signal, water.signal]) : water.signal;
+    const signal = AbortSignal.any([
+      water.signal,
+      lava.signal,
+      ...(ctx.signal ? [ctx.signal] : []),
+    ]);
     const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
+    if (!result.success && escape && !ctx.signal?.aborted)
+      return {
+        ...result,
+        code: "INTERRUPTED",
+        error: `Stopped for a reflex: ${describeLavaEscape(escape)}`,
+        retryable: true,
+      };
     return !result.success && water.signal.aborted && !ctx.signal?.aborted
       ? {
           ...result,
@@ -279,6 +298,7 @@ export async function executePlan(
       : result;
   } finally {
     stopListening();
+    stopListeningForLava();
   }
 }
 

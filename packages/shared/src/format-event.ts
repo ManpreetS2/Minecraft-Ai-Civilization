@@ -181,6 +181,18 @@ export function presentEvent(
         headline: `${name} respawned and returned to the simulation.`,
         kind: "warning",
       };
+    case "BodyReflex": {
+      const danger = payload.danger === "fire" ? "fire" : "lava";
+      return {
+        ...base,
+        headline:
+          payload.result === "no safe way"
+            ? `${name} found no safe way from ${danger}.`
+            : `${name} moved away from ${danger} by reflex.`,
+        subtext: formatPosition(payload.from),
+        kind: "warning",
+      };
+    }
     case "ConstructionStarted":
       return { ...base, headline: "Construction of the starter shelter began.", kind: "info" };
     case "ConstructionProgress": {

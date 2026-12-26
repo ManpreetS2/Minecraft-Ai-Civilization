@@ -392,7 +392,8 @@ async function course(options: Course) {
         return "Summoned new Zombie";
       case "damage":
         bot.health -= 1;
-        bot.entity.velocity.z += 0.4;
+        // The hit comes from z - 1.5. As the server does: half the old speed, 0.4 away and 0.4 up.
+        bot.entity.velocity.set(bot.entity.velocity.x / 2, 0.4, bot.entity.velocity.z / 2 + 0.4);
         return "Applied 1.0 damage to BodyTest";
       case "kill":
         if (words[1] === "BodyTest") die("kill command");
@@ -608,6 +609,22 @@ describe("the body test course against a pretend server", () => {
     const { table } = await course({ kind: "hands", stations: ["ditch"] });
     expect(table.ditch).toBe(
       "failed: arrived, but was not seen to jump over the ditch or step through it",
+    );
+  }, 60_000);
+
+  it("is pushed aside twice and still arrives", async () => {
+    const { table } = await course({ kind: "legs", stations: ["pushed"] });
+    expect(table.pushed).toBe("passed: arrived, pushed aside twice");
+  }, 60_000);
+
+  it("does not pass when the server confirms the hits and the body does not move from them", async () => {
+    const { table } = await course({
+      kind: "legs",
+      stations: ["pushed"],
+      answer: (line) => (line.startsWith("damage ") ? "Applied 1.0 damage to BodyTest" : undefined),
+    });
+    expect(table.pushed).toMatch(
+      /^failed: arrived, but the hits moved the body only 0\.\d and 0\.\d blocks aside$/,
     );
   }, 60_000);
 

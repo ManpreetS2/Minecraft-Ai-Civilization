@@ -211,6 +211,14 @@ export function mayEnterCell(bot: Bot, from: Vec3, { x, y, z }: Vec3): boolean {
   return mayUseDoor(bot, from, new Move(x, y, z, 0, 0));
 }
 
+/** Is this a gate that a trip may go through, and open if it is shut? Then it is no fence that ends the way. */
+export function isWayThroughGate(bot: Bot, from: Vec3, cell: Vec3): boolean {
+  if (!isGate(blockAt(bot, cell))) return false;
+  const { x, y, z } = cell;
+  const click = { x, y, z, dx: 0, dy: 0, dz: 0, useOne: true };
+  return mayUseDoor(bot, from, new Move(x, y, z, 0, 0, [], isOpen(bot, cell) ? [] : [click]));
+}
+
 const BLOCKED = "the body stands in it";
 const overlaps = (cell: Vec3, at: Vec3): boolean =>
   Math.abs(at.x - cell.x - 0.5) < 0.8 &&
