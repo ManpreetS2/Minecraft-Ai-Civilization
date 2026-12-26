@@ -350,25 +350,26 @@ describe.concurrent("shutting a door", () => {
     const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
       start: (world) => {
         const zombie = night(world, 2.5, 2.5);
-        let opened = 0;
+        let through = 0;
         let ticks = 0;
         world.bot.on("physicsTick", () => {
           ticks += 1;
+          if (through === 0 && world.bot.entity.position.x >= 5.3) through = ticks;
         });
         world.bot.on("blockUpdate", (_old, block) => {
           if (block?.getProperties().half !== "lower") return;
           if (block.getProperties().open) {
-            opened = ticks;
             zombie.position = new Vec3(3, 64, 0.5);
-          } else shutAfter = ticks - opened;
+          } else shutAfter = ticks - through;
         });
       },
     });
     expect(result).toMatchObject({ success: true });
     expect(open).toEqual([]);
-    expect(shutAfter).toBeGreaterThan(0);
-    // Two seconds, counted in the body's own time, so that a busy machine makes no difference.
-    expect(shutAfter).toBeLessThan(40);
+    expect(shutAfter).toBeGreaterThanOrEqual(0);
+    // One second from when the body is out of the doorway, counted in its own time. How long it takes to walk through
+    // is left out: on a busy machine it plans its way for longer.
+    expect(shutAfter).toBeLessThan(20);
   }, 20_000);
 
   it("waits for someone in the doorway, or says that the door is still open", async () => {
