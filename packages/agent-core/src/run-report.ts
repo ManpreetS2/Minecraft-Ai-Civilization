@@ -162,27 +162,67 @@ function ticks(samples: Map<number, Row[]>): string {
   return `Ticks/TPS: ${gameTicks} game ticks over ${duration(wall)}, mean ${((gameTicks * 1000) / wall).toFixed(1)} TPS${low}`;
 }
 
-function contact(events: Event[], distances: Row[], community: Map<string, string>): string[] {
-  if (new Set(community.values()).size < 2) {
+/** The group a citizen was in at a moment of the run, or was in last if it had left. */
+type GroupAt = (citizen: string, at: string) => string | undefined;
+
+function groupsOverTime(segments: Segment[], events: Event[]): { groupAt: GroupAt; all: string[] } {
+  const known = [
+    ...segments.flatMap((s) =>
+      s.manifest.citizens.map((c) => ({ citizen: c.id, at: s.from, group: c.community ?? "" })),
+    ),
+    ...events
+      .filter((e) => e.type === "CommunityJoined")
+      .map((e) => ({ citizen: e.citizen, at: e.at, group: str(e.payload.communityId) })),
+  ]
+    .filter((entry) => entry.group)
+    .sort((a, b) => ms(a.at) - ms(b.at));
+  return {
+    groupAt: (citizen, at) =>
+      known.filter((entry) => entry.citizen === citizen && ms(entry.at) <= ms(at)).at(-1)?.group,
+    all: [...new Set(known.map((entry) => entry.group))],
+  };
+}
+
+function contact(
+  events: Event[],
+  distances: Row[],
+  { groupAt, all }: ReturnType<typeof groupsOverTime>,
+): string[] {
+  if (all.length < 2) {
     return ["Cross-community contact: not measured (fewer than two communities recorded)"];
   }
   const cross = events.filter((e) => {
     if (e.type !== "ConversationOccurred") return false;
-    const speaker = community.get(e.citizen);
+    const speaker = groupAt(e.citizen, e.at);
     if (!speaker) return false;
     const listeners = Array.isArray(e.payload.listenerIds) ? e.payload.listenerIds : [];
     const audience = (e.payload.visibility as Row | undefined)?.audience as Row | undefined;
     return [
-      ...listeners.map((id) => community.get(str(id))),
+      ...listeners.map((id) => groupAt(str(id), e.at)),
       str(audience?.communityId) || undefined,
     ].some((other) => other !== undefined && other !== speaker);
   });
   const between = distances.filter((d) => {
-    const a = community.get(str(d.citizen_a));
-    const b = community.get(str(d.citizen_b));
+    const a = groupAt(str(d.citizen_a), str(d.timestamp));
+    const b = groupAt(str(d.citizen_b), str(d.timestamp));
     return a !== undefined && b !== undefined && a !== b;
   });
-  const lines = [`Cross-community conversations: ${cross.length || "none observed"}`];
+  const gifts = events.filter((e) => {
+    if (e.type !== "ItemTransferCompleted" || !e.payload.gift) return false;
+    const giver = groupAt(e.citizen, e.at);
+    const receiver = groupAt(str(e.payload.receiver), e.at);
+    return giver !== undefined && receiver !== undefined && giver !== receiver;
+  });
+  const left = events.some(
+    (e) => e.type === "ActionCompleted" && e.payload.action === "leaveCommunity",
+  );
+  const lines = [
+    `Cross-community conversations: ${cross.length || "none observed"}`,
+    `Cross-community gifts: ${gifts.length ? `${gifts.length} (${gifts.map((e) => str(e.payload.summary)).join("; ")})` : "none observed"}`,
+    ...(left
+      ? ["(a citizen that left its community still counts here with it, until it joins another)"]
+      : []),
+  ];
   if (!between.length) {
     lines.push("Distance between communities: not measured (no position samples)");
     return lines;
@@ -387,9 +427,6 @@ function report(db: Database.Database): string {
   }
   const unclean = segments.filter((s) => !s.ended).length;
 
-  const community = new Map<string, string>();
-  for (const s of segments)
-    for (const c of s.manifest.citizens) if (c.community) community.set(c.id, c.community);
   // Every group of the run, also one that everybody had left by the last start: its shelter still stands.
   const groups = segments.flatMap((s) => s.manifest.citizens.flatMap((c) => c.community ?? []));
   const names = new Map(manifest.citizens.map((c) => [c.id, c.name]));
@@ -428,7 +465,7 @@ function report(db: Database.Database): string {
     "Server console commands, teleports and in-game human help: not measured; only the notes above",
     "",
     "## Contact between communities",
-    ...contact(events, distances, community),
+    ...contact(events, distances, groupsOverTime(segments, events)),
     "",
     "## Shelters",
     ...(groups.length
