@@ -32,9 +32,20 @@ Two things you may see on Windows:
 
 Only the solo run has steps for a Mac, and they have not been tried on one. Use the Terminal app, not Command Prompt.
 
-**The short way: one command for the real solo run. This spends money** (about $0.01, at most $0.25). Install Java 21, Node.js,
-pnpm and Git, clone the project and download Paper (steps 1 to 4 above). Get a key (step 1 of "The real solo run"). Then, in the
-project folder:
+**First, a free rehearsal.** Install Java 21, Node.js, pnpm and Git, clone the project and download Paper (steps 1 to 4 above).
+Then, in the project folder:
+
+```bash
+scripts/solo-run.sh --rehearsal ~/Downloads/paper-1.21.11-132.jar
+```
+
+It asks only about the Minecraft EULA. It starts Paper with a throwaway world, puts Atlas in, checks the ground, stops everything,
+deletes the world and lists what worked. It takes no approval and no key, ignores a key that is already set, and uses no AI. If
+something fails, the reason is above the list, and Paper's log is kept if Paper was the problem. Go on when it says
+`Everything worked`.
+
+**The short way: one command for the real solo run. This spends money** (about $0.01, at most $0.25). Get a key (step 1 of "The
+real solo run"). Then, in the project folder:
 
 ```bash
 scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar

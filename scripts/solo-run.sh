@@ -2,6 +2,10 @@
 # The first real solo run with Claude, in one command, for a Mac (or Linux): Atlas, 20 minutes, at most 40 requests and
 # $0.25, on a throwaway Paper server at 127.0.0.1. THIS SPENDS MONEY once you have typed the name of the run.
 # Usage: scripts/solo-run.sh [/path/to/paper-1.21.11.jar]      (default: server/paper.jar)
+#        scripts/solo-run.sh --rehearsal [/path/to/paper-1.21.11.jar]
+#
+# --rehearsal is free. It does everything up to the paid part, stops the server, cleans up and says what worked. It asks for
+# no approval and no key, and ends before the line that starts the demo with a model.
 #
 # It never fills in the approval: the name you type goes to the demo as CIV_APPROVE_PAID_RUN, and the demo's own checks
 # decide. The key goes to the demo through a pipe, so it is in no file and no command line.
@@ -10,6 +14,8 @@
 set +xa
 set -euo pipefail
 unset KEY TYPED DEMO_KEY_ATLAS CIV_APPROVE_PAID_RUN
+REHEARSAL=""
+GIVEN=""
 umask 077
 # No core file, which could hold the key.
 ulimit -c 0
@@ -24,9 +30,28 @@ stop() {
   exit 1
 }
 
+# Every word is looked at before anything else, so that a rehearsal asked for in any place is one, and stays one.
+for word in "$@"; do
+  case "$word" in
+    --rehearsal) REHEARSAL=yes ;;
+    -*) stop "Unknown option $word. The only one is --rehearsal. Nothing was started." ;;
+    *)
+      [ -z "$GIVEN" ] || stop "Give one Paper file, not two. Nothing was started."
+      GIVEN="$word"
+      ;;
+  esac
+done
+readonly REHEARSAL
+NO_API=""
+if [ -n "$REHEARSAL" ]; then
+  # Empty and exported, so that the project's .env file cannot fill them in either.
+  export DEMO_KEY_ATLAS="" CIV_APPROVE_PAID_RUN="" ANTHROPIC_API_KEY="" ANTHROPIC_AUTH_TOKEN="" OPENAI_API_KEY=""
+  NO_API='data:text/javascript,globalThis.fetch=()=>Promise.reject(Error("no_API_in_a_rehearsal"))'
+fi
+
 case "$(uname -s)" in Darwin | Linux) ;; *) stop "This script is for a Mac. On Windows, follow docs/DEMO-RUNBOOK.md." ;; esac
 [ -t 0 ] || stop "Start this yourself in a Terminal window: it asks for your approval and your key."
-JAR="${1:-$REPO/server/paper.jar}"
+JAR="${GIVEN:-$REPO/server/paper.jar}"
 [ -f "$JAR" ] || stop "No Paper at $JAR. Download 1.21.11 build 132 from https://papermc.io/downloads/paper?version=1.21.11 and give its path."
 JAR="$(cd "$(dirname "$JAR")" && pwd)/$(basename "$JAR")"
 command -v node > /dev/null || stop "Node.js is missing. Install version 22 from https://nodejs.org"
@@ -48,6 +73,10 @@ WORK=""
 JAVA=""
 PLACE=""
 WATCH=""
+# What a rehearsal tells at the end.
+WORKED=""
+worked() { WORKED="$WORKED  worked: $1
+"; }
 running() { [ -n "$1" ] && kill -0 "$1" 2> /dev/null; }
 # Waits until a program has ended, for at most so many seconds.
 ended() {
@@ -80,16 +109,31 @@ cleanup() {
   if running "$JAVA"; then
     echo "Stopping the server..."
     echo stop >&4 || true
-    ended "$JAVA" 45 || kill -9 "$JAVA" 2> /dev/null || true
+    if ended "$JAVA" 45; then
+      worked "stopping the server"
+    else
+      kill -9 "$JAVA" 2> /dev/null || true
+      [ -z "$REHEARSAL" ] || { echo "The server did not stop when told to, and was ended by force." >&2; code=1; }
+    fi
   fi
   if [ -n "$WORK" ]; then
     if rm -rf "$WORK" 2> /dev/null || { sleep 2; rm -rf "$WORK"; }; then
       echo "Server stopped, world deleted."
+      worked "deleting the world"
     else
       echo "Server stopped. Could not delete $WORK. Please delete it." >&2
+      [ -z "$REHEARSAL" ] || code=1
     fi
   fi
   discard_input
+  if [ -n "$REHEARSAL" ]; then
+    printf '\nRehearsal:\n%s' "$WORKED"
+    if [ "$code" -eq 0 ]; then
+      echo "Everything worked. No AI was used and nothing was spent."
+    else
+      echo "It did not get through: the reason is above. No AI was used and nothing was spent."
+    fi
+  fi
   [ -z "$LOCKED" ] || rmdir "$LOCK" 2> /dev/null || true
   exit "$code"
 }
@@ -124,6 +168,7 @@ CHECK='
   console.log(JSON.stringify(demo));
 '
 DEMO="$(node -e "$CHECK" 2> /dev/null)" || stop "demo/demo-solo.example.json is not the run this script describes: Atlas, Claude Haiku 5.5, 20 minutes, 40 requests, \$0.25. Nothing was started and nothing was spent."
+worked "Node.js, pnpm, Java, the ports and the demo file"
 
 QUIT="To stop, press Ctrl+C, and then Enter if nothing happens."
 # Accepting the EULA and approving the money are two separate acts. An eula.txt next to the jar is the owner's own.
@@ -136,9 +181,13 @@ if ! grep -Eqs '^[[:space:]]*eula=true[[:space:]]*$' "$(dirname "$JAR")/eula.txt
   [ "$AGREED" = yes ] || stop "EULA not accepted. Nothing was started and nothing was spent."
 fi
 
-RUN="solo-$(date +%Y%m%d-%H%M%S)"
-[ ! -e "data/demo/$RUN" ] || stop "Run $RUN exists already. Start again."
-cat << TEXT
+if [ -n "$REHEARSAL" ]; then
+  RUN="rehearsal-$(date +%Y%m%d-%H%M%S)"
+  echo "This is a free rehearsal: no key, no AI."
+else
+  RUN="solo-$(date +%Y%m%d-%H%M%S)"
+  [ ! -e "data/demo/$RUN" ] || stop "Run $RUN exists already. Start again."
+  cat << TEXT
 
 This starts ONE paid run: Atlas plays for 20 minutes with Claude Haiku 5.5.
 It costs about \$0.01, and at most \$0.25, for at most 40 requests. Nothing is sent before Atlas stands in his own new world.
@@ -146,20 +195,22 @@ It costs about \$0.01, and at most \$0.25, for at most 40 requests. Nothing is s
 To approve this run, type its name: $RUN
 $QUIT
 TEXT
-IFS= read -r -p "> " TYPED || TYPED=""
-[ "$TYPED" = "$RUN" ] || stop "Not approved. Nothing was started and nothing was spent."
-# A key copied with a line break in front starts with an empty line. Echo stays off between the lines.
-stty -echo
-echo "Paste your Claude API key and press Enter. It does not show."
-echo "$QUIT"
-for left in 4 3 2 1 0; do
-  IFS= read -r -s -p "> " KEY || KEY=""
-  echo
-  [ -z "$KEY" ] && [ "$left" -gt 0 ] || break
-  echo "That line was empty. Paste the key and press Enter."
-done
-discard_input
-case "$KEY" in sk-ant-api*) ;; *) stop "That is not a Claude Console API key (sk-ant-api...). Nothing was started and nothing was spent." ;; esac
+  IFS= read -r -p "> " TYPED || TYPED=""
+  [ "$TYPED" = "$RUN" ] || stop "Not approved. Nothing was started and nothing was spent."
+  # A key copied with a line break in front starts with an empty line. Echo stays off between the lines.
+  stty -echo
+  echo "Paste your Claude API key and press Enter. It does not show."
+  echo "$QUIT"
+  for left in 4 3 2 1 0; do
+    IFS= read -r -s -p "> " KEY || KEY=""
+    echo
+    [ -z "$KEY" ] && [ "$left" -gt 0 ] || break
+    echo "That line was empty. Paste the key and press Enter."
+  done
+  discard_input
+  case "$KEY" in sk-ant-api*) ;; *) stop "That is not a Claude Console API key (sk-ant-api...). Nothing was started and nothing was spent." ;; esac
+fi
+DATA="data/demo/$RUN"
 
 # The Mac must not fall asleep; this ends together with the script.
 if command -v caffeinate > /dev/null; then caffeinate -i -w $$ & fi
@@ -186,23 +237,41 @@ set +m
 heard() {
   local left="$3"
   until grep -q -- "$2" "$1" 2> /dev/null; do
-    if [ "$left" -le 0 ] || ! running "$4"; then return 1; fi
+    if [ "$left" -le 0 ] || ! running "$4" || ! running "$JAVA"; then return 1; fi
     left=$((left - 1))
     sleep 1
   done
 }
-unspent() {
-  tail -n 15 "$1" >&2 || true
-  stop "$2 Nothing was spent."
+# The folder with Paper's log is deleted at the end, so a log that says what went wrong is copied first.
+keep_log() {
+  mkdir -p "$DATA"
+  if cp "$LOG" "$DATA/server.log"; then echo "Paper's whole log: $REPO/$DATA/server.log" >&2; fi
 }
-heard "$LOG" 'Done (' 600 "$JAVA" || unspent "$LOG" "Paper did not start."
+unspent() {
+  # When Paper goes, Atlas can notice it a moment before this script does.
+  sleep 1
+  if running "$JAVA"; then
+    tail -n 15 "$1" >&2 || true
+    [ "$1" = "$LOG" ] || keep_log
+    stop "$2 Nothing was spent."
+  fi
+  tail -n 15 "$LOG" >&2 || true
+  keep_log
+  stop "Paper stopped by itself. The reason should be in its last lines above. Nothing was spent."
+}
+if ! heard "$LOG" 'Done (' 600 "$JAVA"; then
+  if running "$JAVA"; then keep_log; fi
+  unspent "$LOG" "Paper was not ready after 10 minutes."
+fi
+worked "starting Paper with a new world"
 
 export MINECRAFT_HOST=127.0.0.1 MINECRAFT_PORT=$PORT MINECRAFT_VERSION=1.21.11 MINECRAFT_AUTH_MODE=offline
 export DASHBOARD_HOST=127.0.0.1 DASHBOARD_PORT=$DASHBOARD
 echo "Putting Atlas in the world. No model is asked yet..."
-node --import tsx "$CLI" --place demo/demo-solo.example.json > "$WORK/place.log" 2>&1 4>&- &
+node ${REHEARSAL:+--import "$NO_API"} --import tsx "$CLI" --place demo/demo-solo.example.json > "$WORK/place.log" 2>&1 4>&- &
 PLACE=$!
 heard "$WORK/place.log" 'Placement mode:' 90 "$PLACE" || unspent "$WORK/place.log" "Atlas could not join."
+worked "putting Atlas in the world"
 sleep 3
 # Plants that grow only under water count as water too.
 DRY=""
@@ -211,12 +280,17 @@ for block in water seagrass tall_seagrass kelp kelp_plant bubble_column; do
 done
 echo "execute at Atlas$DRY run say Atlas stands on dry land" >&4
 heard "$LOG" '\[Server\] Atlas stands on dry land' 15 "$PLACE" || unspent "$LOG" "Atlas is not on dry land. Start again for another world."
+worked "the check for dry land"
 kill "$PLACE" 2> /dev/null || true
 ended "$PLACE" 30 || stop "Atlas did not leave the world. Nothing was spent."
 PLACE=""
+running "$JAVA" || unspent "$LOG" ""
+worked "taking Atlas out again"
 echo 'time set day' >&4
 
-DATA="data/demo/$RUN"
+# A rehearsal ends here. Everything below is the paid run.
+if [ -n "$REHEARSAL" ]; then exit 0; fi
+
 mkdir -p "$DATA"
 if [ -e demo/demo-solo.json ]; then
   mv demo/demo-solo.json "$DATA/earlier-demo-solo.json"
@@ -245,7 +319,7 @@ code=0
   while running "$JAVA"; do sleep 1; done
   : > "$WORK/crashed"
   echo
-  echo "Paper stopped by itself, so this run ends now. Atlas asks Claude nothing more. The report follows..."
+  echo "Paper stopped by itself, so this run ends now. Atlas asks Claude nothing more."
   until [ -s "$WORK/demo.pid" ]; do sleep 1; done
   kill "$(cat "$WORK/demo.pid")" 2> /dev/null
 ) 4>&- &
@@ -256,11 +330,14 @@ printf '%s' "$KEY" | CIV_APPROVE_PAID_RUN="$TYPED" \
 unset KEY
 kill "$WATCH" 2> /dev/null || true
 WATCH=""
-if [ -e "$WORK/crashed" ]; then
+if [ -e "$WORK/crashed" ] || ! running "$JAVA"; then
   code=1
-  cp "$LOG" "$DATA/server.log" || true
-  echo "The last lines of Paper's log (all of it: $REPO/$DATA/server.log):"
+  echo
+  echo "The last lines of Paper's log:"
   tail -n 15 "$LOG" || true
+  keep_log
+  echo "Paper stopped by itself: the reason should be in those lines. You cannot start it by hand for this run, whatever is said above."
+  echo "When it is fixed, start this script again: that is a new run with its own approval."
 fi
 if [ -f "$DATA/civilization.sqlite" ]; then
   echo

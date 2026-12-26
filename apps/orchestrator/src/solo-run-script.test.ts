@@ -63,8 +63,11 @@ _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status))
 `;
 
+/** When the stand-in for Paper ends by itself: while it starts, or once Atlas or the demo has to do with it. */
+type Dies = "start" | "join" | "dry land" | "demo";
+
 /** Java and Paper: knows its version, says Done, lets Atlas join, answers the console, and stops on "stop". */
-const paper = (minecraft: string, dir: string, standsIn: string) => `
+const paper = (minecraft: string, dir: string, standsIn: string, dies?: Dies) => `
 import { createRequire } from "node:module";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -74,11 +77,16 @@ const registry = require("prismarine-registry")(version);
 const Chunk = require("prismarine-chunk")(registry);
 const settings = readFileSync("server.properties", "utf8");
 writeFileSync(${JSON.stringify(join(dir, "server.json"))}, JSON.stringify({ pid: process.pid, cwd: process.cwd(), settings }));
+const die = () => { console.log("Pretend reason why Paper ended"); process.exit(1); };
+if (${dies === "start"}) die();
+let placed = false;
 const server = require("minecraft-protocol").createServer({
   version, "online-mode": false, host: "127.0.0.1", port: Number(/server-port=(\\d+)/.exec(settings)[1]),
 });
 server.on("listening", () => console.log("Done (1.0s)!"));
+server.on("connection", () => { if (placed) die(); });
 server.on("playerJoin", (client) => {
+  if (${dies === "join"}) die();
   client.write("login", { ...registry.loginPacket, entityId: 1 });
   for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
     const chunk = new Chunk({ minY: -64, worldHeight: 384 });
@@ -91,11 +99,14 @@ server.on("playerJoin", (client) => {
 createInterface({ input: process.stdin }).on("line", (line) => {
   appendFileSync(${JSON.stringify(join(dir, "console.txt"))}, line + "\\n");
   if (line === "stop") process.exit(0);
+  if (${dies === "dry land"} && line.startsWith("execute")) die();
+  if (${dies === "demo"} && line.startsWith("time")) placed = true;
   if (line.startsWith("execute") && !line.includes("unless block ~ ~ ~ minecraft:${standsIn} ")) console.log("[Server] " + line.split(" run say ")[1]);
 });
 `;
 
-function setup({ standsIn = "air", accepted = true } = {}) {
+type Setup = { standsIn?: string; accepted?: boolean; dies?: Dies };
+function setup({ standsIn = "air", accepted = true, dies }: Setup = {}) {
   const dir = mkdtempSync(join(tmpdir(), "civ solo script "));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   // Leave the operator's own file as it was.
@@ -108,7 +119,7 @@ function setup({ standsIn = "air", accepted = true } = {}) {
   const mineflayer = createRequire(
     resolveFromRoot("packages/minecraft-adapter/package.json"),
   ).resolve("mineflayer");
-  writeFileSync(join(dir, "paper.mjs"), paper(mineflayer, dir, standsIn));
+  writeFileSync(join(dir, "paper.mjs"), paper(mineflayer, dir, standsIn, dies));
   mkdirSync(join(dir, "bin"));
   const command = (name: string, text: string) =>
     writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
@@ -141,10 +152,12 @@ globalThis.fetch = async (input, init) => {
     CIV_APPROVE_PAID_RUN: "solo-1",
     DEMO_KEY_ATLAS: "sk-ant-api03-left-over",
   };
-  const start = (program = ["bash", script]) => {
-    const child = spawn("python3", [join(dir, "terminal.py"), ...program, join(dir, "paper.jar")], {
-      env,
-    });
+  const start = (program = ["bash", script], after: string[] = []) => {
+    const child = spawn(
+      "python3",
+      [join(dir, "terminal.py"), ...program, join(dir, "paper.jar"), ...after],
+      { env },
+    );
     const run = {
       said: "",
       type: (text: string) => void child.stdin.write(text),
@@ -469,6 +482,121 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     expect(readFileSync(join(data, "server.log"), "utf8")).toContain("Done (1.0s)!");
     nothingLeft();
   }, 120_000);
+
+  it.each(["start", "join", "dry land", "demo"] as const)(
+    "says that Paper stopped, and keeps its log, when it does so at: %s",
+    async (dies) => {
+      const { start, name, asked, nothingLeft } = setup({ dies });
+      const run = start();
+      const id = await name(run);
+      run.type(`${id}\n`);
+      await run.hears("Paste your Claude API key");
+      run.type(`${KEY}\n`);
+      expect(await run.ended).toBe(1);
+      expect(run.said).toContain("Paper stopped by itself");
+      expect(run.said).toContain("Pretend reason why Paper ended");
+      expect(run.said).not.toMatch(/could not join|not on dry land|The report follows/);
+      if (dies === "demo") expect(run.said).toContain("You cannot start it by hand for this run");
+      else expect(run.said).toContain("Nothing was spent.");
+      const log = resolveFromRoot(`data/demo/${id}/server.log`);
+      expect(run.said).toContain(`Paper's whole log: ${log}`);
+      expect(readFileSync(log, "utf8")).toContain("Pretend reason why Paper ended");
+      expect(existsSync(asked)).toBe(false);
+      nothingLeft();
+    },
+    120_000,
+  );
+
+  it.each([
+    ["before the Paper file", true],
+    ["after it", false],
+  ])(
+    "rehearses for free with the option %s, whatever keys are around",
+    async (_where, before) => {
+      const { dir, env, start, asked, nothingLeft } = setup({ accepted: false });
+      const copy = copyProject(dir);
+      const names = ["DEMO_KEY_ATLAS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
+      writeFileSync(join(copy, ".env"), names.map((n) => `${n}=${KEY}\n`).join(""));
+      Object.assign(env, {
+        ...Object.fromEntries(names.map((n) => [n, KEY])),
+        REHEARSAL: "",
+        TYPED: "x",
+        KEY,
+      });
+      // Every Node program says at its end what it was, which keys it had, and whether it could have asked.
+      const seen = join(dir, "seen.jsonl");
+      writeFileSync(
+        join(dir, "api.mjs"),
+        `${readFileSync(join(dir, "api.mjs"), "utf8")}
+process.on("exit", () => appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(1), key: ${JSON.stringify(names)}.some((n) => process.env[n]), fetch: String(globalThis.fetch) }) + "\\n"));`,
+      );
+      const file = join(copy, "scripts/solo-run.sh");
+      const run = before
+        ? start(["bash", file, "--rehearsal"])
+        : start(["bash", file], ["--rehearsal"]);
+      await run.hears("https://aka.ms/MinecraftEULA");
+      run.type("yes\n");
+      expect(await run.ended).toBe(0);
+      expect(run.said).not.toMatch(/type its name|Paste your|Starting\. Watch|Simulation ready/);
+      const parts = [...run.said.matchAll(/^ {2}worked: (.*?)\r?$/gm)].map(([, part]) => part);
+      expect(parts).toEqual([
+        "Node.js, pnpm, Java, the ports and the demo file",
+        "starting Paper with a new world",
+        "putting Atlas in the world",
+        "the check for dry land",
+        "taking Atlas out again",
+        "stopping the server",
+        "deleting the world",
+      ]);
+      expect(run.said).toContain("Everything worked. No AI was used and nothing was spent.");
+      expect(run.said).not.toContain(KEY);
+      const programs = readFileSync(seen, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { args: string[]; key: boolean; fetch: string });
+      const demos = programs.filter(({ args }) => args[0]?.endsWith("demo/cli.ts"));
+      expect(demos.map(({ args }) => args.slice(1))).toEqual([
+        ["--place", "demo/demo-solo.example.json"],
+      ]);
+      expect(demos[0]!.fetch).toContain("no_API_in_a_rehearsal");
+      expect(programs.some(({ key }) => key)).toBe(false);
+      expect(existsSync(asked)).toBe(false);
+      expect(existsSync(join(copy, "demo/demo-solo.json"))).toBe(false);
+      expect(existsSync(join(copy, "data/demo"))).toBe(false);
+      nothingLeft();
+    },
+    120_000,
+  );
+
+  it("says in a rehearsal how far it got when Paper does not start", async () => {
+    const { dir, start, nothingLeft } = setup({ dies: "start" });
+    const copy = copyProject(dir);
+    const run = start(["bash", join(copy, "scripts/solo-run.sh"), "--rehearsal"]);
+    expect(await run.ended).toBe(1);
+    expect(run.said).toContain("Paper stopped by itself");
+    expect(run.said).toContain("worked: Node.js, pnpm, Java");
+    expect(run.said).not.toContain("worked: starting Paper");
+    expect(run.said).not.toContain("Everything worked");
+    expect(run.said).toContain("It did not get through");
+    const [kept] = readdirSync(join(copy, "data/demo"));
+    expect(kept).toMatch(/^rehearsal-/);
+    expect(existsSync(join(copy, "data/demo", kept!, "server.log"))).toBe(true);
+    nothingLeft();
+  }, 60_000);
+
+  it.each([[["--rehearse"]], [["--rehearsal", "--paid"]], [["other.jar"]]])(
+    "asks nothing and starts nothing with %s",
+    async (words) => {
+      const { dir, start, nothingLeft } = setup();
+      const run = start(["bash", script, ...words]);
+      expect(await run.ended).toBe(1);
+      expect(run.said).toMatch(/Unknown option|not two/);
+      expect(run.said).not.toContain("type its name");
+      expect(existsSync(join(dir, "server.json"))).toBe(false);
+      nothingLeft();
+    },
+    30_000,
+  );
 
   it("stops asking at 40 requests, also in a project folder with spaces", async () => {
     const { dir, start, name, asked, nothingLeft } = setup();
