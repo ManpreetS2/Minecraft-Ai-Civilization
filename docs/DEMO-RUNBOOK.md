@@ -8,7 +8,7 @@ citizens and the demo with four.
 
 ## 0. First-time setup (once per PC)
 
-1. Install a Java 21 JDK (for example Temurin 21), Node.js 22.14 or newer, and Git. Then install
+1. Install a Java 21 JDK (for example Temurin 21), Node.js 22.14 or newer (not 23.0 to 23.5), and Git. Then install
    the pnpm version this project uses: `npm install -g pnpm@10.13.1`.
 2. Open a new Command Prompt and check `java -version`, `node -v` and `pnpm -v`.
 3. Clone the repository. Run the commands below from its top folder.
@@ -43,11 +43,14 @@ scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar
 - It first asks whether you agree to the Minecraft EULA: type `yes`. It does not ask when an `eula.txt` next to the Paper file
   already says `eula=true`.
 - It then shows the name of the new run. Type that name to approve this one run. Then paste the key; nothing shows while you
-  paste. Anything else you type starts nothing.
+  paste. Anything else you type starts nothing; only after an empty line does it ask for the key again (five tries).
+- To stop at one of these questions, press Ctrl+C, and then Enter if nothing happens.
+- Before it asks anything, it checks your Node.js version and that `demo/demo-solo.example.json` still says what it tells you:
+  Claude Haiku 5.5, 20 minutes, 40 requests, $0.25. If you changed that file, it stops. For other limits, use the long way.
 - It then does the rest: a new world in a throwaway folder at 127.0.0.1, Atlas in it, `demo/demo-solo.json` with your approval
   (30 minutes, 40 requests), the 20-minute run, and the report. It keeps the Mac awake, but leave the lid open.
-- It stops before the paid part if Atlas does not stand on dry land. Start it again for another world.
-- At the end it stops the server and deletes the world. The run and `report.txt` stay in `data/demo/<name>/`. An earlier
+- It stops before the paid part if Atlas does not stand on dry land (in water or water plants). Start it again for another world.
+- At the end it stops the server and deletes the world, or tells you which folder to delete yourself. The run and `report.txt` stay in `data/demo/<name>/`. An earlier
   `demo/demo-solo.json` of yours is moved there too.
 - It refuses a second start on the same computer while one is going. It never resumes: after Ctrl+C, the next start is a new run,
   with its own approval and its own $0.25.
