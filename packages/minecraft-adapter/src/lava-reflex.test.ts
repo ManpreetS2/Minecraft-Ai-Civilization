@@ -245,6 +245,50 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     20_000,
   );
 
+  it.each([
+    "oak_trapdoor[facing=east,half=bottom,open=true]",
+    "oak_trapdoor[facing=west,half=bottom,open=true]",
+    "ladder[facing=east]",
+    "ladder[facing=north]",
+  ])(
+    "does not step into a shaft with %s from its edge",
+    async (block) => {
+      const shaft = field((x, y, z) => {
+        if (x !== 0 || z !== 0 || y > 63 || y < 50) return undefined;
+        return y === 63 || block.startsWith("ladder") ? block : "air";
+      });
+      const t = await stand(shaft, [0.12, 64, 0.5]);
+      t.lava.put(-4, 64, 0, "lava");
+      await seconds(7);
+      t.stop();
+      expect(t.lava.burned).toBe(0);
+      expect(t.world.stats.lowest).toBeGreaterThan(62.5);
+    },
+    20_000,
+  );
+
+  it.each([0, 2, 4])(
+    "gets away from the fence post it is pressed against when nothing else is left, poured %i ticks later",
+    async (ticks) => {
+      const terrain: Terrain = (x, y, z) => {
+        if (x === 0 && y === 64 && z === 0) return "oak_fence";
+        if (x === 0 && z > -4 && z < 7) return y < 64 ? "stone" : "air";
+        // The only way out.
+        if (x === 1 && z === 1) return y < 65 ? "stone" : "air";
+        return y < 72 ? "stone" : "air";
+      };
+      const t = await stand(terrain, [0.5, 64, 0.94], { nether: true });
+      await seconds(0.5 + ticks * 0.05);
+      t.lava.put(0, 64, 3, "lava");
+      await seconds(7);
+      t.stop();
+      expect(t.lava.health).toBeGreaterThan(0);
+      expect(t.bot.entity.position.x).toBeGreaterThan(1);
+      expect(t.bot.entity.position.y).toBeCloseTo(65, 1);
+    },
+    20_000,
+  );
+
   it("looks for the way again when it is pushed off it", async () => {
     // Lava lies in the ground between the way it takes and where the push leaves it.
     const t = await stand(

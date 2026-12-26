@@ -204,9 +204,16 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
   ];
   const inside = (at: Vec3) => ({ x: at.x + 0.5, y, z: at.z + 0.5 });
   const middle = inside(cell);
+  /** Something to stand on under the middle: an open trapdoor or a ladder has a shape, but beside it. */
+  const carries = () =>
+    (bot.blockAt(new Vec3Class(start.x, start.y - 1, start.z))?.shapes ?? []).some((shape) => {
+      const [x1, , z1, x2, , z2] = shape as number[];
+      return Math.min(x2! - 0.5, 0.5 - x1!, z2! - 0.5, 0.5 - z1!) > 1e-3 - HALF_WIDTH;
+    });
   const canStayHere = () =>
     reach(start) === Infinity &&
     planner.getBlock(start, 0, -1, 0).physical &&
+    carries() &&
     !touching(bot, middle) &&
     !cellIsUnsafeToEnter(bot, start) &&
     canShift(bot, bot.entity.position, middle);
