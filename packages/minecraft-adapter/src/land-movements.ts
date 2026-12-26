@@ -269,14 +269,44 @@ function aimDownLadders(bot: Bot, path: Vec3[]): void {
   });
 }
 
-const prepared = new WeakSet<Bot>();
+const MOVING = ["forward", "back", "left", "right", "jump"] as const;
+/**
+ * A body on a ladder or vine slides down by itself when nothing moves it, also after its trip has ended. If the way down
+ * has become unsafe, it holds on, by sneaking, until something moves it or the way is safe again.
+ */
+function holdOn(bot: Bot, planner: () => RoutePlanner): () => void {
+  let holding = false;
+  const hangsOverDanger = (): boolean => {
+    const body = bot.entity;
+    if (!body?.position || body.onGround || MOVING.some((key) => bot.getControlState(key)))
+      return false;
+    const { x, y, z } = body.position;
+    const cell = new Vec3Class(Math.floor(x), Math.floor(y), Math.floor(z));
+    return (
+      Boolean(planner().getBlock(cell, 0, 0, 0).climbable) && !isSafeClimb(bot, planner(), cell)
+    );
+  };
+  return () => {
+    const hold = hangsOverDanger();
+    if (hold ? bot.getControlState("sneak") : !holding) return;
+    holding = hold;
+    bot.setControlState("sneak", hold);
+  };
+}
+
+const prepared = new WeakMap<Bot, RoutePlanner>();
 /**
  * Keeps the hazards that would stop a trip half-way out of its route, so that a way round is found
  * if there is one. The checks during the trip stay as they are.
  */
 export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
-  if (!prepared.has(bot)) {
-    prepared.add(bot);
+  const known = prepared.has(bot);
+  prepared.set(bot, planner);
+  if (!known) {
+    bot.on(
+      "physicsTick",
+      holdOn(bot, () => prepared.get(bot)!),
+    );
     // Heard before the pathfinder takes the first step along the route.
     (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) => {
       aimDownLadders(bot, route.path ?? []);
