@@ -2,8 +2,13 @@
 
 The first demo in `project.md`: two GPT and two Claude citizens, two groups, 60 real minutes, behaviour left to them.
 
-**Everything below is offline only.** No Minecraft server and no real model has run any of it. "Works offline" means a
-test or the rehearsal shows it with pretend bodies, a pretend world and pretend models.
+**The demo itself has only run offline.** No real model has run any of it. "Works offline" means a test or the rehearsal
+shows it with pretend bodies, a pretend world and pretend models.
+
+**Update, December 26, 2026:** one citizen's body, without a model, passed all 25 stations of the body test course on a real
+Paper server, on a Mac and on Windows
+([results](https://github.com/ManpreetS2/Minecraft-Ai-Civilization/issues/81)). The tables below are older and do not
+include that.
 
 It describes the code on December 24, 2026, with every pull request up to #202 that was merged by then. The rehearsal below
 is older. Paths are under `packages/` unless they start with `apps/`.
