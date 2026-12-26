@@ -74,6 +74,25 @@ it("lava that was there already goes on after the first change, in whatever orde
     ).toBe(10);
 });
 
+it("lava that falls on lava fills it up, and that runs on further", () => {
+  const shaft: Terrain = (x, y, z) => {
+    if (z !== 0 || y < 64 || (y > 64 && x !== 0)) return "stone";
+    return x !== 0 || y === 65 || y > 66 ? "air" : y === 66 ? "lava" : "lava[level=6]";
+  };
+  const found = arrivals(shaft, [{ cell: { x: 0, y: 66, z: 0 }, ago: 0 }]);
+  expect([1, 2, 3].map((x) => found.get(`${x},64,0`))).toEqual([90, 120, 150]);
+});
+
+it("a cell gets its lava from the fullest cell beside it", () => {
+  const passages: Terrain = (x, y, z) => {
+    if (y !== 64 || (z !== 0 && x !== 1) || z < 0 || z > 2) return "stone";
+    if (z === 0 && x === 0) return "lava[level=2]";
+    return z === 0 && x === 2 ? "lava[level=4]" : "air";
+  };
+  const found = arrivals(passages, [{ cell: cell(3), ago: 0 }]);
+  expect([found.get("1,64,0"), found.get("1,64,1")]).toEqual([30, 60]);
+});
+
 it("the reflex knows which lava came lately, and forgets no earlier change", async () => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   const world = landWorld(
