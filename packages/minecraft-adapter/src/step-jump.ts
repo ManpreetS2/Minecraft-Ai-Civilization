@@ -229,7 +229,25 @@ function wait(ms: number): Promise<void> {
 }
 
 /** False when the game did not tick, as after a disconnect. */
-async function waitTicks(bot: Bot, n: number): Promise<boolean> {
+/**
+ * False if the ticks did not come. A dead body has none until it is back, and Mineflayer waits over 5 seconds for each,
+ * so the wait ends with the body, and with the trip.
+ */
+async function waitTicks(bot: Bot, n: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
+  let stop: () => void = () => undefined;
+  const stopped = new Promise<boolean>((resolve) => (stop = () => resolve(false)));
+  signal?.addEventListener("abort", stop, { once: true });
+  bot.once?.("death", stop);
+  try {
+    return await Promise.race([ticksOf(bot, n), stopped]);
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    bot.removeListener?.("death", stop);
+  }
+}
+
+async function ticksOf(bot: Bot, n: number): Promise<boolean> {
   const fn = (bot as Bot & { waitForTicks?: (ticks: number) => Promise<void> }).waitForTicks;
   if (typeof fn === "function") {
     try {
@@ -245,10 +263,14 @@ async function waitTicks(bot: Bot, n: number): Promise<boolean> {
   return true;
 }
 
-export async function waitUntilOnGround(bot: Bot, ticks = 10): Promise<boolean> {
-  for (let i = 0; i < ticks; i += 1) {
+export async function waitUntilOnGround(
+  bot: Bot,
+  ticks = 10,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  for (let i = 0; i < ticks && !signal?.aborted; i += 1) {
     if (bot.entity?.onGround) return true;
-    await waitTicks(bot, 1);
+    await waitTicks(bot, 1, signal);
   }
   return Boolean(bot.entity?.onGround);
 }
@@ -340,7 +362,7 @@ export async function walkForward(
     return { x: start.x, y: start.y, z: start.z };
   }
   bot.setControlState("forward", true);
-  await waitTicks(bot, ticks);
+  await waitTicks(bot, ticks, signal);
   releaseMovementControls(bot);
   const end = bot.entity?.position;
   return end ? { x: end.x, y: end.y, z: end.z } : undefined;
@@ -357,7 +379,7 @@ export async function tryOpenAdjacentDoor(bot: Bot, signal?: AbortSignal): Promi
     if (!block) return { handled: false, toggled: false, name: door.name, open: false };
     await bot.lookAt(block.position.offset(0.5, 0.5, 0.5), true);
     await bot.activateBlock(block);
-    await waitTicks(bot, 4);
+    await waitTicks(bot, 4, signal);
     const after = inspectAdjacentDoor(bot);
     return { handled: true, toggled: true, name: door.name, open: Boolean(after?.open) };
   } catch {
@@ -392,7 +414,7 @@ export async function attemptStepJump(
     // yaw already set
   }
   releaseMovementControls(bot);
-  await waitUntilOnGround(bot, 8);
+  await waitUntilOnGround(bot, 8, signal);
   if (signal?.aborted) return done(false, false);
 
   let here = bot.entity?.position ?? start;
@@ -404,9 +426,9 @@ export async function attemptStepJump(
     };
     if (isVerifiedStanding(bot, backCell, { fromY: here.y, maxDrop: 0 })) {
       bot.setControlState("back", true);
-      await waitTicks(bot, STEP_JUMP_LIMITS.backupTicks);
+      await waitTicks(bot, STEP_JUMP_LIMITS.backupTicks, signal);
       bot.setControlState("back", false);
-      await waitUntilOnGround(bot, 6);
+      await waitUntilOnGround(bot, 6, signal);
       faceXZ(bot, tx, tz);
       try {
         await bot.lookAt(new Vec3Class(tx, (bot.entity?.position.y ?? here.y) + 1, tz), true);
@@ -422,12 +444,12 @@ export async function attemptStepJump(
   bot.setControlState("sprint", false);
   bot.setControlState("forward", true);
   if (approach > 0) {
-    await waitTicks(bot, approach);
+    await waitTicks(bot, approach, signal);
   }
   if (signal?.aborted) return done(false, false);
   bot.setControlState("jump", true);
   bot.setControlState("forward", true);
-  await waitTicks(bot, STEP_JUMP_LIMITS.jumpTicks);
+  await waitTicks(bot, STEP_JUMP_LIMITS.jumpTicks, signal);
   bot.setControlState("jump", false);
   bot.setControlState("forward", true);
   for (let i = 0; i < STEP_JUMP_LIMITS.forwardHoldTicks; i += 1) {
@@ -435,7 +457,7 @@ export async function attemptStepJump(
     const now = bot.entity?.position;
     if (now && landingVerified({ x: now.x, y: now.y, z: now.z }, landing) && bot.entity?.onGround)
       break;
-    await waitTicks(bot, 1);
+    await waitTicks(bot, 1, signal);
   }
   releaseMovementControls(bot);
   const end = bot.entity?.position;

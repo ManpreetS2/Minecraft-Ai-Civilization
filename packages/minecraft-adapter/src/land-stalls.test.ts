@@ -186,19 +186,79 @@ describe("a trip that cannot go on", () => {
       const box = field((x, y, z) =>
         Math.max(Math.abs(x), Math.abs(z)) === 2 && y < 68 ? "stone" : undefined,
       );
-      for (const afterMs of [300, 900, 1_500]) {
+      // In the turn it starts, and then on every tick for as long as it lasts, whatever the speed of the machine.
+      let hasEnded = false;
+      for (let tick = 0; !hasEnded && tick < 40; tick += 1) {
         const world = landWorld(box, START);
         await new Promise((resolve) => setTimeout(resolve, 150));
-        dies(afterMs)(world);
-        const result = await go(world);
+        let diedAt = 0;
+        let ticks = 0;
+        const die = () => {
+          diedAt = Date.now();
+          world.bot.emit("death");
+          setTimeout(() => world.teleport(-10.5, 64, 0.5), 500);
+        };
+        world.bot.on("physicsTick", () => {
+          ticks += 1;
+          if (ticks === tick) die();
+        });
+        const trip = go(world);
+        if (tick === 0) die();
+        const result = await trip;
+        hasEnded = diedAt === 0;
+        const tookMs = Date.now() - diedAt;
         world.close();
-        if (result.durationMs < afterMs) continue;
-        expect(result).toMatchObject({ success: false, code: "DEAD" });
-        expect(result.durationMs).toBeLessThan(afterMs + 1_500);
+        if (hasEnded) expect(tick).toBeGreaterThan(1);
+        else {
+          expect(result).toMatchObject({ success: false, code: "DEAD", retryable: false });
+          expect(tookMs).toBeLessThan(1_500);
+        }
       }
     },
     60_000,
   );
+
+  it("does not set off after a death as it comes down", async () => {
+    const world = landWorld(
+      field(() => undefined),
+      [0.5, 64.4, 0.5],
+    );
+    const { bot } = world;
+    bot.entity.onGround = false;
+    const trip = moveToPosition(bot, target([12, 64, 0]), { range: 1, timeoutMs: 10_000 });
+    // On the very tick it lands: the trip has its answer, and has not begun to walk.
+    const onTick = () => {
+      if (!bot.entity.onGround) return;
+      bot.removeListener("physicsTick", onTick);
+      bot.emit("death");
+      world.teleport(-10.5, 64, 0.5);
+    };
+    bot.on("physicsTick", onTick);
+    const result = await trip;
+    const { x } = bot.entity.position;
+    world.close();
+    expect(result).toMatchObject({ success: false, code: "DEAD", retryable: false });
+    expect(result.durationMs).toBeLessThan(1_500);
+    expect(x).toBe(-10.5);
+  }, 20_000);
+
+  it("does not wait for the ticks of a body that is dead", async () => {
+    const world = landWorld(
+      field(() => undefined),
+      [0.5, 64.4, 0.5],
+    );
+    const { bot } = world;
+    bot.entity.onGround = false;
+    // As in the time between a death and the new life: no ticks come, and Mineflayer gives up after 5 seconds.
+    bot.waitForTicks = () =>
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout waiting")), 5_050));
+    const trip = moveToPosition(bot, target([12, 64, 0]), { range: 1, timeoutMs: 20_000 });
+    setTimeout(() => bot.emit("death"), 20);
+    const result = await trip;
+    world.close();
+    expect(result).toMatchObject({ success: false, code: "DEAD", retryable: false });
+    expect(result.durationMs).toBeLessThan(1_500);
+  }, 60_000);
 
   it("leaves no listener behind", async () => {
     const world = landWorld(

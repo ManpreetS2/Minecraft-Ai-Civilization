@@ -80,6 +80,8 @@ export type PaperOptions = {
 export async function createPaperServer(options: PaperOptions = {}) {
   /** Faults a test can switch on and off. */
   const rules = {
+    /** Above 0: handle what the client sends only once per tick of this length, as Paper does. */
+    tickMs: 0,
     latencyMs: options.latencyMs ?? 10,
     /** "silent": only the acknowledgement answers. "corrected": the block is sent back as well. */
     refuseDig: undefined as undefined | "silent" | "corrected",
@@ -207,10 +209,19 @@ export async function createPaperServer(options: PaperOptions = {}) {
     const used = Array.from({ length: gridSize() }, (_, i) => view().get(i + 1)).filter(Boolean);
     const names = used.map((stack) => stack!.name);
     let result: Stack = null;
+    const cells = Array.from({ length: gridSize() }, (_, i) => Boolean(view().get(i + 1)));
+    const width = Math.sqrt(gridSize());
+    if (names.length === 1 && names[0]!.endsWith("_planks"))
+      result = { name: names[0]!.replace("_planks", "_button"), count: 1 };
     if (names.length === 1 && names[0]!.endsWith("_log"))
       result = { name: names[0]!.replace("_log", "_planks"), count: 4 };
-    if (names.length === 2 && names.every((n) => n.endsWith("_planks")))
-      result = { name: "stick", count: 4 };
+    if (names.length === 2 && names.every((n) => n.endsWith("_planks"))) {
+      const first = cells.indexOf(true);
+      const gap = cells.lastIndexOf(true) - first;
+      if (gap === width) result = { name: "stick", count: 4 };
+      if (gap === 1 && first % width < width - 1)
+        result = { name: names[0]!.replace("_planks", "_pressure_plate"), count: 1 };
+    }
     if (names.length === 4 && names.every((n) => n.endsWith("_planks")))
       result = { name: "crafting_table", count: 1 };
     if (names.length === 8 && names.every((n) => n.endsWith("_planks")))
@@ -218,7 +229,10 @@ export async function createPaperServer(options: PaperOptions = {}) {
     if (names.length === 5 && names.filter((n) => n.endsWith("_planks")).length === 3)
       result = { name: "wooden_pickaxe", count: 1 };
     put(0, result);
-    shown[0] = { name: "resend", count: 0 };
+    // Each change in the grid is answered with the result at once, before the click itself is.
+    shown[0] = copy(result);
+    stateId += 1;
+    send("set_slot", { windowId: view().id, stateId, slot: 0, item: toPacket(result) });
   };
   const press = (slot: number, right: boolean) => {
     const there = copy(view().get(slot));
@@ -227,7 +241,9 @@ export async function createPaperServer(options: PaperOptions = {}) {
       cursor = { name: there.name, count: there.count + (cursor?.count ?? 0) };
       for (let cell = 1; cell <= gridSize(); cell += 1) {
         const stack = copy(view().get(cell));
-        if (stack) put(cell, stack.count > 1 ? { ...stack, count: stack.count - 1 } : null);
+        if (!stack) continue;
+        put(cell, stack.count > 1 ? { ...stack, count: stack.count - 1 } : null);
+        updateResult();
       }
     } else if (!cursor) {
       if (!there) return;
@@ -292,6 +308,7 @@ export async function createPaperServer(options: PaperOptions = {}) {
       sendAll();
       return;
     }
+    const took = packet.slot === 0 && gridSize() > 0 && Boolean(view().get(0));
     if (packet.slot === -999) {
       if (packet.mode === 0 && cursor) {
         const count = packet.mouseButton === 1 ? 1 : cursor.count;
@@ -301,10 +318,11 @@ export async function createPaperServer(options: PaperOptions = {}) {
     } else {
       if (packet.mode === 1) quickMove(packet.slot);
       else press(packet.slot, packet.mouseButton === 1);
-      if (packet.slot <= gridSize()) updateResult();
+      if (packet.slot > 0 && packet.slot <= gridSize()) updateResult();
     }
-    for (const { location, item } of packet.changedSlots)
-      if (location !== 0 || !gridSize()) shown[location] = fromPacket(item);
+    for (const { location, item } of packet.changedSlots) shown[location] = fromPacket(item);
+    // Paper sends everything again after a craft, for plugins with recipes of their own.
+    if (took) sendAll();
     if (old) sendAll();
     else sendChanges();
     if (open?.kind === "furnace" && !cooking) cook(open.at);
@@ -470,7 +488,10 @@ export async function createPaperServer(options: PaperOptions = {}) {
     write: (name: string, packet: Packet) => {
       sent.push({ name, packet });
       const handler = handlers[name];
-      if (handler) setTimeout(() => handler(packet), rules.latencyMs);
+      if (!handler) return;
+      const due = Date.now() + rules.latencyMs;
+      const tick = rules.tickMs ? Math.ceil(due / rules.tickMs) * rules.tickMs : due;
+      setTimeout(() => handler(packet), tick - Date.now());
     },
     writeChannel: () => undefined,
     registerChannel: () => undefined,
@@ -480,7 +501,12 @@ export async function createPaperServer(options: PaperOptions = {}) {
 
   // Connected by MinecraftBody, so the bot is set up and patched exactly as a citizen's is.
   const lockDir = mkdtempSync(join(tmpdir(), "civ-paper-"));
-  const body = new MinecraftBody({ username: "Tester", config: loadConfig({}), lockDir });
+  const body = new MinecraftBody({
+    username: "Tester",
+    config: loadConfig({}),
+    lockDir,
+    allowRespawn: true,
+  });
   const createBot = mineflayer.createBot;
   let bot!: Bot;
   mineflayer.createBot = (given) =>
@@ -545,11 +571,13 @@ export async function createPaperServer(options: PaperOptions = {}) {
         bot.inventory.slots.slice(9, 45).map((s) => (s ? { name: s.name, count: s.count } : null)),
       ),
     chest: (at: Pos) => count(containers.get(key(at)) ?? []),
-    fill: (at: Pos, slots: Record<number, { name: string; count: number }>) =>
-      containers.set(
-        key(at),
-        Array.from({ length: 27 }, (_, slot) => copy(slots[slot])),
-      ),
+    /** Someone else changes what is inside, also while the citizen has it open. */
+    fill: (at: Pos, slots: Record<number, { name: string; count: number }>) => {
+      const inside = containers.get(key(at)) ?? [];
+      containers.set(key(at), inside);
+      for (let slot = 0; slot < 27; slot += 1) inside[slot] = copy(slots[slot]);
+      if (open?.at === key(at)) sendChanges();
+    },
     block: (at: Pos) => nameOf(stateAt(at)),
     setBlock: (at: Pos, name: string) => setBlock(at, stateOf(name)),
     give: (slot: number, stack: Stack) => {

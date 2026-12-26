@@ -11,6 +11,7 @@ import { navigationBackend } from "@civ/minecraft-adapter";
 import { minecraftKnowledge, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
+import { claimPlaced, watchPlacement } from "./placed-by-us.js";
 import { findBlock } from "./observe.js";
 import { lookAtPosition } from "./look.js";
 import {
@@ -389,6 +390,7 @@ export async function placeAgainst(
   name: string,
   face: Vec3Class,
 ): Promise<void> {
+  watchPlacement(ctx.bot, dest, name);
   try {
     await ctx.bot.placeBlock(support, face);
   } catch (error) {
@@ -402,6 +404,37 @@ export async function placeAgainst(
   }
 }
 
+/** What a door or bed at `dest` still lacks, or undefined when all of `name` stands there. */
+async function missingPart(
+  bot: SkillContext["bot"],
+  dest: Vec3Class,
+  name: string,
+): Promise<string | undefined> {
+  const nameAt = (cell: Vec3Class) => bot.blockAt(cell)?.name?.replace(/^minecraft:/, "");
+  const whole = (met: () => boolean) =>
+    answersFromServer(bot) ? poll(met, SECOND_HALF_MS) : Promise.resolve(met());
+  if (nameAt(dest) !== name) return `No ${name} there`;
+  if (name.endsWith("_door")) {
+    const upper = dest.offset(0, 1, 0);
+    if (!(await whole(() => nameAt(upper) === name)))
+      return `Door upper half missing or wrong after place (observed ${nameAt(upper) ?? "null"})`;
+  }
+  if (name.endsWith("_bed")) {
+    // Without block properties we cannot assert facing: fail closed if no second bed cell is nearby.
+    const beside = [
+      dest.offset(1, 0, 0),
+      dest.offset(-1, 0, 0),
+      dest.offset(0, 0, 1),
+      dest.offset(0, 0, -1),
+    ];
+    if (!(await whole(() => beside.some((cell) => nameAt(cell) === name))))
+      return `Bed multiblock incomplete after place at ${dest.x},${dest.y},${dest.z}`;
+  }
+  return undefined;
+}
+
+const alreadyThere = (name: string) => `${name} was already there; nothing was placed`;
+
 export async function placeBlock(
   ctx: SkillContext,
   itemName: string,
@@ -412,11 +445,33 @@ export async function placeBlock(
    * walk to; `accepts` judges where the body actually ended up.
    */
   from?: { cell: Vec3; accepts: (body: Vec3) => boolean },
-): Promise<ActionResult<{ name: string; position: Vec3 }>> {
+): Promise<ActionResult<{ name: string; position: Vec3; note?: string }>> {
   const started = Date.now();
   const bot = ctx.bot;
   const knowledge = minecraftKnowledge();
   const name = knowledge.normalizeItemName(itemName) || itemName;
+  const expectedName = name.replace(/^minecraft:/, "");
+  const dest = new Vec3Class(
+    Math.floor(position.x),
+    Math.floor(position.y),
+    Math.floor(position.z),
+  );
+  const placementAllowed = () =>
+    !ctx.authorizePlacement ||
+    (ctx.authorizePlacement(dest) &&
+      (!name.endsWith("_door") || ctx.authorizePlacement(dest.offset(0, 1, 0))));
+  const recorded = () => {
+    ctx.onBlockPlaced?.(expectedName, { x: dest.x, y: dest.y, z: dest.z });
+    return ok({ name: expectedName, position }, Date.now() - started);
+  };
+  // An earlier try can have worked after it was given up: then this block is ours, and nothing is left to place.
+  if (
+    bot.blockAt(dest)?.name === expectedName &&
+    placementAllowed() &&
+    !(await missingPart(bot, dest, expectedName)) &&
+    (await claimPlaced(bot, dest, expectedName))
+  )
+    return recorded();
   const unsafe = name.endsWith("_bed") ? refuseBedHere(bot) : undefined;
   if (unsafe) return unsafe;
   if (isFunctionalItem(name)) {
@@ -469,15 +524,6 @@ export async function placeBlock(
       true,
     );
   }
-  const dest = new Vec3Class(
-    Math.floor(position.x),
-    Math.floor(position.y),
-    Math.floor(position.z),
-  );
-  const placementAllowed = () =>
-    !ctx.authorizePlacement ||
-    (ctx.authorizePlacement(dest) &&
-      (!name.endsWith("_door") || ctx.authorizePlacement(dest.offset(0, 1, 0))));
   if (!placementAllowed())
     return fail("ACCESS_DENIED", "Placement target is not authorized", Date.now() - started, false);
   const occupant = bot.blockAt(dest);
@@ -513,12 +559,18 @@ export async function placeBlock(
     if (!move.success) return move;
   }
   const existing = bot.blockAt(dest);
-  const expectedName = name.replace(/^minecraft:/, "");
   if (existing && !knowledge.isReplaceable(existing.name) && existing.name !== "air") {
     const existingName = existing.name.replace(/^minecraft:/, "");
     // Idempotent only when the exact expected block is already present — no soft *_door wildcard.
     if (existingName === expectedName) {
-      return ok({ name: existing.name, position }, Date.now() - started);
+      // Whoever places one of these counts it as their own on success.
+      if (isFunctionalItem(name))
+        return fail("PLACE_FAILED", alreadyThere(existingName), Date.now() - started, true, {
+          item: name,
+          position,
+        });
+      const data = { name: existing.name, position, note: alreadyThere(existingName) };
+      return ok(data, Date.now() - started);
     }
     return fail(
       "PLACE_FAILED",
@@ -623,46 +675,22 @@ export async function placeBlock(
       { item: name, position, observed: after.name },
     );
   }
-  // Doors: require upper half in world when Mineflayer reports properties (else leave unverified to caller).
-  if (expectedName.endsWith("_door")) {
-    const above = () => bot.blockAt(dest.offset(0, 1, 0));
-    if (answersFromServer(bot)) await poll(() => above()?.name === after.name, SECOND_HALF_MS);
-    const upper = above();
-    const upperName = upper?.name?.replace(/^minecraft:/, "");
-    if (!upper || upperName !== expectedName) {
-      return fail(
-        "VERIFY_FAILED",
-        `Door upper half missing or wrong after place (observed ${upper?.name ?? "null"})`,
-        Date.now() - started,
-        true,
-        { item: name, position, upper: upper?.name },
-      );
-    }
-  }
-  if (expectedName.endsWith("_bed")) {
-    // Head/foot twin must exist adjacent; without block properties we cannot assert facing — fail closed if no second bed cell nearby.
-    const offsets = [
-      dest.offset(1, 0, 0),
-      dest.offset(-1, 0, 0),
-      dest.offset(0, 0, 1),
-      dest.offset(0, 0, -1),
-    ];
-    const hasTwin = () =>
-      offsets.some((p) => {
-        const b = bot.blockAt(p);
-        return b?.name?.replace(/^minecraft:/, "") === expectedName;
+  const missing = await missingPart(bot, dest, expectedName);
+  if (missing)
+    return fail("VERIFY_FAILED", missing, Date.now() - started, true, { item: name, position });
+  // Someone else can have put the same block there first. In creative mode placing uses nothing up.
+  const ours = await claimPlaced(bot, dest, expectedName);
+  if (ours === false && bot.game?.gameMode !== "creative") {
+    // Whoever places one of these counts it as their own on success.
+    if (isFunctionalItem(name))
+      return fail("PLACE_FAILED", alreadyThere(expectedName), Date.now() - started, true, {
+        item: name,
+        position,
       });
-    const twin = answersFromServer(bot) ? await poll(hasTwin, SECOND_HALF_MS) : hasTwin();
-    if (!twin) {
-      return fail(
-        "VERIFY_FAILED",
-        `Bed multiblock incomplete after place at ${position.x},${position.y},${position.z}`,
-        Date.now() - started,
-        true,
-        { item: name, position },
-      );
-    }
+    return ok(
+      { name: after.name, position, note: alreadyThere(expectedName) },
+      Date.now() - started,
+    );
   }
-  ctx.onBlockPlaced?.(afterName, { x: dest.x, y: dest.y, z: dest.z });
-  return ok({ name: after.name, position }, Date.now() - started);
+  return recorded();
 }

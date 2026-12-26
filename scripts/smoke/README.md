@@ -46,10 +46,10 @@ npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
 
 # Body test course
 
-`run-body-course.sh` tests the body, not the citizen: one body goes through 24 small stations (walking, steps, a gap, a
-ladder, a door, drops, a tunnel, water, leaves, being pushed, wood, crafting, placing, a chest, eating, a bed, a furnace,
-planting, a fight, and death with respawn). Console commands build the stations and give the items; the walking, crafting
-and so on is the production code, with the demos' threat watch. No model is used and nothing is paid. The rules above
+`run-body-course.sh` tests the body, not the citizen: one body goes through 25 small stations (walking, steps, a gap, a
+ditch, a ladder, a door, drops, a tunnel, water, leaves, being pushed, wood, crafting, placing, a chest, eating, a bed,
+a furnace, planting, a fight, and death with respawn). Console commands build the stations and give the items; the
+walking, crafting and so on is the production code, with the demos' threat watch. No model is used and nothing is paid. The rules above
 hold here too: only run it when a run is authorized.
 
 ```bash
@@ -63,7 +63,8 @@ scripts/smoke/run-body-course.sh --list                                # their n
   A failure, a death or a lost connection ends that station only.
 - "Not reached" means that the station never started, with the reason. After 17.5 minutes no station starts.
 - The result is `data/body-course/<time>.md`, made to be posted as it is: one table, then position, air, health and
-  terrain for each failure. It is written after every station. The full log is next to it.
+  terrain for each failure. The table shows each time against its limit, and "close" when a pass needed over 80% of it.
+  It is written after every station. The full log is next to it.
 - The script ends with 0 when all passed, 1 when some did not, and 2 when the course could not run.
 - It starts one server on 127.0.0.1, port 25631 (`BODY_COURSE_PORT`), and refuses a port that is in use. At the end, or
   after Ctrl+C, it stops that server and deletes the world and the server copy.

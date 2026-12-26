@@ -1,9 +1,21 @@
+import type { EventEmitter } from "node:events";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { navigationBackend } from "@civ/minecraft-adapter";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { findBlock } from "./observe.js";
+import {
+  canConfirmClicks,
+  clearGrid,
+  craftByClicks,
+  type ClickWindow,
+  NoRoomError,
+  patienceFor,
+  withoutRoom,
+  type Patience,
+} from "./craft-clicks.js";
+import { CITIZEN_DIED, deathsOf, WindowOpenError, WindowSession } from "./window-session.js";
 import { lookAtPosition } from "./look.js";
 import {
   availableUnreservedCount,
@@ -348,7 +360,10 @@ let stuckDiagLines = 0;
  * or the cursor can still hold ingredients. Shift-click them back to the inventory and drop the cursor
  * into a free slot, so the next attempt does not start short. Returns how many stacks were moved.
  */
-async function returnCraftLeftovers(bot: SkillContext["bot"]): Promise<number> {
+async function returnCraftLeftovers(
+  bot: SkillContext["bot"],
+  until: Patience["until"],
+): Promise<number> {
   const win = bot.currentWindow as unknown as WindowLike | null;
   if (!win?.slots) return 0;
   const gridEnd = win.type === "minecraft:crafting" ? 9 : 4;
@@ -366,6 +381,13 @@ async function returnCraftLeftovers(bot: SkillContext["bot"]): Promise<number> {
     );
   }
   let moved = 0;
+  if (canConfirmClicks(bot)) {
+    await clearGrid(bot, win as unknown as ClickWindow, gridEnd === 9 ? 3 : 2, {
+      lost: () => false,
+      until,
+    });
+    return stuck.length;
+  }
   const click = (
     bot as unknown as {
       clickWindow?: (slot: number, button: number, mode: number) => Promise<void>;
@@ -411,7 +433,10 @@ function inventoryGrid(bot: SkillContext["bot"]) {
  * cursor is only put down on main-inventory or hotbar slots; nothing is thrown, so with no room the
  * items stay where they are.
  */
-async function returnInventoryLeftovers(bot: SkillContext["bot"]): Promise<void> {
+async function returnInventoryLeftovers(
+  bot: SkillContext["bot"],
+  until: Patience["until"] = () => Infinity,
+): Promise<void> {
   if (bot.currentWindow) return;
   const click = (
     bot as unknown as {
@@ -429,6 +454,10 @@ async function returnInventoryLeftovers(bot: SkillContext["bot"]): Promise<void>
     console.log(
       `[diag craft stuck] window=inventory grid=[${grid.join(",")}] cursor=${cursor ? `${cursor.name}x${cursor.count}` : "none"}`,
     );
+  }
+  if (canConfirmClicks(bot)) {
+    await clearGrid(bot, bot.inventory as unknown as ClickWindow, 2, { lost: () => false, until });
+    return;
   }
   const press = async (slot: number, mode: number) => {
     try {
@@ -498,6 +527,31 @@ async function settleInventoryCraft(bot: SkillContext["bot"]): Promise<void> {
   }
 }
 
+/** Longest wait for the full inventory a craft starts from. */
+const SYNC_ANSWER_MS = 3_000;
+
+/**
+ * Sync and wait for the answer. One that arrives in the middle of the craft would put the grid back
+ * to what it was before the first click.
+ */
+async function syncInventoryAnswered(bot: SkillContext["bot"]): Promise<void> {
+  // Without a connection there is nobody to answer.
+  if (!(bot as Partial<typeof bot>)._client) return syncInventory(bot);
+  let answered = false;
+  const seen = () => {
+    answered = true;
+  };
+  const events = bot as unknown as EventEmitter;
+  events.on("setWindowItems:0", seen);
+  try {
+    const deadline = Date.now() + SYNC_ANSWER_MS;
+    await syncInventory(bot);
+    while (!answered && Date.now() < deadline) await wait(20);
+  } finally {
+    events.removeListener("setWindowItems:0", seen);
+  }
+}
+
 async function emptyHand(bot: SkillContext["bot"]): Promise<void> {
   const safe = bot.inventory
     .items()
@@ -553,6 +607,64 @@ async function withDelayedActivate<T>(bot: SkillContext["bot"], fn: () => Promis
     return await fn();
   } finally {
     bot.activateBlock = original;
+  }
+}
+
+const CRAFT_TIMED_OUT = "craft timed out waiting for the crafting window";
+
+/** Run one craft and return only when nothing of it is still clicking. */
+async function runCraft(
+  ctx: SkillContext,
+  recipe: MineflayerRecipe,
+  crafts: number,
+  table: NonNullable<ReturnType<SkillContext["bot"]["blockAt"]>> | undefined,
+  until: Patience["until"],
+): Promise<void> {
+  const bot = ctx.bot;
+  if (!canConfirmClicks(bot))
+    return Promise.race([
+      recipeApi(bot).craft(recipe, crafts, table),
+      wait(6_000).then(() => Promise.reject(new Error(CRAFT_TIMED_OUT))),
+    ]);
+  const deaths = deathsOf(bot);
+  const died = () => deathsOf(bot) !== deaths;
+  const cancelled = () => {
+    if (died()) return CITIZEN_DIED;
+    return ctx.signal?.aborted ? "stopped while crafting" : undefined;
+  };
+  if (!table) {
+    // Equipping just before leaves answers on their way: none may be taken for that to a craft click.
+    await syncInventoryFully(bot);
+    const own = bot.inventory as unknown as ClickWindow;
+    const patience = { lost: died, until };
+    try {
+      return await craftByClicks(bot, own, 2, recipe, crafts, cancelled, patience);
+    } catch (error) {
+      if (!died()) await clearGrid(bot, own, 2, patience);
+      if (died()) throw new WindowOpenError(CITIZEN_DIED, false);
+      const stuck = withoutRoom(own, 2);
+      if (stuck)
+        throw new NoRoomError(`no room for ${stuck}, which stays in the crafting grid for now`);
+      throw error;
+    }
+  }
+  const session = await WindowSession.open(ctx, "crafting table", () => bot.openBlock(table));
+  const lost = () => session.lost("crafting table");
+  const stop = () => lost()?.message ?? cancelled();
+  const window = session.window as unknown as ClickWindow;
+  const patience = { lost: () => lost() !== undefined, until };
+  try {
+    await craftByClicks(bot, window, 3, recipe, crafts, stop, patience);
+  } catch (error) {
+    if (!lost()) await clearGrid(bot, window, 3, patience);
+    const reason = lost();
+    if (reason) throw reason;
+    // Closing the table drops what does not fit.
+    const fallen = withoutRoom(window, 3);
+    if (fallen) throw new NoRoomError(`no room for ${fallen}, which fell to the ground`);
+    throw error;
+  } finally {
+    await session.finish();
   }
 }
 
@@ -680,7 +792,7 @@ export async function craftItem(
   itemName: string,
   count = 1,
   table?: ContainerTarget,
-): Promise<ActionResult<{ item: string; count: number }>> {
+): Promise<ActionResult<{ item: string; count: number; note?: string }>> {
   const started = Date.now();
   const bot = ctx.bot;
   if (ctx.signal?.aborted) {
@@ -703,7 +815,7 @@ export async function craftItem(
   // Take back anything an earlier 2x2 craft left behind, before counting what we hold. Syncing first
   // shows what the server still has there, so old leftovers can't later pass for a new result.
   if (!bot.currentWindow) {
-    await syncInventory(bot);
+    await syncInventoryAnswered(bot);
     await returnInventoryLeftovers(bot);
   }
 
@@ -903,6 +1015,7 @@ export async function craftItem(
   const pool = owned.slice(0, 6);
   let lastError = "no recipe attempted";
   let attempted = false;
+  const until = patienceFor(ctx.signal);
   for (const recipe of pool) {
     if (ctx.signal?.aborted) {
       return fail("CANCELLED", "Crafting cancelled for this citizen", Date.now() - started, false, {
@@ -950,22 +1063,37 @@ export async function craftItem(
     const invBefore = inventorySnapshot(ctx);
     try {
       await withDelayedActivate(bot, () =>
-        Promise.race([
-          api.craft(recipe, crafts, tableContext ?? undefined),
-          wait(6_000).then(() =>
-            Promise.reject(new Error("craft timed out waiting for the crafting window")),
-          ),
-        ]),
+        runCraft(ctx, recipe, crafts, tableContext ?? undefined, until),
       );
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
-      await returnCraftLeftovers(bot);
+      await returnCraftLeftovers(bot, until);
       await closeCraftWindow(bot);
       await syncInventory(bot);
-      if (!tableContext) await returnInventoryLeftovers(bot);
+      if (!tableContext) await returnInventoryLeftovers(bot, until);
       await wait(250);
       const gained = countItem(ctx, name) - beforeNow;
-      if (gained > 0) return ok({ item: name, count: gained }, Date.now() - started);
+      const noRoom = error instanceof NoRoomError ? { note: lastError } : {};
+      if (gained > 0) return ok({ item: name, count: gained, ...noRoom }, Date.now() - started);
+      if (error instanceof NoRoomError)
+        return fail(
+          "INVENTORY_FULL",
+          `Couldn't craft ${name.replaceAll("_", " ")}: ${lastError}`,
+          Date.now() - started,
+          true,
+          { item: name },
+        );
+      if (
+        error instanceof WindowOpenError &&
+        (error.message === CITIZEN_DIED || !ingredientsTaken(ctx, recipe, invBefore))
+      )
+        return fail(
+          error.cancelled ? "CANCELLED" : "CRAFT_FAILED",
+          `Couldn't craft ${name.replaceAll("_", " ")}: ${lastError}`,
+          Date.now() - started,
+          !error.cancelled,
+          { item: name, inventoryPreserved: true, workComplete: false },
+        );
       // Another variant is only safe when this one is known to have done nothing: a craft that
       // timed out may still run, and missing ingredients mean the result may still arrive (#114).
       if (ingredientsTaken(ctx, recipe, invBefore)) {
@@ -976,7 +1104,7 @@ export async function craftItem(
       if (lastError.includes("timed out")) break;
       continue;
     }
-    await returnCraftLeftovers(bot);
+    await returnCraftLeftovers(bot, until);
     await closeCraftWindow(bot);
     if (!tableContext) await settleInventoryCraft(bot);
     // The server's inventory update can arrive late: wait for it (bounded) before calling the

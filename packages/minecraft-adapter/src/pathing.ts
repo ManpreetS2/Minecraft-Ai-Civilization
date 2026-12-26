@@ -55,7 +55,7 @@ import {
   type HazardKind,
 } from "./hazard-nav.js";
 import { shuttingDoors } from "./doors.js";
-import { planLandRoutes } from "./land-movements.js";
+import { planLandRoutes, refusedClimb } from "./land-movements.js";
 import type { RoutePlanner } from "./route-move.js";
 import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
@@ -360,9 +360,13 @@ async function untilDeath(
   if (signal?.aborted) onAbort();
   signal?.addEventListener("abort", onAbort, { once: true });
   bot.once("death", onDeath);
+  refusedClimb(bot);
   try {
     const result = await trip(stop.signal);
-    if (!died || signal?.aborted) return result;
+    if (!died || signal?.aborted) {
+      const climb = result.success || signal?.aborted ? undefined : refusedClimb(bot);
+      return result.success || !climb ? result : { ...result, error: `${result.error}; ${climb}` };
+    }
     releaseMovementControls(bot);
     return fail("DEAD", `the body died on the way to ${fmt(target)}`, Date.now() - started, false);
   } finally {
@@ -772,7 +776,7 @@ async function runGotoWithRecovery(
     recoveryLock.add(bot);
     try {
       haltPathfinder(bot, configureMovements(bot));
-      await waitUntilOnGround(bot, 6);
+      await waitUntilOnGround(bot, 6, options.signal);
       const memory = terrainMemory(bot);
       memory.observeVisible(bot);
       const here = bot.entity?.position;
@@ -1072,8 +1076,10 @@ async function runGotoOnce(
   }
   const pf = configureMovements(bot);
   if (!bot.entity.onGround) {
-    await waitUntilOnGround(bot, 8);
+    await waitUntilOnGround(bot, 8, options.signal);
   }
+  // Called off, or dead, while it came down. Nobody would hear of that later, and the walk would begin all the same.
+  if (options.signal?.aborted) return abortedResult(Date.now() - started);
   terrainMemory(bot).observeVisible(bot);
   let pathStatus = "running";
   routeEnds.delete(bot);
@@ -1091,7 +1097,8 @@ async function runGotoOnce(
       return "HAZARD_BLOCKED";
     }
     lastSafe = { x: pos.x, y: pos.y, z: pos.z };
-    if (cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
+    // In the air the body can still steer to safe ground. Letting go drops it straight down.
+    if (bot.entity.onGround && cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
     const feetKind = classifyHazardName(
       bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name,
     );

@@ -30,7 +30,11 @@ const keyOf = ({ x, y, z }: Vec3) => `${x},${y},${z}`;
 
 /** The lower half stands for the whole door. */
 function lowerHalf(bot: Bot, at: Vec3): Vec3 {
-  const cell = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+  const cell = {
+    x: Math.floor(at.x),
+    y: Math.floor(at.y),
+    z: Math.floor(at.z),
+  };
   const upper = blockAt(bot, cell)?.getProperties?.().half === "upper";
   return upper ? { ...cell, y: cell.y - 1 } : cell;
 }
@@ -79,7 +83,11 @@ export function leavesDoorFreely(planner: RoutePlanner, node: RouteMove, move: R
 /** The pathfinder aims for the top of whatever fills a cell. In a doorway that is the top of the door. */
 export function aimThroughDoorways(bot: Bot, path: Vec3[]): void {
   for (const node of path) {
-    const cell = { x: Math.floor(node.x), y: Math.floor(node.y) - 1, z: Math.floor(node.z) };
+    const cell = {
+      x: Math.floor(node.x),
+      y: Math.floor(node.y) - 1,
+      z: Math.floor(node.z),
+    };
     const door = blockAt(bot, cell);
     if (!door || !isDoor(door) || door.getProperties?.().half !== "lower") continue;
     node.x = cell.x + 0.5;
@@ -96,6 +104,8 @@ type OpenedDoor = {
   why: string;
   /** The click that opens it was given up. Its answer may still come. */
   late?: boolean;
+  /** A click to shut it got no answer. A second one before this time could open it again. */
+  retryAt?: number;
 };
 type DoorCare = {
   trips: number;
@@ -110,8 +120,11 @@ type DoorCare = {
 const cares = new WeakMap<Bot, DoorCare>();
 /** Every body of this program, so that two of them do not work the same door against each other. */
 const bodies = new Set<Bot>();
-/** Clicks the server has not answered yet. */
-const waiting = new Map<string, { bot: Bot; answer: Promise<void> }>();
+/** Clicks the server has not answered yet. Bodies in different worlds can click at the same coordinates. */
+const waiting = new Set<{ key: string; bot: Bot; answer: Promise<void> }>();
+
+const unanswered = (bot: Bot, key: string) =>
+  [...waiting].find((click) => click.key === key && sameWorld(bot, click.bot));
 
 /** An answer to a click is waited for this long, and for as many ticks of the body, so not less when all is slow. */
 const CLICK_ANSWER_MS = 2_000;
@@ -125,6 +138,8 @@ const FORGET_MS = 60_000;
 const SHUT_AT_END_TICKS = 30;
 /** No longer than this, also while an answer to a click is due. */
 const SHUT_AT_END_MS = 6_000;
+/** A click that shuts a door is repeated only this long after the first went unanswered. */
+const RETRY_MS = 3_000;
 const REACH = 4.4;
 /** From here on a door that was opened and not walked through is shut before it gets out of reach. */
 const LEAVING = 3;
@@ -142,7 +157,11 @@ function isMoving(bot: Bot): boolean {
  * already open.
  */
 export function mayUseDoor(bot: Bot, from: Vec3, move: RouteMove): boolean {
-  const cell = { x: Math.floor(move.x), y: Math.floor(move.y), z: Math.floor(move.z) };
+  const cell = {
+    x: Math.floor(move.x),
+    y: Math.floor(move.y),
+    z: Math.floor(move.z),
+  };
   const clicked = move.toPlace.find((place) => place.useOne);
   const door = clicked ?? (isBarrier(blockAt(bot, cell)) ? cell : undefined);
   if (!door) return true;
@@ -185,8 +204,9 @@ function standsIn(bot: Bot, cell: Vec3): Bot | "someone" | undefined {
  */
 async function setDoor(bot: Bot, care: DoorCare, cell: Vec3, open: boolean): Promise<boolean> {
   const key = keyOf(cell);
-  const other = waiting.get(key);
-  if (other && sameWorld(bot, other.bot)) await other.answer;
+  // No pause without a reason: until the click is noted, the next tick would send another.
+  const other = unanswered(bot, key);
+  if (other) await other.answer;
   const block = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
   if (!block || !isBarrier(block)) return true;
   if (isOpen(bot, cell) === open) return true;
@@ -213,13 +233,18 @@ async function setDoor(bot: Bot, care: DoorCare, cell: Vec3, open: boolean): Pro
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     bot.removeListener("physicsTick", onTick);
+    // Before anybody who waits for this answer goes on, and clicks as well.
+    const door = care.opened.get(key);
+    if (open && door && isOpen(bot, cell) === false)
+      Object.assign(door, { late: true, passed: true });
   });
   const answer = answered.catch(() => undefined);
-  waiting.set(key, { bot, answer });
+  const pending = { key, bot, answer };
+  waiting.add(pending);
   try {
     await answered;
   } finally {
-    if (waiting.get(key)?.answer === answer) waiting.delete(key);
+    waiting.delete(pending);
   }
   return isOpen(bot, cell) === open;
 }
@@ -233,8 +258,8 @@ async function openForTrip(bot: Bot, care: DoorCare, cell: Vec3): Promise<void> 
   if (isOpen(bot, cell)) return;
   await bot.lookAt?.(new Vec3Class(cell.x + 0.5, cell.y + 1, cell.z + 0.5));
   if (isOpen(bot, cell)) return;
-  const before = waiting.get(key);
-  if (before && sameWorld(bot, before.bot)) {
+  const before = unanswered(bot, key);
+  if (before) {
     await before.answer;
     if (isOpen(bot, cell)) return;
   }
@@ -242,10 +267,14 @@ async function openForTrip(bot: Bot, care: DoorCare, cell: Vec3): Promise<void> 
   const earlier = care.opened.get(key);
   if (earlier?.late && Date.now() - earlier.since < STUBBORN_MS) return;
   // Noted before the answer: if the trip is called off now, the door is still shut again.
-  care.opened.set(key, { cell, passed: false, since: Date.now(), tries: 0, why: "" });
+  care.opened.set(key, {
+    cell,
+    passed: false,
+    since: Date.now(),
+    tries: 0,
+    why: "",
+  });
   if (await setDoor(bot, care, cell, true)) return;
-  const door = care.opened.get(key);
-  if (door) Object.assign(door, { late: true, passed: true });
   care.stubborn.set(key, Date.now() + STUBBORN_MS);
 }
 
@@ -254,7 +283,7 @@ function shutBehind(bot: Bot, care: DoorCare): void {
   const me = bot.entity?.position;
   if (!me) return;
   for (const [key, door] of care.opened) {
-    if (waiting.has(key)) continue;
+    if (unanswered(bot, key)) continue;
     const state = isOpen(bot, door.cell);
     const away = Math.hypot(
       me.x - door.cell.x - 0.5,
@@ -282,11 +311,17 @@ function shutBehind(bot: Bot, care: DoorCare): void {
       const next = there === "someone" ? undefined : cares.get(there);
       if (next && away > LEAVING) {
         // The other citizen comes through after this one, and is the last to be near.
-        next.opened.set(key, { ...door, passed: true, since: Date.now(), why: "" });
+        next.opened.set(key, {
+          ...door,
+          passed: true,
+          since: Date.now(),
+          why: "",
+        });
         care.opened.delete(key);
       }
       continue;
     }
+    if ((door.retryAt ?? 0) > Date.now()) continue;
     if (door.tries >= 2) {
       door.why = "it does not answer";
       continue;
@@ -296,6 +331,7 @@ function shutBehind(bot: Bot, care: DoorCare): void {
     void setDoor(bot, care, door.cell, false).then(
       (shut) => {
         if (shut) care.opened.delete(key);
+        else door.retryAt = Date.now() + RETRY_MS;
       },
       () => undefined,
     );
@@ -378,8 +414,9 @@ export async function shuttingDoors<T extends object>(
     [...care.opened.values()].filter((door) => !door.late || isOpen(bot, door.cell));
   const goesOn = () =>
     stillOpen().some(
-      ({ cell, why }) =>
-        why !== "out of reach" && (ticks < SHUT_AT_END_TICKS || waiting.has(keyOf(cell))),
+      ({ cell, why, retryAt = 0 }) =>
+        why !== "out of reach" &&
+        (ticks < SHUT_AT_END_TICKS || unanswered(bot, keyOf(cell)) || retryAt > Date.now()),
     );
   bot.on("physicsTick", onTick);
   while (goesOn() && Date.now() < deadline && bot.entity) {

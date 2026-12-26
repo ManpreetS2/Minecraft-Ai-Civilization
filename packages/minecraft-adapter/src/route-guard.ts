@@ -1,6 +1,7 @@
 import type { EventEmitter } from "node:events";
 import type { Bot } from "mineflayer";
 import type { Vec3 } from "@civ/shared";
+import { steerToSafety } from "./air-steering.js";
 import { cellIsUnsafeToEnter } from "./hazard-nav.js";
 import { isVerifiedStanding } from "./interaction.js";
 import { isSafeStep } from "./land-movements.js";
@@ -103,6 +104,8 @@ export function followRoute(
     putBack(bot, tickStart);
     const body = bot.entity;
     const next = ahead[0];
+    // After the pathfinder has set the controls for this tick.
+    if (steerToSafety(bot, lastSafe)) return;
     if (!body?.position || !next || !body.onGround) return;
     if (known.has(columnKey(cellOf(body.position)))) return;
     const leadsOverDrop = cellsTowards(body.position, next).some(

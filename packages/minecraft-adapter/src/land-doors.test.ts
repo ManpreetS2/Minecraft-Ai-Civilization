@@ -468,6 +468,7 @@ describe.concurrent("shutting a door", () => {
       };
       const result = await moveToPosition(bot, at([8, 64, 1]), { range: 1, timeoutMs: 6_000 });
       await sleep(1_500);
+      for (let i = 0; i < 60 && openDoors(world).length > 0; i += 1) await sleep(50);
       const open = openDoors(world);
       world.close();
       // It may be on its way round the house by then. A door that it cannot reach any more is reported.
@@ -476,18 +477,23 @@ describe.concurrent("shutting a door", () => {
     20_000,
   );
 
-  it("waits for the answer to the click that shuts it, on a slow server", async () => {
-    const { result, open } = await trip(house(CLOSED), OUTSIDE, [6, 64, 1], {
-      start: ({ bot }) => {
-        const { activateBlock } = bot;
-        bot.activateBlock = async (block, ...rest) => {
-          setTimeout(() => void activateBlock(block, ...rest), 1_800);
-        };
-      },
-    });
-    expect(result).toMatchObject({ success: true });
-    expect(open).toEqual([]);
-  }, 20_000);
+  it.each([1_000, 1_800, 2_600])(
+    "waits for the answer to the click that shuts it, on a server that takes %i ms",
+    async (delay) => {
+      const { result, open } = await trip(house(CLOSED), OUTSIDE, [6, 64, 1], {
+        start: ({ bot }) => {
+          let clicks = 0;
+          const { activateBlock } = bot;
+          bot.activateBlock = async (block, ...rest) => {
+            setTimeout(() => void activateBlock(block, ...rest), clicks++ === 0 ? 0 : delay);
+          };
+        },
+      });
+      expect(result).toMatchObject({ success: true });
+      expect(open).toEqual([]);
+    },
+    20_000,
+  );
 
   it("says so when it is carried off before it could", async () => {
     const cancel = new AbortController();

@@ -274,6 +274,12 @@ async function runStation(
 
 /** GitHub refuses a comment of more than 65,536 characters. */
 const MAX_REPORT = 60_000;
+/** A station that passed with less than a fifth of its time left could fail on a slower day. */
+const CLOSE = 0.8;
+const timeOf = ({ status, ms }: StationResult, limitMs: number) =>
+  status === "not reached"
+    ? "-"
+    : `${(ms / 1000).toFixed(1)} of ${limitMs / 1000} s${status === "passed" && ms > limitMs * CLOSE ? ", **close**" : ""}`;
 const cell = (text: string) => text.replaceAll("|", "/").replace(/\s+/g, " ").trim().slice(0, 200);
 
 /** The page to post: one table, then what is known about each station that did not pass. */
@@ -289,7 +295,7 @@ export function courseReport(
   const rows = stations.map((station, i) => {
     const r = results[i];
     const [status, time, reason] = r
-      ? [r.status, `${(r.ms / 1000).toFixed(1)} s`, r.reason]
+      ? [r.status, timeOf(r, station.limitMs), r.reason]
       : ["not reached", "-", waiting];
     return `| ${i + 1} | ${station.name} | ${station.what} | ${status === "passed" ? status : `**${status}**`} | ${time} | ${cell(reason)} |`;
   });
@@ -299,7 +305,7 @@ export function courseReport(
     `${count("passed")} passed, ${count("failed")} failed, ${count("not reached") + missing} not reached. Commit ${facts.commit}, ${facts.minutes.toFixed(1)} minutes.`,
     ...(facts.note ? ["", cell(facts.note)] : []),
     "",
-    "| # | Station | What | Result | Time | Reason |",
+    "| # | Station | What | Result | Time of limit | Reason |",
     "| --- | --- | --- | --- | --- | --- |",
     ...rows,
   ].join("\n");
