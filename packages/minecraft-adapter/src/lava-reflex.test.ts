@@ -8,6 +8,7 @@ import {
   type LavaEscape,
 } from "./lava-reflex.js";
 import { installModernMovement } from "./movement-sync.js";
+import { logMovement } from "./movement-log.js";
 import { installSurfaceReflex } from "./surface-reflex.js";
 import { corridor, field, landWorld, type Terrain } from "./testing/land-world.js";
 import { lavaServer } from "./testing/lava-server.js";
@@ -241,3 +242,26 @@ it.each([
   },
   20_000,
 );
+
+it("the movement log names who let a key go, not the reflex that passed it on", async () => {
+  const log = vi.mocked(console.log);
+  const { bot, close } = landWorld(
+    corridor((x) => (x === 1 ? "stone" : undefined)),
+    START,
+  );
+  installModernMovement(bot);
+  logMovement(bot, () => undefined);
+  installLavaReflex(bot);
+  bot.setControlState("jump", true);
+  bot.setControlState("jump", false);
+  bot.setControlState("forward", true);
+  bot.setControlState("forward", false);
+  bot.setControlState("right", true);
+  bot.setControlState("left", true);
+  await seconds(3);
+  close();
+  const line = log.mock.calls
+    .map(([said]) => String(said))
+    .find((said) => said.includes("released="));
+  expect(line).toContain("released=forward by lava-reflex.test ");
+}, 20_000);

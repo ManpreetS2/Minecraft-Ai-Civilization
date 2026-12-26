@@ -16,7 +16,8 @@ const HELD_WITHIN = 0.25;
 const IDLE_TICKS = 20;
 const WALKING: ControlState[] = ["forward", "back", "left", "right"];
 /** Frames that only pass a key on. The first other one is who let it go. */
-const PASSES_ON = /movement-log|setControlState.*surface-reflex|[\\/]mineflayer[\\/]|node:/;
+const PASSES_ON =
+  /movement-log|setControlState.*(?:surface|lava)-reflex|[\\/]mineflayer[\\/]|node:/;
 
 function caller(): string {
   const frames = (new Error().stack ?? "").split("\n").slice(2);
