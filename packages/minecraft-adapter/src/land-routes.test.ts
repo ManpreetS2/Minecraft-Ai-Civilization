@@ -132,6 +132,30 @@ describe.concurrent("a trip goes round what would hurt", () => {
     expect(side).toBeLessThan(2);
   }, 20_000);
 
+  /** Each layer after the first is an eighth of a block, and a jump reaches one block and a quarter. */
+  it.each([
+    [0, 3, true],
+    [0, 4, false],
+    [1, 3, true],
+    [1, 4, false],
+    [2, 4, true],
+    [2, 5, false],
+    [5, 7, true],
+    [5, 8, false],
+  ])(
+    "with no way round, from %i layers of snow to a step up with %i: %s",
+    async (from, to, jumps) => {
+      const terrain = corridor((x, y) => {
+        if (x >= 4) return y === 64 ? "stone" : y === 65 ? `snow[layers=${to}]` : undefined;
+        return from > 0 && y === 64 ? `snow[layers=${from}]` : undefined;
+      });
+      const start: Spot = [0.5, 64 + Math.max(0, from - 1) / 8, 0.5];
+      const { result } = await trip(terrain, start, [9, 65, 0]);
+      expect(result.success).toBe(jumps);
+    },
+    20_000,
+  );
+
   it("stops short of lava that fills the only way, and says so", async () => {
     const lava = corridor((x, y) => (x === 8 && y === 63 ? "lava" : undefined));
     const { result, touched, lowest } = await trip(lava, START, [16, 64, 0]);

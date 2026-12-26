@@ -88,8 +88,8 @@ function jumpsOverUnsafeCell(bot: Bot, from: Vec3, to: Vec3): boolean {
   return false;
 }
 
-/** The highest step up, in blocks, that the pathfinder jumps. */
-const JUMP = 1.2;
+/** The top of a jump in 1.21.11, in blocks: a rise of 1.25 can be jumped, and the next higher one of 1.375 cannot. */
+const JUMP = 1.2522;
 
 /** Where the feet are on this cell, with what lies in it. The pathfinder takes snow of any depth for empty. */
 function standsAt(bot: Bot, { x, y, z }: Vec3): number {
