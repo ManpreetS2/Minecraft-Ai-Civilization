@@ -7,7 +7,7 @@ JAR="${1:?path to a Paper 1.21.11 paper.jar}"
 PORT="${2:-25621}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$REPO/scripts/smoke/local-only.sh"
-. "$REPO/scripts/smoke/on-a-mac.sh"
+. "$REPO/scripts/smoke/time-limit.sh"
 WORK="${3:-$(mktemp -d)}"
 SRC="$REPO/apps/orchestrator/src/zz-gate-a-fixture.tmp.ts"
 
@@ -22,7 +22,6 @@ keep_server_local "$WORK/server"
 cp "$REPO/scripts/smoke/gate-a-fixture.ts.txt" "$SRC"   # temporary, never commit; removed below
 trap 'rm -f "$SRC"' EXIT
 cd "$REPO/apps/orchestrator"
-stay_awake
 set +e
 SMOKE_DIR="$WORK" MINECRAFT_HOST=127.0.0.1 MINECRAFT_PORT="$PORT" MINECRAFT_AUTH_MODE=offline \
   DATABASE_PATH="$WORK/smoke.sqlite" PAPER_DIR="$WORK/server" LLM_ENABLED=false OLLAMA_ENABLED=false \

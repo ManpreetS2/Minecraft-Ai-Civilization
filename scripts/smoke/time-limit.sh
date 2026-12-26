@@ -1,13 +1,4 @@
-# Sourced by run-smoke.sh and run-body-course.sh, for what macOS does differently. Works in its bash 3.2.
-
-# A Mac that nobody touches goes to sleep and takes the run with it. This keeps it awake until the calling script ends.
-# A closed lid still puts it to sleep.
-stay_awake() {
-  if [ "$(uname -s)" = Darwin ] && command -v caffeinate > /dev/null; then
-    caffeinate -i -w $$ > /dev/null 2>&1 &
-  fi
-}
-
+# Sourced by run-smoke.sh and run-body-course.sh. Works in the bash 3.2 of macOS.
 # Usage: with_time_limit SECONDS one|all command...
 # Ends a command that hangs: a request to stop first, and 20 seconds later by force. `one` stops the command alone and
 # leaves Ctrl+C to it; `all` also stops the programs that it started. macOS has no `timeout`, but it has Perl.

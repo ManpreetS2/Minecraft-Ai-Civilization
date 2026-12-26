@@ -68,7 +68,6 @@ scripts/smoke/run-body-course.sh --list                                # their n
 - The script ends with 0 when all passed, 1 when some did not, and 2 when the course could not run.
 - It starts one server on 127.0.0.1, port 25631 (`BODY_COURSE_PORT`), and refuses a port that is in use. At the end, or
   after Ctrl+C, it stops that server and deletes the world and the server copy.
-- On a Mac both scripts keep it awake while they run. Leave the lid open and the charger in.
 - Without a server, the movement stations can be tried on Mineflayer's own physics (about, not exactly, what a server does):
   `COURSE_TRY=pond,deep_water npx vitest run packages/agent-core/src/testing/body-course-run.test.ts`
 - The ladder station only climbs up. Swimming skill, flying, boats and minecarts have no station.

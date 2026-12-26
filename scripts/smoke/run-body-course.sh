@@ -7,7 +7,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$REPO/scripts/smoke/local-only.sh"
-. "$REPO/scripts/smoke/on-a-mac.sh"
+. "$REPO/scripts/smoke/time-limit.sh"
 MAIN=packages/agent-core/src/testing/body-course-run.ts
 # Git Bash: Node needs C:/..., not /c/...
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
@@ -65,6 +65,5 @@ printf '%s\n' server-ip=127.0.0.1 "server-port=$COURSE_PORT" online-mode=false l
   white-list=false max-players=2 view-distance=6 simulation-distance=6 > "$COURSE_DIR/server/server.properties"
 keep_server_local "$COURSE_DIR/server"
 
-stay_awake
 # The course stops itself after 17.5 minutes; the limit is for a program that hangs.
 with_time_limit 1130 one node --import tsx "$MAIN" run "$@"
