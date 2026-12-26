@@ -25,6 +25,20 @@ export const SIDES = [
 ] as const;
 /** Not solid, and yet no lava gets in. */
 const KEEPS_OUT = /_door$|_sign$|^(ladder|sugar_cane|bubble_column|structure_void)$|_portal$/;
+/**
+ * They have a shape to stand on or bump into, and lava flows in all the same and destroys them: not "solid" to the game
+ * (`BlockStateBase#isSolid`, as listed for each block in the MCPropertyEncyclopedia).
+ */
+const GIVES_WAY =
+  /_carpet$|^(flower_pot|potted_.+|repeater|comparator|lily_pad|cocoa|pitcher_crop|(flowering_)?azalea|end_rod|chorus_plant|chorus_flower)$|_skull$|^(?!piston).+_head$/;
+
+/** A cell that changed, and how many ticks ago. Every change of a cell is one of these. */
+export type LavaChange = {
+  cell: Vec3;
+  ago: number;
+  /** For how many ticks there is known to be lava in it, if it came that lately. */
+  lavaFor?: number;
+};
 
 export const keyOf = ({ x, y, z }: Vec3) => `${x},${y},${z}`;
 const paceOf = (bot: Bot) => (/nether/.test(bot.game?.dimension ?? "") ? FAST : SLOW);
@@ -33,13 +47,10 @@ const paceOf = (bot: Bot) => (/nether/.test(bot.game?.dimension ?? "") ? FAST : 
 export const settledAfter = (bot: Bot): number => paceOf(bot).delay * SLOWEST + 10;
 
 /**
- * The ticks until lava gets to each cell it will reach. `changed`: the cells that changed lately, and how many ticks ago.
+ * The ticks until lava gets to each cell it will reach. `changed`: what changed lately.
  * Lava that lies still beside none of them goes nowhere, so it is not asked about.
  */
-export function lavaArrivals(
-  bot: Bot,
-  changed: Iterable<{ cell: Vec3; ago: number }>,
-): Map<string, number> {
+export function lavaArrivals(bot: Bot, changed: Iterable<LavaChange>): Map<string, number> {
   const { drop, delay, holesWithin } = paceOf(bot);
   const sampled = new Map<string, Sampled>();
   const block = (at: Vec3): Sampled => {
@@ -71,7 +82,7 @@ export function lavaArrivals(
     if (!here || stone.has(keyOf(at))) return false;
     if (here.name === "lava") return true;
     if (here.name === "water" || here.isWaterlogged || KEEPS_OUT.test(here.name)) return false;
-    return here.boundingBox !== "block";
+    return here.boundingBox !== "block" || GIVES_WAY.test(here.name);
   };
   const below = ({ x, y, z }: Vec3) => ({ x, y: y - 1, z });
   const beside = ({ x, y, z }: Vec3) => SIDES.map(([dx, dz]) => ({ x: x + dx, y, z: z + dz }));
@@ -103,14 +114,18 @@ export function lavaArrivals(
     later(cell, at + delay);
   };
 
-  const started = new Set<string>();
-  for (const { cell, ago } of changed) {
+  const changes = [...changed];
+  const lavaFor = new Map(changes.map((change) => [keyOf(change.cell), change.lavaFor]));
+  /** The first change that lava was there to answer: what happened before it came did not start it. */
+  const started = new Map<string, { cell: Vec3; ago: number }>();
+  for (const { cell, ago } of changes) {
     for (const near of [cell, below(cell), { ...cell, y: cell.y + 1 }, ...beside(cell)]) {
-      if (started.has(keyOf(near)) || !lavaAt(near)) continue;
-      started.add(keyOf(near));
-      later(near, Math.max(1, delay - ago));
+      const key = keyOf(near);
+      if (ago > (lavaFor.get(key) ?? Infinity) || ago <= (started.get(key)?.ago ?? -1)) continue;
+      if (lavaAt(near)) started.set(key, { cell: near, ago });
     }
   }
+  for (const { cell, ago } of started.values()) later(cell, Math.max(1, delay - ago));
   for (let steps = 0; due.length > 0 && steps < MAX_STEPS; steps += 1) {
     const { cell, at } = due.shift()!;
     const lava = lavaAt(cell)!;
