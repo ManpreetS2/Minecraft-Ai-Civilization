@@ -100,10 +100,39 @@ function standsAt(bot: Bot, { x, y, z }: Vec3): number {
   return nameAt(bot, x, y, z) === "snow" ? y + top(y) : y - 1 + top(y - 1);
 }
 
-/** With deep snow on top, a step of one block is too high to jump. */
+const BODY = { height: 1.8, halfWidth: 0.3 };
+
+/** Is there room for the body on the way from one cell to the one beside it, with its feet as high as `feet`? */
+function fitsOver(bot: Bot, from: Vec3, to: Vec3, feet: number): boolean {
+  const reach = BODY.halfWidth - 1e-3;
+  const [low, high] = [feet + 1e-3, feet + BODY.height - 1e-3];
+  return [0, 0.5, 1].every((part) => {
+    const x = from.x + (to.x - from.x) * part + 0.5;
+    const z = from.z + (to.z - from.z) * part + 0.5;
+    for (let cx = Math.floor(x - reach); cx <= Math.floor(x + reach); cx += 1)
+      for (let cz = Math.floor(z - reach); cz <= Math.floor(z + reach); cz += 1)
+        for (let cy = Math.floor(low); cy <= Math.floor(high); cy += 1) {
+          const block = bot.blockAt(new Vec3Class(cx, cy, cz)) as unknown as RouteBlock | null;
+          const isHit = (block?.shapes ?? []).some(
+            ([x0, y0, z0, x1, y1, z1]) =>
+              cx + x0! < x + reach &&
+              cx + x1! > x - reach &&
+              cy + y0! < high &&
+              cy + y1! > low &&
+              cz + z0! < z + reach &&
+              cz + z1! > z - reach,
+          );
+          if (isHit) return false;
+        }
+    return true;
+  });
+}
+
+/** With snow on top, a step can be too high to jump, or the ceiling too low to get up there or stand on the snow. */
 function isBuriedStep(bot: Bot, from: Vec3, to: Vec3): boolean {
   if (nameAt(bot, to.x, to.y, to.z) !== "snow" || to.y < from.y) return false;
-  return standsAt(bot, to) - standsAt(bot, from) > JUMP;
+  const feet = standsAt(bot, to);
+  return feet - standsAt(bot, from) > JUMP || !fitsOver(bot, from, to, feet);
 }
 
 function isSafeMove(bot: Bot, from: Vec3, move: RouteMove): boolean {

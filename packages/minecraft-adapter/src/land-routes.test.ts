@@ -156,6 +156,38 @@ describe.concurrent("a trip goes round what would hurt", () => {
     20_000,
   );
 
+  /** `ceiling` at y=67 in front of the step and over it, but not 5 blocks to the side. */
+  const lowStep = (from: number, to: number, ceiling: string): Terrain => {
+    const open = snowyStep(to);
+    return (x, y, z) => {
+      if (Math.abs(z) > 4 || x > 6) return open(x, y, z);
+      if (y === 67 && x >= 1) return ceiling;
+      if (from > 0 && x >= 0 && x < 4 && y === 64) return `snow[layers=${from}]`;
+      return open(x, y, z);
+    };
+  };
+  it.each<[string, number, number, boolean]>([
+    ["stone", 0, 3, false],
+    ["stone", 2, 4, false],
+    ["oak_slab[type=bottom]", 0, 3, false],
+    ["oak_trapdoor[half=bottom,open=false]", 0, 3, false],
+    ["oak_slab[type=top]", 0, 3, true],
+    ["oak_trapdoor[half=top,open=false]", 0, 3, true],
+    ["oak_trapdoor[facing=north,open=true]", 0, 3, true],
+    ["stone", 0, 2, true],
+    ["stone", 0, 1, true],
+  ])(
+    "under a low ceiling of %s, from %i layers of snow to a step up with %i, straight on: %s",
+    async (ceiling, from, to, straight) => {
+      const start: Spot = [0.5, 64 + Math.max(0, from - 1) / 8, 0.5];
+      const { result, side } = await trip(lowStep(from, to, ceiling), start, [9, 65, 0]);
+      expect(result).toMatchObject({ success: true });
+      if (straight) expect(side).toBeLessThan(2);
+      else expect(side).toBeGreaterThan(4);
+    },
+    20_000,
+  );
+
   it("stops short of lava that fills the only way, and says so", async () => {
     const lava = corridor((x, y) => (x === 8 && y === 63 ? "lava" : undefined));
     const { result, touched, lowest } = await trip(lava, START, [16, 64, 0]);
