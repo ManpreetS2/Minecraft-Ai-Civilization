@@ -5,10 +5,11 @@ import {
   describeLavaEscape,
   installLavaReflex,
   onLavaEscape,
+  waitUntilClearOfLava,
   type LavaEscape,
 } from "./lava-reflex.js";
-import { installModernMovement } from "./movement-sync.js";
 import { logMovement } from "./movement-log.js";
+import { installModernMovement } from "./movement-sync.js";
 import { installSurfaceReflex } from "./surface-reflex.js";
 import { corridor, field, landWorld, type Terrain } from "./testing/land-world.js";
 import { lavaServer } from "./testing/lava-server.js";
@@ -57,6 +58,8 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     ],
     ["in a passage", corridor(() => undefined), [2, 64, 0], false],
     ["in the Nether", field(() => undefined), [4, 64, 0], true],
+    ["over carpets", field((_x, y) => (y === 64 ? "white_carpet" : undefined)), [2, 64, 0], false],
+    ["over repeaters", field((_x, y) => (y === 64 ? "repeater" : undefined)), [2, 64, 0], false],
   ])(
     "%s: it walks to safe ground in time",
     async (_name, terrain, source, nether) => {
@@ -128,6 +131,71 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     t.stop();
     expect(t.escapes.map((e) => e.result)).toEqual(["no safe way"]);
     expect(t.moved()).toBeLessThan(0.05);
+  }, 20_000);
+
+  it("only leaning over a shaft that lava falls down, it moves back to the middle of its cell", async () => {
+    const shaft: Terrain = (x, y, z) => {
+      if (z !== 0 || x < 0 || x > 1) return y < 72 ? "stone" : "air";
+      if (x === 0) return y < 64 || y > 65 ? "stone" : "air";
+      return y < 55 ? "stone" : "air";
+    };
+    const t = await stand(shaft, [0.9, 64, 0.5]);
+    t.lava.put(1, 67, 0, "lava");
+    await seconds(7);
+    t.stop();
+    expect(t.lava.burned).toBe(0);
+    expect(t.escapes.map((e) => e.result)).toEqual(["safe"]);
+    expect(t.bot.entity.position.x).toBeLessThan(0.7);
+  }, 20_000);
+
+  it("does not cut a corner that lava is about to reach", async () => {
+    // The step at 1 65 1 is nearest, past the corner at 1 64 0. The other way out is the passage towards -x.
+    const terrain: Terrain = (x, y, z) => {
+      if (x === 1 && z === 1) return y < 65 ? "stone" : "air";
+      return y < (z === 0 && x > -7 && x < 7 ? 64 : 72) ? "stone" : "air";
+    };
+    const t = await stand(terrain, START, { nether: true });
+    const window = { id: 1 };
+    const closeWindow = () => {
+      Object.assign(t.bot, { currentWindow: null });
+      (t.bot.emit as (event: string, what: unknown) => void)("windowClose", window);
+    };
+    Object.assign(t.bot, { currentWindow: window, closeWindow });
+    t.lava.put(5, 64, 0, "lava");
+    await seconds(6);
+    t.stop();
+    expect(t.lava.burned).toBe(0);
+    expect(t.bot.entity.position.x).toBeLessThan(-1);
+  }, 20_000);
+
+  it("looks for the way again when it is pushed off it", async () => {
+    // Lava lies in the ground between the way it takes and where the push leaves it.
+    const t = await stand(
+      field((x, y, z) => (y === 63 && z === 1 && x < 0 ? "lava" : undefined)),
+      START,
+    );
+    onLavaEscape(t.bot, () => setTimeout(() => t.world.teleport(-1.5, 64, 2.6), 150));
+    t.lava.put(2, 64, 0, "lava");
+    await seconds(5);
+    t.stop();
+    expect(t.lava.burned).toBe(0);
+    expect(t.bot.entity.position.z).toBeGreaterThan(2);
+  }, 20_000);
+
+  it("nobody waits for it longer than the limit", async () => {
+    const t = await stand(
+      field(() => undefined),
+      START,
+    );
+    // It waits for the window first, for more than a second.
+    Object.assign(t.bot, { currentWindow: { id: 1 }, closeWindow: () => undefined });
+    const begun = new Promise<void>((resolve) => onLavaEscape(t.bot, resolve));
+    t.lava.put(2, 64, 0, "lava");
+    await begun;
+    const since = Date.now();
+    expect(await waitUntilClearOfLava(t.bot, undefined, 100)).toBeUndefined();
+    expect(Date.now() - since).toBeLessThan(800);
+    t.stop();
   }, 20_000);
 
   const house =
