@@ -771,24 +771,52 @@ async function returnCursor(
   }
 }
 
-/** Mineflayer's withdraw() refuses without an empty slot, even when a stack has room to join. */
+/**
+ * Take items out of one stack, and tell `took` how many came out of the chest. The counts before and
+ * after cannot tell that: others put the same item in meanwhile, or the citizen picks some up. But
+ * only a click brings something onto the cursor, so what the server shows there came from the chest.
+ */
 async function takeOut(
-  bot: Bot,
-  chest: Awaited<ReturnType<Bot["openContainer"]>>,
+  ctx: SkillContext,
+  session: WindowSession<Chest>,
   type: number,
   count: number,
+  took: (count: number) => void,
 ): Promise<void> {
-  if (bot.inventory.emptySlotCount?.() !== 0) return chest.withdraw(type, null, count);
-  await bot.transfer({
+  const { bot } = ctx;
+  const chest = session.window;
+  const source = chest.slots?.slice(0, chest.inventoryStart).find((item) => item?.type === type);
+  if (!source) return chest.withdraw(type, null, count);
+  await bot.clickWindow(source.slot, 0, 0);
+  if (!(await session.confirm()))
+    throw session.lost("chest") ?? new Error(`The server did not hand over the ${source.name}`);
+  const inHand = chest.selectedItem;
+  if (inHand?.type !== type) {
+    await returnCursor(ctx, chest as unknown as CursorWindow, "container");
+    took(0);
+    return;
+  }
+  const { count: held } = inHand;
+  const wanted = Math.min(count, held);
+  // Mineflayer's withdraw() refuses without an empty slot, even when a stack has room to join.
+  const moving = bot.transfer({
     window: chest,
     itemType: type,
     metadata: null,
-    count,
+    count: wanted,
     sourceStart: 0,
     sourceEnd: chest.inventoryStart,
     destStart: chest.inventoryStart,
     destEnd: chest.inventoryEnd,
   } as unknown as Parameters<Bot["transfer"]>[0]);
+  try {
+    await moving;
+    // A window that closes gives everything in hand to the citizen.
+    took(session.closedByServer ? held : wanted);
+  } catch (error) {
+    took(held - (session.closedByServer ? 0 : (chest.selectedItem?.count ?? 0)));
+    throw error;
+  }
 }
 
 /** How long to look into a chest again after a move that was not confirmed. */
@@ -1098,8 +1126,11 @@ export async function withdrawItem(
     }
     // A transfer can fail after moving part of the items: count what moved before judging it.
     let moveError: unknown;
+    let taken: number | undefined;
     try {
-      if (stack && left > 0) await takeOut(ctx.bot, chest, stack.type, Math.min(left, stack.count));
+      if (stack && left > 0)
+        await takeOut(ctx, session, stack.type, Math.min(left, stack.count), (n) => (taken = n));
+      else taken = 0;
     } catch (error) {
       moveError = error;
       await returnCursor(ctx, chest as unknown as CursorWindow, "container");
@@ -1131,9 +1162,10 @@ export async function withdrawItem(
       moveError ? ctx.signal : undefined,
     );
     if (session.died) throw session.lost(block.name);
-    const removed = containerBefore - containerAfter;
-    const gained = Math.min(citizenAfter - citizenBefore, removed);
-    if (gained <= 0 || removed <= 0) {
+    // Not known what came out of the chest: then no more is claimed than the chest lost.
+    const out = taken === undefined ? containerBefore - containerAfter : already + taken;
+    const gained = Math.min(citizenAfter - citizenBefore, out);
+    if (gained <= 0) {
       if (moveError) throw moveError;
       return fail(
         "VERIFY_FAILED",

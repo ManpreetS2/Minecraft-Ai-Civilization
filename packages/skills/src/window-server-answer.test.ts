@@ -270,6 +270,54 @@ describe("what a chest move is counted from", () => {
   }, 20_000);
 });
 
+describe("a withdrawal while others use the chest", () => {
+  const logs = (count: number) => ({ name: "oak_log", count });
+  /** The first click takes the stack in hand, the second is the first to put some of it down. */
+  const before = (click: 1 | 2, act: () => void) => {
+    server.rules.beforeClick = (now) => {
+      if (now === click) act();
+    };
+  };
+
+  it.each([4, 8, 20])(
+    "counts all 8 it took while %i of the same are put in through the other half",
+    async (added) => {
+      await start("chest", {});
+      server.fill(at, { 0: logs(10) });
+      before(2, () => server.fill(at, { 5: logs(added) }));
+      const result = await withdrawItem(server.ctx, "oak_log", 8, at);
+      expect(result).toMatchObject({ success: true, data: { count: 8 } });
+      expect(server.chest(at)).toEqual({ oak_log: 2 + added });
+      await expectHeld({ oak_log: 8 });
+    },
+    15_000,
+  );
+
+  it("does not count logs it picks up meanwhile", async () => {
+    await start("chest", { 36: logs(1) });
+    server.fill(at, { 0: logs(3) });
+    before(2, () => {
+      server.pickUp(logs(5));
+      server.fill(at, { 5: logs(9) });
+    });
+    const result = await withdrawItem(server.ctx, "oak_log", 3, at);
+    expect(result).toMatchObject({ success: true, data: { count: 3, citizenAfter: 9 } });
+    await expectHeld({ oak_log: 9 });
+  }, 15_000);
+
+  it("claims nothing when another was first at the stack, whatever it picks up", async () => {
+    await start("chest", {});
+    server.fill(at, { 0: logs(10) });
+    before(1, () => {
+      server.fill(at, {});
+      server.pickUp(logs(3));
+    });
+    const result = await withdrawItem(server.ctx, "oak_log", 4, at);
+    expect(result).toMatchObject({ success: false, code: "VERIFY_FAILED" });
+    await expectHeld({ oak_log: 3 });
+  }, 15_000);
+});
+
 describe("crafting table", () => {
   const planks = { 36: { name: "oak_planks", count: 10 } };
 
