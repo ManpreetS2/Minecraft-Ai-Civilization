@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
 import { HOME_REACH, setHomeRecords, type HomeRecords } from "./door-owners.js";
-import { moveToPosition } from "./pathing.js";
+import { configureMovements, moveToPosition } from "./pathing.js";
 import { field, landWorld, type LandWorld, type Terrain } from "./testing/land-world.js";
 
 beforeAll(() => {
@@ -379,6 +379,22 @@ describe.concurrent("a door or gate where the ground goes up or down", () => {
     20_000,
   );
 
+  it("does not give a second gate up as a fence when the server is slow to open it", async () => {
+    const terrain = step(64, 64, 64, GATE, GATE);
+    const { result, clicked, open } = await trip(terrain, OUTSIDE, [9, 64, 0], {
+      start: ({ bot }) => {
+        const { activateBlock } = bot;
+        bot.activateBlock = async (block, ...rest) => {
+          setTimeout(() => void activateBlock(block, ...rest), 1_100);
+        };
+      },
+      timeoutMs: 30_000,
+    });
+    expect(result).toMatchObject({ success: true });
+    expect(clicked).toHaveLength(4);
+    expect(open).toEqual([]);
+  }, 40_000);
+
   it.each<[string, Terrain, number, number]>([
     ["an open gate", step(64, 64, 64, GATE.replace("false", "true")), 64, 64],
     ["an open gate up a step", step(64, 65, 65, GATE.replace("false", "true")), 64, 65],
@@ -667,4 +683,53 @@ describe("two bodies at one door", () => {
     expect(results).toMatchObject([{ success: true }, { success: true }]);
     expect(open).toEqual([]);
   }, 30_000);
+});
+
+describe("the search for a way", () => {
+  /** The cells of the way from in front of a wall to behind it. A little is searched at a time, as in busy ticks. */
+  const way = (terrain: Terrain, sliceMs: number) => {
+    const { bot, close } = landWorld(terrain, [1.5, 64, 0.5]);
+    type Route = { status: string; path: Array<{ x: number; y: number; z: number }> };
+    const pathfinder = configureMovements(bot) as unknown as {
+      movements: unknown;
+      getPathFromTo(
+        movements: unknown,
+        from: unknown,
+        goal: unknown,
+        options: { timeout: number; tickTimeout: number },
+      ): Iterable<{ result: Route }>;
+    };
+    const goal = {
+      heuristic: (n: { x: number; z: number }) => Math.abs(9 - n.x) + Math.abs(n.z),
+      isEnd: (n: { x: number; z: number }) => Math.floor(n.x) === 9 && Math.floor(n.z) === 0,
+      hasChanged: () => false,
+      isValid: () => true,
+    };
+    const options = { timeout: 20_000, tickTimeout: sliceMs };
+    let slices = 0;
+    let last: Route | undefined;
+    for (const { result } of pathfinder.getPathFromTo(
+      pathfinder.movements,
+      bot.entity.position,
+      goal,
+      options,
+    )) {
+      slices += 1;
+      last = result;
+      // Every route so far is walked at once, for which its steps are moved to the middle of their cells.
+      bot.emit("path_update" as never, result as never);
+    }
+    close();
+    const cells = last!.path.map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`);
+    return { status: last!.status, cells, slices };
+  };
+
+  it.each([OPEN, CLOSED])("finds the way through %s also when it takes many ticks", (door) => {
+    const atOnce = way(longWall(door), 10_000);
+    expect(atOnce).toMatchObject({ status: "success", slices: 1 });
+    expect(atOnce.cells).toContain("4,0");
+    const slowly = way(longWall(door), 0.01);
+    expect(slowly.slices).toBeGreaterThan(5);
+    expect(slowly).toMatchObject({ status: "success", cells: atOnce.cells });
+  });
 });
