@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { courseReport, runCourse, type CourseHost, type Station } from "./body-course.js";
 import { killOwnServer } from "./body-course-run.js";
 import { smokeSevenPond } from "@civ/minecraft-adapter/testing";
-import { pickStations, STATIONS } from "./body-course-stations.js";
+import { pickStations, STATIONS, watchCrossing } from "./body-course-stations.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -198,6 +198,31 @@ describe("the stations", () => {
     expect(pickStations(["pond", "walk"]).map((s) => s.name)).toEqual(["walk", "pond"]);
     expect(pickStations([])).toHaveLength(STATIONS.length);
     expect(() => pickStations(["pnd"])).toThrow(/No station is called pnd\. Stations: walk,/);
+  });
+});
+
+describe("crossing the ditch", () => {
+  const how = (...path: Array<[number, number]>) => {
+    const crossing = watchCrossing({ x: 5, y: 64, z: 0 });
+    for (const [x, y] of path) crossing.look({ x, y: 64 + y, z: 0.5 });
+    return crossing.how();
+  };
+
+  it("counts a jump over it and a step through it", () => {
+    expect(how([4.7, 0.4], [5.1, 1], [5.6, 1.1], [6.1, 0.8])).toBe("jumped over it");
+    expect(how([4.7, 0], [5.5, -0.5], [5.7, -1], [5.7, -0.3], [5.9, 0.25], [6.1, 0])).toBe(
+      "stepped through it",
+    );
+    // Turned back once, then across.
+    expect(how([4.9, 0], [5.2, 0], [4.8, 0], [5.3, 0.5], [6, 0.6])).toBe("jumped over it");
+  });
+
+  it("does not count a level walk, a body that was put there, a fall, or one that stays in it", () => {
+    expect(how([4.7, 0], [5.1, 0], [5.6, 0], [6.1, 0])).toBeUndefined();
+    expect(how([0.5, 0], [12, 0])).toBeUndefined();
+    expect(how([4.7, 0], [5.1, 0], [12, 0.5])).toBeUndefined();
+    expect(how([0.5, 0], [5.5, 3], [5.5, 2.2], [5.5, -1], [5.8, 0.2], [6.1, 0])).toBeUndefined();
+    expect(how([4.7, 0], [5.5, -0.5], [5.5, -1], [5.5, -1])).toBeUndefined();
   });
 });
 

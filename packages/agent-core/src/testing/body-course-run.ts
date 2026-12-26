@@ -508,6 +508,15 @@ export async function runBodyCourse(options: RunOptions): Promise<number> {
             return /passed/i.test(said);
           },
           see,
+          eachTick(look) {
+            const live = bot();
+            const tick = () => {
+              // An error in here would end up in Mineflayer's own movement.
+              if (body?.getBot()?.entity) look(see());
+            };
+            live.on("physicsTick", tick);
+            return () => void live.removeListener("physicsTick", tick);
+          },
           wait: sleep,
           until: async (ms, done) =>
             (await until(ms, () => signal.aborted || done())) && !signal.aborted,
