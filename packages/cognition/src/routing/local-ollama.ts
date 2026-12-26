@@ -100,6 +100,15 @@ function ask(
   const address = localAddress(assignment.host);
   if (!address) return Promise.reject(new Error("the Ollama address is not on this PC"));
   return new Promise((resolve, reject) => {
+    // The request reports what goes wrong before the reply starts, the response what goes wrong after.
+    const failed = (error: NodeJS.ErrnoException) =>
+      reject(
+        error.code === "ECONNREFUSED"
+          ? new Error(`Ollama is not running at ${assignment.host}`)
+          : error.code === "ECONNRESET" && !signal.aborted
+            ? new Error("Ollama closed the connection before it answered; it may have stopped")
+            : error,
+      );
     const request = httpRequest(
       {
         ...address,
@@ -117,7 +126,7 @@ function ask(
           if (size > MAX_REPLY_BYTES) request.destroy(new Error("Ollama's reply was too large"));
           else chunks.push(chunk);
         });
-        response.on("error", reject);
+        response.on("error", failed);
         response.on("end", () => {
           let parsed: unknown;
           try {
@@ -132,15 +141,7 @@ function ask(
       },
     );
     request.on("socket", (socket) => socket.on("connect", () => onConnected?.()));
-    request.on("error", (error: NodeJS.ErrnoException) =>
-      reject(
-        error.code === "ECONNREFUSED"
-          ? new Error(`Ollama is not running at ${assignment.host}`)
-          : error.code === "ECONNRESET"
-            ? new Error("Ollama closed the connection before it answered; it may have stopped")
-            : error,
-      ),
-    );
+    request.on("error", failed);
     request.end(body && JSON.stringify(body));
   });
 }
@@ -185,8 +186,9 @@ async function askWithin(
   late: string,
   ...[assignment, path, body]: [LocalCitizenAssignment, Parameters<typeof ask>[1], object?]
 ): Promise<Reply> {
-  return ask(assignment, path, body, AbortSignal.timeout(milliseconds)).catch((error: unknown) => {
-    if (error instanceof Error && error.name === "AbortError") throw new Error(late);
+  const signal = AbortSignal.timeout(milliseconds);
+  return ask(assignment, path, body, signal).catch((error: unknown) => {
+    if (signal.aborted) throw new Error(late);
     throw error;
   });
 }
@@ -196,7 +198,7 @@ export async function checkLocalModel(assignment: LocalCitizenAssignment): Promi
   const { model } = assignment;
   const late = `Ollama at ${assignment.host} did not answer within 10 seconds`;
   const { version } = (await askWithin(10_000, late, assignment, "/api/version")).body;
-  const [, major, minor] = /^(\d+)\.(\d+)\./.exec(String(version)) ?? [];
+  const [, major, minor] = /^(\d+)\.(\d+)(?!\d)/.exec(String(version)) ?? [];
   if (major === undefined)
     throw new Error(`the program at ${assignment.host} does not say which version of Ollama it is`);
   // 0.0.0 is an Ollama somebody built from its source.
