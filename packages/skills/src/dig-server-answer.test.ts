@@ -154,4 +154,26 @@ describe("a second citizen after the same block", () => {
       details: { mined: [] },
     });
   }, 15_000);
+
+  it("goes on to the next ore when the other broke the first", async () => {
+    server.give(36, { name: "stone_pickaxe", count: 1 });
+    server.setBlock(log, "coal_ore");
+    server.setBlock({ x: 6, y: 64, z: 10 }, "coal_ore");
+    await server.settle();
+    void when(0, 200, () => {
+      server.breakByOther(digs(0)[0]!.packet.location);
+      server.give(37, { name: "coal", count: 1 });
+    });
+    const searchOrigin = { x: 8, y: 64, z: 8 };
+    const result = await mineKnownOre(server.ctx, {
+      resource: "coal",
+      searchOrigin,
+      searchRadius: 8,
+      amount: 1,
+    });
+    expect(digs(0)).toHaveLength(2);
+    expect(result.success && result.data.mined).toMatchObject([
+      { position: digs(0)[1]!.packet.location },
+    ]);
+  }, 15_000);
 });

@@ -652,7 +652,7 @@ export async function mineKnownOre(
   let curfewPlan: ReturnHomePlan | undefined;
   const profile = prereq.profile;
 
-  while (mined.length + notOwn.length < bounds.amount && actions < bounds.maxActions) {
+  while (mined.length < bounds.amount && actions < bounds.maxActions) {
     if (ctx.signal?.aborted) {
       return cancelledThisCitizen({
         durationMs: Date.now() - started,

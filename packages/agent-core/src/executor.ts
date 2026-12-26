@@ -176,15 +176,15 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
       : undefined;
   }
   if (task === "mine_stone") {
-    const { name, collected, brokenBy } = result.data as {
+    const { name, stoneGained, brokenBy } = result.data as {
       name?: string;
-      collected?: number;
+      stoneGained?: number;
       brokenBy?: string;
     };
-    if (collected === 0)
-      return brokenBy
-        ? `The ${name} you were digging went, by whom is not known, and nothing was picked up from it`
-        : `Broke ${name}, but had not picked up anything from it when the task ended`;
+    if (brokenBy)
+      return `The ${name} you were digging went, by whom is not known; you hold ${stoneGained ? `${stoneGained} more stone` : "no more stone"} than before`;
+    if (stoneGained === 0)
+      return `Broke ${name}, but had not picked up anything from it when the task ended`;
   }
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
@@ -970,8 +970,9 @@ async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResu
     if (!mined.success) return mined;
     await collectItem(ctx, undefined, 8);
     // The dig is done whether or not its drop was picked up: say which, and do not call it a failure.
-    const collected = Math.max(0, countStone(ctx) - before);
-    return ok({ ...mined.data, collected, resourceAcquired: collected > 0 }, mined.durationMs);
+    // Not called `collected`: that at 0 would count as work not done.
+    const stoneGained = Math.max(0, countStone(ctx) - before);
+    return ok({ ...mined.data, stoneGained }, mined.durationMs);
   }
   return gatherWood(ctx);
 }

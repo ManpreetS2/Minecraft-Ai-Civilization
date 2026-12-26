@@ -5,6 +5,7 @@ import { createPaperServer, standStill, walkAgain } from "@civ/skills/testing/pa
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
+import { lastOutcomeFrom } from "./task-recovery.js";
 
 let server: Awaited<ReturnType<typeof createPaperServer>>;
 let store: CivilizationStore;
@@ -47,21 +48,32 @@ it("does not remember stone that someone else broke as its own work", async () =
 
 it("keeps its own dig a success when the drop was not picked up, and says so", async () => {
   const { result, memory, digs } = await mine();
-  expect(result).toMatchObject({ success: true, data: { name: "stone", collected: 0 } });
+  expect(lastOutcomeFrom(plan, result)).toMatchObject({ success: true });
+  expect(result).toMatchObject({ success: true, data: { name: "stone", stoneGained: 0 } });
   expect(memory).toBe("Broke stone, but had not picked up anything from it when the task ended");
   expect(digs).toBe(1);
 }, 15_000);
 
 it("remembers mined stone that it holds", async () => {
   const { result, memory } = await mine(() => server.give(37, { name: "cobblestone", count: 1 }));
-  expect(result).toMatchObject({ success: true, data: { collected: 1 } });
+  expect(result).toMatchObject({ success: true, data: { stoneGained: 1 } });
   expect(memory).toBe("Completed mine_stone");
 }, 15_000);
 
-it("claims neither itself nor another when nothing tells who broke the stone", async () => {
-  const { result, memory } = await mine((at) => server.setBlock(at, "air"));
-  expect(result).toMatchObject({ success: true, data: { brokenBy: "unknown", collected: 0 } });
-  expect(memory).toBe(
-    "The stone you were digging went, by whom is not known, and nothing was picked up from it",
-  );
-}, 15_000);
+it.each([0, 2])(
+  "claims neither itself nor another when nothing tells who broke the stone, given %i meanwhile",
+  async (given) => {
+    const { result, memory } = await mine((at) => {
+      if (given) server.give(37, { name: "cobblestone", count: given });
+      server.setBlock(at, "air");
+    });
+    expect(memory).toBe(
+      `The stone you were digging went, by whom is not known; you hold ${given || "no"} more stone than before`,
+    );
+    expect(result).toMatchObject({
+      success: true,
+      data: { brokenBy: "unknown", stoneGained: given },
+    });
+  },
+  15_000,
+);
