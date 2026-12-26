@@ -36,6 +36,8 @@ const NEAR = { side: 12, down: 4, up: 16 };
 const SEARCH_CELLS = 600;
 const HALF_WIDTH = 0.3;
 const HEIGHT = 1.8;
+/** What the body gets up on without a jump. */
+const STEP = 0.6;
 const CONTROLS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"] as const;
 
 export type LavaEscape = {
@@ -121,6 +123,41 @@ function touching(bot: Bot, at: Vec3): "lava" | "fire" | undefined {
 const soonest = (arrivals: Map<string, number>, cells: Vec3[]) =>
   Math.min(...cells.map((cell) => arrivals.get(keyOf(cell)) ?? Infinity));
 
+/**
+ * Can the body move straight from `at` to `to`, on the level or up what it can step on? A fence post, a pane or a chest in the
+ * cell can be in the way, and so can a mob or a boat.
+ * With `own` only what stands in that cell counts: along the edge of another one the body slides.
+ */
+function canShift(bot: Bot, at: Vec3, to: Vec3, own?: Vec3): boolean {
+  const boxes = Object.values(bot.entities ?? {})
+    .filter((other) => other?.position && other.id !== bot.entity.id && (other.width ?? 0) > 0.3)
+    .map(({ position: p, width, height }) => {
+      const half = width! / 2;
+      return [p.x - half, p.y, p.z - half, p.x + half, p.y + (height ?? 1), p.z + half];
+    });
+  const parts = Math.ceil(Math.hypot(to.x - at.x, to.z - at.z) / 0.1);
+  return Array.from({ length: parts + 1 }, (_, i) => i / Math.max(1, parts)).every((part) => {
+    const [x, z] = [at.x + (to.x - at.x) * part, at.z + (to.z - at.z) * part];
+    const hits = ([x1, y1, z1, x2, y2, z2]: number[]) =>
+      Math.min(x2! - x, x - x1!, z2! - z, z - z1!) > 1e-3 - HALF_WIDTH &&
+      y2! > at.y + STEP &&
+      y1! < at.y + HEIGHT;
+    const cells = cellsOf({ x, y: at.y, z });
+    // A fence is higher than its cell.
+    const lower = cells.map((cell) => ({ ...cell, y: cell.y - 1 }));
+    const all = [...cells, ...lower].filter(({ x, z }) => !own || (x === own.x && z === own.z));
+    const blocked = all.some((cell) =>
+      (bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z))?.shapes ?? []).some((shape) => {
+        const [x1, y1, z1, x2, y2, z2] = shape as number[];
+        const { x: cx, y: cy, z: cz } = cell;
+        return hits([cx + x1!, cy + y1!, cz + z1!, cx + x2!, cy + y2!, cz + z2!]);
+      }),
+    );
+    // Whoever stands against the body already does not keep it from moving away.
+    return !blocked && (part === 0 || own || !boxes.some(hits));
+  });
+}
+
 /** How far `at` is from the straight line between two points. */
 function offLine(at: Vec3, from: { x: number; z: number }, to: { x: number; z: number }): number {
   const [dx, dz] = [to.x - from.x, to.z - from.z];
@@ -146,7 +183,8 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
   // On a carpet the body counts as in its cell, as for the pathfinder.
   const stands = y - cell.y > 0.1 && bot.entity.onGround && under?.boundingBox === "block";
   const start = new Move(cell.x, cell.y + (stands ? 1 : 0), cell.z, 0, 0);
-  type Node = { move: RouteMove; at: number; step: Step; from?: Node };
+  /** `spare`: the fewest ticks between the body leaving a cell, or a corner, and the lava getting there. */
+  type Node = { move: RouteMove; at: number; spare: number; step: Step; from?: Node };
   const reach = ({ x: cx, y: cy, z: cz }: Vec3) => {
     const cells = [cy, cy + 1].map((level) => ({ x: cx, y: level, z: cz }));
     // Lava also gets into what it stands on, if that is something like a repeater.
@@ -162,11 +200,14 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
           { x: from.x, y: level, z: to.z },
           { x: to.x, y: level, z: from.z },
         ]);
-  const middle = { x: cell.x + 0.5, y, z: cell.z + 0.5 };
-  const canStayHere =
+  const inside = (at: Vec3) => ({ x: at.x + 0.5, y, z: at.z + 0.5 });
+  const middle = inside(cell);
+  const canStayHere = () =>
+    reach(start) === Infinity &&
     planner.getBlock(start, 0, -1, 0).physical &&
     !touching(bot, middle) &&
-    !cellIsUnsafeToEnter(bot, start);
+    !cellIsUnsafeToEnter(bot, start) &&
+    canShift(bot, bot.entity.position, middle);
   const burnsNear = (move: Vec3) =>
     kind === "fire" &&
     [-1, 0, 1].some((dx) =>
@@ -179,43 +220,65 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
   const wayTo = (end: Node): Step[] => {
     const way: Step[] = [];
     for (let node: Node | undefined = end; node?.from; node = node.from) way.unshift(node.step);
-    return way.length > 0 ? way : [end.step];
+    return way;
   };
-  const open: Node[] = [{ move: start, at: 0, step: { cell } }];
-  const seen = new Map<string, number>([[keyOf(start), 0]]);
-  let latest: Node | undefined;
-  let latestAt = reach(start) + ALARM_TICKS;
-  /** Safe, but beside a fire, or in a doorway, which could then not be shut. */
-  let second: Node | undefined;
-  for (let looked = 0; open.length > 0 && looked < SEARCH_CELLS; looked += 1) {
-    open.sort((a, b) => a.at - b.at);
-    const node = open.shift()!;
-    if (node.from || canStayHere) {
-      const gone = reach(node.move);
-      if (gone === Infinity && !burnsNear(node.move) && !inDoorway(node.move)) return wayTo(node);
-      if (gone === Infinity) second ??= node;
-      else if (gone > latestAt) [latest, latestAt] = [node, gone];
+  type Found = { best?: Node; second?: Node; latest?: Node };
+  /** `second`: safe, but beside a fire, or in a doorway, which could then not be shut. */
+  const search = (cutsCorners: boolean, margin = MARGIN_TICKS): Found => {
+    const open: Node[] = [{ move: start, at: 0, spare: Infinity, step: { cell } }];
+    const seen = new Map<string, number>([[keyOf(start), 0]]);
+    let latest: Node | undefined;
+    let latestAt = reach(start) + MARGIN_TICKS;
+    let second: Node | undefined;
+    for (let looked = 0; open.length > 0 && looked < SEARCH_CELLS; looked += 1) {
+      open.sort((a, b) => a.at - b.at);
+      const node = open.shift()!;
+      if (node.from) {
+        const gone = reach(node.move);
+        if (gone === Infinity && !burnsNear(node.move) && !inDoorway(node.move))
+          return { best: node };
+        if (gone === Infinity) second ??= node;
+        else if (gone > latestAt) [latest, latestAt] = [node, gone];
+      }
+      for (const move of planner.getNeighbors(node.move)) {
+        const { x: mx, y: my, z: mz } = move;
+        const aside = Math.max(Math.abs(mx - node.move.x), Math.abs(mz - node.move.z));
+        if (aside !== 1 || my < node.move.y - 1 || move.toBreak.length > 0) continue;
+        if (move.toPlace.some((place) => !place.useOne)) continue;
+        const to = { x: mx, y: my, z: mz };
+        const door = move.toPlace[0];
+        const at = node.at + ticksFor(node.move, to, Boolean(door));
+        if ((seen.get(keyOf(to)) ?? Infinity) <= at) continue;
+        const cut = Math.min(...corners(node.move, to).map(reach));
+        const reached = cutsCorners ? reach(to) : Math.min(reach(to), cut);
+        if (at + margin > reached || cellIsUnsafeToEnter(bot, to)) continue;
+        if ([to, { ...to, y: my - 1 }].some((c) => classifyHazardName(nameAt(bot, c)) === "water"))
+          continue;
+        seen.set(keyOf(to), at);
+        const step = { cell: to, door: door && { x: door.x, y: door.y, z: door.z } };
+        let spare = Math.min(node.spare, reached - at, cut - at);
+        if (node.from) spare = Math.min(spare, reach(node.move) - at);
+        // The pathfinder does not see what stands beside the body in its own cell.
+        else if (!canShift(bot, bot.entity.position, inside(to), cell)) spare = -Infinity;
+        if (spare === -Infinity && !cutsCorners) continue;
+        open.push({ move, at, spare, step, from: node });
+      }
     }
-    for (const move of planner.getNeighbors(node.move)) {
-      const { x: mx, y: my, z: mz } = move;
-      const aside = Math.max(Math.abs(mx - node.move.x), Math.abs(mz - node.move.z));
-      if (aside !== 1 || my < node.move.y - 1 || move.toBreak.length > 0) continue;
-      if (move.toPlace.some((place) => !place.useOne)) continue;
-      const to = { x: mx, y: my, z: mz };
-      const door = move.toPlace[0];
-      const at = node.at + ticksFor(node.move, to, Boolean(door));
-      if ((seen.get(keyOf(to)) ?? Infinity) <= at) continue;
-      const reached = Math.min(...[to, ...corners(node.move, to)].map(reach));
-      if (at + MARGIN_TICKS > reached || cellIsUnsafeToEnter(bot, to)) continue;
-      if ([to, { ...to, y: my - 1 }].some((c) => classifyHazardName(nameAt(bot, c)) === "water"))
-        continue;
-      seen.set(keyOf(to), at);
-      const step = { cell: to, door: door && { x: door.x, y: door.y, z: door.z } };
-      open.push({ move, at, step, from: node });
-    }
-  }
-  const end = second ?? latest;
-  return end && wayTo(end);
+    return { second, latest };
+  };
+  const clear = search(false);
+  const safe = clear.best ?? clear.second;
+  if (safe && safe.spare >= MARGIN_TICKS) return wayTo(safe);
+  // Lava can brush the body at such a corner. Still better than staying, or than a way round that is even closer.
+  const risky = search(true);
+  const better = (a?: Node, b?: Node) => (a && b && a.spare < b.spare ? b : (a ?? b));
+  const end = better(safe, risky.best ?? risky.second) ?? better(clear.latest, risky.latest);
+  if (safe ?? risky.best ?? risky.second) return end && wayTo(end);
+  if (canStayHere()) return [{ cell }];
+  // Too close for the usual margin, but whoever stays is reached for certain.
+  const hurried = search(true, 0);
+  const last = hurried.best ?? hurried.second ?? end ?? hurried.latest;
+  return last && wayTo(last);
 }
 
 /** Watch this body from now on. Call it after `installSurfaceReflex`: air comes first. */
@@ -397,11 +460,12 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
     }
     if (walk.opening) return;
     walk.idle += 1;
+    let pushedOff: Step[] | undefined;
     const ahead = walk.way?.[0]?.cell;
     if (ahead && walk.leg && bot.entity.onGround) {
       // After a push the straight line to the next cell can lead over anything.
       const middle = { x: ahead.x + 0.5, z: ahead.z + 0.5 };
-      if (offLine(at, walk.leg, middle) > OFF_WAY) walk.way = undefined;
+      if (offLine(at, walk.leg, middle) > OFF_WAY) [walk.way, pushedOff] = [undefined, walk.way];
     }
     if (!walk.way || walk.lookAgain || walk.idle > STUCK_TICKS) {
       const found = danger();
@@ -410,7 +474,7 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
       walk.idle = 0;
       if (!found && bot.entity.onGround && !cellIsUnsafeToEnter(bot, floored(at)) && !walk.way)
         return end("safe");
-      if (found || !walk.way) walk.way = findWay(bot, walk.danger);
+      if (found || !walk.way) walk.way = findWay(bot, walk.danger) ?? pushedOff;
       if (!walk.way) {
         release();
         return end("not finished");
@@ -434,7 +498,8 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
       Math.hypot(vx, vz) < 0.03
     )
       return end(danger() ? "not finished" : "safe");
-    if (way.length > 1 && off < 0.2 && level && at.y >= next.cell.y - 0.6) {
+    // On a flower pot or a repeater the body stands lower than the cell above it.
+    if (way.length > 1 && off < 0.2 && level && at.y >= next.cell.y - 0.9) {
       way.shift();
       walk.idle = 0;
       walk.leg = { x: at.x, z: at.z };

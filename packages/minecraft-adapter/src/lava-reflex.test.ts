@@ -168,6 +168,65 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     expect(t.bot.entity.position.x).toBeLessThan(-1);
   }, 20_000);
 
+  it.each(["oak_fence", "glass_pane"])(
+    "does not push against a %s that stands in the middle of its cell",
+    async (block) => {
+      const t = await stand(
+        field((x, y, z) => (x === 0 && y === 64 && z === 0 ? block : undefined)),
+        [0.5, 64, 0.94],
+      );
+      t.lava.put(0, 64, 3, "lava");
+      t.lava.put(3, 64, 1, "lava");
+      await seconds(7);
+      t.stop();
+      expect(t.lava.burned).toBe(0);
+    },
+    20_000,
+  );
+
+  it("nor against a mob that stands there", async () => {
+    const shaft: Terrain = (x, y, z) => {
+      if (z !== 0 || x < -1 || x > 1) return y < 72 ? "stone" : "air";
+      return y < (x === 1 ? 55 : 64) || (y > 65 && x < 1) ? "stone" : "air";
+    };
+    const t = await stand(shaft, [0.9, 64, 0.5]);
+    const position = t.bot.entity.position.clone();
+    position.x = 0.2;
+    Object.assign(t.bot.entities, { 99: { id: 99, position, width: 0.6, height: 1.8 } });
+    t.lava.put(1, 67, 0, "lava");
+    await seconds(1);
+    t.stop();
+    // The way leads on to the next cell, as it did before.
+    expect(t.moved()).toBeGreaterThan(0.6);
+  }, 20_000);
+
+  it("cuts such a corner after all when there is no other way out", async () => {
+    const terrain: Terrain = (x, y, z) => {
+      if (x === 1 && z === 1) return y < 65 ? "stone" : "air";
+      return y < (z === 0 && x >= 0 && x < 7 ? 64 : 72) ? "stone" : "air";
+    };
+    const t = await stand(terrain, START, { nether: true });
+    t.lava.put(3, 64, 0, "lava");
+    await seconds(5);
+    t.stop();
+    // The lava can brush it at the corner.
+    expect(t.lava.burned).toBeLessThan(10);
+    expect(t.bot.entity.position.y).toBe(65);
+  }, 20_000);
+
+  it("leaves with less than the usual margin when it would burn otherwise", async () => {
+    const terrain: Terrain = (x, y, z) => {
+      if (y < 64 || x !== 0 || z < -2 || z > 1) return y < 72 ? "stone" : "air";
+      return y > 64 || z >= 0 ? "air" : z === -1 ? "repeater" : "chest";
+    };
+    const t = await stand(terrain, [0.5, 64, 0.88], { nether: true });
+    t.lava.put(0, 64, 1, "lava");
+    await seconds(5);
+    t.stop();
+    expect(t.lava.health).toBeGreaterThan(0);
+    expect(t.bot.entity.position.z).toBeLessThan(-1);
+  }, 20_000);
+
   it("looks for the way again when it is pushed off it", async () => {
     // Lava lies in the ground between the way it takes and where the push leaves it.
     const t = await stand(
