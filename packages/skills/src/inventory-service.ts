@@ -772,51 +772,84 @@ async function returnCursor(
 }
 
 /**
- * Take items out of one stack, and tell `took` how many came out of the chest. The counts before and
- * after cannot tell that: others put the same item in meanwhile, or the citizen picks some up. But
- * only a click brings something onto the cursor, so what the server shows there came from the chest.
+ * Take `count` out of one stack, all clicks in one go, so that nothing stays in hand while waiting for
+ * the server. A part of a stack is first set apart in a free slot, and then moved over as a whole.
+ * The result reads, once the server has confirmed, how many came out of the chest: the counts before
+ * and after cannot tell, as others put the same item in or the citizen picks some up meanwhile.
  */
 async function takeOut(
-  ctx: SkillContext,
-  session: WindowSession<Chest>,
+  bot: Bot,
+  chest: Chest,
   type: number,
   count: number,
-  took: (count: number) => void,
-): Promise<void> {
-  const { bot } = ctx;
-  const chest = session.window;
+): Promise<(() => number) | undefined> {
   const source = chest.slots?.slice(0, chest.inventoryStart).find((item) => item?.type === type);
-  if (!source) return chest.withdraw(type, null, count);
-  await bot.clickWindow(source.slot, 0, 0);
-  if (!(await session.confirm()))
-    throw session.lost("chest") ?? new Error(`The server did not hand over the ${source.name}`);
-  const inHand = chest.selectedItem;
-  if (inHand?.type !== type) {
-    await returnCursor(ctx, chest as unknown as CursorWindow, "container");
-    took(0);
-    return;
+  const part = source && count < source.count;
+  const spare = part
+    ? (chest.firstEmptySlotRange(0, chest.inventoryStart) ??
+      chest.firstEmptySlotRange(chest.inventoryStart, chest.inventoryEnd))
+    : source?.slot;
+  if (!source || spare === null || spare === undefined) {
+    // Mineflayer's withdraw() refuses without an empty slot, even when a stack has room to join.
+    if (bot.inventory.emptySlotCount?.() !== 0) await chest.withdraw(type, null, count);
+    else
+      await bot.transfer({
+        window: chest,
+        itemType: type,
+        metadata: null,
+        count,
+        sourceStart: 0,
+        sourceEnd: chest.inventoryStart,
+        destStart: chest.inventoryStart,
+        destEnd: chest.inventoryEnd,
+      } as unknown as Parameters<Bot["transfer"]>[0]);
+    return undefined;
   }
-  const { count: held } = inHand;
-  const wanted = Math.min(count, held);
-  // Mineflayer's withdraw() refuses without an empty slot, even when a stack has room to join.
-  const moving = bot.transfer({
-    window: chest,
-    itemType: type,
-    metadata: null,
-    count: wanted,
-    sourceStart: 0,
-    sourceEnd: chest.inventoryStart,
-    destStart: chest.inventoryStart,
-    destEnd: chest.inventoryEnd,
-  } as unknown as Parameters<Bot["transfer"]>[0]);
-  try {
-    await moving;
-    // A window that closes gives everything in hand to the citizen.
-    took(session.closedByServer ? held : wanted);
-  } catch (error) {
-    took(held - (session.closedByServer ? 0 : (chest.selectedItem?.count ?? 0)));
-    throw error;
+  const from = source.slot;
+  if (part) {
+    await bot.clickWindow(from, 0, 0);
+    for (let put = 0; put < count; put += 1) await bot.clickWindow(spare, 1, 0);
+    await bot.clickWindow(from, 0, 0);
   }
+  const inSpare = () => (chest.slots[spare]?.type === type ? chest.slots[spare].count : 0);
+  if (spare >= chest.inventoryStart) return () => Math.min(count, inSpare());
+  // Every full answer from here on: one shows the slot just before it is moved over, a later one just after.
+  const seen: number[] = [];
+  const see = () => void seen.push(inSpare());
+  const event = `setWindowItems:${chest.id}`;
+  const events = bot as unknown as {
+    on(event: string, listener: () => void): void;
+    removeListener(event: string, listener: () => void): void;
+    _syncWindow(window: unknown): Promise<void>;
+  };
+  events.on(event, see);
+  void events._syncWindow(chest);
+  await bot.clickWindow(spare, 0, 1);
+  return () => {
+    events.removeListener(event, see);
+    return Math.max(0, ...seen.slice(1).map((after, i) => seen[i]! - after));
+  };
+}
+
+/**
+ * Someone else can use the slot just before the rest of a stack goes back into it. Then the rest, or
+ * what they put there, is in hand, and closing would give it to the citizen: put it back in the chest.
+ * With no room there, the citizen keeps some of the item it asked for rather than anything else.
+ * False when the server did not confirm it.
+ */
+async function handBack(bot: Bot, session: WindowSession<Chest>, type: number): Promise<boolean> {
+  const chest = session.window;
+  for (let tries = 0; chest.selectedItem && tries < 5; tries += 1) {
+    const { type: held, stackSize } = chest.selectedItem;
+    const inside = chest.slots.slice(0, chest.inventoryStart);
+    const joins = inside.findIndex((item) => item?.type === held && item.count < stackSize);
+    let slot = joins >= 0 ? joins : inside.findIndex((item) => !item);
+    if (slot < 0 && held !== type) slot = inside.findIndex((item) => item?.type === type);
+    if (slot < 0) return true;
+    await bot.clickWindow(slot, 0, 0);
+    if (!(await session.confirm())) return false;
+  }
+  return true;
 }
 
 /** How long to look into a chest again after a move that was not confirmed. */
@@ -1126,16 +1159,23 @@ export async function withdrawItem(
     }
     // A transfer can fail after moving part of the items: count what moved before judging it.
     let moveError: unknown;
-    let taken: number | undefined;
+    let cameOut: (() => number) | undefined;
     try {
       if (stack && left > 0)
-        await takeOut(ctx, session, stack.type, Math.min(left, stack.count), (n) => (taken = n));
-      else taken = 0;
+        cameOut = await takeOut(ctx.bot, chest, stack.type, Math.min(left, stack.count));
+      else cameOut = () => 0;
     } catch (error) {
       moveError = error;
       await returnCursor(ctx, chest as unknown as CursorWindow, "container");
     }
-    const confirmed = await session.confirm();
+    let confirmed = await session.confirm();
+    if (confirmed && stack && chest.selectedItem)
+      confirmed = await handBack(ctx.bot, session, stack.type);
+    let taken = cameOut?.();
+    // The server gives what is still in hand to the citizen; when it closed the chest by itself, unseen.
+    if (!confirmed) taken = undefined;
+    const inHand = chest.selectedItem?.type === stack?.type ? (chest.selectedItem?.count ?? 0) : 0;
+    if (taken !== undefined) taken += inHand;
     let contents = confirmed ? containerCounts(chest) : undefined;
     await close();
     // The clicks may have worked all the same: only the chest itself can tell.
@@ -1157,7 +1197,8 @@ export async function withdrawItem(
     const citizenAfter = await waitForCount(
       ctx,
       name,
-      (value) => value > citizenBefore,
+      // What was in hand arrives only after the rest.
+      (value) => value > citizenBefore + (inHand > 0 ? (taken ?? 1) - 1 : 0),
       undefined,
       moveError ? ctx.signal : undefined,
     );

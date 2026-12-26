@@ -338,7 +338,8 @@ export async function createPaperServer(options: PaperOptions = {}) {
   const cook = (at: string) => {
     const slots = containers.get(at)!;
     if (slots[0]?.name !== "raw_iron" || (!slots[1] && !slots[2])) return;
-    if (!slots[2]) slots[1] = null;
+    const fuel = slots[1];
+    if (!slots[2] && fuel) slots[1] = fuel.count > 1 ? { ...fuel, count: fuel.count - 1 } : null;
     cooking = setTimeout(() => {
       cooking = undefined;
       const raw = slots[0];

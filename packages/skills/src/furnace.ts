@@ -57,6 +57,8 @@ type FurnaceWindow = {
   takeOutput: () => Promise<unknown>;
   takeInput?: () => Promise<unknown>;
   takeFuel?: () => Promise<unknown>;
+  /** Above 0 while it burns from fuel that was put in earlier. */
+  fuel?: number | null;
   close: () => void;
 };
 
@@ -68,7 +70,7 @@ const SLOT_GAP_MS = 500;
 
 class NotOursError extends Error {
   constructor(furnace: string) {
-    super(`The ${furnace} no longer holds what was put in; taking nothing`);
+    super(`The ${furnace} no longer holds exactly what was put in; taking nothing`);
   }
 }
 
@@ -170,6 +172,7 @@ export async function smeltItem(
   };
   let ownFuel = false;
   let fuelUnits = 0;
+  let alreadyLit = false;
   let loaded = false;
   const inputBefore = countItem(ctx, inName);
   const fuelBefore = countItem(ctx, fuel);
@@ -233,6 +236,7 @@ export async function smeltItem(
     if (!furnace.fuelItem()) {
       fuelUnits = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
       ownFuel = true;
+      alreadyLit = Boolean(furnace.fuel);
       await furnace.putFuel(fuelType, null, fuelUnits);
     }
     if (await session?.confirm()) {
@@ -241,11 +245,19 @@ export async function smeltItem(
       // Someone else can have filled the empty furnace at the same moment: only what was put in is ours.
       put = {
         input: Math.min(input, count),
-        fuel: Math.min(furnace.fuelItem()?.count ?? 0, fuelUnits),
+        fuel: furnace.fuelItem()?.count ?? 0,
       };
+      const fuelToo = ownFuel ? ` and ${fuel}` : "";
+      // A cold furnace burns one unit at once. More than the rest of ours: theirs is among it, so leave it.
+      if (input > 0 && put.fuel > fuelUnits - (alreadyLit ? 0 : 1)) ownFuel = false;
       if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
-      if (input > count)
-        throw new Error(`Someone else put ${inName} in the ${block.name} at the same moment`);
+      if (input > count) {
+        // Not to be told apart any more: nothing is taken back.
+        loaded = false;
+        throw new Error(
+          `Someone else filled the ${block.name} at the same moment; the ${inName}${fuelToo} put in are still inside, mixed with theirs`,
+        );
+      }
     }
     const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {
