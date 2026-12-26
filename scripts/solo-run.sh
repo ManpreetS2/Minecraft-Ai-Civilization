@@ -38,6 +38,7 @@ mkdir "$LOCK" 2> /dev/null || stop "A solo run is already going on this computer
 WORK=""
 JAVA=""
 PLACE=""
+WATCH=""
 running() { [ -n "$1" ] && kill -0 "$1" 2> /dev/null; }
 # Waits until a program has ended, for at most so many seconds.
 ended() {
@@ -59,6 +60,7 @@ cleanup() {
     kill "$PLACE" 2> /dev/null || true
     ended "$PLACE" 20 || kill -9 "$PLACE" 2> /dev/null || true
   fi
+  if running "$WATCH"; then kill "$WATCH" 2> /dev/null || true; fi
   if running "$JAVA"; then
     echo "Stopping the server..."
     echo stop >&4 || true
@@ -181,9 +183,30 @@ echo "If something must be fixed, press Ctrl+C and start this script again: that
 # During the run Ctrl+C is for the demo. The report below comes anyway.
 trap : INT
 code=0
+# Without its server Atlas would only try to come back until the time is up. So when Paper ends, end the run in the normal way.
+# The demo writes its process number first, because Ctrl+C needs it to stay in the foreground.
+(
+  while running "$JAVA"; do sleep 1; done
+  : > "$WORK/crashed"
+  echo
+  echo "Paper stopped by itself, so this run ends now. Atlas asks Claude nothing more. The report follows..."
+  until [ -s "$WORK/demo.pid" ]; do sleep 1; done
+  kill "$(cat "$WORK/demo.pid")" 2> /dev/null
+) 4>&- &
+WATCH=$!
 READ_KEY='data:text/javascript,import{readFileSync}from"node:fs";process.env.DEMO_KEY_ATLAS=readFileSync(0,"utf8")'
-printf '%s' "$KEY" | CIV_APPROVE_PAID_RUN="$TYPED" node --import tsx --import "$READ_KEY" "$CLI" demo/demo-solo.json 4>&- || code=$?
+printf '%s' "$KEY" | CIV_APPROVE_PAID_RUN="$TYPED" \
+  sh -c 'echo $$ > "$0" && exec "$@"' "$WORK/demo.pid" \
+  node --import tsx --import "$READ_KEY" "$CLI" demo/demo-solo.json 4>&- || code=$?
 unset KEY
+kill "$WATCH" 2> /dev/null || true
+WATCH=""
+if [ -e "$WORK/crashed" ]; then
+  code=1
+  cp "$LOG" "$DATA/server.log" || true
+  echo "The last lines of Paper's log (all of it: $REPO/$DATA/server.log):"
+  tail -n 15 "$LOG" || true
+fi
 if [ -f "$DATA/civilization.sqlite" ]; then
   echo
   node --import tsx apps/orchestrator/src/run-report.ts "$DATA/civilization.sqlite" | tee "$DATA/report.txt" || true

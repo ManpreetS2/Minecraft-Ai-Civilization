@@ -49,6 +49,7 @@ scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar
 - It stops before the paid part if Atlas does not stand on dry land. Start it again for another world.
 - At the end it stops the server and deletes the world. The run and `report.txt` stay in `data/demo/<name>/`. An earlier
   `demo/demo-solo.json` of yours is moved there too.
+- If Paper stops by itself, the run ends too, with the report. Paper's log is then kept as `server.log` in the same folder.
 - It refuses a second start on the same computer while one is going. It never resumes: after Ctrl+C, the next start is a new run,
   with its own approval and its own $0.25.
 

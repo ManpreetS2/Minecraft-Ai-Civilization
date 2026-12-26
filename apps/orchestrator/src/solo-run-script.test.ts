@@ -4,6 +4,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,6 +13,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -129,12 +131,10 @@ globalThis.fetch = async (input, init) => {
     CIV_APPROVE_PAID_RUN: "solo-1",
     DEMO_KEY_ATLAS: "sk-ant-api03-left-over",
   };
-  const start = () => {
-    const child = spawn(
-      "python3",
-      [join(dir, "terminal.py"), "bash", script, join(dir, "paper.jar")],
-      { env },
-    );
+  const start = (program = ["bash", script]) => {
+    const child = spawn("python3", [join(dir, "terminal.py"), ...program, join(dir, "paper.jar")], {
+      env,
+    });
     const run = {
       said: "",
       type: (text: string) => void child.stdin.write(text),
@@ -162,6 +162,33 @@ globalThis.fetch = async (input, init) => {
   };
   return { dir, env, start, name, asked, nothingLeft };
 }
+
+/** The project in another folder, with spaces in its path. Only what the script and the demo need. */
+function copyProject(dir: string): string {
+  const copy = join(dir, "my own project");
+  for (const part of ["apps", "packages", "scripts", "demo"])
+    cpSync(resolveFromRoot(part), join(copy, part), { recursive: true, verbatimSymlinks: true });
+  for (const file of ["package.json", "pnpm-workspace.yaml", "tsconfig.base.json"])
+    cpSync(resolveFromRoot(file), join(copy, file));
+  symlinkSync(resolveFromRoot("node_modules"), join(copy, "node_modules"));
+  rmSync(join(copy, "demo/demo-solo.json"), { force: true });
+  return copy;
+}
+
+/** A Claude that answers. `after` runs once the given number of requests was answered. */
+const answering = (asked: string, after = "") => `import { appendFileSync } from "node:fs";
+let count = 0;
+globalThis.fetch = async (input, init) => {
+  count += 1;
+  appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ url: String(input) }) + "\\n");
+  ${after}
+  return Response.json({
+    id: "msg_" + count, type: "message", role: "assistant", model: "claude-haiku-5-5", stop_reason: "end_turn", stop_sequence: null,
+    content: [{ type: "text", text: JSON.stringify({ goal: "observe", priority: 1, reason: "look around" }) }],
+    usage: { input_tokens: 2000, output_tokens: 50, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, service_tier: "standard" },
+  }, { headers: { "request-id": "req_" + count } });
+};
+`;
 
 function filesIn(path: string): string[] {
   return statSync(path).isDirectory()
@@ -314,6 +341,82 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     const { pid } = JSON.parse(readFileSync(join(dir, "server.json"), "utf8")) as { pid: number };
     expect(() => process.kill(pid, 0)).toThrow();
   }, 180_000);
+
+  it("ends the run by itself, with the report, when Paper crashes", async () => {
+    const { dir, start, name, nothingLeft } = setup();
+    const run = start();
+    const id = await name(run);
+    run.type(`${id}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    await run.hears(/stops in 20\.0 minutes/);
+    const { pid } = JSON.parse(readFileSync(join(dir, "server.json"), "utf8")) as { pid: number };
+    process.kill(pid, "SIGKILL");
+    await run.hears("Paper stopped by itself, so this run ends now", 20_000);
+    expect(await run.ended).toBe(1);
+    expect(run.said).toContain(`# Run ${id}`);
+    expect(run.said).toContain("Model accounting");
+    expect(run.said).not.toContain(KEY);
+    const data = resolveFromRoot(`data/demo/${id}`);
+    expect(readFileSync(join(data, "report.txt"), "utf8")).toContain(`# Run ${id}`);
+    expect(readFileSync(join(data, "server.log"), "utf8")).toContain("Done (1.0s)!");
+    nothingLeft();
+  }, 120_000);
+
+  it("stops asking at 40 requests, also in a project folder with spaces", async () => {
+    const { dir, start, name, asked, nothingLeft } = setup();
+    const copy = copyProject(dir);
+    // The real pause between two decisions would make this test take 40 minutes.
+    const example = join(copy, "demo/demo-solo.example.json");
+    const demo = JSON.parse(readFileSync(example, "utf8"));
+    writeFileSync(example, JSON.stringify({ ...demo, decisionCooldownSeconds: 1 }));
+    writeFileSync(join(dir, "api.mjs"), answering(asked));
+    const run = start(["bash", join(copy, "scripts/solo-run.sh")]);
+    const id = await name(run);
+    run.type(`${id}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    await run.hears("The request limit of this run is reached", 240_000);
+    // Long enough for several more decisions.
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    const requests = readFileSync(asked, "utf8").trim().split("\n");
+    expect(requests).toHaveLength(40);
+    for (const line of requests)
+      expect(JSON.parse(line).url).toMatch(/^https:\/\/api\.anthropic\.com\//);
+    run.type("\u0003");
+    expect(await run.ended).toBe(0);
+    expect(readFileSync(join(copy, "data/demo", id, "report.txt"), "utf8")).toContain(
+      `# Run ${id}`,
+    );
+    expect(existsSync(resolveFromRoot(`data/demo/${id}`))).toBe(false);
+    nothingLeft();
+  }, 360_000);
+
+  it("stops asking when the approval has expired", async () => {
+    const { dir, start, name, asked, nothingLeft } = setup();
+    const copy = copyProject(dir);
+    const example = join(copy, "demo/demo-solo.example.json");
+    const demo = JSON.parse(readFileSync(example, "utf8"));
+    writeFileSync(example, JSON.stringify({ ...demo, decisionCooldownSeconds: 1 }));
+    // The approval lasts longer than the run, so the clock jumps past it after the third answer.
+    writeFileSync(
+      join(dir, "api.mjs"),
+      answering(
+        asked,
+        `if (count === 3) { const real = Date; const now = () => real.now() + 31 * 60_000; globalThis.Date = class extends real { constructor(...a) { a.length ? super(...a) : super(now()); } static now() { return now(); } }; }`,
+      ),
+    );
+    const run = start(["bash", join(copy, "scripts/solo-run.sh")]);
+    run.type(`${await name(run)}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    await run.hears(/approval has expired[\s\S]*The time in "expiresAt" has passed/, 120_000);
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    expect(readFileSync(asked, "utf8").trim().split("\n")).toHaveLength(3);
+    run.type("\u0003");
+    expect(await run.ended).toBe(0);
+    nothingLeft();
+  }, 240_000);
 
   it("refuses an approval that is not typed in a terminal", () => {
     const { env, dir } = setup();
