@@ -32,6 +32,14 @@ const STUCK_TICKS = 30;
 const OFF_WAY = 0.7;
 /** Longest wait for the reflex to be done, also when no ticks come any more: longer than a walk may take. */
 const CLEAR_WAIT_MS = 20_000;
+/** After the key is let go it slides on for this many times the speed it has: on most ground, and on ice. */
+const SLIDE = 2.2;
+const SLIDE_ON_ICE = 9.5;
+/**
+ * This near to the middle of the last cell it has arrived: the whole body is inside. One tick of walking carries it
+ * 0.22 on, slide included, so to aim closer than half of that is to step to and fro over the middle without end.
+ */
+const ARRIVED = 0.18;
 const NEAR = { side: 12, down: 4, up: 16 };
 const SEARCH_CELLS = 600;
 const HALF_WIDTH = 0.3;
@@ -423,16 +431,14 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
     const [dx, dz] = [next.cell.x + 0.5 - at.x, next.cell.z + 0.5 - at.z];
     const off = Math.hypot(dx, dz);
     const level = Math.abs(at.y - next.cell.y) < 1.01;
-    const { arrivals } = walk.danger;
-    const middle = { x: next.cell.x + 0.5, y: at.y, z: next.cell.z + 0.5 };
-    const leansOut = soonest(arrivals, cellsOf(at)) < soonest(arrivals, cellsOf(middle));
-    if (
-      way.length === 1 &&
-      off < (burns ? 0.1 : 0.3) &&
-      !leansOut &&
-      bot.entity.onGround &&
-      Math.hypot(vx, vz) < 0.03
-    )
+    // Where it comes to rest without another step.
+    const slide = nameAt(bot, floored(at.offset(0, -0.5, 0)))?.endsWith("ice")
+      ? SLIDE_ON_ICE
+      : SLIDE;
+    const [restX, restZ] = [dx - vx * slide, dz - vz * slide];
+    const rest = Math.hypot(restX, restZ);
+    const slow = Math.hypot(vx, vz) < 0.03;
+    if (way.length === 1 && Math.max(off, rest) < ARRIVED && bot.entity.onGround && slow)
       return end(danger() ? "not finished" : "safe");
     if (way.length > 1 && off < 0.2 && level && at.y >= next.cell.y - 0.6) {
       way.shift();
@@ -448,15 +454,10 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
         return openDoor(walk, next.door);
       }
     }
-    // It slides on for a bit after the key is let go.
-    const slide = way.length === 1 ? Math.hypot(dx - vx * 2.2, dz - vz * 2.2) : off;
-    void look(Math.atan2(-dx, -dz), 0, true).catch(() => undefined);
-    press(
-      "forward",
-      way.length > 1
-        ? true
-        : slide > (burns ? 0.03 : 0.1) && dx * (dx - vx * 2.2) + dz * (dz - vz * 2.2) > 0,
-    );
+    // On the last cell it steers its slide too, so that it comes to rest inside.
+    const [toX, toZ] = way.length > 1 ? [dx, dz] : [restX, restZ];
+    void look(Math.atan2(-toX, -toZ), 0, true).catch(() => undefined);
+    press("forward", way.length > 1 || rest >= ARRIVED);
     const wades = classifyHazardName(nameAt(bot, floored(at))) === "lava";
     press("jump", next.cell.y > at.y + 0.6 && (wades || (off < 1.4 && bot.entity.onGround)));
   };
