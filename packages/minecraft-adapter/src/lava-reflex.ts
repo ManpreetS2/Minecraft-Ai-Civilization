@@ -1,0 +1,455 @@
+/**
+ * A body that lava is about to reach where it stands walks to the nearest safe ground, whatever else it was doing, and
+ * so does one that lava or fire has reached. Like coming up for air it is a reflex, not a decision, and it is only about
+ * that: lava that lies still, mobs, and all other risks are the citizen's own business.
+ *
+ * It walks only where the land routes lead, with all their checks, and never into water or down more than a step.
+ */
+import type { Bot, ControlState } from "mineflayer";
+import { Vec3 as Vec3Class } from "vec3";
+import { ok, type Vec3 } from "@civ/shared";
+import { shuttingDoors } from "./doors.js";
+import { cellIsUnsafeToEnter, classifyHazardName } from "./hazard-nav.js";
+import { hasWindowOpen } from "./hit-reflex.js";
+import { keyOf, lavaArrivals, settledAfter } from "./lava-flow.js";
+import { configureMovements } from "./pathing.js";
+import { Move, type RouteMove, type RoutePlanner } from "./route-move.js";
+import { isSurfacing } from "./surface-reflex.js";
+
+/** Lava that gets here within three seconds is an immediate danger. */
+const ALARM_TICKS = 60;
+/** A body that stays in one cell for this long is not just passing. */
+const STAYS_TICKS = 10;
+const CHECK_TICKS = 5;
+/** How long an open window may take to close by itself. Its items are put back meanwhile. */
+const WINDOW_TICKS = 25;
+/** Spare ticks between the body leaving a cell and the lava getting there. */
+const MARGIN_TICKS = 10;
+const MAX_WALK_TICKS = 300;
+/** No cell gained for this long: look for the way again. */
+const STUCK_TICKS = 30;
+const NEAR = { side: 12, down: 4, up: 16 };
+const SEARCH_CELLS = 600;
+const HALF_WIDTH = 0.3;
+const HEIGHT = 1.8;
+const CONTROLS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"] as const;
+
+export type LavaEscape = {
+  danger: "lava" | "fire";
+  /** It had reached the body before the body could leave. */
+  touched: boolean;
+  from: Vec3;
+  to: Vec3;
+  result: "safe" | "no safe way" | "not finished" | "died";
+  healthBefore: number;
+  healthAfter: number;
+  durationMs: number;
+};
+type Danger = { kind: "lava" | "fire"; touching: boolean; arrivals: Map<string, number> };
+type Step = { cell: Vec3; door?: Vec3 };
+type Walk = {
+  danger: Danger;
+  since: number;
+  started: number;
+  from: Vec3;
+  health: number;
+  touched: boolean;
+  way?: Step[];
+  idle: number;
+  /** Lava has changed since the way was chosen. */
+  lookAgain: boolean;
+  opening: boolean;
+  finished: () => void;
+};
+type Reflex = {
+  walk?: Walk;
+  last?: LavaEscape;
+  listeners: Set<() => void>;
+  waiters: Set<() => void>;
+};
+const reflexes = new WeakMap<Bot, Reflex>();
+
+const floored = ({ x, y, z }: Vec3): Vec3 => ({
+  x: Math.floor(x),
+  y: Math.floor(y + 0.01),
+  z: Math.floor(z),
+});
+const spot = (at: Vec3) => `${at.x} ${at.y} ${at.z}`;
+
+/** What happened, for the record and for the citizen itself. */
+export function describeLavaEscape(escape: LavaEscape): string {
+  const { danger, touched, from, to, result } = escape;
+  const what = danger === "lava" ? "Lava" : "Fire";
+  const came = `${what} ${touched ? "reached" : "was about to reach"} ${spot(from)}`;
+  if (result === "no safe way") return `${came}; there was no safe way out`;
+  if (result === "died") return `${came}; the body died on its way out`;
+  if (spot(from) === spot(to)) {
+    if (result !== "safe") return `${came}; the body could not leave`;
+    return `${came}; ${touched ? "the body is clear of it" : "it went another way"}`;
+  }
+  return `${came}; the body walked to ${spot(to)}${result === "safe" ? "" : ", not safe yet"}`;
+}
+
+/** Every cell that a body at `at` is in. */
+function cellsOf({ x, y, z }: Vec3): Vec3[] {
+  const span = (from: number, to: number) => {
+    const all: number[] = [];
+    for (let i = Math.floor(from); i <= Math.floor(to); i += 1) all.push(i);
+    return all;
+  };
+  const wide = (v: number) => span(v - HALF_WIDTH + 1e-3, v + HALF_WIDTH - 1e-3);
+  return span(y + 0.01, y + HEIGHT - 0.01).flatMap((cy) =>
+    wide(x).flatMap((cx) => wide(z).map((cz) => ({ x: cx, y: cy, z: cz }))),
+  );
+}
+
+const nameAt = (bot: Bot, { x, y, z }: Vec3) => bot.blockAt(new Vec3Class(x, y, z))?.name;
+
+/** Lava or fire that the body is in. Standing on magma or on a campfire is not something that came to it. */
+function touching(bot: Bot, at: Vec3): "lava" | "fire" | undefined {
+  const names = cellsOf(at).map((cell) => nameAt(bot, cell));
+  if (names.some((name) => classifyHazardName(name) === "lava")) return "lava";
+  return names.some((name) => name === "fire" || name === "soul_fire") ? "fire" : undefined;
+}
+
+const soonest = (arrivals: Map<string, number>, cells: Vec3[]) =>
+  Math.min(...cells.map((cell) => arrivals.get(keyOf(cell)) ?? Infinity));
+
+/** Ticks that a step takes. */
+const ticksFor = (from: Vec3, to: Vec3, door: boolean) =>
+  (from.x !== to.x && from.z !== to.z ? 8 : 6) + (to.y > from.y ? 6 : 0) + (door ? 15 : 0);
+
+/**
+ * The way to the nearest cell that the lava does not get to, passing each cell well before it. If there is none, to the
+ * one that it gets to last, if that is later than here.
+ */
+function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
+  const planner = configureMovements(bot).movements as unknown as RoutePlanner;
+  const { x, y, z } = bot.entity.position;
+  const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+  const under = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+  const stands = y - cell.y > 0.001 && bot.entity.onGround && under?.boundingBox === "block";
+  const start = new Move(cell.x, cell.y + (stands ? 1 : 0), cell.z, 0, 0);
+  type Node = { move: RouteMove; at: number; step: Step; from?: Node };
+  const reach = (move: Vec3) =>
+    soonest(arrivals, [
+      { x: move.x, y: move.y, z: move.z },
+      { x: move.x, y: move.y + 1, z: move.z },
+    ]);
+  const burnsNear = (move: Vec3) =>
+    kind === "fire" &&
+    [-1, 0, 1].some((dx) =>
+      [-1, 0, 1].some((dz) => {
+        const name = nameAt(bot, { x: move.x + dx, y: move.y, z: move.z + dz });
+        return name === "fire" || name === "soul_fire";
+      }),
+    );
+  const inDoorway = (move: Vec3) => /_door$|_fence_gate$/.test(nameAt(bot, move) ?? "");
+  const wayTo = (end: Node): Step[] => {
+    const way: Step[] = [];
+    for (let node: Node | undefined = end; node?.from; node = node.from) way.unshift(node.step);
+    return way;
+  };
+  const open: Node[] = [{ move: start, at: 0, step: { cell } }];
+  const seen = new Map<string, number>([[keyOf(start), 0]]);
+  let latest: Node | undefined;
+  let latestAt = reach(start) + ALARM_TICKS;
+  /** Safe, but beside a fire, or in a doorway, which could then not be shut. */
+  let second: Node | undefined;
+  for (let looked = 0; open.length > 0 && looked < SEARCH_CELLS; looked += 1) {
+    open.sort((a, b) => a.at - b.at);
+    const node = open.shift()!;
+    if (node.from) {
+      const gone = reach(node.move);
+      if (gone === Infinity && !burnsNear(node.move) && !inDoorway(node.move)) return wayTo(node);
+      if (gone === Infinity) second ??= node;
+      else if (gone > latestAt) [latest, latestAt] = [node, gone];
+    }
+    for (const move of planner.getNeighbors(node.move)) {
+      const { x: mx, y: my, z: mz } = move;
+      const aside = Math.max(Math.abs(mx - node.move.x), Math.abs(mz - node.move.z));
+      if (aside !== 1 || my < node.move.y - 1 || move.toBreak.length > 0) continue;
+      if (move.toPlace.some((place) => !place.useOne)) continue;
+      const to = { x: mx, y: my, z: mz };
+      const door = move.toPlace[0];
+      const at = node.at + ticksFor(node.move, to, Boolean(door));
+      if ((seen.get(keyOf(to)) ?? Infinity) <= at) continue;
+      if (at + MARGIN_TICKS > reach(to) || cellIsUnsafeToEnter(bot, to)) continue;
+      if ([to, { ...to, y: my - 1 }].some((c) => classifyHazardName(nameAt(bot, c)) === "water"))
+        continue;
+      seen.set(keyOf(to), at);
+      const step = { cell: to, door: door && { x: door.x, y: door.y, z: door.z } };
+      open.push({ move, at, step, from: node });
+    }
+  }
+  const end = second ?? latest;
+  return end && wayTo(end);
+}
+
+/** Watch this body from now on. Call it after `installSurfaceReflex`: air comes first. */
+export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void): void {
+  if (reflexes.has(bot) || typeof bot.once !== "function") return;
+  const reflex: Reflex = { listeners: new Set(), waiters: new Set() };
+  reflexes.set(bot, reflex);
+
+  let press: Bot["setControlState"] = () => undefined;
+  let look: Bot["look"] = async () => undefined;
+  const takeHold = () => {
+    press = bot.setControlState.bind(bot);
+    look = bot.look.bind(bot);
+    bot.setControlState = ((key: ControlState, on: boolean) => {
+      if (!reflex.walk) press(key, on);
+    }) as Bot["setControlState"];
+    bot.look = (async (...args: Parameters<Bot["look"]>) => {
+      if (!reflex.walk || reflex.walk.opening) await look(...args);
+    }) as Bot["look"];
+  };
+  // Mineflayer adds these functions only after `createBot` has returned.
+  if (typeof bot.setControlState === "function" && typeof bot.look === "function") takeHold();
+  else bot.once("inject_allowed", takeHold);
+
+  let now = 0;
+  /** Cells near the body that changed, with lava in or beside them, and when. */
+  const changes = new Map<string, { cell: Vec3; at: number }>();
+  let here = "";
+  let stays = 0;
+  /** Told that there is no way out of this danger. It goes on looking for one. */
+  let refused = false;
+
+  bot.on("blockUpdate", (before, after) => {
+    const cell = (after ?? before)?.position;
+    const at = bot.entity?.position;
+    if (!cell || !at) return;
+    if (Math.max(Math.abs(cell.x - at.x), Math.abs(cell.z - at.z)) > NEAR.side) return;
+    if (cell.y < at.y - NEAR.down || cell.y > at.y + NEAR.up) return;
+    const around = [
+      [0, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 0, 1],
+      [0, 0, -1],
+    ] as const;
+    const isLava = ([dx, dy, dz]: readonly [number, number, number]) =>
+      nameAt(bot, { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz }) === "lava";
+    if (!around.some(isLava)) return;
+    const { x, y, z } = cell;
+    changes.set(keyOf(cell), { cell: { x, y, z }, at: now });
+    if (reflex.walk) reflex.walk.lookAgain = true;
+  });
+
+  const danger = (): Danger | undefined => {
+    const at = bot.entity.position;
+    const settled = settledAfter(bot);
+    for (const [key, change] of changes) if (now - change.at > settled) changes.delete(key);
+    const kind = touching(bot, at);
+    if (!kind && changes.size === 0) return undefined;
+    const arrivals = lavaArrivals(
+      bot,
+      [...changes.values()].map(({ cell, at: when }) => ({ cell, ago: now - when })),
+    );
+    if (kind) return { kind, touching: true, arrivals };
+    return soonest(arrivals, cellsOf(at)) <= ALARM_TICKS
+      ? { kind: "lava", touching: false, arrivals }
+      : undefined;
+  };
+
+  const release = () => {
+    for (const key of CONTROLS) press(key, false);
+  };
+  const report = (walk: Walk, result: LavaEscape["result"]) => {
+    const escape: LavaEscape = {
+      danger: walk.danger.kind,
+      touched: walk.touched,
+      from: walk.from,
+      to: floored(bot.entity?.position ?? walk.from),
+      result,
+      healthBefore: walk.health,
+      healthAfter: bot.health,
+      durationMs: Date.now() - walk.started,
+    };
+    reflex.last = escape;
+    console.log(
+      `[diag lava] ${describeLavaEscape(escape)} (health ${escape.healthBefore} to ${escape.healthAfter})`,
+    );
+    told?.(escape);
+  };
+  const end = (result: LavaEscape["result"]) => {
+    const { walk } = reflex;
+    if (!walk) return;
+    release();
+    reflex.walk = undefined;
+    stays = 0;
+    walk.finished();
+    report(walk, result);
+    for (const done of [...reflex.waiters]) done();
+  };
+  const begin = (found: Danger) => {
+    const walk: Walk = {
+      danger: found,
+      since: now,
+      started: Date.now(),
+      from: floored(bot.entity.position),
+      health: bot.health,
+      touched: found.touching,
+      idle: 0,
+      lookAgain: false,
+      opening: false,
+      finished: () => undefined,
+    };
+    if (!findWay(bot, found)) {
+      // Whatever the citizen does may still help more than standing here.
+      if (!refused) report(walk, "no safe way");
+      refused = true;
+      return;
+    }
+    refused = false;
+    reflex.walk = walk;
+    release();
+    try {
+      (bot as unknown as { pathfinder?: { setGoal(goal: null): void } }).pathfinder?.setGoal(null);
+    } catch {
+      // the walk ends by itself: its keys no longer do anything
+    }
+    if (bot.usingHeldItem) bot.deactivateItem();
+    if (bot.isSleeping) void bot.wake().catch(() => undefined);
+    for (const tell of [...reflex.listeners]) tell();
+    // The doors that it opens are its own, and shut again behind it.
+    void shuttingDoors(bot, async () => {
+      await new Promise<void>((resolve) => (walk.finished = resolve));
+      return ok({}, 0);
+    });
+  };
+
+  const openDoor = (walk: Walk, door: Vec3) => {
+    const block = bot.blockAt(new Vec3Class(door.x, door.y, door.z));
+    if (walk.opening || !block) return;
+    walk.opening = true;
+    void Promise.resolve(bot.activateBlock(block))
+      .catch(() => undefined)
+      .finally(() => {
+        walk.opening = false;
+        walk.lookAgain = true;
+      });
+  };
+
+  const go = (walk: Walk) => {
+    const at = bot.entity.position;
+    const burns = touching(bot, at) !== undefined;
+    if (burns) walk.touched = true;
+    if (now - walk.since > MAX_WALK_TICKS) return end("not finished");
+    // A player cannot walk with a window open. Whoever opened it has been told, and puts everything back first.
+    if (hasWindowOpen(bot) || bot.isSleeping) {
+      if (!walk.touched && now - walk.since < WINDOW_TICKS) return;
+      if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+    }
+    if (walk.opening) return;
+    walk.idle += 1;
+    if (!walk.way || walk.lookAgain || walk.idle > STUCK_TICKS) {
+      const found = danger();
+      if (found) walk.danger = found;
+      walk.lookAgain = false;
+      walk.idle = 0;
+      if (!found && bot.entity.onGround && !cellIsUnsafeToEnter(bot, floored(at)) && !walk.way)
+        return end("safe");
+      if (found || !walk.way) walk.way = findWay(bot, walk.danger);
+      if (!walk.way) {
+        release();
+        return end("not finished");
+      }
+    }
+    const { way } = walk;
+    const next = way[0]!;
+    const { x: vx, z: vz } = bot.entity.velocity;
+    const [dx, dz] = [next.cell.x + 0.5 - at.x, next.cell.z + 0.5 - at.z];
+    const off = Math.hypot(dx, dz);
+    const level = Math.abs(at.y - next.cell.y) < 1.01;
+    if (
+      way.length === 1 &&
+      off < (burns ? 0.1 : 0.3) &&
+      bot.entity.onGround &&
+      Math.hypot(vx, vz) < 0.03
+    )
+      return end(danger() ? "not finished" : "safe");
+    if (way.length > 1 && off < 0.2 && level && at.y >= next.cell.y - 0.6) {
+      way.shift();
+      walk.idle = 0;
+      return go(walk);
+    }
+    if (next.door) {
+      const block = bot.blockAt(new Vec3Class(next.door.x, next.door.y, next.door.z));
+      const open = (block?.getProperties() as { open?: boolean } | undefined)?.open;
+      if (open === false && off < 1.6) {
+        release();
+        return openDoor(walk, next.door);
+      }
+    }
+    // It slides on for a bit after the key is let go.
+    const slide = way.length === 1 ? Math.hypot(dx - vx * 2.2, dz - vz * 2.2) : off;
+    void look(Math.atan2(-dx, -dz), 0, true).catch(() => undefined);
+    press(
+      "forward",
+      way.length > 1
+        ? true
+        : slide > (burns ? 0.03 : 0.1) && dx * (dx - vx * 2.2) + dz * (dz - vz * 2.2) > 0,
+    );
+    const wades = classifyHazardName(nameAt(bot, floored(at))) === "lava";
+    press("jump", next.cell.y > at.y + 0.6 && (wades || (off < 1.4 && bot.entity.onGround)));
+  };
+
+  bot.on("physicsTick", () => {
+    now += 1;
+    if (!bot.entity?.position || bot.health <= 0) return;
+    if (reflex.walk) {
+      if (isSurfacing(bot)) return end("not finished");
+      return go(reflex.walk);
+    }
+    const key = keyOf(floored(bot.entity.position));
+    stays = key === here ? stays + 1 : 0;
+    here = key;
+    // On a ladder the rules for climbing hold the body, and in the water lava turns to stone.
+    if (!bot.entity.onGround || isSurfacing(bot)) return;
+    const burning = touching(bot, bot.entity.position);
+    if (!burning && changes.size === 0) refused = false;
+    else if (
+      burning ? stays % CHECK_TICKS === 0 : stays >= STAYS_TICKS && now % CHECK_TICKS === 0
+    ) {
+      const found = danger();
+      if (found) begin(found);
+      else refused = false;
+    }
+  });
+  bot.on("death", () => end("died"));
+  bot.on("end", () => end("not finished"));
+}
+
+/** True while the reflex walks the body away from lava or fire. */
+export function isLeavingLava(bot: Bot): boolean {
+  return Boolean(reflexes.get(bot)?.walk);
+}
+
+/** Calls `tell` when the reflex takes the body over. Returns how to stop listening. */
+export function onLavaEscape(bot: Bot, tell: () => void): () => void {
+  const listeners = reflexes.get(bot)?.listeners;
+  listeners?.add(tell);
+  return () => void listeners?.delete(tell);
+}
+
+/** Waits until the reflex is done with the body, and says how it last ended. */
+export async function waitUntilClearOfLava(
+  bot: Bot,
+  signal?: AbortSignal,
+): Promise<LavaEscape | undefined> {
+  const reflex = reflexes.get(bot);
+  if (!reflex?.walk || signal?.aborted) return reflex?.last;
+  return new Promise((resolve) => {
+    const done = () => {
+      reflex.waiters.delete(done);
+      signal?.removeEventListener("abort", done);
+      resolve(reflex.walk ? undefined : reflex.last);
+    };
+    reflex.waiters.add(done);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}

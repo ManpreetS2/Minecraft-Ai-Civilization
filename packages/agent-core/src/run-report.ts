@@ -131,6 +131,14 @@ function deathLines(events: Event[], citizenId: string): string[] {
   return lines;
 }
 
+/** One line for each time the body left the citizen's action to get away from lava or fire. */
+function reflexLine({ at, payload }: Event): string {
+  const health = [payload.healthBefore, payload.healthAfter].map((v) =>
+    typeof v === "number" ? String(Math.round(v * 10) / 10) : "unknown",
+  );
+  return `- ${at} ${str(payload.summary)}; result: ${str(payload.result) || "unknown"}; health ${health.join(" to ")}; ${(Number(payload.durationMs) / 1000).toFixed(1)} s`;
+}
+
 /** Actions that change nothing in the world: looking, talking, bookkeeping, or nothing attempted. */
 const NOT_PHYSICAL = new Set([
   "observeNearby",
@@ -494,6 +502,7 @@ function report(db: Database.Database): string {
       .filter((e) => e.type === "LLMSkipped")
       .map((e) => str(e.payload.error).replace(/(?<!HTTP |[\w/.:])\d[\d.,]*/g, "#") || "unknown");
     const deaths = mine.filter((e) => e.type === "CitizenDied" || e.type === "CitizenBodyDied");
+    const reflexes = mine.filter((e) => e.type === "BodyReflex");
     const spoke = mine.filter((e) => e.type === "ConversationOccurred");
     // Lines with cause joint_work are written by the runtime, not chosen by the citizen.
     const chosen = spoke.filter((e) => e.payload.cause !== "joint_work");
@@ -521,6 +530,8 @@ function report(db: Database.Database): string {
       ...(others.length ? [`Not physical, left out above: ${tally(others)}`] : []),
       `Deaths: ${deaths.length ? `${deaths.length} (${tally(deaths.map((e) => str(e.payload.cause) || "cause unknown"))})` : "none observed"}`,
       ...deathLines(events, citizen.id),
+      `Reflexes from lava or fire, not chosen: ${reflexes.length || "none observed"}`,
+      ...reflexes.map(reflexLine),
       `Conversations started: ${
         chosen.length
           ? `${chosen.length}${heardBy.length ? `; heard by ${tally(heardBy.map((id) => names.get(id) ?? id))}` : ""}`

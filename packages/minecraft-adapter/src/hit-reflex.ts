@@ -57,7 +57,7 @@ function isSafeToReturnTo(bot: Bot, x: number, top: number, z: number): boolean 
 }
 
 /** A player with a window open cannot walk or turn: a chest, or its own inventory while it moves items in it. */
-function hasWindowOpen(bot: Bot): boolean {
+export function hasWindowOpen(bot: Bot): boolean {
   if (bot.currentWindow) return true;
   const { selectedItem, slots } = bot.inventory ?? {};
   return Boolean(selectedItem || slots?.slice(0, 5).some(Boolean));

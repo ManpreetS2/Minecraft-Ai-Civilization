@@ -7,6 +7,7 @@ export const EVENT_TYPES = [
   "CitizenDied",
   "CitizenBodyDied",
   "CitizenRespawned",
+  "BodyReflex",
   "TaskStarted",
   "TaskCompleted",
   "TaskFailed",

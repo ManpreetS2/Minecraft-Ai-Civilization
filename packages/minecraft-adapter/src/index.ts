@@ -133,6 +133,14 @@ export {
   type WaterStep,
 } from "./surface-reflex.js";
 export {
+  describeLavaEscape,
+  installLavaReflex,
+  isLeavingLava,
+  onLavaEscape,
+  waitUntilClearOfLava,
+  type LavaEscape,
+} from "./lava-reflex.js";
+export {
   LocalTerrainMemory,
   edgeKey,
   isTreePart,
