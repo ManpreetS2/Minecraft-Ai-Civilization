@@ -65,7 +65,10 @@ afterEach(() => {
 });
 
 /** A body with Mineflayer's own movement physics. It holds nothing. */
-function legs(nameAt: (x: number, y: number, z: number) => string): Pretend {
+function legs(
+  nameAt: (x: number, y: number, z: number) => string,
+  hurryWhile?: (at: Vec3) => boolean,
+): Pretend {
   const cache = new Map<string, { name: string; block: unknown }>();
   const blockAt = (at: Vec3) => {
     const p = at.floored();
@@ -137,7 +140,7 @@ function legs(nameAt: (x: number, y: number, z: number) => string): Pretend {
   // As in the real body: up for air and ashore before anything else.
   adapter.installModernMovement(bot as never);
   adapter.installSurfaceReflex(bot as never);
-  const timer = setInterval(() => {
+  const tick = () => {
     physics.simulatePlayer(new PlayerState(bot, control), world).apply(bot);
     const head = bot.entity.position.offset(0, 1.62, 0).floored();
     // As the server does: 15 s of air, then 2 damage every second.
@@ -149,6 +152,11 @@ function legs(nameAt: (x: number, y: number, z: number) => string): Pretend {
     }
     bot.oxygenLevel = Math.max(0, Math.round(air / 15));
     bot.emit("physicsTick");
+  };
+  const timer = setInterval(() => {
+    tick();
+    // On a busy computer Mineflayer makes up for lost time: several ticks in one go, and no timer runs between them.
+    for (let i = 0; i < 60 && hurryWhile?.(bot.entity.position); i++) tick();
   }, 50);
   return {
     bot: bot as unknown as PretendBot,
@@ -162,6 +170,8 @@ function legs(nameAt: (x: number, y: number, z: number) => string): Pretend {
 type Course = {
   kind: "hands" | "legs";
   stations: string[];
+  /** Where the legs run their ticks in one go. */
+  hurryWhile?(at: Vec3): boolean;
   /** Give the pretend server its own answer to a command. */
   answer?(line: string, game: { die(cause: string): void; kick(): void }): string | undefined;
 };
@@ -257,7 +267,7 @@ async function course(options: Course) {
     }
     async connect() {
       joins += 1;
-      me = options.kind === "hands" ? hands() : legs(nameAt);
+      me = options.kind === "hands" ? hands() : legs(nameAt, options.hurryWhile);
       const mine = me;
       mine.bot.on("pretend-hurt", (cause: string) => {
         if (mine.bot.health <= 0) die(cause);
@@ -566,6 +576,32 @@ describe("the body test course against a pretend server", () => {
         pond: expect.stringMatching(/^passed: arrived/),
       });
   }, 900_000);
+
+  it("sees the body cross the ditch also when no timer runs in the meantime", async () => {
+    const { table } = await course({
+      kind: "legs",
+      stations: ["ditch"],
+      hurryWhile: ({ x }) => x > 5 && x < 6,
+    });
+    expect(table.ditch).toMatch(/^passed: arrived, (jumped over|stepped through) it$/);
+  }, 60_000);
+
+  it("does not pass the ditch when the body walks across as if there were none", async () => {
+    // The body's own world has no ditch, and the server says that it is there.
+    const { table } = await course({
+      kind: "legs",
+      stations: ["ditch"],
+      answer: (line) =>
+        line.startsWith("fill 5 63 ")
+          ? "Successfully filled 41 block(s)"
+          : line.startsWith("execute if block 5 63 ")
+            ? "Test passed"
+            : undefined,
+    });
+    expect(table.ditch).toBe(
+      "failed: arrived, but was not seen to jump over the ditch or step through it",
+    );
+  }, 60_000);
 
   it("does not pass the ditch when the body only turns up behind it", async () => {
     // The pretend body with hands is put at its goal without a step.
