@@ -87,10 +87,29 @@ function jumpsOverUnsafeCell(bot: Bot, from: Vec3, to: Vec3): boolean {
   return false;
 }
 
+/** The highest step up, in blocks, that the pathfinder jumps. */
+const JUMP = 1.2;
+
+/** Where the feet are on this cell, with what lies in it. The pathfinder takes snow of any depth for empty. */
+function standsAt(bot: Bot, { x, y, z }: Vec3): number {
+  const top = (level: number) => {
+    const block = bot.blockAt(new Vec3Class(x, level, z)) as unknown as RouteBlock | null;
+    return Math.max(0, ...(block?.shapes ?? []).map((shape) => shape[4]!));
+  };
+  return nameAt(bot, x, y, z) === "snow" ? y + top(y) : y - 1 + top(y - 1);
+}
+
+/** With deep snow on top, a step of one block is too high to jump. */
+function isBuriedStep(bot: Bot, from: Vec3, to: Vec3): boolean {
+  if (nameAt(bot, to.x, to.y, to.z) !== "snow" || to.y < from.y) return false;
+  return standsAt(bot, to) - standsAt(bot, from) > JUMP;
+}
+
 function isSafeMove(bot: Bot, from: Vec3, move: RouteMove): boolean {
   // Digging and building routes change the blocks this would look at.
   if (move.toBreak.length > 0 || move.toPlace.some((place) => !place.useOne)) return true;
   if (!isSafeStep(bot, from, move)) return false;
+  if (isBuriedStep(bot, from, move)) return false;
   if (nameAt(bot, move.x, move.y - 1, move.z) === "cactus") return false;
   return !cornerHarms(bot, from, move);
 }

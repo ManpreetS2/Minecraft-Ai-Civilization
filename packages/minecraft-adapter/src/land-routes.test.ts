@@ -15,10 +15,14 @@ async function trip(terrain: Terrain, from: Spot, to: Spot, start?: (world: Land
   const world = landWorld(terrain, from);
   await new Promise((resolve) => setTimeout(resolve, 150));
   start?.(world);
+  let side = 0;
+  world.bot.on("physicsTick", () => {
+    side = Math.max(side, Math.abs(world.bot.entity.position.z));
+  });
   const target = { x: to[0], y: to[1], z: to[2] };
   const result = await moveToPosition(world.bot, target, { range: 1, timeoutMs: 15_000 });
   world.close();
-  return { result, ...world.stats };
+  return { result, side, ...world.stats };
 }
 
 const START: Spot = [0.5, 64, 0.5];
@@ -100,6 +104,27 @@ describe.concurrent("a trip goes round what would hurt", () => {
     },
     20_000,
   );
+
+  /** A step up of one block, `layers` of snow on it in the middle, and none 5 blocks to the side. */
+  const snowyStep =
+    (layers: number): Terrain =>
+    (x, y, z) => {
+      if (x >= 4 && y === 65 && Math.abs(z) <= 4) return `snow[layers=${layers}]`;
+      return y < (x >= 4 ? 65 : 64) ? "stone" : "air";
+    };
+  it.each([4, 5, 8])(
+    "a step up that %i layers of snow make too high to jump",
+    async (layers) => {
+      const { result } = await trip(snowyStep(layers), START, [9, 65, 0]);
+      expect(result).toMatchObject({ success: true });
+    },
+    20_000,
+  );
+  it("but still jumps up onto a step with 2 layers of snow", async () => {
+    const { result, side } = await trip(snowyStep(2), START, [9, 65, 0]);
+    expect(result).toMatchObject({ success: true });
+    expect(side).toBeLessThan(2);
+  }, 20_000);
 
   it("stops short of lava that fills the only way, and says so", async () => {
     const lava = corridor((x, y) => (x === 8 && y === 63 ? "lava" : undefined));
