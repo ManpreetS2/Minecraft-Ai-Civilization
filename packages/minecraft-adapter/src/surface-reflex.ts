@@ -477,7 +477,12 @@ export function installSurfaceReflex(bot: Bot): void {
         way = findWay(bot, (kind) => kind === "air", true);
       } else if (refuge) {
         way = findWay(bot, (_kind, cell) => sameCell(cell, refuge), false, nearFall(bot));
-      } else if (step && holdsWater(sample(bot, step.at.x, step.at.y, step.at.z))) {
+      } else if (
+        // Only while the block is still to come: one taken away again leaves the body as stranded as before.
+        step &&
+        !step.placed &&
+        holdsWater(sample(bot, step.at.x, step.at.y, step.at.z))
+      ) {
         way = findWay(bot, (_kind, cell) => sameCell(cell, step.hold), false, nearFall(bot));
       } else {
         const shore = findShore(bot, mayDetour && escaping < DETOUR_TICKS);
