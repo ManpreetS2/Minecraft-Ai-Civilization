@@ -20,8 +20,8 @@ import { isClaudeApiKeyFormat, type PaidRequestGate } from "./paid-request-gate.
  * a session store, a saved count), so send citizens' requests through the registry.
  *
  * It has never reached the real API. Tests drive the real SDK against simulated HTTP responses. Request and response
- * shapes, model IDs and prices were checked against platform.claude.com on 2026-12-22. A key that is not scoped to one
- * workspace also needs an `anthropic-workspace-id` header, which is not sent: use a workspace-scoped key.
+ * shapes were checked against platform.claude.com on 2026-12-22, model IDs and prices on 2026-12-26. A key that is not
+ * scoped to one workspace also needs an `anthropic-workspace-id` header, which is not sent: use a workspace-scoped key.
  */
 const CLAUDE_API_ORIGIN = "https://api.anthropic.com";
 const CLAUDE_MESSAGES_PATH = "/v1/messages";
@@ -157,9 +157,19 @@ function mapError(error: unknown, attempt: AttemptState): ClaudeTransportError {
   if (error instanceof APIError && error.status !== undefined) {
     const detail = (
       error.error as
-        { error?: { type?: unknown; details?: { error_code?: unknown } | null } } | undefined
+        | {
+            error?: {
+              type?: unknown;
+              message?: unknown;
+              details?: { error_code?: unknown } | null;
+            };
+          }
+        | undefined
     )?.error;
-    const code = safeToken(detail?.details?.error_code) ?? safeToken(detail?.type);
+    const code =
+      safeToken(detail?.details?.error_code) ??
+      (error.status === 400 ? causeOf400(detail?.message) : undefined) ??
+      safeToken(detail?.type);
     return new ClaudeTransportError({
       outcome: "http_error",
       status: error.status,
@@ -172,6 +182,17 @@ function mapError(error: unknown, attempt: AttemptState): ClaudeTransportError {
     outcome: "no_response",
     safeMessage: "Claude request failed with no response",
   });
+}
+
+/**
+ * No credit and a key without a workspace share one status and type, and only their documented message (read
+ * 2026-12-26) tells them apart. The name returned is ours; the message itself is never passed on.
+ */
+function causeOf400(message: unknown): string | undefined {
+  if (typeof message !== "string") return undefined;
+  if (message.includes("credit balance is too low")) return "credit_balance_too_low";
+  if (message.includes("not scoped to a workspace")) return "key_has_no_workspace";
+  return undefined;
 }
 
 function unreadableSuccess(status: number | undefined): ClaudeTransportError {

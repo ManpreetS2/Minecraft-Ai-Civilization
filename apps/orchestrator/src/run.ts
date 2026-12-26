@@ -1,4 +1,5 @@
 import type { AppConfig } from "@civ/shared";
+import { startPaperCommand } from "./commands.js";
 import type { DashboardHandle } from "./http-server.js";
 import { PAPER_STOP_BUDGET_MS, type PaperHandle, type PaperHooks } from "./paper.js";
 import {
@@ -116,9 +117,7 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
   if (!paper.ready) {
     logger.error(`Paper is not reachable at ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT}`);
     logger.error(
-      "Start it with server\\start.bat, then re-run " +
-        (deps.startCommand ?? "pnpm sim:start") +
-        ".",
+      `Start it with ${startPaperCommand()}, then re-run ${deps.startCommand ?? "pnpm sim:start"}.`,
     );
     await stopPaper(); // a Paper we spawned that never became ready must not linger
     handle.dispose();
