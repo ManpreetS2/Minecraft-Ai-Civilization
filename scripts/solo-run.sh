@@ -83,13 +83,21 @@ cd "$REPO"
 echo "Checking the project's packages..."
 pnpm install --frozen-lockfile > /dev/null || stop "pnpm install failed. Type it yourself to see why."
 
+# Accepting the EULA and approving the money are two separate acts. An eula.txt next to the jar is the owner's own.
+if ! grep -Eqs '^[[:space:]]*eula=true[[:space:]]*$' "$(dirname "$JAR")/eula.txt"; then
+  echo
+  echo "Paper needs you to agree to the Minecraft EULA: https://aka.ms/MinecraftEULA"
+  echo "Type yes if you have read it and agree. This does not start or approve a run."
+  IFS= read -r -p "> " AGREED || AGREED=""
+  [ "$AGREED" = yes ] || stop "EULA not accepted. Nothing was started and nothing was spent."
+fi
+
 RUN="solo-$(date +%Y%m%d-%H%M%S)"
 [ ! -e "data/demo/$RUN" ] || stop "Run $RUN exists already. Start again."
 cat << TEXT
 
 This starts ONE paid run: Atlas plays for 20 minutes with Claude Haiku 5.5.
 It costs about \$0.01, and at most \$0.25. Nothing is sent before Atlas stands in his own new world.
-It also starts Paper, so by approving you agree to the Minecraft EULA: https://aka.ms/MinecraftEULA
 
 To approve this run, type its name: $RUN
 TEXT

@@ -84,7 +84,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 });
 `;
 
-function setup(dry = true) {
+function setup({ dry = true, accepted = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "civ solo script "));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   // Leave the operator's own file as it was.
@@ -118,6 +118,7 @@ globalThis.fetch = async (input, init) => {
   );
   writeFileSync(join(dir, "terminal.py"), TERMINAL);
   writeFileSync(join(dir, "paper.jar"), "not a real jar");
+  if (accepted) writeFileSync(join(dir, "eula.txt"), "#By the owner\r\neula=true\r\n");
   mkdirSync(join(dir, "tmp"));
   const env = {
     ...process.env,
@@ -170,9 +171,12 @@ function filesIn(path: string): string[] {
 
 describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
   it("does the whole run after the owner has typed its name and the key", async () => {
-    const { dir, start, name, nothingLeft } = setup();
+    const { dir, start, name, nothingLeft } = setup({ accepted: false });
     writeFileSync(demoFile, '{"mine":true}');
     const run = start();
+    await run.hears("https://aka.ms/MinecraftEULA");
+    expect(run.said).not.toContain("type its name");
+    run.type("yes\n");
     const id = await name(run);
     expect(existsSync(join(dir, "server.json"))).toBe(false);
     run.type(`${id}\n`);
@@ -254,8 +258,36 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     60_000,
   );
 
+  it.each(["no", "", "y"])(
+    "starts nothing, and asks for no approval, when the EULA is answered with '%s'",
+    async (answer) => {
+      const { dir, start, nothingLeft } = setup({ accepted: false });
+      // Only the owner's own "true" counts.
+      writeFileSync(join(dir, "eula.txt"), "#eula=true\neula=false\n");
+      const run = start();
+      await run.hears("https://aka.ms/MinecraftEULA");
+      run.type(`${answer}\n`);
+      expect(await run.ended).toBe(1);
+      expect(run.said).toContain("EULA not accepted");
+      expect(run.said).not.toContain("type its name");
+      expect(existsSync(join(dir, "server.json"))).toBe(false);
+      nothingLeft();
+    },
+    60_000,
+  );
+
+  it("does not ask about the EULA again when it was accepted next to the Paper file", async () => {
+    const { start, name, nothingLeft } = setup();
+    const run = start();
+    await name(run);
+    expect(run.said).not.toContain("EULA");
+    run.type("\n");
+    expect(await run.ended).toBe(1);
+    nothingLeft();
+  }, 60_000);
+
   it("spends nothing when Atlas does not stand on dry land", async () => {
-    const { start, name, asked, nothingLeft } = setup(false);
+    const { start, name, asked, nothingLeft } = setup({ dry: false });
     const run = start();
     const id = await name(run);
     run.type(`${id}\n`);

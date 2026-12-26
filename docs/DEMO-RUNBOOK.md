@@ -40,8 +40,10 @@ project folder:
 scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar
 ```
 
-- It shows the name of the new run. Type that name to approve this one run, and with it the Minecraft EULA. Then paste the key;
-  nothing shows while you paste. Anything else you type starts nothing.
+- It first asks whether you agree to the Minecraft EULA: type `yes`. It does not ask when an `eula.txt` next to the Paper file
+  already says `eula=true`.
+- It then shows the name of the new run. Type that name to approve this one run. Then paste the key; nothing shows while you
+  paste. Anything else you type starts nothing.
 - It then does the rest: a new world in a throwaway folder at 127.0.0.1, Atlas in it, `demo/demo-solo.json` with your approval
   (30 minutes, 40 requests), the 20-minute run, and the report. It keeps the Mac awake, but leave the lid open.
 - It stops before the paid part if Atlas does not stand on dry land. Start it again for another world.
