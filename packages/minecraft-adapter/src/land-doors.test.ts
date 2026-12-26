@@ -468,11 +468,13 @@ describe.concurrent("shutting a door", () => {
       };
       const result = await moveToPosition(bot, at([8, 64, 1]), { range: 1, timeoutMs: 6_000 });
       await sleep(1_500);
-      for (let i = 0; i < 60 && openDoors(world).length > 0; i += 1) await sleep(50);
+      // It may be on its way round the house by then. A door that it cannot reach any more is reported.
+      const reported = JSON.stringify(result).includes("4 64 0 (out of reach)");
+      const until = Date.now() + 3_000;
+      while (!reported && openDoors(world).length > 0 && Date.now() < until) await sleep(50);
       const open = openDoors(world);
       world.close();
-      // It may be on its way round the house by then. A door that it cannot reach any more is reported.
-      if (open.length > 0) expect(JSON.stringify(result)).toContain("4 64 0 (out of reach)");
+      if (!reported) expect(open).toEqual([]);
     },
     20_000,
   );
