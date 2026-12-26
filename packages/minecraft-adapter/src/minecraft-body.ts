@@ -45,6 +45,7 @@ import {
   VALID_USERNAME,
   WHISPER_COMMAND,
 } from "./server-commands.js";
+import { patchMineflayerVelocity } from "./velocity-patch.js";
 
 type DeclaredCommandSource = {
   _client?: { on(event: string, listener: (packet: unknown) => void): void };
@@ -333,6 +334,7 @@ export class MinecraftBody extends EventEmitter {
         this.bindClientTelemetry(bot);
         patchMineflayerCrafting(bot);
         patchMineflayerDigging(bot);
+        patchMineflayerVelocity(bot);
         this.emit("spawned");
         this.events?.emit(
           createEvent(
