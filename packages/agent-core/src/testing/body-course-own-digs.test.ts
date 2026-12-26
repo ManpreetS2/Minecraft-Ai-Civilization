@@ -30,12 +30,18 @@ afterEach(async () => {
 type Digs = {
   /** The item each broken block leaves in the pack. Undefined: nothing is picked up. */
   drop?: string;
+  /** The server sends the break effect to the breaker this long after the block change. */
+  effectAfterMs?: number;
+  /** What the server says to `list`. */
+  players?: number;
   /** Runs when the server is told of the start of a dig. */
   onDig?(at: Vec3, nth: number): void;
 };
 
+const breakEffect = (location: Vec3) => ({ effectId: 2001, location, data: 1, global: false });
+
 /** Run a station's own build and run. The model has one chunk, so the station lies in it and the rest is left out. */
-async function run(name: string, { drop, onDig }: Digs) {
+async function run(name: string, { drop, onDig, effectAfterMs, players = 1 }: Digs) {
   const station = STATIONS.find((s) => s.name === name)!;
   const origin = { x: 0, y: 64, z: 7 };
   const at = (x: number, y: number, z: number) => ({
@@ -59,6 +65,11 @@ async function run(name: string, { drop, onDig }: Digs) {
       const [x, y, z] = cell.split(",").map(Number) as [number, number, number];
       if (server.block({ x, y, z }) !== "air") continue;
       digging.delete(cell);
+      if (effectAfterMs !== undefined)
+        setTimeout(
+          () => server.client.emit("world_event", breakEffect({ x, y, z })),
+          effectAfterMs,
+        );
       if (drop) server.pickUp({ name: drop, count: 1 });
     }
   }, 5);
@@ -83,6 +94,10 @@ async function run(name: string, { drop, onDig }: Digs) {
         new EventBus(),
       ),
     onBreakEffect: (tell: (cell: Vec3) => void) => listenForBreakEffect(server.bot, tell),
+    command: async (line: string, confirmed: RegExp) =>
+      line === "list"
+        ? `There are ${players} of a max of 2 players online: Tester`.match(confirmed)
+        : null,
     serverCount: async (item: string) => server.held()[item] ?? 0,
     serverBlockIs: async (cell: Vec3, block: string) => server.block(cell) === block,
     wait: (ms: number) => server.settle(ms),
@@ -116,6 +131,27 @@ it("fails when the server sends the breaker the break effect for his own digs", 
   );
 }, 30_000);
 
+// The dig itself no longer sees these: it calls all three his own.
+it.each([
+  ["just after", 60],
+  ["well after", 1_500],
+])(
+  "fails when the break effect for his own digs comes %s the block change",
+  async (_when, effectAfterMs) => {
+    expect(await run("stone", { drop: "cobblestone", effectAfterMs })).toBe(
+      "failed: event 2001 came for 3 of 3 stones gone; 3 reported as his own; server counts 3 cobblestone; the breaker must not get that event",
+    );
+  },
+  30_000,
+);
+
+it("does not count the break effect of a stone that he did not mine", async () => {
+  const onDig = () => server.client.emit("world_event", breakEffect({ x: 4, y: 64, z: 3 }));
+  expect(await run("stone", { drop: "cobblestone", onDig })).toMatch(
+    /^passed: event 2001 came for 0 of 3 stones gone/,
+  );
+}, 30_000);
+
 it("fails when it cannot be told who broke a stone", async () => {
   const onDig = (at: Vec3, nth: number) => {
     if (nth === 2) setTimeout(() => server.setBlock(at, "air"), 50);
@@ -141,16 +177,29 @@ it("fails when the server counts no cobblestone", async () => {
   );
 }, 30_000);
 
+it("passes at wood when the breaker gets no break effect", async () => {
+  expect(await run("wood", { drop: "oak_log" })).toMatch(
+    /^passed: 2 logs after \d tries; event 2001 came for 0 logs$/,
+  );
+}, 60_000);
+
 it.each([
-  [false, 0],
-  [true, 2],
+  ["before", undefined],
+  ["just after", 60],
+  ["well after", 1_500],
 ])(
-  "says at wood whether the break effect came for his own logs (%s)",
-  async (tellBreaker, came) => {
-    server.rules.tellBreaker = tellBreaker;
-    expect(await run("wood", { drop: "oak_log" })).toMatch(
-      new RegExp(`^passed: 2 logs after \\d tries; event 2001 came for ${came} logs$`),
+  "fails at wood when the break effect for his own logs comes %s the block change",
+  async (_when, effectAfterMs) => {
+    server.rules.tellBreaker = effectAfterMs === undefined;
+    expect(await run("wood", { drop: "oak_log", effectAfterMs })).toMatch(
+      /^failed: 2 logs after \d tries; event 2001 came for 2 logs, and only he can have broken them$/,
     );
   },
   60_000,
 );
+
+it("only mentions the break effect at wood when somebody else is there who can have broken the logs", async () => {
+  expect(await run("wood", { drop: "oak_log", effectAfterMs: 60, players: 2 })).toMatch(
+    /^passed: 2 logs after \d tries; event 2001 came for 2 logs$/,
+  );
+}, 60_000);

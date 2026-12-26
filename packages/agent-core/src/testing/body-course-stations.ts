@@ -126,14 +126,16 @@ const cellKey = ({ x, y, z }: Vec3) => `${x},${y},${z}`;
  * Which of these blocks the server sent this body the break effect for. The dig takes that effect as proof that someone
  * else broke the block, so a server that also sends it to the breaker makes every own dig look foreign.
  */
-function hearBreaks(tools: StationTools, cells: readonly Vec3[]) {
-  const ours = new Set(cells.map(cellKey));
+function hearBreaks(tools: StationTools) {
   const heard = new Set<string>();
-  const stop = tools.onBreakEffect((cell) => {
-    if (ours.has(cellKey(cell))) heard.add(cellKey(cell));
-  });
-  return { count: () => heard.size, stop };
+  const stop = tools.onBreakEffect((cell) => void heard.add(cellKey(cell)));
+  return {
+    count: (cells: readonly Vec3[]) => cells.filter((cell) => heard.has(cellKey(cell))).length,
+    stop,
+  };
 }
+/** After the last dig, before the effects are counted: one that comes late counts too. */
+const LATE_EFFECT_MS = 2_000;
 
 /** Single stones on open grass, each with room around it. Three are to be mined and the others have to stay. */
 const STONES = [
@@ -372,17 +374,23 @@ export const STATIONS: readonly Station[] = [
       }
     },
     async run(tools) {
-      const effects = hearBreaks(
-        tools,
-        TRUNKS.flatMap(([x, z]) => [3, 4, 5, 6].map((y) => tools.at(x, y, z))),
-      );
-      const heard = () => `event 2001 came for ${effects.count()} logs`;
+      const trunks = TRUNKS.flatMap(([x, z]) => [3, 4, 5, 6].map((y) => tools.at(x, y, z)));
+      const effects = hearBreaks(tools);
+      const heard = () => `event 2001 came for ${effects.count(trunks)} logs`;
       try {
         let last: Attempt = { success: false };
         for (let i = 1; i <= 6 && !tools.over(); i++) {
           last = await tools.choose("gather_wood");
           const logs = await tools.serverCount("oak_log");
-          if (logs >= 2) return `${logs} logs after ${i} tries; ${heard()}`;
+          if (logs < 2) continue;
+          await tools.wait(LATE_EFFECT_MS);
+          const facts = `${logs} logs after ${i} tries; ${heard()}`;
+          // The logs are surely his own work only while nobody else is on the server.
+          const alone =
+            effects.count(trunks) > 0 && (await tools.command("list", /There are (\d+)/i));
+          if (alone && alone[1] === "1")
+            throw new Error(`${facts}, and only he can have broken them`);
+          return facts;
         }
         const logs = await tools.serverCount("oak_log");
         throw new Error(
@@ -407,7 +415,7 @@ export const STATIONS: readonly Station[] = [
       await tools.give("stone_pickaxe", 1);
       const cells = STONES.map(([x, y, z]) => tools.at(x, y, z));
       const left = new Set(cells.map(cellKey));
-      const effects = hearBreaks(tools, cells);
+      const effects = hearBreaks(tools);
       try {
         let own = 0;
         let problem = "";
@@ -420,15 +428,18 @@ export const STATIONS: readonly Station[] = [
             problem = "names no stone of this station that was still there";
           else own += 1;
         }
-        // Time for a fourth block to go, and for the last drop to be picked up.
-        await tools.wait(1_000);
+        // Also time for a fourth block to go, and for the last drop to be picked up.
+        await tools.wait(LATE_EFFECT_MS);
         const cobblestone = await tools.serverCount("cobblestone");
-        let gone = 0;
-        for (const cell of cells) if (!(await tools.serverBlockIs(cell, "stone"))) gone += 1;
-        const facts = `event 2001 came for ${effects.count()} of ${gone} stones gone; ${own} reported as his own; server counts ${cobblestone} cobblestone`;
+        const mined: Vec3[] = [];
+        for (const cell of cells) if (!(await tools.serverBlockIs(cell, "stone"))) mined.push(cell);
+        const gone = mined.length;
+        const came = effects.count(mined);
+        const facts = `event 2001 came for ${came} of ${gone} stones gone; ${own} reported as his own; server counts ${cobblestone} cobblestone`;
         if (problem) throw new Error(`${facts}; ${problem}`);
         if (gone !== STONES_TO_MINE || cobblestone !== STONES_TO_MINE)
           throw new Error(`${facts}, and both should be ${STONES_TO_MINE}`);
+        if (came > 0) throw new Error(`${facts}; the breaker must not get that event`);
         return facts;
       } finally {
         effects.stop();
