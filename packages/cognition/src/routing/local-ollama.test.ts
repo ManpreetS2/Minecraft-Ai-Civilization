@@ -7,6 +7,7 @@ import type { CognitionPrompt } from "../schema.js";
 import { createInMemoryCitizenSessionStore, type CitizenSessionStore } from "./citizen-registry.js";
 import {
   checkLocalModel,
+  loadLocalModel,
   localCitizenSchema,
   LocalModelRouter,
   type LocalCitizenAssignment,
@@ -43,15 +44,18 @@ let server: Server;
 let host: string;
 let sent: Sent[];
 let dropped: number;
+let version: unknown;
 let answer: (sent: Sent) => Answer;
 beforeEach(async () => {
   sent = [];
   dropped = 0;
+  version = "0.40.26";
   answer = ({ path }) => (path === "/api/show" ? shown() : chat(good));
   server = createServer((request, response) => {
     let text = "";
     request.on("data", (chunk: Buffer) => (text += chunk.toString()));
     request.on("end", () => {
+      if (request.url === "/api/version") return response.end(JSON.stringify({ version }));
       const call = { path: request.url!, body: JSON.parse(text) as Record<string, unknown> };
       sent.push(call);
       const { status = 200, body, raw, hang } = answer(call);
@@ -204,6 +208,27 @@ describe("the check before a run", () => {
     await expect(checkLocalModel(atlas())).rejects.toThrow(message);
   });
 
+  it.each(["0.17.7", "0.20.0", "0.31.9", "0.31.9-rc1"])("refuses Ollama %s", async (old) => {
+    version = old;
+    await expect(checkLocalModel(atlas())).rejects.toThrow(
+      `Ollama ${old} is too old; update it to 0.32 or newer`,
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it.each(["0.32.0", "0.32.0-rc1", "0.40.26", "1.0.0", "0.0.0"])(
+    "accepts Ollama %s",
+    async (ok) => {
+      version = ok;
+      await checkLocalModel(atlas());
+    },
+  );
+
+  it("refuses a program that does not say it is Ollama", async () => {
+    version = undefined;
+    await expect(checkLocalModel(atlas())).rejects.toThrow(/does not say which version/);
+  });
+
   it("says so when Ollama is not running", async () => {
     await expect(checkLocalModel(atlas({ host: "http://127.0.0.1:1" }))).rejects.toThrow(
       "Ollama is not running at http://127.0.0.1:1",
@@ -219,7 +244,68 @@ describe("the check before a run", () => {
   });
 });
 
+describe("loading the model before a run", () => {
+  it("asks Ollama to load it with the room the run needs, and for no answer", async () => {
+    answer = () => ({ body: { done: true, done_reason: "load" } });
+    await loadLocalModel(atlas());
+    await router()
+      .atlas.decide(prompt)
+      .catch(() => undefined);
+    const [load, decision] = sent;
+    expect(load).toMatchObject({
+      path: "/api/chat",
+      body: { model: "qwen3.5:9b:local", messages: [], stream: false },
+    });
+    // Another room size would make Ollama load the model a second time.
+    expect(load!.body.options).toEqual(decision!.body.options);
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    [
+      "it does not fit",
+      { status: 500, body: { error: "model requires more system memory" } },
+      /requires more system memory/,
+    ],
+    ["it is hosted", { body: { remote_model: "x" } }, /runs on another computer/],
+  ])("stops when %s", async (_name, reply, message) => {
+    answer = () => reply;
+    await expect(loadLocalModel(atlas())).rejects.toThrow(message);
+  });
+
+  it("waits longer than for an answer, but not for ever", async () => {
+    answer = () => ({ hang: true });
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(50));
+    await expect(loadLocalModel(atlas())).rejects.toThrow(/did not load .* within 5 minutes/);
+    expect(spy).toHaveBeenCalledWith(300_000);
+    spy.mockRestore();
+  });
+});
+
 describe("a decision", () => {
+  it("says so when Ollama stops while it answers", async () => {
+    const { atlas: session, calls } = router();
+    answer = () => {
+      setImmediate(() => server.closeAllConnections());
+      return { hang: true };
+    };
+    await expect(session.decide(prompt)).rejects.toThrow(
+      "Ollama closed the connection before it answered; it may have stopped",
+    );
+    expect(calls).toMatchObject([{ ok: false }]);
+    expect(calls[0]!.notSent).toBeUndefined();
+  });
+
+  it("does not blame the version for a prompt that is too long", async () => {
+    answer = () => ({ status: 400, body: { error: "exceeds the context" } });
+    await expect(router().atlas.decide(prompt)).rejects.toThrow(/exceeds the context$/);
+  });
+
+  it("names the part of the reply that is wrong, and not what the model wrote", async () => {
+    answer = () => chat({ ...good, goal: "fly" });
+    await expect(router().atlas.decide(prompt)).rejects.toThrow(/validation \(goal\)$/);
+  });
+
   it("is asked with the choices, forbids cutting and cloud use, and costs $0", async () => {
     const { made, calls, prompts, atlas: session } = router();
     expect((await session.decide(prompt)).goal).toBe("gather_wood");

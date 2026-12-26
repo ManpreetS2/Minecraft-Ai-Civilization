@@ -1,5 +1,5 @@
 import type { AgentManager } from "@civ/agent-core";
-import { checkLocalModel } from "@civ/cognition/routing";
+import { checkLocalModel, loadLocalModel } from "@civ/cognition/routing";
 import type { AppConfig } from "@civ/shared";
 import type { DashboardHandle } from "../http-server.js";
 import type { PaperHandle, PaperHooks } from "../paper.js";
@@ -20,6 +20,8 @@ export async function runDemo(deps: DemoDeps): Promise<void> {
   if (demo.local) {
     await checkLocalModel(demo.local);
     logger.log(`Free local run: ${demo.local.model} on this PC. No paid provider is set up.`);
+    logger.log("Loading the model. This can take a few minutes the first time.");
+    await loadLocalModel(demo.local);
   }
   const prepared = prepareDemo(deps);
   let timer: ReturnType<typeof setTimeout> | undefined;
