@@ -155,7 +155,7 @@ describe.concurrent("climbing", () => {
   }, 40_000);
 
   /** Half-way down 15 rungs, lava comes to the foot. What the body does then, and for 5 seconds after its trip. */
-  async function lavaBelow(climb: string, during: { abort: boolean }) {
+  async function lavaBelow(climb: string, during: { abort: boolean; unseen?: boolean }) {
     const world = landWorld(
       field((x, y, z) => {
         if (x === 4 && z === 0 && y >= 64 && y <= 78) return climb;
@@ -168,8 +168,12 @@ describe.concurrent("climbing", () => {
     const onTick = () => {
       if (bot.entity.position.y >= 74) return;
       bot.removeListener("physicsTick", onTick);
+      const { emit } = bot;
+      // The trip learns of it late, as on a busy machine, and goes on for a while.
+      if (during.unseen) bot.emit = () => true;
       world.set(4, 64, 0, "lava");
       world.set(3, 64, 0, "lava");
+      bot.emit = emit;
       if (during.abort) cancel.abort();
     };
     bot.on("physicsTick", onTick);
@@ -213,6 +217,18 @@ describe.concurrent("climbing", () => {
     expect(world.bot.getControlState("sneak")).toBe(false);
     expect(y).toBe(64);
   }, 60_000);
+
+  it.each([LADDER, VINE])(
+    "is not pushed off %s by a trip that learns late of the lava below",
+    async (climb) => {
+      const { world, result } = await lavaBelow(climb, { abort: false, unseen: true });
+      world.close();
+      expect(result.success).toBe(false);
+      expect([...world.stats.touched]).toEqual([]);
+      expect(world.bot.entity.position.y).toBeGreaterThan(73.8);
+    },
+    60_000,
+  );
 
   const trapped = [LADDER, VINE].flatMap((climb) =>
     (["a roof over it", "rungs missing above", "nothing in the way up"] as const).map(

@@ -269,15 +269,18 @@ function aimDownLadders(bot: Bot, path: Vec3[]): void {
   });
 }
 
+/** The body as the physics works on it. */
+type BodyState = { pos: Vec3; vel: Vec3 };
+
 /**
  * A body on a ladder or vine slides down by itself unless it is climbing, also after its trip has ended. If the way down
  * has become unsafe, it holds on, by sneaking, until it is off the ladder or the way is safe again. It can still climb
  * like that. Asked right before each step of the physics, because a trip lets go of all keys when it starts and stops,
- * and every tick without them costs height.
+ * and every tick without them costs height. What is left of its trip cannot push it off the ladder over the drop either.
  */
 function holdOn(bot: Bot, planner: () => RoutePlanner): void {
   const { physics } = bot as unknown as {
-    physics?: { simulatePlayer?: (...args: unknown[]) => unknown };
+    physics?: { simulatePlayer?: (state: BodyState, ...rest: unknown[]) => BodyState };
   };
   const simulate = physics?.simulatePlayer?.bind(physics);
   if (!physics || !simulate) return;
@@ -291,13 +294,22 @@ function holdOn(bot: Bot, planner: () => RoutePlanner): void {
     );
   };
   let holding = false;
-  physics.simulatePlayer = (...args) => {
+  physics.simulatePlayer = (state, ...rest) => {
     const hold = hangsOverDanger();
     if (hold ? !bot.getControlState("sneak") : holding) {
       holding = hold;
       bot.setControlState("sneak", hold);
     }
-    return simulate(...args);
+    const { x, y, z } = state.pos;
+    const after = simulate(state, ...rest);
+    if (!hold) return after;
+    const cell = { x: Math.floor(after.pos.x), y: Math.floor(y), z: Math.floor(after.pos.z) };
+    const stays = cell.x === Math.floor(x) && cell.z === Math.floor(z);
+    if (!stays && cellIsUnsafeToEnter(bot, cell)) {
+      Object.assign(after.pos, { x, z });
+      Object.assign(after.vel, { x: 0, z: 0 });
+    }
+    return after;
   };
 }
 
