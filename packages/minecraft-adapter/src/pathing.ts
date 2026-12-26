@@ -1075,7 +1075,8 @@ async function runGotoOnce(
       return "HAZARD_BLOCKED";
     }
     lastSafe = { x: pos.x, y: pos.y, z: pos.z };
-    if (cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
+    // In the air the body can still steer to safe ground. Letting go drops it straight down.
+    if (bot.entity.onGround && cellIsUnsafeToEnter(bot, pos)) return "HAZARD_BLOCKED";
     const feetKind = classifyHazardName(
       bot.blockAt?.(new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)))?.name,
     );
