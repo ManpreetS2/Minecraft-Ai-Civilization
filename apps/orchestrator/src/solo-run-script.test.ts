@@ -28,6 +28,15 @@ const script = resolveFromRoot("scripts/solo-run.sh");
 const demoFile = resolveFromRoot("demo/demo-solo.json");
 const lock = `/tmp/civ-solo-run-${process.getuid?.()}`;
 
+type Demo = {
+  runMinutes: number;
+  spend: { maxRequestsPerRun: number; spendAllowanceUsd: number };
+  citizens: Array<{
+    model: string;
+    limits: { maxRequests: number; spendAllowanceUsd?: number };
+  }>;
+};
+
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
@@ -55,7 +64,7 @@ sys.exit(os.waitstatus_to_exitcode(status))
 `;
 
 /** Java and Paper: knows its version, says Done, lets Atlas join, answers the console, and stops on "stop". */
-const paper = (minecraft: string, dir: string, dry: boolean) => `
+const paper = (minecraft: string, dir: string, standsIn: string) => `
 import { createRequire } from "node:module";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -82,11 +91,11 @@ server.on("playerJoin", (client) => {
 createInterface({ input: process.stdin }).on("line", (line) => {
   appendFileSync(${JSON.stringify(join(dir, "console.txt"))}, line + "\\n");
   if (line === "stop") process.exit(0);
-  if (${dry} && line.startsWith("execute")) console.log("[Server] " + line.split(" run say ")[1]);
+  if (line.startsWith("execute") && !line.includes("unless block ~ ~ ~ minecraft:${standsIn} ")) console.log("[Server] " + line.split(" run say ")[1]);
 });
 `;
 
-function setup({ dry = true, accepted = true } = {}) {
+function setup({ standsIn = "air", accepted = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "civ solo script "));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   // Leave the operator's own file as it was.
@@ -99,7 +108,7 @@ function setup({ dry = true, accepted = true } = {}) {
   const mineflayer = createRequire(
     resolveFromRoot("packages/minecraft-adapter/package.json"),
   ).resolve("mineflayer");
-  writeFileSync(join(dir, "paper.mjs"), paper(mineflayer, dir, dry));
+  writeFileSync(join(dir, "paper.mjs"), paper(mineflayer, dir, standsIn));
   mkdirSync(join(dir, "bin"));
   const command = (name: string, text: string) =>
     writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
@@ -107,7 +116,8 @@ function setup({ dry = true, accepted = true } = {}) {
     "java",
     `[ "$1" != -version ] || { echo 'openjdk version "21.0.5"' >&2; exit 0; }\nNODE_OPTIONS= exec node '${join(dir, "paper.mjs")}'`,
   );
-  command("pnpm", "exit 0");
+  // Like pnpm with a question: it must not get the terminal.
+  command("pnpm", `[ ! -t 0 ] || exit 1\nulimit -H -c > '${join(dir, "core.txt")}'`);
   command("caffeinate", `echo "$*" > '${join(dir, "caffeinate.txt")}'`);
   const asked = join(dir, "asked.jsonl");
   writeFileSync(
@@ -160,7 +170,7 @@ globalThis.fetch = async (input, init) => {
     expect(readdirSync(join(dir, "tmp")).filter((name) => name.startsWith("civ-solo"))).toEqual([]);
     expect(existsSync(lock)).toBe(false);
   };
-  return { dir, env, start, name, asked, nothingLeft };
+  return { dir, env, start, name, asked, nothingLeft, command };
 }
 
 /** The project in another folder, with spaces in its path. Only what the script and the demo need. */
@@ -196,6 +206,11 @@ function filesIn(path: string): string[] {
     : [path];
 }
 
+it("checks for the Node.js versions that package.json asks for", () => {
+  const { engines } = JSON.parse(readFileSync(resolveFromRoot("package.json"), "utf8"));
+  expect(readFileSync(script, "utf8")).toContain(`package.json: ${engines.node}\n`);
+});
+
 describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
   it("does the whole run after the owner has typed its name and the key", async () => {
     const { dir, start, name, nothingLeft } = setup({ accepted: false });
@@ -208,15 +223,21 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     expect(existsSync(join(dir, "server.json"))).toBe(false);
     run.type(`${id}\n`);
     await run.hears("Paste your Claude API key");
-    run.type(`${KEY}\n`);
+    // Copied with a line break in front.
+    run.type(`\n${KEY}\n`);
     await run.hears("Putting Atlas in the world");
+    expect(run.said).toContain("That line was empty");
+    expect(run.said.match(/press Ctrl\+C, and then Enter if nothing happens/g)).toHaveLength(3);
+    expect(readFileSync(join(dir, "core.txt"), "utf8")).toBe("0\n");
 
     const second = start();
     expect(await second.ended).toBe(1);
     expect(second.said).toContain("already going on this computer");
+    expect(existsSync(lock)).toBe(true);
 
     await run.hears(/Simulation ready[\s\S]*stops in 20\.0 minutes/);
     const listed = spawnSync("ps", ["-eo", "args"], { encoding: "utf8" }).stdout;
+    expect(run.said).toContain("join 127.0.0.1:25632 then");
     expect(listed).toContain("apps/orchestrator/src/demo/cli.ts demo/demo-solo.json");
     expect(listed).not.toContain(KEY);
     if (process.platform === "linux") {
@@ -265,6 +286,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     ["another name", "solo-1\n", undefined, "Not approved"],
     ["only Enter", "\n", undefined, "Not approved"],
     ["a subscription token", undefined, "sk-ant-oat01-abc\n", "not a Claude Console API key"],
+    ["five empty lines for the key", undefined, "\n\n\n\n\n", "not a Claude Console API key"],
   ])(
     "starts nothing after %s",
     async (_case, typed, key, says) => {
@@ -284,6 +306,87 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     },
     60_000,
   );
+
+  it.each([
+    ["the name", (_id: string) => "solo-1\necho left-over\necho more\n"],
+    ["the key", (id: string) => `${id}\nsk-ant-oat01-abc\necho left-over\necho more\n`],
+  ])(
+    "leaves nothing of a paste at %s for the owner's shell, and the terminal as it was",
+    async (_case, paste) => {
+      const { start, name, nothingLeft } = setup();
+      const shell = `before=$(stty -g); bash '${script}' "$0"; IFS= read -r -t 3 rest
+[ "$(stty -g)" = "$before" ] && echo "same terminal, rest=[$rest]"`;
+      const run = start(["bash", "-c", shell]);
+      run.type(paste(await name(run)));
+      await run.ended;
+      expect(run.said).toContain("Nothing was started");
+      expect(run.said).toContain("same terminal, rest=[]");
+      nothingLeft();
+    },
+    60_000,
+  );
+
+  it.each([
+    ["model", (demo: Demo) => (demo.citizens[0]!.model = "claude-opus-5-5")],
+    ["run length", (demo: Demo) => (demo.runMinutes = 60)],
+    ["requests of the run", (demo: Demo) => (demo.spend.maxRequestsPerRun = 80)],
+    ["requests of Atlas", (demo: Demo) => (demo.citizens[0]!.limits.maxRequests = 80)],
+    ["dollars of the run", (demo: Demo) => (demo.spend.spendAllowanceUsd = 2)],
+    ["dollars of Atlas", (demo: Demo) => delete demo.citizens[0]!.limits.spendAllowanceUsd],
+    ["citizens", (demo: Demo) => demo.citizens.push(demo.citizens[0]!)],
+  ])(
+    "asks for no approval when the demo file has other %s than the owner is told",
+    async (_what, change) => {
+      const { dir, start, nothingLeft } = setup();
+      // A copy of what the script needs so far, so that no other test sees the changed file.
+      const copy = join(dir, "project");
+      cpSync(resolveFromRoot("scripts"), join(copy, "scripts"), { recursive: true });
+      mkdirSync(join(copy, "demo"));
+      const example = "demo/demo-solo.example.json";
+      const demo = JSON.parse(readFileSync(resolveFromRoot(example), "utf8")) as Demo;
+      change(demo);
+      writeFileSync(join(copy, example), JSON.stringify(demo));
+      const run = start(["bash", join(copy, "scripts/solo-run.sh")]);
+      // Without the check it would wait for the name.
+      await run.hears(/is not the run this script describes|type its name/);
+      expect(run.said).not.toContain("type its name");
+      expect(await run.ended).toBe(1);
+      nothingLeft();
+    },
+    60_000,
+  );
+
+  it.each(["v20.19.0", "v22.13.1", "v23.5.0"])(
+    "asks nothing when Node.js is %s",
+    async (version) => {
+      const { start, command, nothingLeft } = setup({ accepted: false });
+      command(
+        "node",
+        `[ "$1" != --version ] || { echo ${version}; exit 0; }\nexec '${process.execPath}' "$@"`,
+      );
+      const run = start();
+      await run.hears(/is too old|MinecraftEULA/);
+      expect(run.said).toContain(`Node.js ${version} is too old`);
+      expect(await run.ended).toBe(1);
+      nothingLeft();
+    },
+    60_000,
+  );
+
+  it("does not say that the world is deleted when it is not", async () => {
+    const { dir, start, name, command } = setup();
+    command("rm", "exit 1");
+    command("java", `[ "$1" != -version ] || echo 'openjdk version "21.0.5"' >&2`);
+    const run = start();
+    const id = await name(run);
+    run.type(`${id}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    expect(await run.ended).toBe(1);
+    expect(run.said).toContain(`Could not delete ${join(dir, "tmp")}`);
+    expect(run.said).not.toContain("world deleted");
+    expect(existsSync(lock)).toBe(false);
+  }, 60_000);
 
   it.each(["no", "", "y"])(
     "starts nothing, and asks for no approval, when the EULA is answered with '%s'",
@@ -313,20 +416,24 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     nothingLeft();
   }, 60_000);
 
-  it("spends nothing when Atlas does not stand on dry land", async () => {
-    const { start, name, asked, nothingLeft } = setup({ dry: false });
-    const run = start();
-    const id = await name(run);
-    run.type(`${id}\n`);
-    await run.hears("Paste your Claude API key");
-    run.type(`${KEY}\n`);
-    expect(await run.ended).toBe(1);
-    expect(run.said).toContain("not on dry land");
-    expect(run.said).toContain("Nothing was spent.");
-    expect(existsSync(asked)).toBe(false);
-    expect(existsSync(demoFile)).toBe(false);
-    nothingLeft();
-  }, 120_000);
+  it.each(["water", "seagrass"])(
+    "spends nothing when Atlas stands in %s",
+    async (standsIn) => {
+      const { start, name, asked, nothingLeft } = setup({ standsIn });
+      const run = start();
+      const id = await name(run);
+      run.type(`${id}\n`);
+      await run.hears("Paste your Claude API key");
+      run.type(`${KEY}\n`);
+      expect(await run.ended).toBe(1);
+      expect(run.said).toContain("not on dry land");
+      expect(run.said).toContain("Nothing was spent.");
+      expect(existsSync(asked)).toBe(false);
+      expect(existsSync(demoFile)).toBe(false);
+      nothingLeft();
+    },
+    120_000,
+  );
 
   it("stops everything when the window is closed", async () => {
     const { dir, start, name, nothingLeft } = setup();

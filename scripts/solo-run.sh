@@ -11,6 +11,8 @@ set +xa
 set -euo pipefail
 unset KEY TYPED DEMO_KEY_ATLAS CIV_APPROVE_PAID_RUN
 umask 077
+# No core file, which could hold the key.
+ulimit -c 0
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO/scripts/smoke/local-only.sh"
@@ -28,13 +30,20 @@ JAR="${1:-$REPO/server/paper.jar}"
 [ -f "$JAR" ] || stop "No Paper at $JAR. Download 1.21.11 build 132 from https://papermc.io/downloads/paper?version=1.21.11 and give its path."
 JAR="$(cd "$(dirname "$JAR")" && pwd)/$(basename "$JAR")"
 command -v node > /dev/null || stop "Node.js is missing. Install version 22 from https://nodejs.org"
+# The same as "node" under "engines" in package.json: ^22.14.0 || >=23.6.0
+NODE_VERSION="$(node --version | sed -n 's/^v\([0-9]*\)\.\([0-9]*\)\..*/\1 * 1000 + \2/p')" || true
+NODE_VERSION=$((${NODE_VERSION:-0}))
+if [ "$NODE_VERSION" -lt 22014 ] || { [ "$NODE_VERSION" -ge 23000 ] && [ "$NODE_VERSION" -lt 23006 ]; }; then
+  stop "Node.js $(node --version) is too old. Install the newest version 22 from https://nodejs.org"
+fi
 command -v pnpm > /dev/null || stop "pnpm is missing. Type: npm install -g pnpm@10.13.1"
 JAVA_VERSION="$(java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1)" || true
 [ "${JAVA_VERSION:-0}" -ge 21 ] || stop "Java 21 is missing. Install Temurin 21 from https://adoptium.net"
 
 # One folder for the whole computer, so that a second copy of the project is refused too.
 LOCK="/tmp/civ-solo-run-$(id -u)"
-mkdir "$LOCK" 2> /dev/null || stop "A solo run is already going on this computer. If you are sure that none is, delete $LOCK and start again."
+LOCKED=""
+TERMINAL="$(stty -g)"
 WORK=""
 JAVA=""
 PLACE=""
@@ -49,13 +58,20 @@ ended() {
     sleep 1
   done
 }
+# Throws away what still waits in the terminal, such as the rest of a paste, so that it cannot reach the owner's shell.
+# Reads until nothing has come for 0.2 seconds, and at most 1024 times.
+discard_input() {
+  if stty -echo -icanon min 0 time 2 2> /dev/null; then
+    dd of=/dev/null bs=1024 count=1024 2> /dev/null || true
+  fi
+  stty "$TERMINAL" 2> /dev/null || true
+}
 cleanup() {
   code=$?
-  trap - EXIT
   trap '' INT TERM HUP
+  trap - EXIT
   # Go on whatever fails: when the window was closed, even an echo does.
   set +e
-  stty echo 2> /dev/null || true
   if running "$PLACE"; then
     kill "$PLACE" 2> /dev/null || true
     ended "$PLACE" 20 || kill -9 "$PLACE" 2> /dev/null || true
@@ -67,15 +83,23 @@ cleanup() {
     ended "$JAVA" 45 || kill -9 "$JAVA" 2> /dev/null || true
   fi
   if [ -n "$WORK" ]; then
-    rm -rf "$WORK" 2> /dev/null || { sleep 2; rm -rf "$WORK"; } || echo "Could not delete $WORK. Please delete it." >&2
-    echo "Server stopped, world deleted."
+    if rm -rf "$WORK" 2> /dev/null || { sleep 2; rm -rf "$WORK"; }; then
+      echo "Server stopped, world deleted."
+    else
+      echo "Server stopped. Could not delete $WORK. Please delete it." >&2
+    fi
   fi
-  rmdir "$LOCK" 2> /dev/null || true
+  discard_input
+  [ -z "$LOCKED" ] || rmdir "$LOCK" 2> /dev/null || true
   exit "$code"
 }
 trap cleanup EXIT
+# No signal may come between making the lock and knowing that it is ours.
+trap '' INT TERM HUP
+if mkdir "$LOCK" 2> /dev/null; then LOCKED=yes; fi
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
+[ -n "$LOCKED" ] || stop "A solo run is already going on this computer. If you are sure that none is, delete $LOCK and start again."
 
 in_use() { (: < "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
 for port in $PORT $DASHBOARD; do
@@ -83,13 +107,31 @@ for port in $PORT $DASHBOARD; do
 done
 cd "$REPO"
 echo "Checking the project's packages..."
-pnpm install --frozen-lockfile > /dev/null || stop "pnpm install failed. Type it yourself to see why."
+# With no terminal to ask in, pnpm stops instead of waiting for an answer to a question that nobody sees.
+pnpm install --frozen-lockfile > /dev/null < /dev/null || stop "pnpm install failed. Type it yourself to see why."
 
+# What the owner approves below is this text, so the demo file must say the same. The run uses what was read here.
+CHECK='
+  const demo = JSON.parse(require("node:fs").readFileSync("demo/demo-solo.example.json", "utf8"));
+  const [atlas, ...others] = demo.citizens;
+  const same =
+    others.length === 0 && atlas.citizenName === "Atlas" && atlas.family === "claude" &&
+    atlas.model === "claude-haiku-5-5" && atlas.fallback === undefined &&
+    atlas.credential.env === "DEMO_KEY_ATLAS" && demo.runMinutes === 20 &&
+    demo.spend.maxRequestsPerRun === 40 && atlas.limits.maxRequests === 40 &&
+    demo.spend.spendAllowanceUsd === 0.25 && atlas.limits.spendAllowanceUsd === 0.25;
+  if (!same) process.exit(1);
+  console.log(JSON.stringify(demo));
+'
+DEMO="$(node -e "$CHECK" 2> /dev/null)" || stop "demo/demo-solo.example.json is not the run this script describes: Atlas, Claude Haiku 5.5, 20 minutes, 40 requests, \$0.25. Nothing was started and nothing was spent."
+
+QUIT="To stop, press Ctrl+C, and then Enter if nothing happens."
 # Accepting the EULA and approving the money are two separate acts. An eula.txt next to the jar is the owner's own.
 if ! grep -Eqs '^[[:space:]]*eula=true[[:space:]]*$' "$(dirname "$JAR")/eula.txt"; then
   echo
   echo "Paper needs you to agree to the Minecraft EULA: https://aka.ms/MinecraftEULA"
   echo "Type yes if you have read it and agree. This does not start or approve a run."
+  echo "$QUIT"
   IFS= read -r -p "> " AGREED || AGREED=""
   [ "$AGREED" = yes ] || stop "EULA not accepted. Nothing was started and nothing was spent."
 fi
@@ -99,15 +141,24 @@ RUN="solo-$(date +%Y%m%d-%H%M%S)"
 cat << TEXT
 
 This starts ONE paid run: Atlas plays for 20 minutes with Claude Haiku 5.5.
-It costs about \$0.01, and at most \$0.25. Nothing is sent before Atlas stands in his own new world.
+It costs about \$0.01, and at most \$0.25, for at most 40 requests. Nothing is sent before Atlas stands in his own new world.
 
 To approve this run, type its name: $RUN
+$QUIT
 TEXT
 IFS= read -r -p "> " TYPED || TYPED=""
 [ "$TYPED" = "$RUN" ] || stop "Not approved. Nothing was started and nothing was spent."
+# A key copied with a line break in front starts with an empty line. Echo stays off between the lines.
+stty -echo
 echo "Paste your Claude API key and press Enter. It does not show."
-IFS= read -r -s -p "> " KEY || KEY=""
-echo
+echo "$QUIT"
+for left in 4 3 2 1 0; do
+  IFS= read -r -s -p "> " KEY || KEY=""
+  echo
+  [ -z "$KEY" ] && [ "$left" -gt 0 ] || break
+  echo "That line was empty. Paste the key and press Enter."
+done
+discard_input
 case "$KEY" in sk-ant-api*) ;; *) stop "That is not a Claude Console API key (sk-ant-api...). Nothing was started and nothing was spent." ;; esac
 
 # The Mac must not fall asleep; this ends together with the script.
@@ -153,7 +204,12 @@ node --import tsx "$CLI" --place demo/demo-solo.example.json > "$WORK/place.log"
 PLACE=$!
 heard "$WORK/place.log" 'Placement mode:' 90 "$PLACE" || unspent "$WORK/place.log" "Atlas could not join."
 sleep 3
-echo 'execute at Atlas unless block ~ ~ ~ minecraft:water unless block ~ ~-1 ~ minecraft:water run say Atlas stands on dry land' >&4
+# Plants that grow only under water count as water too.
+DRY=""
+for block in water seagrass tall_seagrass kelp kelp_plant bubble_column; do
+  DRY="$DRY unless block ~ ~ ~ minecraft:$block unless block ~ ~-1 ~ minecraft:$block"
+done
+echo "execute at Atlas$DRY run say Atlas stands on dry land" >&4
 heard "$LOG" '\[Server\] Atlas stands on dry land' 15 "$PLACE" || unspent "$LOG" "Atlas is not on dry land. Start again for another world."
 kill "$PLACE" 2> /dev/null || true
 ended "$PLACE" 30 || stop "Atlas did not leave the world. Nothing was spent."
@@ -166,9 +222,9 @@ if [ -e demo/demo-solo.json ]; then
   mv demo/demo-solo.json "$DATA/earlier-demo-solo.json"
   echo "Your earlier demo/demo-solo.json is now $DATA/earlier-demo-solo.json"
 fi
-RUN="$RUN" node -e '
+RUN="$RUN" DEMO="$DEMO" node -e '
   const fs = require("node:fs");
-  const demo = JSON.parse(fs.readFileSync("demo/demo-solo.example.json", "utf8"));
+  const demo = JSON.parse(process.env.DEMO);
   demo.runId = process.env.RUN;
   demo.paidRequests = {
     ownerApprovalReference: "the owner typed " + process.env.RUN + " in scripts/solo-run.sh",
@@ -194,10 +250,9 @@ code=0
   kill "$(cat "$WORK/demo.pid")" 2> /dev/null
 ) 4>&- &
 WATCH=$!
-READ_KEY='data:text/javascript,import{readFileSync}from"node:fs";process.env.DEMO_KEY_ATLAS=readFileSync(0,"utf8")'
 printf '%s' "$KEY" | CIV_APPROVE_PAID_RUN="$TYPED" \
   sh -c 'echo $$ > "$0" && exec "$@"' "$WORK/demo.pid" \
-  node --import tsx --import "$READ_KEY" "$CLI" demo/demo-solo.json 4>&- || code=$?
+  node --import tsx "$CLI" demo/demo-solo.json --key-stdin 4>&- || code=$?
 unset KEY
 kill "$WATCH" 2> /dev/null || true
 WATCH=""
