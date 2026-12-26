@@ -57,8 +57,6 @@ type FurnaceWindow = {
   takeOutput: () => Promise<unknown>;
   takeInput?: () => Promise<unknown>;
   takeFuel?: () => Promise<unknown>;
-  /** Above 0 while it burns from fuel that was put in earlier. */
-  fuel?: number | null;
   close: () => void;
 };
 
@@ -172,7 +170,6 @@ export async function smeltItem(
   };
   let ownFuel = false;
   let fuelUnits = 0;
-  let alreadyLit = false;
   let loaded = false;
   const inputBefore = countItem(ctx, inName);
   const fuelBefore = countItem(ctx, fuel);
@@ -236,7 +233,6 @@ export async function smeltItem(
     if (!furnace.fuelItem()) {
       fuelUnits = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
       ownFuel = true;
-      alreadyLit = Boolean(furnace.fuel);
       await furnace.putFuel(fuelType, null, fuelUnits);
     }
     if (await session?.confirm()) {
@@ -248,9 +244,8 @@ export async function smeltItem(
         fuel: furnace.fuelItem()?.count ?? 0,
       };
       const fuelToo = ownFuel ? ` and ${fuel}` : "";
-      // Lit since: one unit of ours is burning. More than the rest of ours: theirs is among it, so leave it.
-      const burning = !alreadyLit && furnace.fuel ? 1 : 0;
-      if (input > 0 && put.fuel > fuelUnits - burning) ownFuel = false;
+      // More fuel than was put in: theirs is among it, so leave it.
+      if (input > 0 && put.fuel > fuelUnits) ownFuel = false;
       if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
       if (input > count) {
         // Not to be told apart any more: nothing is taken back.

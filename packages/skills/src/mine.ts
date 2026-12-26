@@ -743,7 +743,7 @@ export async function mineKnownOre(
     });
     if (!safety.ok) {
       ctx.body.unreachable.mark(target.position, 20_000);
-      if (mined.length > 0) break;
+      if (mined.length + notOwn.length > 0) break;
       return fail(safety.code, safety.error, Date.now() - started, true);
     }
 
