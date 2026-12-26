@@ -33,9 +33,12 @@ export class WindowOpenError extends Error {
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+export const CITIZEN_DIED = "The citizen died meanwhile";
+
 const deaths = new WeakMap<object, number>();
 /** How often this bot has died, counted from the first time this was asked. */
-function deathsOf(bot: EventBot): number {
+export function deathsOf(client: object): number {
+  const bot = client as EventBot;
   if (!deaths.has(bot)) {
     deaths.set(bot, 0);
     bot.on?.("death", () => void deaths.set(bot, deaths.get(bot)! + 1));
@@ -139,7 +142,7 @@ export class WindowSession<T extends OpenedWindow> {
 
   /** Why this window can no longer be used, or undefined while it can. */
   lost(what: string): Error | undefined {
-    if (this.died) return new WindowOpenError("The citizen died meanwhile", false);
+    if (this.died) return new WindowOpenError(CITIZEN_DIED, false);
     if (this.closedByServer) return new WindowOpenError(`The ${what} was closed meanwhile`, false);
     return undefined;
   }
