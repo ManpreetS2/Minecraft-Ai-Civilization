@@ -358,6 +358,12 @@ export async function createPaperServer(options: PaperOptions = {}) {
     return block.digTime(tool, false, false, false, [], {}) * rules.digFactor;
   };
   const breakBlock = (at: Pos) => setBlock(at, 0);
+  /** Everyone near but the one who broke it is told of the break, just before the block changes. */
+  const breakByOther = (at: Pos) => {
+    const location = new Vec3(at.x, at.y, at.z);
+    send("world_event", { effectId: 2001, location, data: stateAt(at), global: false });
+    breakBlock(at);
+  };
   const dig = (packet: Packet) => {
     const at = packet.location as Pos;
     if (packet.status === 0) {
@@ -579,6 +585,7 @@ export async function createPaperServer(options: PaperOptions = {}) {
       if (open?.at === key(at)) sendChanges();
     },
     block: (at: Pos) => nameOf(stateAt(at)),
+    breakByOther,
     setBlock: (at: Pos, name: string) => setBlock(at, stateOf(name)),
     give: (slot: number, stack: Stack) => {
       player[slot] = copy(stack);

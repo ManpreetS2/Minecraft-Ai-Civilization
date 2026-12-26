@@ -15,6 +15,11 @@ const ANSWER_WAIT_MS = 5_000;
 /** A server that counted fewer ticks than we did finishes the dig itself, shortly after. */
 const LATE_BREAK_MIN_MS = 1_500;
 const LATE_BREAK_MAX_MS = 6_000;
+/** The break effect. The server sends it to everyone near except the player who broke the block. */
+const BREAK_EFFECT = 2001;
+
+/** Whose work it was that the block went, when it was not (or not surely) this bot's own dig. */
+export type BrokenBy = "other" | "unknown";
 
 /**
  * Mineflayer 4.39 shows a block as broken when its own timer ends, and dig() resolves on that, before
@@ -22,7 +27,9 @@ const LATE_BREAK_MAX_MS = 6_000;
  * a block change; the vanilla client then puts the block back, Mineflayer never does.
  *
  * After this patch dig() resolves once the server has changed the block, and otherwise puts back what
- * the server last showed and rejects.
+ * the server last showed and rejects. It resolves to a `BrokenBy` when the block did not go by this dig:
+ * "other" when the server showed this bot the break effect, "unknown" when the block went before the
+ * dig was finished and nothing tells why.
  */
 export function patchMineflayerDigging(bot: Bot): void {
   const target = bot as PatchableBot;
@@ -33,8 +40,12 @@ export function patchMineflayerDigging(bot: Bot): void {
   const events = target as unknown as Events;
   const dig = target.dig.bind(bot) as (...args: unknown[]) => Promise<void>;
 
-  const confirmedDig = async (...args: unknown[]): Promise<void> => {
-    const block = args[0] as { position: { toString(): string }; name: string; stateId?: number };
+  const confirmedDig = async (...args: unknown[]): Promise<BrokenBy | void> => {
+    const block = args[0] as {
+      position: { x: number; y: number; z: number };
+      name: string;
+      stateId?: number;
+    };
     if (!block?.position) return dig(...args);
     const started = Date.now();
     const event = `blockUpdate:${String(block.position)}`;
@@ -42,6 +53,7 @@ export function patchMineflayerDigging(bot: Bot): void {
     let broken = false;
     let acknowledged = false;
     let lost = false;
+    let others = false;
     let current = block.stateId;
     let wake: () => void = () => undefined;
     const onUpdate = (_old: WorldBlock, next: WorldBlock) => {
@@ -61,6 +73,11 @@ export function patchMineflayerDigging(bot: Bot): void {
       acknowledged = true;
       wake();
     };
+    const onEffect = (packet: { effectId: number; location: typeof block.position }) => {
+      const { x, y, z } = packet.location;
+      const at = block.position;
+      if (packet.effectId === BREAK_EFFECT && x === at.x && y === at.y && z === at.z) others = true;
+    };
     const onLost = () => {
       lost = true;
       wake();
@@ -79,14 +96,16 @@ export function patchMineflayerDigging(bot: Bot): void {
     events.on(event, onUpdate);
     events.on("end", onLost);
     client.on("acknowledge_player_digging", onAcknowledged);
+    client.on("world_event", onEffect);
     try {
       await dig(...args);
-      if (!predicted) return; // the server's own block change ended the dig
+      // The server's own block change ended the dig, before it was told that the dig was finished.
+      if (!predicted) return others ? "other" : "unknown";
       const spent = Date.now() - started;
       await until(() => broken || acknowledged || current !== block.stateId, ANSWER_WAIT_MS);
       if (!broken)
         await until(() => broken, Math.min(LATE_BREAK_MAX_MS, Math.max(LATE_BREAK_MIN_MS, spent)));
-      if (broken) return;
+      if (broken) return others ? "other" : undefined;
       if (lost) throw new Error(`Connection lost while breaking the ${block.name}`);
       if (current !== undefined) target._updateBlockState?.(block.position, current);
       throw new Error(
@@ -98,6 +117,7 @@ export function patchMineflayerDigging(bot: Bot): void {
       events.removeListener(event, onUpdate);
       events.removeListener("end", onLost);
       client.removeListener("acknowledge_player_digging", onAcknowledged);
+      client.removeListener("world_event", onEffect);
     }
   };
   target.dig = confirmedDig as unknown as Bot["dig"];

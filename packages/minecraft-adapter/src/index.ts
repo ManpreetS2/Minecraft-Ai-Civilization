@@ -8,7 +8,7 @@ export {
 } from "./server-commands.js";
 export { directionTo, lookAround, SIGHT_RANGE } from "./surroundings.js";
 export { patchMineflayerCrafting } from "./craft-patch.js";
-export { patchMineflayerDigging } from "./dig-patch.js";
+export { patchMineflayerDigging, type BrokenBy } from "./dig-patch.js";
 export { patchMineflayerVelocity } from "./velocity-patch.js";
 export { acquireRunLock } from "./run-lock.js";
 export { BodyLock, DuplicateBodyError, pidAlive } from "./body-lock.js";
