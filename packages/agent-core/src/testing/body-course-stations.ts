@@ -91,6 +91,9 @@ export function watchCrossing(ditch: Vec3) {
   };
 }
 
+/** Blocks. A body that nothing pushes stays closer than this to its straight way. */
+const PUSHED_ASIDE = 0.5;
+
 async function dropOf(tools: StationTools, depth: number): Promise<void> {
   await tools.fill([4, -depth, -SIDE], [28, -1, SIDE], "air");
 }
@@ -287,20 +290,26 @@ export const STATIONS: readonly Station[] = [
     what: "keep going when knocked aside twice",
     limitMs: 30_000,
     async run(tools) {
-      let pushes = 0;
+      const pushes: number[] = [];
       let walking = true;
+      let z = 0;
+      const stop = tools.eachTick(({ position }) => void (z = Math.max(z, position?.z ?? z)));
       const pushing = (async () => {
         for (const x of [5, 12]) {
           const there = () => (tools.see().position?.x ?? -Infinity) >= tools.at(x, 0, 0).x;
           while (walking && !tools.over() && !there()) await tools.wait(50);
           const p = tools.see().position;
           if (!p || !walking || tools.over()) return;
+          z = p.z;
           const from = `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${(p.z - 1.5).toFixed(2)}`;
           const hit = await tools.command(
             `damage ${tools.name} 1 minecraft:mob_attack at ${from}`,
             /Applied [\d.]+ damage/i,
           );
-          if (hit) pushes += 1;
+          if (!hit) continue;
+          // The hit comes from the side: only a body that is moved by it ends up this far off its straight way.
+          await tools.until(1_500, () => z - p.z > PUSHED_ASIDE);
+          pushes.push(z - p.z);
         }
       })();
       let arrived: string;
@@ -309,9 +318,13 @@ export const STATIONS: readonly Station[] = [
       } finally {
         walking = false;
         await pushing;
+        stop();
       }
-      if (pushes < 2) throw new Error(`${arrived}, but was pushed only ${pushes} times`);
-      return `${arrived}, pushed ${pushes} times`;
+      if (pushes.length < 2) throw new Error(`${arrived}, but was hit only ${pushes.length} times`);
+      const aside = pushes.map((far) => far.toFixed(1)).join(" and ");
+      if (pushes.some((far) => far <= PUSHED_ASIDE))
+        throw new Error(`${arrived}, but the hits moved the body only ${aside} blocks aside`);
+      return `${arrived}, pushed aside twice`;
     },
   },
   {
