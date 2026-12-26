@@ -164,8 +164,14 @@ export function chooseStandingDestination(
   const tz = Math.floor(target.z);
   const origin = bot.entity?.position;
   const exact = { x: tx, y: ty, z: tz };
+  // A walk goes down one block a step at most, so what is further away may lie lower.
+  const dropTo = ({ x, z }: Vec3) => {
+    if (!origin) return undefined;
+    const steps = Math.max(Math.abs(x - Math.floor(origin.x)), Math.abs(z - Math.floor(origin.z)));
+    return { fromY: origin.y, maxDrop: Math.max(1, steps) };
+  };
   if (
-    isVerifiedStanding(bot, exact, origin ? { fromY: origin.y, maxDrop: 1 } : undefined) &&
+    isVerifiedStanding(bot, exact, dropTo(exact)) &&
     !isHazardLanding(bot, exact) &&
     (options.minY === undefined || exact.y >= options.minY) &&
     !options.avoid?.has(`${exact.x},${exact.y},${exact.z}`)
@@ -183,11 +189,7 @@ export function chooseStandingDestination(
         const pos = { x: tx + dx, y: ty + dy, z: tz + dz };
         if (options.minY !== undefined && pos.y < options.minY) continue;
         if (options.avoid?.has(`${pos.x},${pos.y},${pos.z}`)) continue;
-        if (
-          !isVerifiedStanding(bot, pos, origin ? { fromY: origin.y, maxDrop: 1 } : undefined) ||
-          isHazardLanding(bot, pos)
-        )
-          continue;
+        if (!isVerifiedStanding(bot, pos, dropTo(pos)) || isHazardLanding(bot, pos)) continue;
         candidates.push(pos);
       }
     }

@@ -43,6 +43,12 @@ describe.concurrent("a trip gets past what is in the way", () => {
       [9, 64, 0],
     ],
     [
+      "two steps down, to the foot of them",
+      corridor((x, y) => (y < 64 - Math.max(0, Math.min(2, x)) ? "stone" : "air")),
+      [-3.5, 64, 0.5],
+      [2, 62, 0],
+    ],
+    [
       "stair blocks down",
       corridor((x, y) => {
         if (x >= 2 && x <= 5 && y === 69 - x) return "oak_stairs[facing=west]";
