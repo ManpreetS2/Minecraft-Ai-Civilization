@@ -526,4 +526,38 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
       writer.close();
     }
   });
+
+  // The store reads the memories twice a tick, and a citizen gathers hundreds of them in a day.
+  it("prepares no statement again for each memory it reads", () => {
+    const s = open(path());
+    const remember = (upTo: number) => {
+      for (let i = s.getMemories("alice", 1000).length; i < upTo; i++) {
+        s.appendEvent(source(`own-${i}`, "alice", `text ${i}`));
+        s.addMemory(memory(`m-${i}`, "alice", `text ${i}`), { sourceEventId: `own-${i}` });
+      }
+    };
+    const preparedForARead = () => {
+      const prepare = vi.spyOn(s.db, "prepare");
+      s.getMemories("alice", 1000);
+      const calls = prepare.mock.calls.length;
+      prepare.mockRestore();
+      return calls;
+    };
+    remember(2);
+    const few = preparedForARead();
+    remember(40);
+    expect(s.getMemories("alice", 1000)).toHaveLength(40);
+    expect(preparedForARead()).toBeLessThanOrEqual(few);
+  });
+
+  it("notices a changed source between two reads inside one transaction", () => {
+    const s = open(path());
+    s.appendEvent(source());
+    s.addMemory(memory(), { sourceEventId: "own" });
+    s.db.transaction(() => {
+      expect(s.getMemories("alice")).toEqual([memory()]);
+      s.db.prepare("UPDATE events SET payload='{}' WHERE id='own'").run();
+      expect(s.getMemories("alice")).toEqual([]);
+    })();
+  });
 });
