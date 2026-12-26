@@ -156,34 +156,73 @@ describe.concurrent("a trip goes round what would hurt", () => {
     20_000,
   );
 
-  /** `ceiling` at y=67 in front of the step and over it, but not 5 blocks to the side. */
-  const lowStep = (from: number, to: number, ceiling: string): Terrain => {
+  /** `ceiling` at y=67 over the cells right before the step, or over its edge, but not 5 blocks to the side. */
+  const lowStep = (from: number, to: number, ceiling: string, over: (x: number) => boolean) => {
     const open = snowyStep(to);
-    return (x, y, z) => {
-      if (Math.abs(z) > 4 || x > 6) return open(x, y, z);
-      if (y === 67 && x >= 1) return ceiling;
-      if (from > 0 && x >= 0 && x < 4 && y === 64) return `snow[layers=${from}]`;
+    const terrain: Terrain = (x, y, z) => {
+      if (Math.abs(z) <= 4 && y === 67 && over(x)) return ceiling;
+      if (from > 0 && x >= 0 && x < 4 && y === 64 && Math.abs(z) <= 4)
+        return `snow[layers=${from}]`;
       return open(x, y, z);
     };
+    return terrain;
   };
-  it.each<[string, number, number, boolean]>([
-    ["stone", 0, 3, false],
-    ["stone", 2, 4, false],
-    ["oak_slab[type=bottom]", 0, 3, false],
-    ["oak_trapdoor[half=bottom,open=false]", 0, 3, false],
-    ["oak_slab[type=top]", 0, 3, true],
-    ["oak_trapdoor[half=top,open=false]", 0, 3, true],
-    ["oak_trapdoor[facing=north,open=true]", 0, 3, true],
-    ["stone", 0, 2, true],
-    ["stone", 0, 1, true],
+  const before = (x: number) => x >= 1 && x <= 3;
+  const onEdge = (x: number) => x === 4;
+  it.each<[string, number, number, (x: number) => boolean, boolean]>([
+    ["stone", 0, 3, before, false],
+    ["stone", 0, 3, onEdge, false],
+    ["stone", 2, 4, before, false],
+    ["oak_slab[type=bottom]", 0, 3, before, false],
+    ["oak_trapdoor[half=bottom,open=false]", 0, 3, before, false],
+    ["oak_slab[type=top]", 0, 3, before, true],
+    ["oak_trapdoor[half=top,open=false]", 0, 3, before, true],
+    ["oak_trapdoor[facing=north,open=true]", 0, 3, before, true],
+    ["stone", 0, 2, before, true],
+    ["stone", 0, 1, before, true],
   ])(
-    "under a low ceiling of %s, from %i layers of snow to a step up with %i, straight on: %s",
-    async (ceiling, from, to, straight) => {
+    "under a low ceiling of %s, from %i layers of snow to a step up with %i (%o), straight on: %s",
+    async (ceiling, from, to, over, straight) => {
       const start: Spot = [0.5, 64 + Math.max(0, from - 1) / 8, 0.5];
-      const { result, side } = await trip(lowStep(from, to, ceiling), start, [9, 65, 0]);
+      const { result, side } = await trip(lowStep(from, to, ceiling, over), start, [9, 65, 0]);
       expect(result).toMatchObject({ success: true });
       if (straight) expect(side).toBeLessThan(2);
       else expect(side).toBeGreaterThan(4);
+    },
+    20_000,
+  );
+
+  const layersOf = (layers: number) => `snow[layers=${layers}]`;
+  const shut = (block: string, step: number) =>
+    corridor((x, y) => {
+      if (x === 3 && y === 64) return block;
+      if (x === 3 && y === 65 && block.includes("half=lower"))
+        return block.replace("lower", "upper");
+      if (x < 4) return undefined;
+      return y < 64 + step ? "stone" : y === 64 + step ? layersOf(3) : undefined;
+    });
+  it.each<[string, Terrain, number, number]>([
+    [
+      "snow of 2 layers, then of 1",
+      corridor((x, y) => (y === 64 ? layersOf(x < 4 ? 2 : 1) : undefined)),
+      64.125,
+      64,
+    ],
+    [
+      "uneven snow",
+      corridor((x, y) => (y === 64 ? layersOf((((((x + 8) * 5) % 8) + 8) % 4) + 1) : undefined)),
+      64,
+      64,
+    ],
+    ["a gate before snow", shut("oak_fence_gate[facing=east,open=false]", 0), 64, 64],
+    ["a gate before a snowy step", shut("oak_fence_gate[facing=east,open=false]", 1), 64, 65],
+    ["a door before snow", shut("oak_door[facing=west,half=lower,open=false]", 0), 64, 64],
+    ["a door before a snowy step", shut("oak_door[facing=west,half=lower,open=false]", 1), 64, 65],
+  ])(
+    "what the body leaves does not stop it: %s",
+    async (_name, terrain, from, to) => {
+      const { result } = await trip(terrain, [0.5, from, 0.5], [9, to, 0]);
+      expect(result).toMatchObject({ success: true });
     },
     20_000,
   );
@@ -258,3 +297,87 @@ describe("planned routes on random ground", () => {
     expect(routes).toBeGreaterThan(12);
   }, 60_000);
 });
+
+/** Random snow, steps, gates and low ceilings around the body. */
+function snowyPlace(random: () => number): Map<string, string> {
+  const cells = new Map<string, string>();
+  const ceilings = [
+    "stone",
+    "oak_slab[type=bottom]",
+    "oak_slab[type=top]",
+    "oak_trapdoor[open=true]",
+  ];
+  for (let x = -4; x <= 4; x += 1)
+    for (let z = -4; z <= 4; z += 1) {
+      const ground = random() < 0.5 ? 64 : 65;
+      for (let y = 60; y < ground; y += 1) cells.set(`${x},${y},${z}`, "stone");
+      const kind = random();
+      if (kind < 0.8)
+        cells.set(`${x},${ground},${z}`, `snow[layers=${1 + Math.floor(random() * 8)}]`);
+      else if (kind < 0.88) cells.set(`${x},${ground},${z}`, "oak_fence_gate[open=true]");
+      if (random() < 0.4) {
+        const height = 66 + Math.floor(random() * 2);
+        cells.set(`${x},${height},${z}`, ceilings[Math.floor(random() * ceilings.length)]!);
+      }
+    }
+  return cells;
+}
+
+it("snow changes no move but a jump that is too high, or barely high enough under a ceiling", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  type Cell = { x: number; y: number; z: number };
+  const seen = { same: 0, jumped: 0, lowCeiling: 0, tooHigh: 0 };
+  for (let round = 0; round < 250; round += 1) {
+    const cells = snowyPlace(random);
+    /** The same place with snow of one layer in every cell but the one the body is in, which stops nobody. */
+    const thin = new Map([...cells].map(([key, b]) => [key, b.startsWith("snow") ? "snow" : b]));
+    const nodes: Cell[] = [];
+    for (let x = -2; x <= 2; x += 1)
+      for (let z = -2; z <= 2; z += 1)
+        nodes.push({
+          x,
+          y: cells.has(`${x},64,${z}`) && cells.get(`${x},64,${z}`) === "stone" ? 65 : 64,
+          z,
+        });
+    const movesIn = (place: Map<string, string>) => {
+      const { bot, close } = landWorld((x, y, z) => place.get(`${x},${y},${z}`) ?? "air", START);
+      const { movements } = configureMovements(bot) as unknown as {
+        movements: { getNeighbors(node: object): Cell[] };
+      };
+      const found = nodes.map((node) =>
+        movements
+          .getNeighbors({ ...node, remainingBlocks: 0, cost: 0, toBreak: [], toPlace: [] })
+          .map(({ x, y, z }) => `${x},${y},${z}`),
+      );
+      close();
+      return found;
+    };
+    const planned = movesIn(cells);
+    const expected = movesIn(thin);
+    const feet = ({ x, y, z }: Cell) => {
+      const layers = /layers=(\d)/.exec(cells.get(`${x},${y},${z}`) ?? "")?.[1];
+      return y + (layers ? (Number(layers) - 1) / 8 : 0);
+    };
+    nodes.forEach((from, i) => {
+      for (const move of planned[i]!) expect(expected[i]).toContain(move);
+      for (const move of expected[i]!) {
+        const [x, y, z] = move.split(",").map(Number) as [number, number, number];
+        const rise =
+          y >= from.y && cells.get(move)?.startsWith("snow") ? feet({ x, y, z }) - feet(from) : 0;
+        const isPlanned = planned[i]!.includes(move);
+        if (rise > 1.25) {
+          expect(isPlanned).toBe(false);
+          seen.tooHigh += 1;
+        } else if (rise > 1.2) {
+          seen[isPlanned ? "jumped" : "lowCeiling"] += 1;
+        } else {
+          expect(isPlanned).toBe(true);
+          seen.same += 1;
+        }
+      }
+    });
+  }
+  expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
+  expect(seen.same).toBeGreaterThan(5_000);
+}, 60_000);
