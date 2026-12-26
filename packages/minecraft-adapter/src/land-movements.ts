@@ -279,13 +279,29 @@ function aimDownLadders(bot: Bot, path: Vec3[]): void {
 /** The body as the physics works on it. */
 type BodyState = { pos: Vec3; vel: Vec3 };
 
+const BODY_HEIGHT = 1.8;
+const BODY_HALF_WIDTH = 0.3;
+
+/** Is any part of a body that stands at `pos` in lava, fire or anything else that harms? */
+function touchesHarm(bot: Bot, { x, y, z }: Vec3): boolean {
+  for (let level = Math.floor(y); level <= Math.floor(y + BODY_HEIGHT); level += 1) {
+    for (const dx of [-BODY_HALF_WIDTH, BODY_HALF_WIDTH]) {
+      for (const dz of [-BODY_HALF_WIDTH, BODY_HALF_WIDTH]) {
+        const name = nameAt(bot, Math.floor(x + dx), level, Math.floor(z + dz));
+        if (HARMS_ON_TOUCH.has(name ?? "")) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * A body on a ladder or vine slides down by itself unless it is climbing, also after its trip has ended. If the way down
  * has become unsafe, it holds on, by sneaking, until it is off the ladder or the way is safe again. It can still climb
  * like that. Asked right before each step of the physics, because a trip lets go of all keys when it starts and stops,
- * and every tick without them costs height. What is left of its trip cannot push it off the ladder over the drop either.
+ * and every tick without them costs height. On the way up it stops below anything that harms. What is left of its trip cannot push it off the ladder over the drop either.
  */
-function holdOn(bot: Bot, planner: () => RoutePlanner): void {
+function careOnClimbs(bot: Bot, planner: () => RoutePlanner): void {
   const { physics } = bot as unknown as {
     physics?: { simulatePlayer?: (state: BodyState, ...rest: unknown[]) => BodyState };
   };
@@ -308,7 +324,18 @@ function holdOn(bot: Bot, planner: () => RoutePlanner): void {
       bot.setControlState("sneak", hold);
     }
     const { x, y, z } = state.pos;
+    const climbs = planner().getBlock(new Vec3Class(x, y, z).floored(), 0, 0, 0).climbable;
     const after = simulate(state, ...rest);
+    // A trip notices what has come into its way above, but only after some more steps up.
+    if (
+      climbs &&
+      after.pos.y > y &&
+      touchesHarm(bot, after.pos) &&
+      !touchesHarm(bot, { x, y, z })
+    ) {
+      Object.assign(after.pos, { x, y, z });
+      Object.assign(after.vel, { x: 0, y: 0, z: 0 });
+    }
     if (!hold) return after;
     const cell = { x: Math.floor(after.pos.x), y: Math.floor(y), z: Math.floor(after.pos.z) };
     const stays = cell.x === Math.floor(x) && cell.z === Math.floor(z);
@@ -329,7 +356,7 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
   const known = prepared.has(bot);
   prepared.set(bot, planner);
   if (!known) {
-    holdOn(bot, () => prepared.get(bot)!);
+    careOnClimbs(bot, () => prepared.get(bot)!);
     careForDoors(bot);
     // Heard before the pathfinder takes the first step along the route.
     (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) => {

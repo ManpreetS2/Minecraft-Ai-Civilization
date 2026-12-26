@@ -287,4 +287,60 @@ describe.concurrent("climbing", () => {
     expect(up.lost).toBeLessThan(0.01);
     expect(up.touched).toEqual([]);
   }, 60_000);
+
+  /** On its way up, with its feet at y 69, something comes in above its head: 0.2 blocks above it, or a block more. */
+  async function dangerAbove(climb: string, name: string, y: number, also: "" | "below" | "late") {
+    const world = landWorld(
+      field((x, yy, z) => {
+        if (x === 4 && z === 0 && yy >= 64 && yy <= 78) return climb;
+        return x >= 5 && yy < 79 ? "stone" : undefined;
+      }),
+      OUTSIDE,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const { bot, stats } = world;
+    let from = 0;
+    const onTick = () => {
+      if (bot.entity.position.y < 69) return;
+      bot.removeListener("physicsTick", onTick);
+      from = bot.entity.position.y;
+      const { emit } = bot;
+      // The trip learns of it late, as on a busy machine, and goes on for a while.
+      if (also === "late") bot.emit = () => true;
+      world.set(4, y, 0, name);
+      if (also === "below") for (const x of [3, 4]) world.set(x, 64, 0, "lava");
+      bot.emit = emit;
+    };
+    bot.on("physicsTick", onTick);
+    const result = await moveToPosition(
+      bot,
+      { x: 7, y: 79, z: 0 },
+      { range: 1, timeoutMs: 15_000 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    world.close();
+    return { result, touched: [...stats.touched], lost: from - bot.entity.position.y };
+  }
+
+  const above = [LADDER, VINE].flatMap((climb) =>
+    ["lava", "fire"].flatMap((name) =>
+      [71, 72].flatMap((y) =>
+        (y === 71 ? (["", "below", "late"] as const) : (["late"] as const)).map(
+          (also) => [climb, name, y, also] as const,
+        ),
+      ),
+    ),
+  );
+  it.each(above)(
+    "stops on %s below %s that comes in at y %i above it (%s)",
+    async (climb, name, y, also) => {
+      const up = await dangerAbove(climb, name, y, also);
+      expect(up.result.success).toBe(false);
+      expect(up.touched).toEqual([]);
+      // Down is safe ground, unless there is lava too.
+      if (also === "below") expect(up.lost).toBeLessThan(0.01);
+      else expect(up.lost).toBeGreaterThan(4.9);
+    },
+    60_000,
+  );
 });
