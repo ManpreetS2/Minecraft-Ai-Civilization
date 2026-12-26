@@ -326,7 +326,7 @@ After the first public demo, continue improving reliability and adding genuinely
 
 ## Research order — individual autonomy before civilization (December 23, 2026)
 
-**Status:** The owner approved the three decisions below on December 23, 2026 (relayed through the ChatGPT and Claude review). Nothing here has run on a real Minecraft server. This does not authorize a live run, spending or a merge. This is the single roadmap for this work; it replaces the draft in PR #163 and keeps that draft's model shortlist below.
+**Status:** The owner approved the three decisions below on December 23, 2026 (relayed through the ChatGPT and Claude review). The body test course passed 25 of 25 stations on a real Paper server on December 25, 2026 (one run on a Mac, commit `9753829`, no AI model, see #81). The only Windows run of the course so far, on an older commit, passed 13 of 24. No citizen driven by a real model has run yet. This does not authorize a live run, spending or a merge. This is the single roadmap for this work; it replaces the draft in PR #163 and keeps that draft's model shortlist below.
 
 **What changes:** the order of research, not the goal. The multi-citizen code, the locked 2v2 specification and Gates A–E stay. Work on groups waits until one citizen can live, act and remember reliably.
 
@@ -353,7 +353,7 @@ Moving on depends on working capabilities and completed trials, never on a citiz
 ### 1. Immediate engineering fixes
 
 - Verify connection, movement, gathering, crafting, building, eating, combat and respawn on Windows. Fix offered actions that cannot succeed.
-- On `main` since December 24, tested offline only: the time and visible surroundings, separate results for chosen and automatic actions, the age of memories, a one-citizen launcher, the group rule above, `gpt-6-luna` in place of `gpt-4.1-mini`, and gifts remembered by both citizens.
+- On `main` since December 24, not yet tried with a real model: the time and visible surroundings, separate results for chosen and automatic actions, the age of memories, a one-citizen launcher, the group rule above, `gpt-6-luna` in place of `gpt-4.1-mini`, and gifts remembered by both citizens.
 - Before Phase 3: confirm in a live run that gifts and heard speech are remembered correctly, with speech kept as that speaker's claim.
 
 ### 2. V1 acceptance requirements
@@ -457,7 +457,7 @@ Existing protections stay for V1: chests, beds, crafting tables and farm plots r
 - A few trials are exploratory. A citizen's stated reasons are weak evidence, and models may imitate stories from training.
 - Solo behavior is a comparison point, not a citizen's "true" personality. The same model may act differently in company.
 
-**Assumptions not yet tested:** the skills work on a real server; the original "survival" wording steers citizens toward chores; one decision a minute is enough to act sensibly; and models can use the positions we give them.
+**Assumptions not yet tested:** the skills hold up on Windows and over a long run in ordinary terrain; the original "survival" wording steers citizens toward chores; one decision a minute is enough to act sensibly; and models can use the positions we give them.
 
 ### Cost and local models
 
