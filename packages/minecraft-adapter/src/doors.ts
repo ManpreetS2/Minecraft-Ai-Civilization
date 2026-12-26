@@ -175,6 +175,7 @@ export function mayUseDoor(bot: Bot, from: Vec3, move: RouteMove): boolean {
   return false;
 }
 
+const BLOCKED = "the body stands in it";
 const overlaps = (cell: Vec3, at: Vec3): boolean =>
   Math.abs(at.x - cell.x - 0.5) < 0.8 &&
   Math.abs(at.z - cell.z - 0.5) < 0.8 &&
@@ -302,7 +303,7 @@ function shutBehind(bot: Bot, care: DoorCare): void {
       continue;
     }
     if (overlaps(door.cell, me)) {
-      door.why = "the body stands in it";
+      door.why = BLOCKED;
       continue;
     }
     const there = standsIn(bot, door.cell);
@@ -330,6 +331,8 @@ function shutBehind(bot: Bot, care: DoorCare): void {
     door.why = "";
     void setDoor(bot, care, door.cell, false).then(
       (shut) => {
+        // Opened again in the meantime, it has a new entry, which is not this click's to remove.
+        if (care.opened.get(key) !== door) return;
         if (shut) care.opened.delete(key);
         else door.retryAt = Date.now() + RETRY_MS;
       },
@@ -412,10 +415,14 @@ export async function shuttingDoors<T extends object>(
   };
   const stillOpen = () =>
     [...care.opened.values()].filter((door) => !door.late || isOpen(bot, door.cell));
+  // Whatever called the trip off may need the body to run.
+  const blocks = (cell: Vec3) =>
+    Boolean(bot.entity?.position && overlaps(cell, bot.entity.position));
   const goesOn = () =>
     stillOpen().some(
       ({ cell, why, retryAt = 0 }) =>
         why !== "out of reach" &&
+        !blocks(cell) &&
         (ticks < SHUT_AT_END_TICKS || unanswered(bot, keyOf(cell)) || retryAt > Date.now()),
     );
   bot.on("physicsTick", onTick);
@@ -423,9 +430,10 @@ export async function shuttingDoors<T extends object>(
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   bot.removeListener("physicsTick", onTick);
-  const left = stillOpen().map(
-    ({ cell, why }) => `${cell.x} ${cell.y} ${cell.z}${why ? ` (${why})` : ""}`,
-  );
+  const left = stillOpen().map(({ cell, why }) => {
+    const reason = blocks(cell) ? BLOCKED : why;
+    return `${cell.x} ${cell.y} ${cell.z}${reason ? ` (${reason})` : ""}`;
+  });
   const notes = left.map((door) => `the door it opened at ${door} is still open`);
   if (!result.success && care.notMine.size > 0) {
     const [first] = care.notMine;

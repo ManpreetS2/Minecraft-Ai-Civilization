@@ -495,6 +495,55 @@ describe.concurrent("shutting a door", () => {
     20_000,
   );
 
+  it.each([3.9, 4])(
+    "shuts the door that it had to open again after it was knocked back at x %f",
+    async (x) => {
+      for (let round = 0; round < 3; round += 1) {
+        const world = landWorld(house(CLOSED), OUTSIDE);
+        await sleep(150);
+        const { bot } = world;
+        const knock = () => {
+          if (bot.entity.position.x < x) return;
+          bot.removeListener("physicsTick", knock);
+          world.push(-0.7, 0.35, 0);
+        };
+        bot.on("physicsTick", knock);
+        const result = await moveToPosition(bot, at([8, 64, 1]), { range: 1, timeoutMs: 15_000 });
+        const open = openDoors(world);
+        world.close();
+        expect(result).toMatchObject({ success: true });
+        expect(open).toEqual([]);
+      }
+    },
+    60_000,
+  );
+
+  it.each([0, 1_000])(
+    "does not wait for a door that it blocks itself when it is called off, on a server that takes %i ms more",
+    async (delay) => {
+      const cancel = new AbortController();
+      let since = 0;
+      const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
+        signal: cancel.signal,
+        start: ({ bot }) => {
+          const { activateBlock } = bot;
+          bot.activateBlock = async (block, ...rest) => {
+            setTimeout(() => void activateBlock(block, ...rest), delay);
+          };
+          bot.on("physicsTick", () => {
+            if (since > 0 || bot.entity.position.x < 4.3) return;
+            since = Date.now();
+            cancel.abort();
+          });
+        },
+      });
+      expect(Date.now() - since).toBeLessThan(900);
+      expect(open).toEqual(["4,0"]);
+      expect(JSON.stringify(result)).toContain("4 64 0 (the body stands in it)");
+    },
+    20_000,
+  );
+
   it("says so when it is carried off before it could", async () => {
     const cancel = new AbortController();
     const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
