@@ -624,6 +624,54 @@ describe("samples and report", () => {
     expect(report).toContain("Duration: 0m 10s");
   });
 
+  it("keeps the contact between two groups when one citizen joins the other's, also after a restart", async () => {
+    const w = world({ SIM_RUN_ID: "demo-joined" });
+    let now = Date.parse("2026-12-22T10:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    cleanups.unshift(() => void vi.useRealTimers());
+    const later = () => vi.setSystemTime((now += 10_000));
+    const talk = () =>
+      w.manager.events.emit(
+        at(
+          "ConversationOccurred",
+          { message: "hi", speakerId: "gpt-a", listenerIds: ["claude-b"], cause: "citizen_choice" },
+          "gpt-a",
+        ),
+      );
+    vi.setSystemTime(now);
+    w.begin();
+    w.recorder.sample();
+    later();
+    talk();
+    later();
+    // As leave_community and join_community record it: claude-b goes from south to north.
+    w.manager.events.emit(at("CommunityJoined", { communityId: "north" }, "claude-b"));
+    later();
+    talk();
+    await w.manager.stop();
+
+    const contact = () => runReport(w.path).split("## Contact between communities\n")[1]!;
+    expect(contact()).toMatch(/^Cross-community conversations: 1\n/);
+
+    // The next start lists everybody in one group.
+    const db = new Database(w.path);
+    const first = db.prepare("SELECT * FROM run_segments").get() as Record<string, string>;
+    const manifest = JSON.parse(first.manifest!) as { citizens: Array<{ community: string }> };
+    for (const citizen of manifest.citizens) citizen.community = "north";
+    db.prepare(
+      "INSERT INTO run_segments (run_id, started_at, ended_at, manifest) VALUES (?, ?, ?, ?)",
+    ).run(
+      first.run_id,
+      new Date(now + 10_000).toISOString(),
+      new Date(now + 20_000).toISOString(),
+      JSON.stringify(manifest),
+    );
+    db.close();
+    expect(contact()).toMatch(
+      /^Cross-community conversations: 1\nDistance between communities: closest/,
+    );
+  });
+
   it("says what the game and the task record show about each death, and what is unknown", async () => {
     const w = world({ SIM_RUN_ID: "demo-deaths" });
     let now = Date.parse("2026-12-22T10:00:00.000Z");
