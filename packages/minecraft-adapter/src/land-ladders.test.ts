@@ -153,4 +153,64 @@ describe.concurrent("climbing", () => {
     expect(world.result).toMatchObject({ success: true });
     expect([...world.touched]).toEqual([]);
   }, 40_000);
+
+  /** Half-way down 15 rungs, lava comes to the foot. What the body does then, and for 5 seconds after its trip. */
+  async function lavaBelow(climb: string, during: { abort: boolean }) {
+    const world = landWorld(
+      field((x, y, z) => {
+        if (x === 4 && z === 0 && y >= 64 && y <= 78) return climb;
+        return x >= 5 && y < 79 ? "stone" : undefined;
+      }),
+      [7.5, 79, 0.5],
+    );
+    const { bot } = world;
+    const cancel = new AbortController();
+    const onTick = () => {
+      if (bot.entity.position.y >= 74) return;
+      bot.removeListener("physicsTick", onTick);
+      world.set(4, 64, 0, "lava");
+      world.set(3, 64, 0, "lava");
+      if (during.abort) cancel.abort();
+    };
+    bot.on("physicsTick", onTick);
+    const result = await moveToPosition(
+      bot,
+      { x: 0, y: 64, z: 0 },
+      { range: 1, timeoutMs: 15_000, signal: cancel.signal },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    return { world, result };
+  }
+
+  it.each([
+    [LADDER, false],
+    [LADDER, true],
+    [VINE, false],
+  ])(
+    "holds on to %s when lava comes in below, called off: %s",
+    async (climb, abort) => {
+      const { world, result } = await lavaBelow(climb, { abort });
+      const { bot, stats } = world;
+      expect(result.success).toBe(false);
+      expect([...stats.touched]).toEqual([]);
+      expect(bot.entity.position.y).toBeGreaterThan(66);
+      // From there it can still go back up, and does not sneak any more.
+      const up = await moveToPosition(bot, { x: 7, y: 79, z: 0 }, { range: 1, timeoutMs: 15_000 });
+      world.close();
+      expect(up).toMatchObject({ success: true });
+      expect(bot.getControlState("sneak")).toBe(false);
+    },
+    60_000,
+  );
+
+  it("lets go again once the way down is safe", async () => {
+    const { world } = await lavaBelow(LADDER, { abort: false });
+    world.set(4, 64, 0, LADDER);
+    world.set(3, 64, 0, "air");
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    const { y } = world.bot.entity.position;
+    world.close();
+    expect(world.bot.getControlState("sneak")).toBe(false);
+    expect(y).toBe(64);
+  }, 60_000);
 });
