@@ -11,7 +11,7 @@ import {
   whilePlacingStep,
 } from "@civ/minecraft-adapter";
 import type { ActionResult, Vec3 } from "@civ/shared";
-import { placeBlock, type SkillContext } from "@civ/skills";
+import { claimPlaced, placeBlock, type SkillContext } from "@civ/skills";
 import { Vec3 as Vec3Class } from "vec3";
 import { cellClaimKey } from "./claims.js";
 import { GROUND_CLAIM_KIND } from "./construction-site-select.js";
@@ -234,7 +234,8 @@ export async function stepOutOfWater(
         // On a slow server the block can still come after placing has given up on it.
         const name = () => bot.blockAt(new Vec3Class(at.x, at.y, at.z))?.name;
         if (!(await until(LATE_BLOCK_MS, () => name() === item))) return placed;
-        placing.onBlockPlaced?.(item, at);
+        // It serves as a step whoever placed it, but only our own is recorded as ours.
+        if ((await claimPlaced(bot, at, item)) !== false) placing.onBlockPlaced?.(item, at);
         return { success: true, data: { name: item, position: at }, durationMs: 0 };
       }),
     );
