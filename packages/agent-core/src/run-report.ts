@@ -207,7 +207,22 @@ function contact(
     const b = groupAt(str(d.citizen_b), str(d.timestamp));
     return a !== undefined && b !== undefined && a !== b;
   });
-  const lines = [`Cross-community conversations: ${cross.length || "none observed"}`];
+  const gifts = events.filter((e) => {
+    if (e.type !== "ItemTransferCompleted" || !e.payload.gift) return false;
+    const giver = groupAt(e.citizen, e.at);
+    const receiver = groupAt(str(e.payload.receiver), e.at);
+    return giver !== undefined && receiver !== undefined && giver !== receiver;
+  });
+  const left = events.some(
+    (e) => e.type === "ActionCompleted" && e.payload.action === "leaveCommunity",
+  );
+  const lines = [
+    `Cross-community conversations: ${cross.length || "none observed"}`,
+    `Cross-community gifts: ${gifts.length ? `${gifts.length} (${gifts.map((e) => str(e.payload.summary)).join("; ")})` : "none observed"}`,
+    ...(left
+      ? ["(a citizen that left its community still counts here with it, until it joins another)"]
+      : []),
+  ];
   if (!between.length) {
     lines.push("Distance between communities: not measured (no position samples)");
     return lines;
