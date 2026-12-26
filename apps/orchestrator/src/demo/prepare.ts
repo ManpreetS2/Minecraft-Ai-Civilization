@@ -21,6 +21,7 @@ import {
 } from "@civ/cognition/routing";
 import { liveClaudeTransportFactory } from "@civ/cognition/routing/claude-live";
 import { loadConfig, type AppConfig } from "@civ/shared";
+import { setVariableCommand } from "../commands.js";
 import { rosterFor, type DemoConfig } from "./config.js";
 
 const RUN_META_KEY = "demo_run";
@@ -100,7 +101,7 @@ function paidRegistry(options: PrepareOptions, now: () => Date): RegistryBuilder
   if (!options.fetchImpl && refusal) {
     problems.push(
       `paid requests are OFF (${refusal}). To turn them on, fill in "paidRequests" in the demo file ` +
-        `and type: set ${PAID_RUN_APPROVAL_ENV}=${demo.runId}`,
+        `and type: ${setVariableCommand(PAID_RUN_APPROVAL_ENV, demo.runId)}`,
     );
   }
   const preflight = preflightCitizenAssignments({

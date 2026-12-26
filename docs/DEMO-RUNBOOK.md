@@ -1,6 +1,6 @@
 # Demo runbook: one, two or four citizens
 
-Windows. You type every command below yourself; nothing here is run for you. **Not yet proven
+Windows, or a Mac for the solo run (see "On a Mac" below). You type every command below yourself; nothing here is run for you. **Not yet proven
 live:** these steps have not been tried against a real server or a real model provider.
 
 For your first run, do section 0, section 1 and then only **A solo run** in section 2. The rest is for the trial with two
@@ -26,6 +26,23 @@ Two things you may see on Windows:
   Prompt, or type `pnpm.cmd` in place of `pnpm`.
 - Ctrl+C on a `pnpm` or `.bat` command may ask "Terminate batch job (Y/N)?". Answer `Y` once the
   program has finished shutting down.
+
+### On a Mac
+
+Only the solo run has steps for a Mac, and they have not been tried on one. Use the Terminal app, not Command Prompt.
+Install Java 21, Node.js, pnpm and Git as above, with their Mac versions. Then type these in place of the Windows commands:
+
+| Windows                              | Mac                                                        |
+| ------------------------------------ | ---------------------------------------------------------- |
+| `copy a\b.json a\c.json`             | `cp a/b.json a/c.json`                                     |
+| `server\start.bat`                   | `(cd server && java -Xms4G -Xmx4G -jar paper.jar --nogui)` |
+| `start-demo.bat demo/demo-solo.json` | `pnpm demo:start demo/demo-solo.json`                      |
+| `set NAME=value`                     | `export NAME=value`                                        |
+| `notepad demo\demo-solo.json`        | `open -e demo/demo-solo.json`                              |
+
+Paths use `/`, so Paper goes in `server/paper.jar`. All `pnpm` commands are the same. In TextEdit, type plain `"` marks: turn off
+Edit > Substitutions > Smart Quotes first. A Mac that goes to sleep stops the run's work, so keep the lid open and run
+`caffeinate -d` in another Terminal window until you are done.
 
 ## 1. Before the server starts
 
@@ -103,21 +120,44 @@ Wait for its `Done` line, then repeat step 4.
 
 For a free run with a model on your own PC, go to [FREE-SOLO-RUN.md](FREE-SOLO-RUN.md) instead of the next part.
 
-**The real solo run. This spends money.** At one decision a minute it makes about 20 requests. By the prices in the code,
-even all 40 requests at their full size cost about $0.11. Do every step in one Command Prompt window, in the project
-folder (not PowerShell, where `set` does nothing).
+**The real solo run. This spends money.** It uses Claude Haiku 5.5. The run stops asking before it could pass $0.25 by the
+prices in the code, which matched Anthropic's price page on 2026-12-26. Do every step in one window, in the project folder:
+Command Prompt on Windows (not PowerShell, where `set` does nothing), Terminal on a Mac.
 
-1. Get an API key from the Claude Console (`sk-ant-api...`), in an account with credit. A Claude subscription is not enough.
+| Length                   | Requests  | Likely cost | If every answer is as long as allowed |
+| ------------------------ | --------- | ----------- | ------------------------------------- |
+| 20 minutes (the example) | about 22  | about $0.01 | about $0.04                           |
+| 30 minutes               | about 33  | about $0.02 | about $0.05                           |
+| 60 minutes               | about 65  | about $0.03 | about $0.10                           |
+| 120 minutes              | about 130 | about $0.06 | about $0.20                           |
+
+This is an estimate, not a measurement. It comes from offline rehearsals: about 1.1 requests a minute of about 4,000 bytes each,
+counted as 2,000 input tokens. The 500 output tokens for each answer are a guess. A real world can make the prompts longer.
+
+For a longer run, change `runMinutes` and all three request limits: `maxRequestsPerRun`, `maxRequests` under `limits`, and
+`maxRequests` under `paidRequests`. Use 80 for 60 minutes and 150 for 120. Leave both `spendAllowanceUsd` at 0.25.
+
+1. Get an API key from the Claude Console (`sk-ant-api...`), scoped to **one workspace**, in an account with credit. Max, Ultra
+   and Team plans include monthly API credit, but you must first claim it on claude.ai under Settings > Billing. As a second
+   safety net, give that workspace its own small spend limit in the Console.
 2. Pick a start on dry land and put Atlas there: section 3, with only the lines for Atlas and site A, and
    `pnpm demo:place demo/demo-solo.json` as the command. Finish it, including Ctrl+C and `difficulty easy`.
-3. Print a time one hour from now, in UTC:
+3. Print a time one hour from now, in UTC. For a longer run, use the run's length plus half an hour.
+
+   Windows:
 
    ```bat
    powershell -Command "(Get-Date).ToUniversalTime().AddHours(1).ToString('s') + 'Z'"
    ```
 
-4. Open the file with `notepad demo\demo-solo.json`. Replace `"paidRequests": null,` with this, using your own words and
-   the time you just printed. Keep the comma at the end:
+   Mac:
+
+   ```bash
+   date -u -v+1H +%Y-%m-%dT%H:%M:%SZ
+   ```
+
+4. Open the file with `notepad demo\demo-solo.json` (Mac: `open -e demo/demo-solo.json`). Replace `"paidRequests": null,` with
+   this, using your own words and the time you just printed. Keep the comma at the end:
 
    ```json
    "paidRequests": {
@@ -127,7 +167,9 @@ folder (not PowerShell, where `set` does nothing).
    },
    ```
 
-5. Set the key, approve this one run, and start. No spaces around `=`:
+5. Set the key, approve this one run, and start. No spaces around `=`.
+
+   Windows:
 
    ```bat
    set DEMO_KEY_ATLAS=your-key
@@ -135,10 +177,24 @@ folder (not PowerShell, where `set` does nothing).
    start-demo.bat demo/demo-solo.json
    ```
 
-   The approval works only when typed here. In `.env` it is ignored on purpose.
+   Mac. Type the first line alone, then paste the key and press Enter. Nothing shows while you paste, and the key does not end
+   up in the Terminal's history file:
+
+   ```bash
+   read -rs DEMO_KEY_ATLAS
+   ```
+
+   ```bash
+   export DEMO_KEY_ATLAS
+   export CIV_APPROVE_PAID_RUN=solo-1
+   pnpm demo:start demo/demo-solo.json
+   ```
+
+   Instead of typing the key, you can keep it in your own `.env` file as `DEMO_KEY_ATLAS=your-key`. The approval works only
+   when typed here. In `.env` it is ignored on purpose.
 
 6. Wait for `Simulation ready`. Atlas stands still for about the first minute: that is the pause before its first
-   decision. Watch it at http://127.0.0.1:3000 on the same PC.
+   decision. Watch it at http://127.0.0.1:3000 on the same computer.
 7. If you change anything in the game by hand, note it from a second window: `pnpm demo:note solo-1 "what you did"`.
 8. It stops by itself after 20 minutes. Ctrl+C stops it earlier. Then make the report:
 
@@ -149,19 +205,26 @@ folder (not PowerShell, where `set` does nothing).
 9. For another run, change `runId` in the file (for example to `solo-2`), use that name in `CIV_APPROVE_PAID_RUN` and in
    the commands above, and set a new `expiresAt`. A run that has ended cannot be started again.
 
+**One approval, one computer.** Two starts of `solo-1` at once in the same project folder cannot both run: the second is
+refused. Stopping, crashing and starting again keeps the count and the cost. But the record is in `data/demo/solo-1` in that
+folder. A Mac and a PC, or two copies of the project, do not know about each other, and each could spend its own $0.25. So
+approve a run in one place only, and never delete that folder to start again.
+
 To use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
 
 **If the solo run goes wrong**
 
+- `What to do: ...` after `Atlas got no decision from its model`: do that. The run does not stop by itself for these.
 - `paid requests are OFF (...)`: nothing was sent. The reason is in the brackets: step 4 was not saved, the time in
   `expiresAt` has passed, or `CIV_APPROVE_PAID_RUN` was not set in this window or does not match `runId`.
-- `Paper is not reachable`: start `server\start.bat`, wait for `Done`, then start again.
-- `already in use` with a port number: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` and start again; the dashboard is
+- `Paper is not reachable`: start Paper, wait for `Done`, then start again.
+- `already in use` with a port number: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` (Mac: `export`) and start again; the dashboard is
   then at http://127.0.0.1:3988.
 - Atlas still does nothing after two minutes: look at the events on the dashboard. `could not get a high-level decision`
-  comes with the reason. The demo window shows the reason too. `401` means the key is wrong. `400` can mean there is no credit. `budget exhausted` means the
-  requests are used up. The run does not stop by itself for these, so press Ctrl+C. Starting the same `solo-1` again within
-  its 20 minutes resumes it, with the requests already used still counted.
+  comes with the reason, and the demo window shows it too. A wrong key (`401`), no credit (`credit_balance_too_low` or `402`),
+  a busy Claude (`429`, `529`) and a key for the whole organization (`key_has_no_workspace`) each have their own line.
+  Starting the same `solo-1` again within its 20 minutes
+  resumes it, with the requests already used still counted.
 
 ### Keys
 

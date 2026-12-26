@@ -22,7 +22,7 @@ export const OPENAI_MODEL_PRICES: Record<string, CloudModelPrice> = {
 };
 
 /**
- * Explicit allowlist of models a Claude citizen may be assigned, with first-party list prices as of 2026-12-22. Unlike
+ * Explicit allowlist of models a Claude citizen may be assigned, with first-party list prices as of 2026-12-26. Unlike
  * the OpenAI table above, these were not checked against an invoice. Update both tables intentionally.
  */
 export const CLAUDE_ALLOWED_MODELS = [

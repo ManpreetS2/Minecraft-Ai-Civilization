@@ -968,6 +968,24 @@ describe("nothing private or secret reaches an error, ledger or evidence record"
     expect(ledger.toRedactedJson()).not.toMatch(SECRETS);
   });
 
+  it.each([
+    [
+      "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing.",
+      "credit_balance_too_low",
+    ],
+    [
+      "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header",
+      "key_has_no_workspace",
+    ],
+  ])("tells two causes of a 400 apart without repeating the message: %s", async (text, code) => {
+    const { provider, budget } = live(() =>
+      apiError(400, "invalid_request_error", {}, `${text} PRIVATE-MEMORY-TEXT ${API_KEY}`),
+    );
+    const error = (await provider.decide(prompt).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe(`Claude HTTP 400 (${code})`);
+    expect(budget.snapshot).toMatchObject({ spendUsd: 0, heldUsd: 0 });
+  });
+
   it("a hostile error type or request ID is dropped", async () => {
     const { provider } = live(
       () =>

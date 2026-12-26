@@ -5,6 +5,7 @@ import type { DashboardHandle } from "../http-server.js";
 import type { PaperHandle, PaperHooks } from "../paper.js";
 import { run, type Logger } from "../run.js";
 import type { ProcessLike } from "../signals.js";
+import { adviceFor } from "./advice.js";
 import { rosterFor } from "./config.js";
 import { prepareDemo, type PrepareOptions } from "./prepare.js";
 
@@ -42,6 +43,8 @@ export async function runDemo(deps: DemoDeps): Promise<void> {
     told.set(citizenId, reason);
     const name = rosterFor(demo).find((c) => c.citizenId === citizenId)?.citizenName ?? citizenId;
     logger.log(`${name} got no decision from its model: ${why}`);
+    const advice = demo.local ? undefined : adviceFor(why);
+    if (advice) logger.log(`What to do: ${advice}`);
   });
   prepared.manager.stop = async () => {
     clearTimeout(timer);
@@ -60,7 +63,7 @@ export async function runDemo(deps: DemoDeps): Promise<void> {
     ensurePaper: deps.ensurePaper,
     createManager: () => prepared.manager,
     startDashboard: deps.startDashboard,
-    startCommand: "start-demo.bat",
+    startCommand: "the same command",
     cognitionLabel: rosterFor(demo)
       .map((c) => `${c.citizenName}=${c.model}`)
       .join(", "),
