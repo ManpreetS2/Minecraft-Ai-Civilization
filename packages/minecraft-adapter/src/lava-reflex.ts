@@ -192,14 +192,16 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
     if (bot.blockAt(new Vec3Class(cx, cy - 1, cz))?.boundingBox === "block") cells.push(floor);
     return soonest(arrivals, cells);
   };
-  /** The body sweeps through both corners of a diagonal step. */
-  const corners = (from: Vec3, to: Vec3) =>
-    from.x === to.x || from.z === to.z
+  /** The body sweeps through both corners of a diagonal step, and its head through what is above a step down. */
+  const corners = (from: Vec3, to: Vec3) => [
+    ...(to.y < from.y ? [{ ...to, y: from.y }] : []),
+    ...(from.x === to.x || from.z === to.z
       ? []
       : [from.y, to.y].flatMap((level) => [
           { x: from.x, y: level, z: to.z },
           { x: to.x, y: level, z: from.z },
-        ]);
+        ])),
+  ];
   const inside = (at: Vec3) => ({ x: at.x + 0.5, y, z: at.z + 0.5 });
   const middle = inside(cell);
   const canStayHere = () =>
@@ -224,7 +226,7 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
   };
   type Found = { best?: Node; second?: Node; latest?: Node };
   /** `second`: safe, but beside a fire, or in a doorway, which could then not be shut. */
-  const search = (cutsCorners: boolean, margin = MARGIN_TICKS): Found => {
+  const search = (cutsCorners: boolean, margin = MARGIN_TICKS, pushes = false): Found => {
     const open: Node[] = [{ move: start, at: 0, spare: Infinity, step: { cell } }];
     const seen = new Map<string, number>([[keyOf(start), 0]]);
     let latest: Node | undefined;
@@ -254,18 +256,19 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
         if (at + margin > reached || cellIsUnsafeToEnter(bot, to)) continue;
         if ([to, { ...to, y: my - 1 }].some((c) => classifyHazardName(nameAt(bot, c)) === "water"))
           continue;
-        seen.set(keyOf(to), at);
         const step = { cell: to, door: door && { x: door.x, y: door.y, z: door.z } };
         let spare = Math.min(node.spare, reached - at, cut - at);
         if (node.from) spare = Math.min(spare, reach(node.move) - at);
         // The pathfinder does not see what stands beside the body in its own cell.
         else if (!canShift(bot, bot.entity.position, inside(to), cell)) spare = -Infinity;
-        if (spare === -Infinity && !cutsCorners) continue;
+        if (spare === -Infinity && !pushes) continue;
+        seen.set(keyOf(to), at);
         open.push({ move, at, spare, step, from: node });
       }
     }
     return { second, latest };
   };
+  if (canStayHere() && !burnsNear(start) && !inDoorway(start)) return [{ cell }];
   const clear = search(false);
   const safe = clear.best ?? clear.second;
   if (safe && safe.spare >= MARGIN_TICKS) return wayTo(safe);
@@ -277,7 +280,9 @@ function findWay(bot: Bot, { kind, arrivals }: Danger): Step[] | undefined {
   if (canStayHere()) return [{ cell }];
   // Too close for the usual margin, but whoever stays is reached for certain.
   const hurried = search(true, 0);
-  const last = hurried.best ?? hurried.second ?? end ?? hurried.latest;
+  const pushing = search(true, 0, true);
+  const last =
+    hurried.best ?? hurried.second ?? pushing.best ?? pushing.second ?? end ?? pushing.latest;
   return last && wayTo(last);
 }
 

@@ -227,6 +227,24 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     expect(t.bot.entity.position.z).toBeLessThan(-1);
   }, 20_000);
 
+  it.each([0, 1, 2, 3, 4, 5])(
+    "steps back on its ledge, and not down under the lava, poured %i ticks later",
+    async (ticks) => {
+      const terrain: Terrain = (x, y, z) => {
+        if (x === 1 && z === 0) return y < 64 ? "stone" : "air";
+        const ledge = (x === 0 && z === 0) || (x === 1 && z === 1);
+        return ledge && (y === 65 || y === 66) ? "air" : "stone";
+      };
+      const t = await stand(terrain, [0.9, 65, 0.5], { nether: true });
+      await seconds(0.5 + ticks * 0.05);
+      t.lava.put(1, 68, 0, "lava");
+      await seconds(5);
+      t.stop();
+      expect(t.lava.burned).toBe(0);
+    },
+    20_000,
+  );
+
   it("looks for the way again when it is pushed off it", async () => {
     // Lava lies in the ground between the way it takes and where the push leaves it.
     const t = await stand(
