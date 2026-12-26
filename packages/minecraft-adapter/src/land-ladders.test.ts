@@ -343,4 +343,85 @@ describe.concurrent("climbing", () => {
     },
     60_000,
   );
+
+  /** Climbs 15 rungs. Something comes in once its feet are at `at`. How many ticks the body touches it, and where it ends. */
+  async function comesIn(
+    climb: string,
+    at: number,
+    cell: (feet: number) => Spot,
+    name: string,
+    late: boolean,
+  ) {
+    const world = landWorld(
+      field((x, y, z) => {
+        if (x === 4 && z === 0 && y >= 64 && y <= 78) return climb;
+        return x >= 5 && y < 79 ? "stone" : undefined;
+      }),
+      OUTSIDE,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const { bot } = world;
+    let contact = 0;
+    let highest = 0;
+    let there: Spot | undefined;
+    bot.on("physicsTick", () => {
+      const { x, y, z } = bot.entity.position;
+      if (!there) {
+        if (y < at) return;
+        there = cell(y);
+        const { emit } = bot;
+        if (late) bot.emit = () => true;
+        world.set(...there, name);
+        bot.emit = emit;
+      }
+      highest = Math.max(highest, y);
+      const [cx, cy, cz] = there;
+      const beside = Math.abs(x - cx - 0.5) < 0.799 && Math.abs(z - cz - 0.5) < 0.799;
+      if (beside && y < cy + 1 && y + 1.79 >= cy) contact += 1;
+    });
+    const result = await moveToPosition(
+      bot,
+      { x: 7, y: 79, z: 0 },
+      { range: 1, timeoutMs: 15_000 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    world.close();
+    return { result, contact, rose: highest - at, y: bot.entity.position.y };
+  }
+
+  const atHead = [LADDER, VINE].flatMap((climb) =>
+    ["lava", "fire"].flatMap((name) =>
+      [69.05, 69.4, 69.9].flatMap((at) =>
+        [false, true].map((late) => [climb, name, at, late] as const),
+      ),
+    ),
+  );
+  it.each(atHead)(
+    "gets down %s out of %s at its head, feet at %f, learned late: %s",
+    async (climb, name, at, late) => {
+      const head = (feet: number): Spot => [4, Math.floor(feet + 1.8), 0];
+      const up = await comesIn(climb, at, head, name, late);
+      expect(up.result.success).toBe(false);
+      // There is up to a block to go, at 0.15 blocks a tick, and at 0.04 with the feet in lava.
+      expect(up.contact).toBeLessThan(name === "lava" ? 30 : 20);
+      // No further into it than the tick on which it came.
+      expect(up.rose).toBeLessThan(0.3);
+      expect(up.y).toBe(64);
+    },
+    60_000,
+  );
+
+  it.each(
+    [LADDER, VINE].flatMap((climb) =>
+      [77.5, 78.2, 78.7].flatMap((at) => [false, true].map((late) => [climb, at, late] as const)),
+    ),
+  )(
+    "does not get off %s into lava on the ledge above, feet at %f, learned late: %s",
+    async (climb, at, late) => {
+      const up = await comesIn(climb, at, () => [5, 79, 0], "lava", late);
+      expect(up.result.success).toBe(false);
+      expect(up.contact).toBe(0);
+    },
+    60_000,
+  );
 });

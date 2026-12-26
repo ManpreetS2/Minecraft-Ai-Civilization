@@ -280,11 +280,12 @@ function aimDownLadders(bot: Bot, path: Vec3[]): void {
 type BodyState = { pos: Vec3; vel: Vec3 };
 
 const BODY_HEIGHT = 1.8;
-const BODY_HALF_WIDTH = 0.3;
+/** A hair under 0.3: a body that leans on a wall is not in the block behind that wall. */
+const BODY_HALF_WIDTH = 0.299;
 
-/** Is any part of a body that stands at `pos` in lava, fire or anything else that harms? */
-function touchesHarm(bot: Bot, { x, y, z }: Vec3): boolean {
-  for (let level = Math.floor(y); level <= Math.floor(y + BODY_HEIGHT); level += 1) {
+/** Is a body that stands at `pos`, between `fromY` and its height, in lava, fire or anything else that harms? */
+function touchesHarm(bot: Bot, { x, y, z }: Vec3, fromY = y, height = BODY_HEIGHT): boolean {
+  for (let level = Math.floor(fromY); level <= Math.floor(y + height); level += 1) {
     for (const dx of [-BODY_HALF_WIDTH, BODY_HALF_WIDTH]) {
       for (const dz of [-BODY_HALF_WIDTH, BODY_HALF_WIDTH]) {
         const name = nameAt(bot, Math.floor(x + dx), level, Math.floor(z + dz));
@@ -299,7 +300,8 @@ function touchesHarm(bot: Bot, { x, y, z }: Vec3): boolean {
  * A body on a ladder or vine slides down by itself unless it is climbing, also after its trip has ended. If the way down
  * has become unsafe, it holds on, by sneaking, until it is off the ladder or the way is safe again. It can still climb
  * like that. Asked right before each step of the physics, because a trip lets go of all keys when it starts and stops,
- * and every tick without them costs height. On the way up it stops below anything that harms. What is left of its trip cannot push it off the ladder over the drop either.
+ * and every tick without them costs height. What is left of its trip cannot push it off the ladder over the drop, or into
+ * anything that harms. If its head is in that already, it slides down out of it.
  */
 function careOnClimbs(bot: Bot, planner: () => RoutePlanner): void {
   const { physics } = bot as unknown as {
@@ -307,14 +309,32 @@ function careOnClimbs(bot: Bot, planner: () => RoutePlanner): void {
   };
   const simulate = physics?.simulatePlayer?.bind(physics);
   if (!physics || !simulate) return;
+  const isWorseBelow = ({ x, y, z }: Vec3): boolean => {
+    const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+    const below = planner().getBlock(cell, 0, -1, 0);
+    const feetBelow = { x, y: cell.y - 1, z };
+    return (
+      touchesHarm(bot, feetBelow, feetBelow.y, 0) ||
+      (!below.climbable && cellIsUnsafeToEnter(bot, cell))
+    );
+  };
   const hangsOverDanger = (): boolean => {
     const body = bot.entity;
     if (!body?.position || body.onGround) return false;
     const { x, y, z } = body.position;
     const cell = new Vec3Class(Math.floor(x), Math.floor(y), Math.floor(z));
-    return (
-      Boolean(planner().getBlock(cell, 0, 0, 0).climbable) && !isSafeClimb(bot, planner(), cell)
-    );
+    if (!planner().getBlock(cell, 0, 0, 0).climbable) return false;
+    // In fire already: down it goes, unless the next step down is as bad. Further down it can still hold on.
+    if (touchesHarm(bot, body.position)) return isWorseBelow(body.position);
+    return !isSafeClimb(bot, planner(), cell);
+  };
+  /** On a ladder or vine, or on or above its last rung. Not at its foot, where the body can walk. */
+  const onClimb = (pos: Vec3): boolean => {
+    const cell = new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z));
+    const isClimb = (dy: number) => Boolean(planner().getBlock(cell, 0, dy, 0).climbable);
+    if (isClimb(-1)) return true;
+    // Its trip can also try a hop from the last rung, which passes over the cell above that.
+    return !bot.entity.onGround && (isClimb(0) || isClimb(-2));
   };
   let holding = false;
   physics.simulatePlayer = (state, ...rest) => {
@@ -324,17 +344,27 @@ function careOnClimbs(bot: Bot, planner: () => RoutePlanner): void {
       bot.setControlState("sneak", hold);
     }
     const { x, y, z } = state.pos;
-    const climbs = planner().getBlock(new Vec3Class(x, y, z).floored(), 0, 0, 0).climbable;
+    const before = { x, y, z };
+    const climbs = onClimb(before);
+    // Its head is in it: a trip that has not noticed yet would press on up.
+    if (climbs && touchesHarm(bot, bot.entity.position, bot.entity.position.y + 1)) {
+      for (const key of ["forward", "jump"] as const) {
+        if (bot.getControlState(key)) bot.setControlState(key, false);
+      }
+    }
     const after = simulate(state, ...rest);
-    // A trip notices what has come into its way above, but only after some more steps up.
-    if (
-      climbs &&
-      after.pos.y > y &&
-      touchesHarm(bot, after.pos) &&
-      !touchesHarm(bot, { x, y, z })
-    ) {
-      Object.assign(after.pos, { x, y, z });
-      Object.assign(after.vel, { x: 0, y: 0, z: 0 });
+    // A trip notices what has come into its way, but only after some more steps.
+    if (climbs) {
+      const aside = { x: after.pos.x, y, z: after.pos.z };
+      // Not over it either, where the body would come down into it.
+      if (touchesHarm(bot, aside, y - 1) && !touchesHarm(bot, before, y - 1)) {
+        Object.assign(after.pos, { x, z });
+        Object.assign(after.vel, { x: 0, z: 0 });
+      }
+      if (touchesHarm(bot, after.pos) && !touchesHarm(bot, before)) {
+        Object.assign(after.pos, before);
+        Object.assign(after.vel, { x: 0, y: 0, z: 0 });
+      }
     }
     if (!hold) return after;
     const cell = { x: Math.floor(after.pos.x), y: Math.floor(y), z: Math.floor(after.pos.z) };
