@@ -269,28 +269,35 @@ function aimDownLadders(bot: Bot, path: Vec3[]): void {
   });
 }
 
-const MOVING = ["forward", "back", "left", "right", "jump"] as const;
 /**
- * A body on a ladder or vine slides down by itself when nothing moves it, also after its trip has ended. If the way down
- * has become unsafe, it holds on, by sneaking, until something moves it or the way is safe again.
+ * A body on a ladder or vine slides down by itself unless it is climbing, also after its trip has ended. If the way down
+ * has become unsafe, it holds on, by sneaking, until it is off the ladder or the way is safe again. It can still climb
+ * like that. Asked right before each step of the physics, because a trip lets go of all keys when it starts and stops,
+ * and every tick without them costs height.
  */
-function holdOn(bot: Bot, planner: () => RoutePlanner): () => void {
-  let holding = false;
+function holdOn(bot: Bot, planner: () => RoutePlanner): void {
+  const { physics } = bot as unknown as {
+    physics?: { simulatePlayer?: (...args: unknown[]) => unknown };
+  };
+  const simulate = physics?.simulatePlayer?.bind(physics);
+  if (!physics || !simulate) return;
   const hangsOverDanger = (): boolean => {
     const body = bot.entity;
-    if (!body?.position || body.onGround || MOVING.some((key) => bot.getControlState(key)))
-      return false;
+    if (!body?.position || body.onGround) return false;
     const { x, y, z } = body.position;
     const cell = new Vec3Class(Math.floor(x), Math.floor(y), Math.floor(z));
     return (
       Boolean(planner().getBlock(cell, 0, 0, 0).climbable) && !isSafeClimb(bot, planner(), cell)
     );
   };
-  return () => {
+  let holding = false;
+  physics.simulatePlayer = (...args) => {
     const hold = hangsOverDanger();
-    if (hold ? bot.getControlState("sneak") : !holding) return;
-    holding = hold;
-    bot.setControlState("sneak", hold);
+    if (hold ? !bot.getControlState("sneak") : holding) {
+      holding = hold;
+      bot.setControlState("sneak", hold);
+    }
+    return simulate(...args);
   };
 }
 
@@ -303,10 +310,7 @@ export function planLandRoutes(bot: Bot, planner: RoutePlanner): void {
   const known = prepared.has(bot);
   prepared.set(bot, planner);
   if (!known) {
-    bot.on(
-      "physicsTick",
-      holdOn(bot, () => prepared.get(bot)!),
-    );
+    holdOn(bot, () => prepared.get(bot)!);
     // Heard before the pathfinder takes the first step along the route.
     (bot as unknown as EventEmitter).prependListener("path_update", (route: { path?: Vec3[] }) => {
       aimDownLadders(bot, route.path ?? []);
