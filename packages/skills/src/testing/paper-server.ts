@@ -410,7 +410,8 @@ export async function createPaperServer(options: PaperOptions = {}) {
     if (MENU[target]) {
       if (!rules.ignoreOpen) setTimeout(() => openMenu(target, key(at)), rules.openDelayMs);
     } else if (target.endsWith("_bed")) {
-      if (!rules.refuseSleep)
+      const occupied = Block.fromStateId(stateAt(at), 0).getProperties().occupied;
+      if (!rules.refuseSleep && String(occupied) !== "true")
         setTimeout(() => {
           sleeping = true;
           send("entity_metadata", {
