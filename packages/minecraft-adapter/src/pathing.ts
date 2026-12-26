@@ -54,7 +54,9 @@ import {
   retreatFromHazard,
   type HazardKind,
 } from "./hazard-nav.js";
-import { climbsAway, planLandRoutes, refusedClimb, type RoutePlanner } from "./land-movements.js";
+import { shuttingDoors } from "./doors.js";
+import { climbsAway, planLandRoutes, refusedClimb } from "./land-movements.js";
+import type { RoutePlanner } from "./route-move.js";
 import { cellToStepBackTo, followRoute, stopWithoutFalling } from "./route-guard.js";
 import { installModernMovement } from "./movement-sync.js";
 import { recoverTakeoffHeadroom, stepToStandingCell, twoBlockRecovery } from "./obstacle-detour.js";
@@ -304,6 +306,9 @@ export function installSharedNavigator(bot: Bot): PathfinderApi {
   return configureMovements(bot);
 }
 
+/** Doors that were opened on the way and could not be shut again are listed in the result. */
+type Arrival = ActionResult<{ position: Vec3; distance: number; doorsLeftOpen?: string[] }>;
+
 type MoveOptions = {
   range?: number;
   timeoutMs?: number;
@@ -333,8 +338,6 @@ function noSafeRoute(
     reason: `no safe route to ${fmt(target)}: ${hazard.kind} at ${x},${y},${z}, past ${fmt(end.at)}`,
   };
 }
-
-type Arrival = ActionResult<{ position: Vec3; distance: number }>;
 
 /**
  * Runs a trip that ends when the body dies, whatever the trip is busy with at that moment: walking, a hop, a wait or
@@ -377,8 +380,11 @@ export async function moveToPosition(
   target: Vec3,
   options: MoveOptions = {},
 ): Promise<Arrival> {
-  return untilDeath(bot, target, options.signal, (signal) =>
-    travelTo(bot, target, { ...options, signal }),
+  // Doors last: also after a death the result says which door stayed open.
+  return shuttingDoors(bot, () =>
+    untilDeath(bot, target, options.signal, (signal) =>
+      travelTo(bot, target, { ...options, signal }),
+    ),
   );
 }
 
@@ -575,7 +581,7 @@ export async function moveToLookAtBlock(
   bot: Bot,
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal; reach?: number } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
   const started = Date.now();
   if (!bot.entity?.position) {
     return fail("NOT_CONNECTED", "Bot is not spawned", Date.now() - started);
@@ -585,12 +591,14 @@ export async function moveToLookAtBlock(
     bot.world,
     { reach: options.reach ?? 4.5 },
   );
-  return untilDeath(bot, block, options.signal, (signal) =>
-    runGoto(
-      bot,
-      goal,
-      { ...block, range: options.reach ?? 4.5 },
-      { timeoutMs: options.timeoutMs ?? 12_000, signal },
+  return shuttingDoors(bot, () =>
+    untilDeath(bot, block, options.signal, (signal) =>
+      runGoto(
+        bot,
+        goal,
+        { ...block, range: options.reach ?? 4.5 },
+        { timeoutMs: options.timeoutMs ?? 12_000, signal },
+      ),
     ),
   );
 }
@@ -599,14 +607,21 @@ export async function moveToGetToBlock(
   bot: Bot,
   block: Vec3,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
-): Promise<ActionResult<{ position: Vec3; distance: number }>> {
+): Promise<Arrival> {
   const goal = new goals.GoalGetToBlock(
     Math.floor(block.x),
     Math.floor(block.y),
     Math.floor(block.z),
   );
-  return untilDeath(bot, block, options.signal, (signal) =>
-    runGoto(bot, goal, { ...block, range: 2 }, { timeoutMs: options.timeoutMs ?? 12_000, signal }),
+  return shuttingDoors(bot, () =>
+    untilDeath(bot, block, options.signal, (signal) =>
+      runGoto(
+        bot,
+        goal,
+        { ...block, range: 2 },
+        { timeoutMs: options.timeoutMs ?? 12_000, signal },
+      ),
+    ),
   );
 }
 
@@ -1383,6 +1398,14 @@ export async function followPlayer(
   bot: Bot,
   username: string,
   options: { range?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<ActionResult<{ username: string; position: Vec3; doorsLeftOpen?: string[] }>> {
+  return shuttingDoors(bot, () => follow(bot, username, options));
+}
+
+async function follow(
+  bot: Bot,
+  username: string,
+  options: { range?: number; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ActionResult<{ username: string; position: Vec3 }>> {
   const started = Date.now();
   const range = options.range ?? 3;
