@@ -1,7 +1,7 @@
 /** Ladders and vines on a trip, with the installed physics and 1.21.11 blocks. */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { moveToPosition } from "./pathing.js";
-import { field, landWorld, type Terrain } from "./testing/land-world.js";
+import { field, landWorld, type LandWorld, type Terrain } from "./testing/land-world.js";
 
 beforeAll(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -254,4 +254,37 @@ describe.concurrent("climbing", () => {
     },
     60_000,
   );
+
+  /** The body holds on, and lava comes in right below it. Then it wants to go back up. */
+  async function upFromLava(climb: string, change: (world: LandWorld, y: number) => void) {
+    const { world } = await lavaBelow(climb, { abort: false });
+    const { bot, stats } = world;
+    const { y } = bot.entity.position;
+    world.set(4, Math.floor(y) - 1, 0, "lava");
+    change(world, Math.floor(y));
+    const result = await moveToPosition(
+      bot,
+      { x: 7, y: 79, z: 0 },
+      { range: 1, timeoutMs: 10_000 },
+    );
+    world.close();
+    return { result, lost: y - bot.entity.position.y, touched: [...stats.touched] };
+  }
+
+  it.each([LADDER, VINE])(
+    "climbs back up %s with lava right below it",
+    async (climb) => {
+      const up = await upFromLava(climb, () => undefined);
+      expect(up.result).toMatchObject({ success: true });
+      expect(up.touched).toEqual([]);
+    },
+    60_000,
+  );
+
+  it("does not climb a vine away from lava past fire", async () => {
+    const up = await upFromLava(VINE, (world, y) => world.set(3, y + 3, 0, "fire"));
+    expect(up.result.success).toBe(false);
+    expect(up.lost).toBeLessThan(0.01);
+    expect(up.touched).toEqual([]);
+  }, 60_000);
 });

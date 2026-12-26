@@ -194,6 +194,38 @@ function startsUnsafeClimb(bot: Bot, planner: RoutePlanner, from: Vec3, to: Vec3
   return !isSafeClimb(bot, planner, here.climbable ? to : { x: to.x, y: to.y - 1, z: to.z });
 }
 
+/**
+ * Is this a way up from the ladder or vine that the body hangs on, with nothing harmful beside any of it? Then lava right
+ * below the body is no reason to stay: the way leads away from it.
+ */
+export function climbsAway(bot: Bot, path: readonly Vec3[]): boolean {
+  const body = bot.entity;
+  if (!body?.position || body.onGround) return false;
+  const cellOf = ({ x, y, z }: Vec3) => ({
+    x: Math.floor(x),
+    y: Math.floor(y + 0.01),
+    z: Math.floor(z),
+  });
+  const isClimb = ({ x, y, z }: Vec3) => ["ladder", "vine"].includes(nameAt(bot, x, y, z) ?? "");
+  const here = cellOf(body.position);
+  if (!isClimb(here)) return false;
+  const ahead = path
+    .map(cellOf)
+    .filter((cell) => cell.x !== here.x || cell.y !== here.y || cell.z !== here.z);
+  const first = ahead[0];
+  if (!first || first.x !== here.x || first.z !== here.z) return false;
+  return ahead.every(
+    (cell) =>
+      cell.y > here.y &&
+      (!isClimb(cell) ||
+        [cell.y, cell.y + 1].every((y) =>
+          AROUND.every(
+            (side) => !HARMS_ON_TOUCH.has(nameAt(bot, cell.x + side.x, y, cell.z + side.z) ?? ""),
+          ),
+        )),
+  );
+}
+
 type Climbs = { at: number; known: Map<string, string | undefined>; refused?: string };
 const climbs = new WeakMap<Bot, Climbs>();
 /** Blocks change, so what was seen of a way down is not kept for long. */
