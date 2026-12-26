@@ -339,7 +339,14 @@ export async function createPaperServer(options: PaperOptions = {}) {
     const slots = containers.get(at)!;
     if (slots[0]?.name !== "raw_iron" || (!slots[1] && !slots[2])) return;
     const fuel = slots[1];
-    if (!slots[2] && fuel) slots[1] = fuel.count > 1 ? { ...fuel, count: fuel.count - 1 } : null;
+    if (!slots[2] && fuel) {
+      slots[1] = fuel.count > 1 ? { ...fuel, count: fuel.count - 1 } : null;
+      // The furnace is lit: time left, time in all, and a tick later the time left again.
+      const windowId = open?.id;
+      send("craft_progress_bar", { windowId, property: 0, value: 1600 });
+      send("craft_progress_bar", { windowId, property: 1, value: 1600 });
+      send("craft_progress_bar", { windowId, property: 0, value: 1599 }, 50);
+    }
     cooking = setTimeout(() => {
       cooking = undefined;
       const raw = slots[0];

@@ -248,8 +248,9 @@ export async function smeltItem(
         fuel: furnace.fuelItem()?.count ?? 0,
       };
       const fuelToo = ownFuel ? ` and ${fuel}` : "";
-      // A cold furnace burns one unit at once. More than the rest of ours: theirs is among it, so leave it.
-      if (input > 0 && put.fuel > fuelUnits - (alreadyLit ? 0 : 1)) ownFuel = false;
+      // Lit since: one unit of ours is burning. More than the rest of ours: theirs is among it, so leave it.
+      const burning = !alreadyLit && furnace.fuel ? 1 : 0;
+      if (input > 0 && put.fuel > fuelUnits - burning) ownFuel = false;
       if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
       if (input > count) {
         // Not to be told apart any more: nothing is taken back.
