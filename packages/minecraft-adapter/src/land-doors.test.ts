@@ -379,6 +379,22 @@ describe.concurrent("a door or gate where the ground goes up or down", () => {
     20_000,
   );
 
+  it("does not give a second gate up as a fence when the server is slow to open it", async () => {
+    const terrain = step(64, 64, 64, GATE, GATE);
+    const { result, clicked, open } = await trip(terrain, OUTSIDE, [9, 64, 0], {
+      start: ({ bot }) => {
+        const { activateBlock } = bot;
+        bot.activateBlock = async (block, ...rest) => {
+          setTimeout(() => void activateBlock(block, ...rest), 1_100);
+        };
+      },
+      timeoutMs: 30_000,
+    });
+    expect(result).toMatchObject({ success: true });
+    expect(clicked).toHaveLength(4);
+    expect(open).toEqual([]);
+  }, 40_000);
+
   it.each<[string, Terrain, number, number]>([
     ["an open gate", step(64, 64, 64, GATE.replace("false", "true")), 64, 64],
     ["an open gate up a step", step(64, 65, 65, GATE.replace("false", "true")), 64, 65],
