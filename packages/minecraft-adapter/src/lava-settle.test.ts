@@ -117,3 +117,82 @@ it.each<[string, boolean, Trial, number[]]>([
   },
   60_000,
 );
+
+/** A body on open ground, its reflex, and the lava, after `wait` ms. */
+async function open(x: number, z: number, nether: boolean, wait: number) {
+  const world = landWorld(
+    field(() => undefined),
+    [x, 64, z],
+  );
+  installModernMovement(world.bot);
+  installSurfaceReflex(world.bot);
+  const escapes: LavaEscape[] = [];
+  installLavaReflex(world.bot, (one) => escapes.push(one));
+  const lava = lavaServer(world, { nether });
+  await vi.advanceTimersByTimeAsync(wait);
+  return { world, bot: world.bot, escapes, lava };
+}
+
+it("in the Nether it takes the least dangerous way when none is quite safe", async () => {
+  // Lava poured right beside it, which spreads on in half a second.
+  const places: [x: number, z: number, lavaX: number, lavaZ: number, wait: number][] = [
+    [0.15, 0.15, 1, 0, 550],
+    [0.38, 0.38, 1, 0, 550],
+    [0.85, 0.62, -1, 0, 500],
+    [0.85, 0.15, 0, 1, 500],
+    [0.38, 0.62, 0, -1, 500],
+  ];
+  for (const [x, z, lavaX, lavaZ, wait] of places) {
+    const { world, lava } = await open(x, z, true, wait);
+    lava.put(lavaX, 64, lavaZ, "lava");
+    await vi.advanceTimersByTimeAsync(6_000);
+    lava.stop();
+    world.close();
+    // One touch at most, from lava that is there before anybody could be gone. It used to stay, and died.
+    expect.soft(lava.health, `from ${x} ${z}`).toBeGreaterThanOrEqual(16);
+  }
+}, 60_000);
+
+it("with lava on every side it wades out rather than stand in it", async () => {
+  const { world, bot, lava } = await open(0.5, 0.5, false, 500);
+  for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) lava.put(x, 64, z, "lava");
+  await vi.advanceTimersByTimeAsync(1_500);
+  const { x, z } = bot.entity.position;
+  lava.stop();
+  world.close();
+  expect(Math.hypot(x - 0.5, z - 0.5)).toBeGreaterThan(0.6);
+}, 60_000);
+
+it("pushed out of the danger, it does not call itself safe while it still slides", async () => {
+  const places: [x: number, z: number, lavaX: number, at: number, turn: number, wait: number][] = [
+    [0.5, 0.675, 2, 3, 14, 700],
+    [0.15, 0.5, -2, 5, 28, 650],
+    [0.675, 0.85, -2, 4, 45, 500],
+  ];
+  for (const [x, z, lavaX, at, turn, wait] of places) {
+    const { world, bot, escapes, lava } = await open(x, z, false, wait);
+    let held = 0;
+    let end: { off: number; speed: number } | undefined;
+    bot.on("physicsTick", () => {
+      if (escapes.length > 0 && !end) {
+        const { position, velocity } = bot.entity;
+        const aside = (v: number) => Math.abs(v - Math.floor(v) - 0.5);
+        end = {
+          off: Math.max(aside(position.x), aside(position.z)),
+          speed: Math.hypot(velocity.x, velocity.z),
+        };
+      }
+      if (!isLeavingLava(bot) || escapes.length > 0) return;
+      held += 1;
+      const angle = turn * 2.39996;
+      if (held === at) world.push(Math.cos(angle) * 0.4, 0.36, Math.sin(angle) * 0.4);
+    });
+    lava.put(lavaX, 64, 0, "lava");
+    await vi.advanceTimersByTimeAsync(9_000);
+    lava.stop();
+    world.close();
+    expect.soft(escapes.map(({ result }) => result)).toEqual(["safe"]);
+    expect.soft(end!.off).toBeLessThan(0.2);
+    expect.soft(end!.speed).toBeLessThan(0.03);
+  }
+}, 60_000);
