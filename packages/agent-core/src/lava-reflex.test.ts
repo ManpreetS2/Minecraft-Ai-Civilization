@@ -4,6 +4,7 @@ import {
   installLavaReflex,
   installModernMovement,
   installSurfaceReflex,
+  onLavaEscape,
 } from "@civ/minecraft-adapter";
 import { field, landWorld } from "@civ/minecraft-adapter/testing/land";
 import { lavaServer } from "@civ/minecraft-adapter/testing/lava";
@@ -27,9 +28,54 @@ vi.mock("@civ/skills", async (original) => ({
   ...(await original<typeof Skills>()),
   attack: busy,
 }));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+it("starts nothing, and says why it stopped, while the reflex still holds the body after the longest wait", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const world = landWorld(
+    field(() => undefined),
+    [0.5, 64, 0.5],
+  );
+  const { bot } = world;
+  installModernMovement(bot);
+  installSurfaceReflex(bot);
+  installLavaReflex(bot);
+  const body = { position: () => bot.entity.position, getBot: () => bot, nearbyEntities: () => [] };
+  const ctx = { bot, body, timeoutMs: 1_000 } as unknown as Skills.SkillContext;
+  const plan = { action: "attack", task: "attack", source: "planner", reason: "", goal: "" };
+  const run = () =>
+    executePlan(ctx, plan as unknown as PlannedTask, {} as CivilizationStore, new EventBus());
+  busy.mockReset().mockImplementation(async ({ signal }) => {
+    if (!signal!.aborted)
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+    return fail("CANCELLED", "stopped", 0, false);
+  });
+  await pause(800);
+  const running = run();
+  const begun = new Promise<void>((resolve) =>
+    onLavaEscape(bot, () => {
+      // From here on no tick comes any more, and the long wait passes at once.
+      bot.removeAllListeners("physicsTick");
+      vi.useFakeTimers();
+      resolve();
+    }),
+  );
+  world.set(2, 64, 0, "lava");
+  await begun;
+  await vi.advanceTimersByTimeAsync(25_000);
+  const stopped = { success: false, code: "INTERRUPTED", retryable: true };
+  expect(await running).toMatchObject(stopped);
+  const next = run();
+  await vi.advanceTimersByTimeAsync(25_000);
+  expect(await next).toMatchObject(stopped);
+  expect(busy).toHaveBeenCalledTimes(1);
+  world.close();
+}, 20_000);
 
 it("stops for lava, tells the citizen why, and can go on afterwards", async () => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
