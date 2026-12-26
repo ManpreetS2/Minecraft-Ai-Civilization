@@ -74,11 +74,12 @@ function outside(at: Flat, cell: Vec3, burns: (at: Flat) => boolean): number {
 /**
  * Steers a body that was knocked into the air and would come down in a hole, or on or against something that burns, so that it comes
  * down on safe ground as near as it can to the last safe cell, or misses it by as little as it can. Says whether it
- * steered. On the ground it does nothing: every refusal and stop there stays as it is.
+ * steered. On the ground it does nothing: every refusal and stop there stays as it is. Only a body that a push is about
+ * to lift (`takesOff`) is steered from the ground: its feet still have a grip then.
  */
-export function steerToSafety(bot: Bot, lastSafe: Vec3 | undefined): boolean {
+export function steerToSafety(bot: Bot, lastSafe: Vec3 | undefined, takesOff = false): boolean {
   const body = bot.entity;
-  if (!lastSafe || !body?.position || !body.velocity || body.onGround) return false;
+  if (!lastSafe || !body?.position || !body.velocity || (body.onGround && !takesOff)) return false;
   const { position, velocity } = body;
   const level = Math.floor(lastSafe.y + 0.01);
   const ticks = ticksInAir(position.y, velocity.y, lastSafe.y);
