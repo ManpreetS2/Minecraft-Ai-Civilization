@@ -1,4 +1,9 @@
-import { BASIC_SHELTER_ID } from "@civ/minecraft-knowledge";
+import { HOME_REACH } from "@civ/minecraft-adapter";
+import {
+  BASIC_SHELTER_ID,
+  BLUEPRINT_MAX_DEPTH,
+  BLUEPRINT_MAX_WIDTH,
+} from "@civ/minecraft-knowledge";
 import { afterEach, expect, it } from "vitest";
 import { CommunityPhysicalState } from "./community-physical-state.js";
 import { homeRecords } from "./home-records.js";
@@ -48,13 +53,13 @@ it("has a claimed home as its members' own, and as someone else's to everyone el
     [ATLAS, false],
     [THEO, false],
   ] as const) {
-    const { buildings, things } = seenBy(who);
-    expect(buildings).toEqual([{ min: { x: 3, y: 63, z: 1 }, max: { x: 5, y: 65, z: 3 }, mine }]);
+    const { doorways, things } = seenBy(who);
+    expect(doorways).toEqual([{ cell: { x: 4, y: 64, z: 2 }, mine }]);
     expect(things).toEqual([{ cell: bed, mine }]);
   }
-  expect(seenBy(ATLAS, "the_nether")).toEqual({ buildings: [], things: [] });
+  expect(seenBy(ATLAS, "the_nether")).toEqual({ buildings: [], doorways: [], things: [] });
   store.leaveHome(MAYA);
-  expect(seenBy(ATLAS)).toEqual({ buildings: [], things: [] });
+  expect(seenBy(ATLAS)).toEqual({ buildings: [], doorways: [], things: [] });
 });
 
 it("has a citizen's building as its own only, and a building for the group as every member's", () => {
@@ -80,4 +85,9 @@ it("has beds and chests as their owner's, and a group's chest as its members'", 
   expect(mine(MAYA)).toEqual({ 1: true, 3: true });
   expect(mine(ATLAS)).toEqual({ 1: false, 2: false, 3: true });
   expect(mine(THEO)).toEqual({ 1: false, 2: false, 3: false });
+});
+
+it("takes a home to be as large as our own building rules allow", () => {
+  const corners = Math.hypot(BLUEPRINT_MAX_WIDTH - 1, BLUEPRINT_MAX_DEPTH);
+  expect(HOME_REACH).toBe(Math.ceil(corners));
 });

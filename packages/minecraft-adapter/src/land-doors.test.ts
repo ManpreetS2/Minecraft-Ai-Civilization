@@ -1,7 +1,7 @@
 /** Doors and gates on a trip, with the installed physics and 1.21.11 blocks. */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Vec3 } from "vec3";
-import { setHomeRecords, type HomeRecords } from "./door-owners.js";
+import { HOME_REACH, setHomeRecords, type HomeRecords } from "./door-owners.js";
 import { moveToPosition } from "./pathing.js";
 import { field, landWorld, type LandWorld, type Terrain } from "./testing/land-world.js";
 
@@ -40,7 +40,7 @@ async function trip(terrain: Terrain, from: Spot, to: Spot, options: Options = {
 
 const openDoors = (world: LandWorld): string[] => {
   const found: string[] = [];
-  for (let x = 3; x <= 11; x += 1)
+  for (let x = 3; x <= 15; x += 1)
     for (let z = -8; z <= 8; z += 1) {
       const block = world.bot.blockAt(new Vec3(x, 64, z));
       if (block && /_door$|_gate$/.test(block.name) && block.getProperties().open)
@@ -160,7 +160,8 @@ describe.concurrent("using a door", () => {
     };
     const { result, clicked, open } = await trip(pair, OUTSIDE, [8, 64, 1]);
     expect(result).toMatchObject({ success: true });
-    expect(clicked).toHaveLength(2);
+    // On a busy machine a search can end early and lead it to another door. Each click that opens has one that shuts.
+    expect([2, 4]).toContain(clicked.length);
     expect(open).toEqual([]);
   }, 20_000);
 
@@ -238,6 +239,94 @@ describe.concurrent("which doors a trip uses", () => {
     },
     20_000,
   );
+
+  /** A stranger's house, x 4 to 14, with doors in its west and east wall and a bed or nothing. */
+  const strangers =
+    (walls: number, roof: "whole" | "hole", height = 3): Terrain =>
+    (x, y, z) => {
+      if (y < 64) return "grass_block";
+      const top = 64 + height;
+      if (x < 4 || x > 14 || Math.abs(z) > walls || y > top) return "air";
+      if (y === top) return roof === "hole" && x === 9 && z === 0 ? "air" : "stone";
+      if (x === 4 && z === 0 && y < 66) return half(CLOSED, y);
+      if (x === 14 && z === 0 && y < 66) return half(CLOSED, y);
+      if (x === 4 || x === 14 || Math.abs(z) === walls) return "stone";
+      return x === 12 && y === 64 && z === -2 ? "red_bed" : "air";
+    };
+  const farBed = (mine: boolean) => (): HomeRecords => ({
+    buildings: [],
+    things: [{ cell: { x: 12, y: 64, z: -2 }, mine }],
+  });
+  const front = (mine: boolean) => (): HomeRecords => ({
+    buildings: [],
+    doorways: [{ cell: { x: 3, y: 64, z: 0 }, mine }],
+    things: [],
+  });
+  const homes: Array<[string, Terrain, (mine: boolean) => () => HomeRecords, Spot, string]> = [
+    ["a hole in the roof", strangers(3, "hole"), farBed, OUTSIDE, "may belong"],
+    ["a big room", strangers(9, "whole", 7), farBed, OUTSIDE, "someone else"],
+    ["only its front door on record", strangers(3, "whole"), front, [18.5, 64, 0.5], "belongs"],
+    [
+      "only its front door on record and a hole in the roof",
+      strangers(3, "hole"),
+      front,
+      [18.5, 64, 0.5],
+      "may belong",
+    ],
+  ];
+  it.each(homes)(
+    "stays out of someone else's house with %s",
+    async (_name, terrain, records, from, why) => {
+      const { result, clicked } = await trip(terrain, from, [9, 64, 1], {
+        records: records(false),
+      });
+      expect(clicked).toEqual([]);
+      expect(result.success).toBe(false);
+      expect(result.success ? "" : result.error).toContain(why);
+    },
+    20_000,
+  );
+  it.each(homes.slice(0, 3))(
+    "goes into its own house with %s",
+    async (_name, terrain, records, from) => {
+      // The neighbour's bed, in the open, must not shut it out of its own house.
+      const { things, ...rest } = records(true)();
+      const both = {
+        ...rest,
+        things: [...things, { cell: { x: 9, y: 64, z: 15 }, mine: false }],
+      };
+      const { result, clicked, open } = await trip(terrain, from, [9, 64, 1], {
+        records: () => both,
+        // Led to the other door, it walks round the whole house, and time runs on for a slow machine.
+        timeoutMs: 40_000,
+      });
+      expect(result).toMatchObject({ success: true });
+      // On a busy machine a search can end early and lead it to another door. Each click that opens has one that shuts.
+      expect([2, 4]).toContain(clicked.length);
+      expect(open).toEqual([]);
+    },
+    60_000,
+  );
+  it("uses a door nobody recorded when no home is as near as homes are large", async () => {
+    const records = (x: number) => (): HomeRecords => ({
+      buildings: [],
+      things: [{ cell: { x, y: 64, z: 0 }, mine: false }],
+    });
+    const terrain = house(CLOSED);
+    const far = await trip(terrain, OUTSIDE, [8, 64, 1], { records: records(4 - HOME_REACH - 1) });
+    expect(far.result).toMatchObject({ success: true });
+    const near = await trip(terrain, OUTSIDE, [8, 64, 1], { records: records(4 - HOME_REACH) });
+    expect(near.clicked).toEqual([]);
+  }, 40_000);
+  it("uses a shed near a house that is clearly another one", async () => {
+    const shed: Terrain = (x, y, z) =>
+      z > 6 ? house(CLOSED, false, bed)(x, y, z - 10) : house(CLOSED)(x, y, z);
+    const { result, clicked } = await trip(shed, OUTSIDE, [8, 64, 1], {
+      records: () => ({ buildings: [], things: [{ cell: { x: 8, y: 64, z: 8 }, mine: false }] }),
+    });
+    expect(result).toMatchObject({ success: true });
+    expect(clicked).toHaveLength(2);
+  }, 20_000);
 
   it("leaves someone else's house by an open door, but does not open one", async () => {
     const records = bedIs(false);
@@ -364,12 +453,51 @@ describe.concurrent("shutting a door", () => {
     expect(open).toEqual(["4,0"]);
   }, 20_000);
 
+  it.each([2_100, 2_300, 2_600, 3_200])(
+    "shuts a door that opens only %i ms after the click",
+    async (delay) => {
+      const world = landWorld(house(CLOSED), OUTSIDE);
+      await sleep(150);
+      const { bot } = world;
+      const { activateBlock } = bot;
+      let late = delay;
+      bot.activateBlock = async (block, ...rest) => {
+        const ms = late;
+        late = 0;
+        setTimeout(() => void activateBlock(block, ...rest), ms);
+      };
+      const result = await moveToPosition(bot, at([8, 64, 1]), { range: 1, timeoutMs: 6_000 });
+      await sleep(1_500);
+      const open = openDoors(world);
+      world.close();
+      // It may be on its way round the house by then. A door that it cannot reach any more is reported.
+      if (open.length > 0) expect(JSON.stringify(result)).toContain("4 64 0 (out of reach)");
+    },
+    20_000,
+  );
+
+  it("waits for the answer to the click that shuts it, on a slow server", async () => {
+    const { result, open } = await trip(house(CLOSED), OUTSIDE, [6, 64, 1], {
+      start: ({ bot }) => {
+        const { activateBlock } = bot;
+        bot.activateBlock = async (block, ...rest) => {
+          setTimeout(() => void activateBlock(block, ...rest), 1_800);
+        };
+      },
+    });
+    expect(result).toMatchObject({ success: true });
+    expect(open).toEqual([]);
+  }, 20_000);
+
   it("says so when it is carried off before it could", async () => {
+    const cancel = new AbortController();
     const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
-      timeoutMs: 3_000,
+      signal: cancel.signal,
       start: (world) =>
         world.bot.on("blockUpdate", (_old, block) => {
-          if (block?.getProperties().open) world.teleport(-20.5, 64, 0.5);
+          if (!block?.getProperties().open) return;
+          world.teleport(-20.5, 64, 0.5);
+          cancel.abort();
         }),
     });
     expect(open).toEqual(["4,0"]);

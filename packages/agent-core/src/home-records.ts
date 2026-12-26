@@ -33,7 +33,7 @@ export function homeRecords(
   citizenId: string,
   dimension: string,
 ): HomeRecords {
-  const records: HomeRecords = { buildings: [], things: [] };
+  const records: Required<HomeRecords> = { buildings: [], doorways: [], things: [] };
   const { db } = store;
   const homes = db.prepare("SELECT DISTINCT home_id FROM home_memberships WHERE status != 'left'");
   for (const { home_id: id } of homes.all() as Array<{ home_id: string }>) {
@@ -41,15 +41,7 @@ export function homeRecords(
     if (!home || plain(home.dimension) !== plain(dimension)) continue;
     const members = store.listHomeMembers(id);
     const mine = members.some((member) => member.citizenId === citizenId);
-    if (home.entrance) {
-      // It may be the doorway or the step in front of it.
-      const { x, y, z } = home.entrance;
-      records.buildings.push({
-        min: { x: x - 1, y: y - 1, z: z - 1 },
-        max: { x: x + 1, y: y + 1, z: z + 1 },
-        mine,
-      });
-    }
+    if (home.entrance) records.doorways.push({ cell: home.entrance, mine });
     const cells = [home.householdChest, ...members.flatMap((m) => [m.bed, m.personalChest])];
     for (const cell of cells) if (cell) records.things.push({ cell, mine });
   }

@@ -88,7 +88,15 @@ export function aimThroughDoorways(bot: Bot, path: Vec3[]): void {
   }
 }
 
-type OpenedDoor = { cell: Vec3; passed: boolean; since: number; tries: number; why: string };
+type OpenedDoor = {
+  cell: Vec3;
+  passed: boolean;
+  since: number;
+  tries: number;
+  why: string;
+  /** The click that opens it was given up. Its answer may still come. */
+  late?: boolean;
+};
 type DoorCare = {
   trips: number;
   opened: Map<string, OpenedDoor>;
@@ -105,12 +113,18 @@ const bodies = new Set<Bot>();
 /** Clicks the server has not answered yet. */
 const waiting = new Map<string, { bot: Bot; answer: Promise<void> }>();
 
+/** An answer to a click is waited for this long, and for as many ticks of the body, so not less when all is slow. */
 const CLICK_ANSWER_MS = 2_000;
+const CLICK_ANSWER_TICKS = 40;
+/** A body that is gone has no ticks. */
+const CLICK_ANSWER_MOST_MS = 5_000;
 const STUBBORN_MS = 20_000;
 /** Shutting stops being tried after this long. */
 const FORGET_MS = 60_000;
-/** How long a trip waits at its end for a door it can still reach. */
-const SHUT_AT_END_MS = 1_500;
+/** How long a trip waits at its end for a door it can still reach, in ticks of the body, so not less when all is slow. */
+const SHUT_AT_END_TICKS = 30;
+/** No longer than this, also while an answer to a click is due. */
+const SHUT_AT_END_MS = 6_000;
 const REACH = 4.4;
 /** From here on a door that was opened and not walked through is shut before it gets out of reach. */
 const LEAVING = 3;
@@ -186,10 +200,19 @@ async function setDoor(bot: Bot, care: DoorCare, cell: Vec3, open: boolean): Pro
     bot.lookAt = lookAt;
   }
   const answered = sent.then(async () => {
-    const deadline = Date.now() + CLICK_ANSWER_MS;
-    while (isOpen(bot, cell) === !open && Date.now() < deadline) {
+    const since = Date.now();
+    let ticks = 0;
+    const onTick = () => {
+      ticks += 1;
+    };
+    bot.on("physicsTick", onTick);
+    const waited = () => Date.now() - since;
+    const goesOn = () =>
+      waited() < CLICK_ANSWER_MS || (ticks < CLICK_ANSWER_TICKS && waited() < CLICK_ANSWER_MOST_MS);
+    while (isOpen(bot, cell) === !open && goesOn()) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    bot.removeListener("physicsTick", onTick);
   });
   const answer = answered.catch(() => undefined);
   waiting.set(key, { bot, answer });
@@ -215,10 +238,14 @@ async function openForTrip(bot: Bot, care: DoorCare, cell: Vec3): Promise<void> 
     await before.answer;
     if (isOpen(bot, cell)) return;
   }
+  // The answer to the click before may still come, and would undo this one.
+  const earlier = care.opened.get(key);
+  if (earlier?.late && Date.now() - earlier.since < STUBBORN_MS) return;
   // Noted before the answer: if the trip is called off now, the door is still shut again.
   care.opened.set(key, { cell, passed: false, since: Date.now(), tries: 0, why: "" });
   if (await setDoor(bot, care, cell, true)) return;
-  care.opened.delete(key);
+  const door = care.opened.get(key);
+  if (door) Object.assign(door, { late: true, passed: true });
   care.stubborn.set(key, Date.now() + STUBBORN_MS);
 }
 
@@ -234,6 +261,7 @@ function shutBehind(bot: Bot, care: DoorCare): void {
       me.y + 1.62 - door.cell.y - 1,
       me.z - door.cell.z - 0.5,
     );
+    if (state === false && door.late && Date.now() - door.since < STUBBORN_MS) continue;
     if (state === false || Date.now() - door.since > FORGET_MS) {
       care.opened.delete(key);
       continue;
@@ -342,19 +370,31 @@ export async function shuttingDoors<T extends object>(
   }
   if (!care) return result;
   const deadline = Date.now() + SHUT_AT_END_MS;
-  const pending = () => [...care.opened.values()].filter((door) => door.why !== "out of reach");
-  while (pending().length > 0 && Date.now() < deadline && bot.entity) {
+  let ticks = 0;
+  const onTick = () => {
+    ticks += 1;
+  };
+  const stillOpen = () =>
+    [...care.opened.values()].filter((door) => !door.late || isOpen(bot, door.cell));
+  const goesOn = () =>
+    stillOpen().some(
+      ({ cell, why }) =>
+        why !== "out of reach" && (ticks < SHUT_AT_END_TICKS || waiting.has(keyOf(cell))),
+    );
+  bot.on("physicsTick", onTick);
+  while (goesOn() && Date.now() < deadline && bot.entity) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  const left = [...care.opened.values()].map(
+  bot.removeListener("physicsTick", onTick);
+  const left = stillOpen().map(
     ({ cell, why }) => `${cell.x} ${cell.y} ${cell.z}${why ? ` (${why})` : ""}`,
   );
   const notes = left.map((door) => `the door it opened at ${door} is still open`);
   if (!result.success && care.notMine.size > 0) {
     const [first] = care.notMine;
-    notes.push(
-      `the door at ${first!.replaceAll(",", " ")} belongs to someone else and was not used`,
-    );
+    const [x, y, z] = first!.split(",").map(Number) as [number, number, number];
+    const whose = doorOwner(bot, { x, y, z }).unsure ? "may belong" : "belongs";
+    notes.push(`the door at ${x} ${y} ${z} ${whose} to someone else and was not used`);
   }
   if (notes.length === 0) return result;
   if (result.success) {
