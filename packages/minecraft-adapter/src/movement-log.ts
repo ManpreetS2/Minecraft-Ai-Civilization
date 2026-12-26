@@ -12,6 +12,8 @@ const MAX_LINES = 200;
 /** Two seconds of a walking key held, and still within this many blocks of where that began. */
 const HELD_TICKS = 40;
 const HELD_WITHIN = 0.25;
+/** Without a walking key for this long the body stands idle: that time is not counted. */
+const IDLE_TICKS = 20;
 const WALKING: ControlState[] = ["forward", "back", "left", "right"];
 /** Frames that only pass a key on. The first other one is who let it go. */
 const PASSES_ON = /movement-log|setControlState.*surface-reflex|[\\/]mineflayer[\\/]|node:/;
@@ -68,15 +70,25 @@ export function logMovement(bot: Bot, sent: () => Point | undefined): void {
   });
 
   let since: { tick: number; from: Point } | undefined;
+  let idle = 0;
   bot.on("physicsTick", () => {
     tick += 1;
     const here = bot.entity?.position;
     if (!here) return;
     const walks = WALKING.some((key) => bot.controlState?.[key]);
-    if (!since || Math.hypot(here.x - since.from.x, here.z - since.from.z) > HELD_WITHIN)
+    if (!since || Math.hypot(here.x - since.from.x, here.z - since.from.z) > HELD_WITHIN) {
       since = { tick, from: here.clone() };
-    // A key let go for a moment at a wall does not start the count again.
-    else if (walks && tick - since.tick >= HELD_TICKS) {
+      idle = 0;
+      return;
+    }
+    if (!walks) {
+      idle += 1;
+      return;
+    }
+    // A key let go for a moment at a wall still counts.
+    if (idle >= IDLE_TICKS) since.tick += idle;
+    idle = 0;
+    if (tick - since.tick >= HELD_TICKS) {
       say("held", `no headway for ${tick - since.tick} ticks`);
       since = { tick, from: here.clone() };
     }
