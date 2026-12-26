@@ -36,6 +36,7 @@ import {
 } from "./connection-health.js";
 import { installModernMovement } from "./movement-sync.js";
 import { installHitReflex } from "./hit-reflex.js";
+import { describeLavaEscape, installLavaReflex } from "./lava-reflex.js";
 import { installSurfaceReflex } from "./surface-reflex.js";
 import { lookAround } from "./surroundings.js";
 import { Vec3 as Vec3Class } from "vec3";
@@ -771,6 +772,18 @@ export class MinecraftBody extends EventEmitter {
 
     installModernMovement(bot);
     installSurfaceReflex(bot);
+    installLavaReflex(bot, (escape) => {
+      this.events?.emit(
+        createEvent(
+          "BodyReflex",
+          withEventVisibility(
+            { ...escape, username: this.username, summary: describeLavaEscape(escape) },
+            { class: "actor_private" },
+          ),
+          this.citizenId,
+        ),
+      );
+    });
 
     bot.on("spawn", () => {
       if (this.deceased) return;

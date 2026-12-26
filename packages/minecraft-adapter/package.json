@@ -7,7 +7,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/real-physics.ts"
+    "./testing": "./src/testing/real-physics.ts",
+    "./testing/land": "./src/testing/land-world.ts",
+    "./testing/lava": "./src/testing/lava-server.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

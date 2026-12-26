@@ -602,6 +602,17 @@ describe("samples and report", () => {
       at("ActionFailed", { action: "mineBlock", code: "NO_PATH" }, "gpt-a"),
       at("CitizenBodyDied", { cause: "drown" }, "claude-a"),
       at(
+        "BodyReflex",
+        {
+          summary: "Lava was about to reach 1 64 2; the body walked to 3 64 2",
+          result: "safe",
+          healthBefore: 20,
+          healthAfter: 18.5,
+          durationMs: 900,
+        },
+        "claude-a",
+      ),
+      at(
         "ConversationOccurred",
         { message: "hi", speakerId: "gpt-a", listenerIds: ["gpt-b"], cause: "citizen_choice" },
         "gpt-a",
@@ -621,6 +632,9 @@ describe("samples and report", () => {
     expect(report).toContain("NO_PATH 1");
     expect(report).toContain("eatFood 1");
     expect(report).toContain("drown");
+    expect(report).toMatch(
+      /Reflexes from lava or fire, not chosen: 1\n- \S+ Lava was about to reach 1 64 2; the body walked to 3 64 2; result: safe; health 20 to 18.5; 0.9 s/,
+    );
     expect(report).toContain("Human directives: 1");
     expect(report).toContain("Restarts: 0");
     expect(report).toContain("Duration: 0m 10s");
