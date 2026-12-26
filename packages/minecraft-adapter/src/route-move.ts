@@ -9,6 +9,8 @@ export type RouteMove = Vec3 & {
   toBreak: unknown[];
   toPlace: Array<Vec3 & { dx: number; dy: number; dz: number; useOne?: boolean }>;
   parkour?: boolean;
+  /** "x,y,z" of the cell it leads to. Unlike the coordinates it never changes. */
+  hash?: string;
 };
 export type RouteBlock = {
   physical: boolean;
