@@ -1,5 +1,10 @@
 /** A pool whose banks are all too high: one carried block becomes the step out. On Mineflayer's own physics and placing. */
-import { installSurfaceReflex, isSurfacing, navigationBackend } from "@civ/minecraft-adapter";
+import {
+  installSurfaceReflex,
+  isStranded,
+  isSurfacing,
+  navigationBackend,
+} from "@civ/minecraft-adapter";
 import { realPhysicsBody, type BlockNameAt } from "@civ/minecraft-adapter/testing";
 import { EventBus } from "@civ/shared";
 import type { SkillContext } from "@civ/skills";
@@ -184,18 +189,26 @@ describe("a pool with banks one block above the water", () => {
     expect(ashore(s)).toBe(true);
   });
 
-  it("places nothing more in the same escape when the step is taken away", async () => {
-    const s = scene(pool(1), { dirt: 5 }, { action: "none" });
-    await s.settle(6);
-    const running = s.act();
-    while (s.server.placed.length === 0) await s.settle(0.05);
-    const [x, y, z] = s.server.placed[0]!.split(" ")[1]!.split(",").map(Number);
-    s.setBlock(x!, y!, z!, "water");
-    await running;
-    const again = await s.act();
-    expect(s.server.placed).toHaveLength(1);
-    expect(again).toMatchObject({ code: "INTERRUPTED", error: expect.stringContaining("gone") });
-  });
+  // At first the body still floats beside the step, then it has seen the way out, then it is on its way up.
+  it.each([0, 50, 100, 200, 300, 500])(
+    "places nothing more in the same escape when the step is taken away after %i ms",
+    async (stoodMs) => {
+      const s = scene(pool(1), { dirt: 5 }, { action: "none" });
+      await s.settle(6);
+      const running = s.act();
+      while (s.server.placed.length === 0) await s.settle(0.05);
+      await s.settle(stoodMs / 1_000);
+      const [x, y, z] = s.server.placed[0]!.split(" ")[1]!.split(",").map(Number);
+      expect(isSurfacing(s.bot)).toBe(true);
+      s.setBlock(x!, y!, z!, "water");
+      await running;
+      const again = await s.act();
+      expect(s.server.placed).toHaveLength(1);
+      expect(again).toMatchObject({ code: "INTERRUPTED", error: expect.stringContaining("gone") });
+      // It knows that it is stuck, so it may eat or swim away from a mob.
+      expect(isStranded(s.bot)).toBe(true);
+    },
+  );
 });
 
 const farm = (s: ReturnType<typeof scene>, x: number) =>
