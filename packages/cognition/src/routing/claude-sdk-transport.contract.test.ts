@@ -977,7 +977,15 @@ describe("nothing private or secret reaches an error, ledger or evidence record"
       "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header",
       "key_has_no_workspace",
     ],
-  ])("tells two causes of a 400 apart without repeating the message: %s", async (text, code) => {
+    [
+      "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01",
+      "own_spend_limit_reached",
+    ],
+    [
+      "You have reached your specified API usage limits. You will regain access on 2027-01-01",
+      "own_spend_limit_reached",
+    ],
+  ])("tells the causes of a 400 apart without repeating the message: %s", async (text, code) => {
     const { provider, budget } = live(() =>
       apiError(400, "invalid_request_error", {}, `${text} PRIVATE-MEMORY-TEXT ${API_KEY}`),
     );

@@ -1,0 +1,328 @@
+/**
+ * scripts/solo-run.sh from start to end, typed into a real terminal (Python's pty), with a small stand-in for Java and
+ * Paper that the real Minecraft client can join. The Claude API is replaced inside every Node program it starts.
+ */
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { resolveFromRoot } from "@civ/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const KEY = "sk-ant-api03-synthetic-hidden-key-0123456789";
+const script = resolveFromRoot("scripts/solo-run.sh");
+const demoFile = resolveFromRoot("demo/demo-solo.json");
+const lock = `/tmp/civ-solo-run-${process.getuid?.()}`;
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+const TERMINAL = `
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    ready, _, _ = select.select([fd, 0], [], [])
+    if fd in ready:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            break
+        if not data:
+            break
+        os.write(1, data)
+    if 0 in ready:
+        os.write(fd, os.read(0, 65536))
+_, status = os.waitpid(pid, 0)
+sys.exit(os.waitstatus_to_exitcode(status))
+`;
+
+/** Java and Paper: knows its version, says Done, lets Atlas join, answers the console, and stops on "stop". */
+const paper = (minecraft: string, dir: string, dry: boolean) => `
+import { createRequire } from "node:module";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const require = createRequire(${JSON.stringify(minecraft)});
+const version = "1.21.11";
+const registry = require("prismarine-registry")(version);
+const Chunk = require("prismarine-chunk")(registry);
+const settings = readFileSync("server.properties", "utf8");
+writeFileSync(${JSON.stringify(join(dir, "server.json"))}, JSON.stringify({ pid: process.pid, cwd: process.cwd(), settings }));
+const server = require("minecraft-protocol").createServer({
+  version, "online-mode": false, host: "127.0.0.1", port: Number(/server-port=(\\d+)/.exec(settings)[1]),
+});
+server.on("listening", () => console.log("Done (1.0s)!"));
+server.on("playerJoin", (client) => {
+  client.write("login", { ...registry.loginPacket, entityId: 1 });
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
+    const chunk = new Chunk({ minY: -64, worldHeight: 384 });
+    for (let i = 0; i < 256; i++) chunk.setBlockStateId({ x: i % 16, y: 63, z: i >> 4 }, registry.blocksByName.grass_block.defaultState);
+    client.write("map_chunk", { x, z, heightmaps: [], chunkData: chunk.dump(), blockEntities: [], skyLightMask: [], blockLightMask: [], emptySkyLightMask: [], emptyBlockLightMask: [], skyLight: [], blockLight: [] });
+  }
+  client.write("update_health", { health: 20, food: 20, foodSaturation: 5 });
+  client.write("position", { teleportId: 1, x: 0.5, y: 64, z: 0.5, dx: 0, dy: 0, dz: 0, yaw: 0, pitch: 0, flags: {} });
+});
+createInterface({ input: process.stdin }).on("line", (line) => {
+  appendFileSync(${JSON.stringify(join(dir, "console.txt"))}, line + "\\n");
+  if (line === "stop") process.exit(0);
+  if (${dry} && line.startsWith("execute")) console.log("[Server] " + line.split(" run say ")[1]);
+});
+`;
+
+function setup({ dry = true, accepted = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "civ solo script "));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  // Leave the operator's own file as it was.
+  if (existsSync(demoFile)) {
+    renameSync(demoFile, `${demoFile}.test-backup`);
+    cleanups.push(() => renameSync(`${demoFile}.test-backup`, demoFile));
+  }
+  cleanups.push(() => rmSync(demoFile, { force: true }));
+
+  const mineflayer = createRequire(
+    resolveFromRoot("packages/minecraft-adapter/package.json"),
+  ).resolve("mineflayer");
+  writeFileSync(join(dir, "paper.mjs"), paper(mineflayer, dir, dry));
+  mkdirSync(join(dir, "bin"));
+  const command = (name: string, text: string) =>
+    writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  command(
+    "java",
+    `[ "$1" != -version ] || { echo 'openjdk version "21.0.5"' >&2; exit 0; }\nNODE_OPTIONS= exec node '${join(dir, "paper.mjs")}'`,
+  );
+  command("pnpm", "exit 0");
+  command("caffeinate", `echo "$*" > '${join(dir, "caffeinate.txt")}'`);
+  const asked = join(dir, "asked.jsonl");
+  writeFileSync(
+    join(dir, "api.mjs"),
+    `import { appendFileSync } from "node:fs";
+globalThis.fetch = async (input, init) => {
+  appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ url: String(input), authorization: new Headers(init.headers).get("authorization") }) + "\\n");
+  return Response.json({ type: "error", error: { type: "authentication_error", message: "x" } }, { status: 401 });
+};`,
+  );
+  writeFileSync(join(dir, "terminal.py"), TERMINAL);
+  writeFileSync(join(dir, "paper.jar"), "not a real jar");
+  if (accepted) writeFileSync(join(dir, "eula.txt"), "#By the owner\r\neula=true\r\n");
+  mkdirSync(join(dir, "tmp"));
+  const env = {
+    ...process.env,
+    PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    TMPDIR: join(dir, "tmp"),
+    NODE_OPTIONS: `--import ${pathToFileURL(join(dir, "api.mjs")).href}`,
+    // Left over from something else: the script must not use them.
+    CIV_APPROVE_PAID_RUN: "solo-1",
+    DEMO_KEY_ATLAS: "sk-ant-api03-left-over",
+  };
+  const start = () => {
+    const child = spawn(
+      "python3",
+      [join(dir, "terminal.py"), "bash", script, join(dir, "paper.jar")],
+      { env },
+    );
+    const run = {
+      said: "",
+      type: (text: string) => void child.stdin.write(text),
+      close: () => void child.kill("SIGKILL"),
+      ended: new Promise<number | null>((resolve) => child.once("close", resolve)),
+      hears: (text: string | RegExp, ms = 60_000) =>
+        vi.waitFor(() => expect(run.said).toMatch(text), { timeout: ms, interval: 100 }),
+    };
+    child.stdout.on("data", (data: Buffer) => (run.said += data.toString()));
+    child.stderr.on("data", (data: Buffer) => (run.said += data.toString()));
+    cleanups.push(run.close);
+    return run;
+  };
+  const name = async (run: ReturnType<typeof start>) => {
+    await run.hears(/type its name: solo-[\d-]+\s/);
+    const id = /type its name: (solo-[\d-]+)/.exec(run.said)![1]!;
+    cleanups.push(() =>
+      rmSync(resolveFromRoot(`data/demo/${id}`), { recursive: true, force: true }),
+    );
+    return id;
+  };
+  const nothingLeft = () => {
+    expect(readdirSync(join(dir, "tmp")).filter((name) => name.startsWith("civ-solo"))).toEqual([]);
+    expect(existsSync(lock)).toBe(false);
+  };
+  return { dir, env, start, name, asked, nothingLeft };
+}
+
+function filesIn(path: string): string[] {
+  return statSync(path).isDirectory()
+    ? readdirSync(path).flatMap((name) => filesIn(join(path, name)))
+    : [path];
+}
+
+describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
+  it("does the whole run after the owner has typed its name and the key", async () => {
+    const { dir, start, name, nothingLeft } = setup({ accepted: false });
+    writeFileSync(demoFile, '{"mine":true}');
+    const run = start();
+    await run.hears("https://aka.ms/MinecraftEULA");
+    expect(run.said).not.toContain("type its name");
+    run.type("yes\n");
+    const id = await name(run);
+    expect(existsSync(join(dir, "server.json"))).toBe(false);
+    run.type(`${id}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    await run.hears("Putting Atlas in the world");
+
+    const second = start();
+    expect(await second.ended).toBe(1);
+    expect(second.said).toContain("already going on this computer");
+
+    await run.hears(/Simulation ready[\s\S]*stops in 20\.0 minutes/);
+    const listed = spawnSync("ps", ["-eo", "args"], { encoding: "utf8" }).stdout;
+    expect(listed).toContain("apps/orchestrator/src/demo/cli.ts demo/demo-solo.json");
+    expect(listed).not.toContain(KEY);
+    if (process.platform === "linux") {
+      for (const pid of readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))) {
+        let environment = "";
+        try {
+          environment = readFileSync(`/proc/${pid}/environ`, "utf8");
+        } catch {
+          // It has ended, or belongs to somebody else.
+        }
+        expect(environment.includes(KEY)).toBe(false);
+      }
+    }
+
+    const demo = JSON.parse(readFileSync(demoFile, "utf8"));
+    const example = JSON.parse(
+      readFileSync(resolveFromRoot("demo/demo-solo.example.json"), "utf8"),
+    );
+    expect(demo).toEqual({ ...example, runId: id, paidRequests: demo.paidRequests });
+    expect(demo.spend.spendAllowanceUsd).toBe(0.25);
+    expect(demo.paidRequests.maxRequests).toBe(40);
+    const left = Date.parse(demo.paidRequests.expiresAt) - Date.now();
+    expect(left).toBeGreaterThan(28 * 60_000);
+    expect(left).toBeLessThan(30 * 60_000);
+    const server = JSON.parse(readFileSync(join(dir, "server.json"), "utf8"));
+    expect(server.settings).toContain("server-ip=127.0.0.1\n");
+
+    run.type("\u0003");
+    expect(await run.ended).toBe(0);
+    expect(run.said).toContain("Model accounting");
+    expect(run.said).toContain(`# Run ${id}`);
+    expect(run.said).toContain("Server stopped, world deleted.");
+    expect(run.said).not.toContain(KEY);
+    nothingLeft();
+    const data = resolveFromRoot(`data/demo/${id}`);
+    expect(readFileSync(join(data, "report.txt"), "utf8")).toContain(`# Run ${id}`);
+    expect(readFileSync(join(data, "earlier-demo-solo.json"), "utf8")).toBe('{"mine":true}');
+    for (const file of [demoFile, ...filesIn(data), ...filesIn(dir)])
+      expect(readFileSync(file).includes(KEY), file).toBe(false);
+    const console = readFileSync(join(dir, "console.txt"), "utf8").trim().split("\n");
+    expect(console.slice(1)).toEqual(["time set day", "stop"]);
+    expect(readFileSync(join(dir, "caffeinate.txt"), "utf8")).toMatch(/^-i -w \d+$/m);
+  }, 180_000);
+
+  it.each([
+    ["another name", "solo-1\n", undefined, "Not approved"],
+    ["only Enter", "\n", undefined, "Not approved"],
+    ["a subscription token", undefined, "sk-ant-oat01-abc\n", "not a Claude Console API key"],
+  ])(
+    "starts nothing after %s",
+    async (_case, typed, key, says) => {
+      const { dir, start, name, nothingLeft } = setup();
+      const run = start();
+      const id = await name(run);
+      run.type(typed ?? `${id}\n`);
+      if (key) {
+        await run.hears("Paste your Claude API key");
+        run.type(key);
+      }
+      expect(await run.ended).toBe(1);
+      expect(run.said).toContain(says);
+      expect(existsSync(join(dir, "server.json"))).toBe(false);
+      expect(existsSync(demoFile)).toBe(false);
+      nothingLeft();
+    },
+    60_000,
+  );
+
+  it.each(["no", "", "y"])(
+    "starts nothing, and asks for no approval, when the EULA is answered with '%s'",
+    async (answer) => {
+      const { dir, start, nothingLeft } = setup({ accepted: false });
+      // Only the owner's own "true" counts.
+      writeFileSync(join(dir, "eula.txt"), "#eula=true\neula=false\n");
+      const run = start();
+      await run.hears("https://aka.ms/MinecraftEULA");
+      run.type(`${answer}\n`);
+      expect(await run.ended).toBe(1);
+      expect(run.said).toContain("EULA not accepted");
+      expect(run.said).not.toContain("type its name");
+      expect(existsSync(join(dir, "server.json"))).toBe(false);
+      nothingLeft();
+    },
+    60_000,
+  );
+
+  it("does not ask about the EULA again when it was accepted next to the Paper file", async () => {
+    const { start, name, nothingLeft } = setup();
+    const run = start();
+    await name(run);
+    expect(run.said).not.toContain("EULA");
+    run.type("\n");
+    expect(await run.ended).toBe(1);
+    nothingLeft();
+  }, 60_000);
+
+  it("spends nothing when Atlas does not stand on dry land", async () => {
+    const { start, name, asked, nothingLeft } = setup({ dry: false });
+    const run = start();
+    const id = await name(run);
+    run.type(`${id}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    expect(await run.ended).toBe(1);
+    expect(run.said).toContain("not on dry land");
+    expect(run.said).toContain("Nothing was spent.");
+    expect(existsSync(asked)).toBe(false);
+    expect(existsSync(demoFile)).toBe(false);
+    nothingLeft();
+  }, 120_000);
+
+  it("stops everything when the window is closed", async () => {
+    const { dir, start, name, nothingLeft } = setup();
+    const run = start();
+    const id = await name(run);
+    run.type(`${id}\n`);
+    await run.hears("Paste your Claude API key");
+    run.type(`${KEY}\n`);
+    await run.hears("Simulation ready");
+    run.close();
+    await vi.waitFor(nothingLeft, { timeout: 90_000, interval: 200 });
+    const { pid } = JSON.parse(readFileSync(join(dir, "server.json"), "utf8")) as { pid: number };
+    expect(() => process.kill(pid, 0)).toThrow();
+  }, 180_000);
+
+  it("refuses an approval that is not typed in a terminal", () => {
+    const { env, dir } = setup();
+    const { status, stderr } = spawnSync("bash", [script, join(dir, "paper.jar")], {
+      env,
+      input: `solo-1\n${KEY}\n`,
+      encoding: "utf8",
+    });
+    expect(status).toBe(1);
+    expect(stderr).toContain("Start this yourself in a Terminal window");
+  });
+});

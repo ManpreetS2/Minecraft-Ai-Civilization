@@ -18,7 +18,8 @@ citizens and the demo with four.
    one, and check the settings in section 1 instead).
 6. Run `server\start.bat`. The first start stops by itself and creates `server\eula.txt`.
 7. Read the Minecraft EULA (https://aka.ms/MinecraftEULA). Only if you agree to it, change
-   `eula=false` to `eula=true` in `server\eula.txt` yourself. Nothing in this project does it for you.
+   `eula=false` to `eula=true` in `server\eula.txt` yourself. Nothing in this project does it for you,
+   except `scripts/solo-run.sh`, which asks you first (see "On a Mac").
 
 Two things you may see on Windows:
 
@@ -30,7 +31,28 @@ Two things you may see on Windows:
 ### On a Mac
 
 Only the solo run has steps for a Mac, and they have not been tried on one. Use the Terminal app, not Command Prompt.
-Install Java 21, Node.js, pnpm and Git as above, with their Mac versions. Then type these in place of the Windows commands:
+
+**The short way: one command for the real solo run. This spends money** (about $0.01, at most $0.25). Install Java 21, Node.js,
+pnpm and Git, clone the project and download Paper (steps 1 to 4 above). Get a key (step 1 of "The real solo run"). Then, in the
+project folder:
+
+```bash
+scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar
+```
+
+- It first asks whether you agree to the Minecraft EULA: type `yes`. It does not ask when an `eula.txt` next to the Paper file
+  already says `eula=true`.
+- It then shows the name of the new run. Type that name to approve this one run. Then paste the key; nothing shows while you
+  paste. Anything else you type starts nothing.
+- It then does the rest: a new world in a throwaway folder at 127.0.0.1, Atlas in it, `demo/demo-solo.json` with your approval
+  (30 minutes, 40 requests), the 20-minute run, and the report. It keeps the Mac awake, but leave the lid open.
+- It stops before the paid part if Atlas does not stand on dry land. Start it again for another world.
+- At the end it stops the server and deletes the world. The run and `report.txt` stay in `data/demo/<name>/`. An earlier
+  `demo/demo-solo.json` of yours is moved there too.
+- It refuses a second start on the same computer while one is going. It never resumes: after Ctrl+C, the next start is a new run,
+  with its own approval and its own $0.25.
+
+**The long way.** Install Java 21, Node.js, pnpm and Git as above, with their Mac versions. Then type these in place of the Windows commands:
 
 | Windows                              | Mac                                                        |
 | ------------------------------------ | ---------------------------------------------------------- |
@@ -221,7 +243,8 @@ To use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
 - `already in use` with a port number: another program uses the dashboard's port. Type `set DASHBOARD_PORT=3988` (Mac: `export`) and start again; the dashboard is
   then at http://127.0.0.1:3988.
 - Atlas still does nothing after two minutes: look at the events on the dashboard. `could not get a high-level decision`
-  comes with the reason, and the demo window shows it too. A wrong key (`401`), no credit (`credit_balance_too_low` or `402`),
+  comes with the reason, and the demo window shows it too. A wrong key (`401`), no credit (`credit_balance_too_low` or `402`), your own
+  limit in the Console (`own_spend_limit_reached`),
   a busy Claude (`429`, `529`) and a key for the whole organization (`key_has_no_workspace`) each have their own line.
   Starting the same `solo-1` again within its 20 minutes
   resumes it, with the requests already used still counted.

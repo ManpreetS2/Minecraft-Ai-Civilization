@@ -5,6 +5,7 @@ describe("what the person running a paid demo should do", () => {
   it.each([
     ["Claude HTTP 401 (authentication_error)", /key is wrong, expired or turned off/],
     ["Claude HTTP 400 (credit_balance_too_low)", /no credit left/],
+    ["Claude HTTP 400 (own_spend_limit_reached)", /limit you set yourself/],
     ["Claude HTTP 402 (billing_error)", /Billing/],
     ["Claude HTTP 400 (key_has_no_workspace)", /one workspace/],
     ["Claude HTTP 403 (permission_error)", /may not/],
