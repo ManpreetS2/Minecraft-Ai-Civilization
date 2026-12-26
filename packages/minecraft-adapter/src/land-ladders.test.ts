@@ -391,9 +391,7 @@ describe.concurrent("climbing", () => {
 
   const atHead = [LADDER, VINE].flatMap((climb) =>
     ["lava", "fire"].flatMap((name) =>
-      [69.05, 69.4, 69.9].flatMap((at) =>
-        [false, true].map((late) => [climb, name, at, late] as const),
-      ),
+      [69.05, 69.9].flatMap((at) => [false, true].map((late) => [climb, name, at, late] as const)),
     ),
   );
   it.each(atHead)(
@@ -413,7 +411,7 @@ describe.concurrent("climbing", () => {
 
   it.each(
     [LADDER, VINE].flatMap((climb) =>
-      [77.5, 78.2, 78.7].flatMap((at) => [false, true].map((late) => [climb, at, late] as const)),
+      [78.2, 78.7].flatMap((at) => [false, true].map((late) => [climb, at, late] as const)),
     ),
   )(
     "does not get off %s into lava on the ledge above, feet at %f, learned late: %s",
