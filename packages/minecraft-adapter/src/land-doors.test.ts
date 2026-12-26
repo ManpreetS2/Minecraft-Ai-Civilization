@@ -525,7 +525,8 @@ describe.concurrent("shutting a door", () => {
     "does not wait for a door that it blocks itself when it is called off, on a server that takes %i ms more",
     async (delay) => {
       const cancel = new AbortController();
-      let since = 0;
+      // Ticks since then, not time: a busy machine is slow without the body waiting for anything.
+      let ticks = -1;
       const { result, open } = await trip(house(CLOSED), OUTSIDE, [8, 64, 1], {
         signal: cancel.signal,
         start: ({ bot }) => {
@@ -534,13 +535,15 @@ describe.concurrent("shutting a door", () => {
             setTimeout(() => void activateBlock(block, ...rest), delay);
           };
           bot.on("physicsTick", () => {
-            if (since > 0 || bot.entity.position.x < 4.3) return;
-            since = Date.now();
+            if (ticks >= 0) ticks += 1;
+            if (ticks >= 0 || bot.entity.position.x < 4.3) return;
+            ticks = 0;
             cancel.abort();
           });
         },
       });
-      expect(Date.now() - since).toBeLessThan(900);
+      expect(ticks).toBeGreaterThanOrEqual(0);
+      expect(ticks).toBeLessThan(18);
       expect(open).toEqual(["4,0"]);
       expect(JSON.stringify(result)).toContain("4 64 0 (the body stands in it)");
     },
