@@ -43,4 +43,11 @@ it("takes the key from its input and keeps it out of the environment that child 
   expect(piped.stdout).toContain("inherited: false");
   expect(piped.stdout + piped.stderr).not.toContain(KEY);
   expect(start().stderr).toContain("credential DEMO_KEY_ATLAS is not set");
+
+  const two = JSON.parse(readFileSync(resolveFromRoot("demo/demo.example.json"), "utf8"));
+  expect(two.citizens.length).toBeGreaterThan(1);
+  writeFileSync(demo, JSON.stringify({ ...two, runId }));
+  const shared = start("--key-stdin");
+  expect(shared.status).toBe(1);
+  expect(shared.stderr).toContain("--key-stdin is for a demo with one citizen");
 }, 60_000);

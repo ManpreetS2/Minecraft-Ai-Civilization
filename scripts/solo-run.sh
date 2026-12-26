@@ -208,6 +208,8 @@ TEXT
     echo "That line was empty. Paste the key and press Enter."
   done
   discard_input
+  # The demo refuses such a key too, but only after Paper has started.
+  case "$KEY" in *[![:graph:]]*) stop "The key has a space or another stray character in it. Copy it again. Nothing was started and nothing was spent." ;; esac
   case "$KEY" in sk-ant-api*) ;; *) stop "That is not a Claude Console API key (sk-ant-api...). Nothing was started and nothing was spent." ;; esac
 fi
 DATA="data/demo/$RUN"
