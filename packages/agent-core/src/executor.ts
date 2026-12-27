@@ -383,6 +383,7 @@ async function runPlan(
       result = await sleepInBed(ctx, store, {
         sleepAtHome: () => executeScopedHomeUse(ctx, "sleep", store),
         place: (run) => withScopedGather(ctx, store, run),
+        inTheWay: inPlannedBuildings(ctx, store),
       });
       if (!result.success && result.code === "BED_MISSING") noteGone(ctx, store, "bed");
       break;
@@ -446,7 +447,9 @@ async function runPlan(
       let withGroup = !hasOwnChest(ctx, store);
       let chest = knownChest(ctx, store, withGroup);
       if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
-        const placed = await withScopedGather(ctx, store, placeHeldChest);
+        const placed = await withScopedGather(ctx, store, (scoped) =>
+          placeHeldChest(scoped, inPlannedBuildings(ctx, store)),
+        );
         if (!placed.success && !chestOutOfSight(ctx, store, withGroup)) {
           result = placed;
           break;
@@ -2072,9 +2075,7 @@ async function executeScopedCraft(
     cleanupPolicy: "pickup_when_idle",
   };
   // Its own planned shelter and the one it plans for its group: a table stands in the way of either.
-  const footprints = [false, true]
-    .map((forGroup) => plannedFootprint(physical.loadConstructionProject(forGroup)))
-    .filter((footprint) => footprint !== undefined);
+  const footprints = plannedFootprints(physical);
   const inPlans = (x: number, z: number) => footprints.some((plan) => plan.covers(x, z));
   const planned = footprints.find((plan) => plan.covers(Math.floor(pos!.x), Math.floor(pos!.z)));
   const beside = [
@@ -2173,6 +2174,25 @@ function plannedFootprint(
       (x === doorstep.x && z === doorstep.z),
     outside: { x: site.x - 2, y: site.y, z: site.z + 1 },
   };
+}
+
+/** Its own planned shelter and the one it plans for its group, as far as they are not finished. */
+const plannedFootprints = (physical: {
+  loadConstructionProject: (forGroup?: boolean) => string | undefined;
+}) =>
+  [false, true]
+    .map((forGroup) => plannedFootprint(physical.loadConstructionProject(forGroup)))
+    .filter((footprint) => footprint !== undefined);
+
+/** Whether something put down there would stand in the way of what this citizen is still building. */
+function inPlannedBuildings(ctx: SkillContext, store: CivilizationStore): (cell: Vec3) => boolean {
+  if (!ctx.citizenId || !store.hasScopedOwnership()) return () => false;
+  try {
+    const plans = plannedFootprints(communityPhysicalState(store).forCitizen(ctx.citizenId));
+    return ({ x, z }) => plans.some((plan) => plan.covers(x, z));
+  } catch {
+    return () => false; // No scope of its own: placing is refused as well.
+  }
 }
 
 /**
