@@ -421,7 +421,21 @@ export class MinecraftBody extends EventEmitter {
           this.telemetry.lastKeepaliveAt = Date.now();
         },
       );
+      // This version sends the name; Mineflayer looks it up as a number and is left with nothing.
+      (client["on"] as (event: string, fn: (packet?: { difficulty?: unknown }) => void) => void)(
+        "difficulty",
+        (packet) => {
+          const named = packet?.difficulty;
+          if (typeof named !== "string") return;
+          // After Mineflayer's own listener, which is added later than this one.
+          queueMicrotask(() => {
+            if (bot.game) bot.game.difficulty = named as typeof bot.game.difficulty;
+          });
+        },
+      );
     }
+    // The body's own reflexes and guards listen on it all the time: more than Node's warning level of ten.
+    bot.setMaxListeners?.(50);
     bot.on("physicsTick", () => {
       this.telemetry.lastPhysicsAt = Date.now();
     });

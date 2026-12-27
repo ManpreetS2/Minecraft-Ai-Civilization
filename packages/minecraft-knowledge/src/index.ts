@@ -617,6 +617,7 @@ export {
   nextBuildableBlocks,
   PLACEMENT_STAGE_ORDER,
 } from "./construction-blueprint-rules.js";
+export { GROUND_COVER } from "./blocks.js";
 export type { BlueprintSchemaIssue } from "./construction-blueprint-rules.js";
 export type {
   StructureType,

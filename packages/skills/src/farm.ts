@@ -1,6 +1,7 @@
 import { fail, ok, type ActionResult, type ErrorCode, type Vec3 } from "@civ/shared";
 import { isWithinBlockReach, navigationBackend } from "@civ/minecraft-adapter";
 import { Vec3 as Vec3Class } from "vec3";
+import { GROUND_COVER } from "@civ/minecraft-knowledge";
 import type { SkillContext } from "./context.js";
 import { collectResource } from "./collect.js";
 import { collectItem } from "./gather.js";
@@ -20,16 +21,7 @@ export const CROP_BLOCKS: Record<CropKind, { crop: string; seed: string; matureA
 
 export const TILLABLE_SOIL = new Set(["dirt", "grass_block", "dirt_path", "farmland"]);
 
-const REPLACEABLE_ABOVE = new Set([
-  "air",
-  "cave_air",
-  "void_air",
-  "short_grass",
-  "grass",
-  "tall_grass",
-  "fern",
-  "snow",
-]);
+const REPLACEABLE_ABOVE = new Set(["air", "cave_air", "void_air", ...GROUND_COVER]);
 
 export function cropKindFromBlock(name: string): CropKind | undefined {
   for (const [kind, spec] of Object.entries(CROP_BLOCKS) as Array<

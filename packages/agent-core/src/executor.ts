@@ -31,6 +31,9 @@ import {
   attack,
   collectItem,
   collectResource,
+  climbOutOfHole,
+  digStairsTo,
+  holeAround,
   getClearOfDanger,
   craftItem,
   cropAge,
@@ -101,6 +104,7 @@ import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { spaceIdenticalFailures } from "./repeat-failure-wait.js";
 import {
+  GROUND_COVER,
   BASIC_SHELTER_ID,
   getBlueprint,
   minecraftKnowledge,
@@ -300,7 +304,12 @@ export async function executePlan(
       lava.signal,
       ...(ctx.signal ? [ctx.signal] : []),
     ]);
-    const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    const inHole = await leaveHole({ ...ctx, signal }, plan, store);
+    const done = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    const result =
+      inHole && !done.success
+        ? { ...done, error: `${done.error} (you are in a hole and could not dig out: ${inHole})` }
+        : done;
     const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
     const leaving = lava.signal.aborted && isLeavingLava(ctx.bot);
     if (!result.success && (escape || leaving) && !ctx.signal?.aborted)
@@ -322,6 +331,29 @@ export async function executePlan(
     stopListening();
     stopListeningForLava();
   }
+}
+
+/** Work that is done somewhere else than at the bottom of a hole. Mining goes on where the citizen stands. */
+const DONE_ELSEWHERE = new Set([
+  ...["depositItems", "withdrawItems", "returnHome", "travelTowardHousing", "returnToSettlement"],
+  ...["wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot", "fishShore"],
+  ...["buildStructure", "buildShelter", "buildCommunityShelter", "mineBlock"],
+]);
+
+/** Out of a hole no walk leads out of, on the way to the chosen work. Returns why it is still in one, if it is. */
+async function leaveHole(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+): Promise<string | undefined> {
+  if (!DONE_ELSEWHERE.has(plan.action) || plan.task === "mine_stone") return undefined;
+  if (!holeAround(ctx)) return undefined;
+  if (plan.action === "craftItem" && (await findBlock(ctx, ["crafting_table"], 4)).success)
+    return undefined;
+  const out = store.hasScopedOwnership()
+    ? await withScopedGather(ctx, store, (scopedCtx) => climbOutOfHole(scopedCtx))
+    : await climbOutOfHole(ctx);
+  return out.success || ctx.signal?.aborted ? undefined : out.error;
 }
 
 async function runPlan(
@@ -979,6 +1011,10 @@ function foodResultMeta(
 }
 
 const STONE_BLOCKS = ["stone", "cobblestone", "deepslate"];
+const NO_WAY_TO_STONE = new Set([
+  ...["BLOCK_NOT_FOUND", "TARGET_UNREACHABLE", "PATH_BLOCKED", "PATH_FAILED", "STUCK"],
+  ...["TIMEOUT", "HAZARD_BLOCKED"],
+]);
 const STONE_ITEMS = new Set([...STONE_BLOCKS, "cobbled_deepslate"]);
 const countStone = (ctx: SkillContext): number =>
   ctx.bot.inventory
@@ -998,7 +1034,27 @@ async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResu
       await wander(ctx, 28);
       mined = await mineBlock(ctx, STONE_BLOCKS, 48);
     }
-    if (!mined.success) return mined;
+    // No way leads to the stone found, or none was found: under the earth there is some. Bare hands would gain none.
+    if (pick && !mined.success && NO_WAY_TO_STONE.has(mined.code) && !ctx.signal?.aborted) {
+      const down = await digStairsTo(ctx, STONE_BLOCKS);
+      if (!down.success)
+        return down.code === "TARGET_UNREACHABLE"
+          ? { ...mined, error: `${mined.error}. ${down.error}` }
+          : down;
+      mined = ok(
+        {
+          name: down.data.name,
+          position: down.data.position,
+          excavated: true as const,
+          resourceAcquired: false as const,
+        },
+        down.durationMs,
+      );
+    }
+    if (!mined.success)
+      return pick || !NO_WAY_TO_STONE.has(mined.code)
+        ? mined
+        : { ...mined, error: `${mined.error}. Without a pickaxe you do not dig down to it` };
     await collectItem(ctx, undefined, 8);
     // The dig is done whether or not its drop was picked up: say which, and do not call it a failure.
     // Not called `collected`: that at 0 would count as work not done.
@@ -1959,6 +2015,9 @@ async function executeScopedCraft(
     return fail("ACCESS_DENIED", "Crafting requires a known citizen", 0, false);
   }
   const scopedContext = scopedCraftingContext(ctx, store)!;
+  // Before anything is gathered or a table set down for it.
+  if (requestedItem && !minecraftKnowledge().getItem(requestedItem))
+    return fail("UNKNOWN_ITEM", `Unknown item ${requestedItem}`, 0, false, { item: requestedItem });
   const target =
     requestedItem ?? (plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx));
   if (
@@ -2272,7 +2331,7 @@ async function ensureShelterWorktable(
       if (door && x === origin.x + door.dx && z < minZ) continue;
       for (const y of [origin.y, origin.y - 1, origin.y + 1]) {
         const name = blockAt({ x, y, z })?.name;
-        if (name !== "air" && name !== "cave_air" && name !== "short_grass") continue;
+        if (name !== "air" && name !== "cave_air" && !GROUND_COVER.includes(name ?? "")) continue;
         if (blockAt({ x, y: y - 1, z })?.boundingBox !== "block") continue;
         spots.push({ x, y, z });
       }

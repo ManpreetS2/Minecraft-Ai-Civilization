@@ -48,17 +48,21 @@ const CLIMBABLE = new Set([
   "scaffolding",
   "water",
 ]);
-const REPLACEABLE = new Set([
-  "air",
-  "cave_air",
-  "void_air",
+/** What grows or lies on the ground and gives way to a block placed there, as in the game's own list ("replaceable"). */
+export const GROUND_COVER: readonly string[] = [
   "grass",
   "short_grass",
   "tall_grass",
   "fern",
+  "large_fern",
+  "dead_bush",
+  "bush",
+  "short_dry_grass",
+  "tall_dry_grass",
+  "leaf_litter",
   "snow",
-  "water",
-]);
+];
+const REPLACEABLE = new Set(["air", "cave_air", "void_air", "water", ...GROUND_COVER]);
 
 export function preferredTool(blockName: string, data: McData): ToolKind {
   if (PICKAXE_BLOCKS.has(blockName)) return "pickaxe";

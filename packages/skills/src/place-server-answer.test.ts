@@ -118,6 +118,23 @@ describe("whose block it is", () => {
     expect(placed).not.toHaveBeenCalled();
   });
 
+  it("opens nothing when only a neighbour's table is there to place against, and can place beside it", async () => {
+    await start("crafting_table", [{ at: { ...at, x: 6 }, name: "crafting_table" }]);
+    const purpose = "temporary_worksite" as const;
+    const onTop = await placeBlock(
+      server.ctx,
+      "crafting_table",
+      { ...at, x: 6, y: 65 },
+      { purpose },
+    );
+    expect(onTop).toMatchObject({ success: false, code: "PLACE_FAILED" });
+    expect(server.sent.filter((s) => s.name === "block_place")).toEqual([]);
+    expect(server.ctx.bot.currentWindow).toBeFalsy();
+    const beside = await placeBlock(server.ctx, "crafting_table", at, { purpose });
+    expect(beside).toMatchObject({ success: true });
+    expect(placed.mock.calls).toEqual([["crafting_table", at]]);
+  });
+
   it.each(["oak_log", "crafting_table"])(
     "records its own %s on the next try after an interruption",
     async (item) => {

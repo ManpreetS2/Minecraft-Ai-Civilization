@@ -314,3 +314,14 @@ describe("a lost respawn request", () => {
     });
   });
 });
+
+it("knows the difficulty the server names, which Mineflayer looks up as a number and loses", async () => {
+  const { bot, body } = setup();
+  const game: { difficulty?: string } = {};
+  Object.assign(bot, { game });
+  (body as unknown as { bindClientTelemetry(b: unknown): void }).bindClientTelemetry(bot);
+  bot._client.on("difficulty", () => delete game.difficulty);
+  bot._client.emit("difficulty", { difficulty: "normal", difficultyLocked: false });
+  await Promise.resolve();
+  expect(game.difficulty).toBe("normal");
+});

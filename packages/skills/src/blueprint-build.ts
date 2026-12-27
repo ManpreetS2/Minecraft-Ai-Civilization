@@ -1,5 +1,6 @@
 import { fail, ok, type ActionResult, type ErrorCode, type Vec3 } from "@civ/shared";
 import {
+  GROUND_COVER,
   BASIC_SHELTER_ID,
   blockMatchesPlan,
   blocksForStage,
@@ -68,12 +69,7 @@ export type BuildAdvance = {
 };
 
 const CLEARABLE = new Set([
-  "short_grass",
-  "grass",
-  "tall_grass",
-  "fern",
-  "dead_bush",
-  "snow",
+  ...GROUND_COVER,
   "dandelion",
   "poppy",
   "blue_orchid",

@@ -392,6 +392,10 @@ const poll = async (done: () => boolean, ms: number, signal?: AbortSignal): Prom
 /** The server neither placed the block nor refused: it can still appear, so do not place another. */
 export class PlacementUnansweredError extends Error {}
 
+/** A click on one of these opens or works it instead of placing what is held. */
+const ANSWERS_A_CLICK =
+  /^(crafting_table|smoker|barrel|.*chest|.*furnace|.*anvil|.*shulker_box|.*_bed|.*_door|.*_trapdoor|.*_fence_gate|.*_button|lever|enchanting_table|grindstone|loom|cartography_table|stonecutter|smithing_table|hopper|dispenser|dropper|beacon|brewing_stand|crafter|note_block|jukebox)$/;
+
 /** Place against `support`. A block the server confirms late still counts, so that it is known as placed. */
 export async function placeAgainst(
   ctx: SkillContext,
@@ -400,6 +404,9 @@ export async function placeAgainst(
   name: string,
   face: Vec3Class,
 ): Promise<void> {
+  // Its window would stay open, and what is carried is not kept up to date behind an open window.
+  if (ANSWERS_A_CLICK.test(support.name))
+    throw new Error(`a click on the ${support.name} would open it, not place anything`);
   watchPlacement(ctx.bot, dest, name);
   try {
     await ctx.bot.placeBlock(support, face);

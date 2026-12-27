@@ -803,7 +803,16 @@ describe("start conditions and operator notes", () => {
     { id: "gpt-a", name: "Ada" },
     { id: "gpt-b", name: "Bo" },
   ];
-  type Spot = { x: number; pack?: Array<{ name: string; count: number }>; biome?: string };
+  type Spot = {
+    x: number;
+    pack?: Array<{ name: string; count: number }>;
+    biome?: string;
+    listed?: string;
+  };
+  const listedBiomes = (name: string) => {
+    const entry = { category: "none" };
+    return { biomes: { 7: entry }, biomesByName: { "minecraft:other": {}, [name]: entry } };
+  };
   /** The real start path, with bodies standing where `spots` says. */
   async function startAt(path: string, spots: Record<string, Spot>) {
     const config = loadConfig({
@@ -820,10 +829,13 @@ describe("start conditions and operator notes", () => {
       roster: ROSTER,
       requireAllSpawned: true,
       bodyFactory: ({ username }) => {
-        const { x, pack = [], biome } = spots[username]!;
+        const { x, pack = [], biome, listed } = spots[username]!;
         const bot = {
           entity: { position: { x, y: 64, z: -3.5 } },
           blockAt: () => (biome ? { biome: { name: biome } } : null),
+          // As a real server fills them: numbered, with the name only on the other list.
+          world: { getBiome: () => 7 },
+          registry: listed ? listedBiomes(listed) : {},
           game: { dimension: "overworld", gameMode: "survival", difficulty: "easy" },
           time: { age: 1, timeOfDay: 40 },
           health: 20,
@@ -858,6 +870,13 @@ describe("start conditions and operator notes", () => {
     expect(report).toMatch(/Bo: at 160,64,-4, unknown biome .*NOT EMPTY, carrying iron_helmet x1/);
     expect(report).toContain("World: difficulty easy, time of day 40");
     expect(report).toContain("Between communities: 150 blocks");
+  });
+
+  it("names the biome from the list the server sent", async () => {
+    const path = dbPath();
+    const spots = { Ada: { x: 1, listed: "minecraft:dark_forest" }, Bo: { x: 9 } };
+    await (await startAt(path, spots)).stop();
+    expect(runReport(path)).toContain("Ada: at 1,64,-4, dark_forest (overworld)");
   });
 
   it("measures the distance between the first groups, also when a citizen left before a restart", async () => {

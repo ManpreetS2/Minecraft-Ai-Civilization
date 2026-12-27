@@ -192,13 +192,30 @@ export function ensureRunTables(store: CivilizationStore): void {
   `);
 }
 
+/** By the list this server sent: Mineflayer's own block data leaves the name out for a biome from it. */
+function biomeAt(body: MinecraftBody): string | null {
+  const bot = body.getBot();
+  const at = bot?.entity?.position;
+  if (!at) return null;
+  const known = bot.blockAt(at)?.biome?.name;
+  if (known) return known;
+  const { biomes, biomesByName } = (bot.registry ?? {}) as {
+    biomes?: Record<number, unknown>;
+    biomesByName?: Record<string, unknown>;
+  };
+  const here = biomes?.[Number(bot.world?.getBiome?.(at))];
+  if (!here) return null;
+  const name = Object.entries(biomesByName ?? {}).find(([, biome]) => biome === here)?.[0];
+  return name?.replace(/^minecraft:/, "") ?? null;
+}
+
 function citizenStart(body: MinecraftBody): CitizenStart {
   const bot = body.getBot();
   const at = bot?.entity?.position;
   return {
     position: at ? { x: at.x, y: at.y, z: at.z } : null,
     dimension: bot?.game?.dimension ?? null,
-    biome: (at && bot.blockAt(at)?.biome?.name) || null,
+    biome: biomeAt(body),
     health: bot?.health ?? null,
     food: bot?.food ?? null,
     carrying: bot?.inventory ? body.carried() : null,

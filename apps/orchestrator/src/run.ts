@@ -164,7 +164,9 @@ export async function run<M extends ManagerLike>(deps: RunDeps<M>): Promise<void
   logger.log(
     `Cognition: ${deps.cognitionLabel ?? (config.LLM_ENABLED ? `${config.LLM_PROVIDER} (${config.OLLAMA_MODEL})` : "planner/heuristic only")}`,
   );
-  logger.log("Human observer: join 127.0.0.1:25565 then /gamemode spectator");
+  logger.log(
+    `Human observer: join ${config.MINECRAFT_HOST}:${config.MINECRAFT_PORT} then /gamemode spectator`,
+  );
   logger.log("");
   deps.onReady?.((reason) => handle.shutdown(reason));
 }

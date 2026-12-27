@@ -7,6 +7,7 @@ import {
   evaluateBlueprintSite,
   getBlueprint,
   isProtectedFurnitureName,
+  isReplaceableName,
   rotatedFootprint,
   type Cardinal,
   type KnownStructureRecord,
@@ -54,6 +55,22 @@ export function claimSiteGround(
   if (!blueprint) return;
   for (const key of columns(site.origin, rotatedFootprint(blueprint.footprint, site.facing)))
     claims.tryClaim(GROUND_CLAIM_KIND, key, citizenId, GROUND_CLAIM_MS, now);
+}
+
+/** How far above or below the citizen's own height the ground of a site may lie. */
+const HILL = 8;
+
+/** The spot at the height of the ground there, the one nearest to its own height. Unloaded or none: as it was. */
+function onGround(spot: Vec3, getBlock: (pos: Vec3) => string | undefined): Vec3 {
+  for (let step = 0; step <= 2 * HILL; step += 1) {
+    const y = spot.y + (step % 2 ? 1 : -1) * Math.ceil(step / 2);
+    const below = getBlock({ ...spot, y: y - 1 });
+    const here = getBlock({ ...spot, y });
+    if (!below || !here) continue;
+    if (!isReplaceableName(below) && !/_(leaves|log)$|^water$|^lava$/.test(below))
+      if (isReplaceableName(here)) return { ...spot, y };
+  }
+  return spot;
 }
 
 function rings(from: Vec3, radius: number): Vec3[] {
@@ -163,7 +180,9 @@ export function selectConstructionSite(args: {
   const blockers: string[] = [];
   const scored: SiteCandidate[] = [];
 
-  for (const origin of rings(args.from, args.radius ?? 32)) {
+  const radius = args.radius ?? 32;
+  for (const spot of rings(args.from, radius)) {
+    const origin = onGround(spot, args.getBlock);
     if (volumeHasUnknown(origin, size, height, args.getBlock)) {
       continue; // never treat unloaded as empty
     }
@@ -229,7 +248,7 @@ export function selectConstructionSite(args: {
     blockers.push("NO_SUITABLE_SITE");
     return {
       ok: false,
-      reason: "No suitable construction site in radius (unknown chunks never counted as empty)",
+      reason: `No level, open ground for it within ${radius} blocks, as far as the land is loaded`,
       blockers,
       alternatives: scored.filter((s) => !s.ok).slice(0, 5),
     };

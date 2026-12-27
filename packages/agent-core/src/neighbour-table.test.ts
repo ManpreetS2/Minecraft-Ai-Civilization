@@ -175,6 +175,15 @@ describe("crafting beside a neighbour's table", () => {
     expect(t.tables()).toBe(2);
   }, 30_000);
 
+  it("says a thing does not exist before it sets a table down for it", async () => {
+    const t = setup();
+    const plan = { ...pickaxe, item: "flying_carpet" };
+    const result = await executePlan(t.fx.ctx, plan, t.w.store, new EventBus());
+    expect(result).toMatchObject({ success: false, code: "UNKNOWN_ITEM", retryable: false });
+    expect(t.tables()).toBe(0);
+    expect(t.fx.stats.craftCalls).toEqual([]);
+  }, 30_000);
+
   /** A planned shelter with the citizen standing in the middle of it. */
   const standInPlan = (t: ReturnType<typeof setup>) =>
     communityPhysicalState(t.w.store)

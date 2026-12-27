@@ -65,7 +65,7 @@ const BESIDE = [
 ] as const;
 const PICKUP_WAIT_MS = 4_000;
 /** Close enough to throw something to someone. */
-const THROW_REACH = 4;
+const THROW_REACH = 3.5;
 /** Walks towards a citizen that keeps moving, before saying it moved away. */
 const FOLLOW_WALKS = 4;
 const OWN_BED_REACH = 96;
@@ -207,6 +207,18 @@ export async function attackNamedCitizen(
 }
 
 /**
+ * Where to look so that a thrown item comes down at the other's feet, a little on the far side: nearer to them than to
+ * the thrower. Thrown at eye level it lands three blocks away, past anyone close enough to be given something.
+ */
+export function throwAim(from: Vec3, to: Vec3): Vec3 {
+  const [dx, dz] = [to.x - from.x, to.z - from.z];
+  const distance = Math.hypot(dx, dz);
+  if (distance < 0.1) return to;
+  const past = 1 + 0.75 / distance;
+  return { x: from.x + dx * past, y: to.y, z: from.z + dz * past };
+}
+
+/**
  * Walk to a citizen in sight, after it if it walks on, and throw it the named item. It counts, and is recorded as a
  * gift, only when the very items thrown were seen to reach that citizen, all of them.
  */
@@ -244,8 +256,9 @@ export async function giveItem(
   const before = countItem(ctx, item);
   const watch = watchThrownItem(ctx.bot, item, count, recipient.id);
   try {
-    const { x, y, z } = target.position;
-    const thrown = await tossItem(ctx, item, count, "TRANSFER", { x, y: y + 1.6, z });
+    const from = ctx.body.position() ?? target.position;
+    const aim = throwAim(from, target.position);
+    const thrown = await tossItem(ctx, item, count, "TRANSFER", aim);
     if (!thrown.success) return thrown;
     const seen = await watch.settle(PICKUP_WAIT_MS, ctx.signal);
     // A throw the server refused comes back into the inventory.

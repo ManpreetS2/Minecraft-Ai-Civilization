@@ -344,7 +344,7 @@ describe("run (production wiring)", () => {
       } satisfies ManagerLike;
       const logger = { log: vi.fn(), error: vi.fn() };
       await run({
-        config,
+        config: { ...config, MINECRAFT_HOST: "127.0.0.1", MINECRAFT_PORT: 25631 },
         proc,
         logger,
         ensurePaper: async (_c, hooks) => {
@@ -361,6 +361,13 @@ describe("run (production wiring)", () => {
       });
       return { proc, order, manager, logger };
     }
+
+    it("tells a watcher the address of the server it really uses", async () => {
+      const h = await runWith(ownedPaper().paper);
+      expect(h.logger.log).toHaveBeenCalledWith(expect.stringContaining("join 127.0.0.1:25631 "));
+      h.proc.emit("SIGINT");
+      await vi.waitFor(() => expect(h.proc.exits).toEqual([EXIT_OK]));
+    });
 
     it("stops the Paper we spawned last, after the manager (citizens, SQLite) and dashboard", async () => {
       const order: string[] = [];
