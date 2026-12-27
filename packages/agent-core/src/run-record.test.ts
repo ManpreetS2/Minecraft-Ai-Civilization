@@ -5,7 +5,7 @@ import {
   type CloudDecisionRecord,
 } from "@civ/cognition";
 import { inspect } from "node:util";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +38,11 @@ vi.mock("./planner.js", async (importOriginal) => ({
   planCitizen: () => ({ task: "observe", goal: "offline", source: "planner", reason: "none" }),
 }));
 
+vi.mock("node:child_process", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  return { ...original, execFileSync: vi.fn(original.execFileSync) };
+});
+
 const ATLAS = "citizen_atlas";
 const COMMUNITIES = [
   { id: "north", memberIds: ["gpt-a", "claude-a"] },
@@ -49,6 +54,7 @@ const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   for (const cleanup of cleanups.splice(0)) await cleanup();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -186,6 +192,28 @@ describe("run manifest", () => {
     });
     for (const secret of ["sk-very-secret", "hunter2", "abc123", "synthetic-"])
       expect(raw).not.toContain(secret);
+  });
+
+  it("gives git no key from the environment, and lets it leave no background process", () => {
+    const fake = "synthetic-key-for-this-test";
+    for (const name of ["DEMO_KEY_ATLAS", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "SOME_NEW_NAME"])
+      vi.stubEnv(name, fake);
+    vi.mocked(execFileSync).mockClear();
+    const w = world();
+    w.begin();
+    const calls = vi.mocked(execFileSync).mock.calls as unknown as Array<
+      [string, string[], { env?: NodeJS.ProcessEnv }]
+    >;
+    expect(calls.map(([command, args]) => [command, ...args.slice(0, 3)])).toEqual([
+      ["git", "-c", "core.fsmonitor=false", "status"],
+      ["git", "-c", "core.fsmonitor=false", "rev-parse"],
+    ]);
+    for (const [, , options] of calls)
+      expect(JSON.stringify(options.env ?? process.env)).not.toContain(fake);
+    const [segment] = w.rows("SELECT * FROM run_segments");
+    const manifest = JSON.parse(String(segment!.manifest));
+    expect(manifest.gitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(manifest.gitDirty).not.toBeNull();
   });
 
   it("is written when the manager starts and closed when it stops", async () => {
@@ -449,6 +477,8 @@ describe("the text of each request", () => {
   it("gets its columns in an older database, whose rows are kept", () => {
     const path = dbPath();
     const old = new Database(path);
+    // This connection only prepares the old file.
+    old.pragma("synchronous = OFF");
     old.exec(`CREATE TABLE llm_calls (id TEXT PRIMARY KEY, citizen_id TEXT, timestamp TEXT NOT NULL,
         latency_ms INTEGER NOT NULL, ok INTEGER NOT NULL, goal TEXT, reason TEXT, error TEXT);
       INSERT INTO llm_calls VALUES ('a', 'c1', '2026-01-01', 5, 1, 'explore', 'why', NULL);`);

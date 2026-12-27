@@ -119,9 +119,9 @@ it.each<[string, boolean, Trial, number[]]>([
 );
 
 /** A body on open ground, its reflex, and the lava, after `wait` ms. */
-async function open(x: number, z: number, nether: boolean, wait: number) {
+async function open(x: number, z: number, nether: boolean, wait: number, floor?: string) {
   const world = landWorld(
-    field(() => undefined),
+    field((_x, y) => (y === 63 ? floor : undefined)),
     [x, 64, z],
   );
   installModernMovement(world.bot);
@@ -194,5 +194,32 @@ it("pushed out of the danger, it does not call itself safe while it still slides
     expect.soft(escapes.map(({ result }) => result)).toEqual(["safe"]);
     expect.soft(end!.off).toBeLessThan(0.2);
     expect.soft(end!.speed).toBeLessThan(0.03);
+  }
+}, 60_000);
+
+it("on ice it goes on until a knock does not throw it back into the lava", async () => {
+  // It used to brake early on the last cell, and that cell was right beside the lava.
+  type Place = [x: number, z: number, lavaX: number, lavaZ: number, turn: number, at: number];
+  const places: Place[] = [
+    [0.5697, 0.3835, 1, -1, 0.2103, 54],
+    [0.3382, 0.4154, -1, 0, 2.7442, 19],
+    [0.1835, 0.1969, 2, 1, 0.5756, 7],
+    [0.3393, 0.4345, 0, 2, 1.7512, 47],
+    [0.7352, 0.7932, 1, -2, 5.0156, 39],
+    [0.3489, 0.6067, 2, -1, 5.3809, 53],
+  ];
+  for (const [x, z, lavaX, lavaZ, turn, at] of places) {
+    const { world, bot, lava } = await open(x, z, false, 500, "ice");
+    let ticks = 0;
+    bot.on("physicsTick", () => {
+      if (ticks === 0 && !isLeavingLava(bot)) return;
+      ticks += 1;
+      if (ticks === at) world.push(Math.cos(turn) * 0.4, 0.36, Math.sin(turn) * 0.4);
+    });
+    lava.put(lavaX, 64, lavaZ, "lava");
+    await vi.advanceTimersByTimeAsync(9_000);
+    lava.stop();
+    world.close();
+    expect.soft(lava.health, `from ${x} ${z}`).toBeGreaterThan(0);
   }
 }, 60_000);
