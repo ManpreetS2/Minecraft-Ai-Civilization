@@ -420,8 +420,8 @@ async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
       true,
     );
   }
-  await wait(250);
-  await collectNearbyDrops(ctx);
+  // What fell is picked up once, when the site is clear: after every cell, one drop out of reach costs seconds each time.
+  await wait(50);
   return ok({ cleared: block.name }, Date.now() - started);
 }
 

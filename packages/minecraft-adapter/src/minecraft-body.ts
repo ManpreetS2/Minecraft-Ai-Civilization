@@ -104,6 +104,10 @@ const QUICK_DEATH_WINDOW_MS = 3 * 60_000;
 /** Armour and off-hand slots, which `items()` leaves out. */
 const WORN_SLOTS = [5, 6, 7, 8, 45];
 
+const PACK_LOOK_MS = 200;
+/** Longer ago than this, what was carried may have been given away or stored before the death. */
+const PACK_FRESH_MS = 1_000;
+
 function deathSummary(position: Vec3 | undefined, inventory: InventoryItem[]): string {
   const where = position
     ? ` at ${Math.floor(position.x)} ${Math.floor(position.y)} ${Math.floor(position.z)}`
@@ -166,6 +170,8 @@ export class MinecraftBody extends EventEmitter {
   private awaitingRespawn = false;
   private recentDeaths: number[] = [];
   private death?: DeathCause & { at: number; respawnRequests: number };
+  /** What was carried a moment ago: a real server empties the pack just before it tells of the death. */
+  private pack: { items: InventoryItem[]; at: number } = { items: [], at: 0 };
   private respawnTimer?: ReturnType<typeof setTimeout>;
   /** This connection shows the death screen and waits for a respawn. */
   private onDeathScreen = false;
@@ -757,7 +763,10 @@ export class MinecraftBody extends EventEmitter {
       this.recentDeaths.push(Date.now());
       // Read before anything else runs: the server empties the inventory on respawn.
       const position = this.position();
-      const inventory = this.carried();
+      let inventory = this.carried();
+      if (!inventory.length && Date.now() - this.pack.at <= PACK_FRESH_MS)
+        inventory = this.pack.items;
+      this.pack = { items: [], at: 0 };
       const { cause, facts } = causeOfDeath();
       this.death = { ...cause, at: Date.now(), respawnRequests: 0 };
       this.emit("death");
@@ -782,6 +791,14 @@ export class MinecraftBody extends EventEmitter {
         ),
       );
       this.scheduleRespawn(bot);
+    });
+
+    let looked = 0;
+    bot.on("physicsTick", () => {
+      if (!this.spawned || Date.now() - looked < PACK_LOOK_MS) return;
+      looked = Date.now();
+      const items = this.carried();
+      if (items.length) this.pack = { items, at: looked };
     });
 
     installModernMovement(bot);

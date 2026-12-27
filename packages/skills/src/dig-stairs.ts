@@ -219,6 +219,7 @@ export async function climbOutOfHole(
   const no = (error: string) =>
     fail("TARGET_UNREACHABLE", error, Date.now() - started, true, { workComplete: false });
   let way: Side = SIDES[0];
+  let missed = 0;
   for (let steps = 0; steps <= maxSteps; steps += 1) {
     const cells = holeAround(ctx);
     if (!cells) return ok({ steps }, Date.now() - started);
@@ -256,7 +257,8 @@ export async function climbOutOfHole(
     for (let tries = 0; tries < 3 && feet().y < to.y && !ctx.signal?.aborted; tries += 1)
       await attemptStepJump(bot, to, ctx.signal);
     if (ctx.signal?.aborted) return cancelled();
-    if (feet().y < to.y) return no("the step up was not taken");
+    // A body pushed or off its cell looks again from where it is now.
+    if (feet().y < to.y && (missed += 1) > 3) return no("the step up was not taken");
   }
   return no(`still in it after ${maxSteps} steps`);
 }

@@ -1,5 +1,6 @@
 /** A citizen that dies and respawns: the old action stops, and it can learn what it lost. */
 import { EventEmitter } from "node:events";
+import { Vec3 } from "vec3";
 import { afterEach, describe, expect, it } from "vitest";
 import { MinecraftBody } from "@civ/minecraft-adapter";
 import { loadConfig } from "@civ/shared";
@@ -35,12 +36,15 @@ function setup() {
       { name: "wooden_pickaxe", count: 1 },
     ],
     slots: Array<{ name: string; count: number } | null> = [],
+    /** The server's order: the pack is emptied, then the death arrives. */
+    emptiedFirst = false,
   ) => {
     const bot = Object.assign(new EventEmitter(), {
       _client: new EventEmitter(),
       username: "GPT-A",
       players: {},
-      entity: { position: { x: 4.5, y: 64, z: 9.2 } },
+      entity: { position: new Vec3(4.5, 64, 9.2) },
+      blockAt: () => null,
       inventory: { items: () => carried, slots },
       respawn: () => undefined,
       clearControlStates: () => undefined,
@@ -57,6 +61,10 @@ function setup() {
     (body as unknown as { bindBot(b: unknown): void }).bindBot(bot);
     (body as unknown as { bot: unknown }).bot = bot;
     bot.emit("spawn");
+    if (emptiedFirst) {
+      bot.emit("physicsTick");
+      carried = [];
+    }
     bot.emit("death");
   };
   const told = (id: string) =>
@@ -104,6 +112,12 @@ describe("after a death", () => {
     slots[45] = { name: "shield", count: 1 };
     t.die([], slots);
     expect(t.told(t.mine)).toContain("lost 1 iron_chestplate, 1 shield");
+  });
+
+  it("tells it also when the server empties the pack before it tells of the death", () => {
+    const t = setup();
+    t.die([{ name: "oak_log", count: 12 }], [], true);
+    expect(t.told(t.mine)).toContain("lost 12 oak_log");
   });
 
   it("claims nothing about the loss when the pack already reads empty", () => {
