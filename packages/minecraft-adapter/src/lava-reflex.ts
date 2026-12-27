@@ -34,9 +34,6 @@ const OFF_WAY = 0.7;
 const CLEAR_WAIT_MS = 20_000;
 /** Slower than this, in blocks per tick, the body as good as rests. */
 const SLOW = 0.03;
-/** After the key is let go it slides on for this many times the speed it has: on most ground, and on ice. */
-const SLIDE = 2.2;
-const SLIDE_ON_ICE = 9.5;
 /**
  * This near to the middle of the last cell it has arrived: the whole body is inside. One tick of walking carries it
  * 0.22 on, slide included, so to aim closer than half of that is to step to and fro over the middle without end.
@@ -178,6 +175,27 @@ function offLine(at: Vec3, from: { x: number; z: number }, to: { x: number; z: n
   return Math.hypot(at.x - from.x - t * dx, at.z - from.z - t * dz);
 }
 
+/** How much of its speed the body keeps in a tick on this ground, and how much a tick of walking gives it, as in the game. */
+function grip(ground: string | undefined): { keeps: number; gains: number } {
+  const slips =
+    ground === "blue_ice"
+      ? 0.989
+      : ground?.endsWith("ice")
+        ? 0.98
+        : ground === "slime_block"
+          ? 0.8
+          : 0.6;
+  const keeps = slips * 0.91;
+  return { keeps, gains: 0.098 * (0.546 / keeps) ** 3 };
+}
+
+/** How far it still goes from this speed when it walks against it. */
+function brakesIn(speed: number, { keeps, gains }: ReturnType<typeof grip>): number {
+  let far = 0;
+  for (let left = speed - gains; left > 0; left = left * keeps - gains) far += left;
+  return far;
+}
+
 /** Ticks that a step takes. */
 const ticksFor = (from: Vec3, to: Vec3, door: boolean) =>
   (from.x !== to.x && from.z !== to.z ? 8 : 6) + (to.y > from.y ? 6 : 0) + (door ? 15 : 0);
@@ -265,6 +283,13 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
       }),
     );
   const inDoorway = (move: Vec3) => /_door$|_fence_gate$/.test(nameAt(bot, move) ?? "");
+  /** On ice or slime a knock carries the body into the next cell, so that one has to be safe too. */
+  const slippery = grip(nameAt(bot, { ...start, y: start.y - 1 })).keeps > 0.6;
+  const apart = (move: Vec3) =>
+    !slippery ||
+    [-1, 0, 1].every((dx) =>
+      [-1, 0, 1].every((dz) => reach({ x: move.x + dx, y: move.y, z: move.z + dz }) === Infinity),
+    );
   const wayTo = (end: Node): Step[] => {
     const way: Step[] = [];
     for (let node: Node | undefined = end; node?.from; node = node.from) way.unshift(node.step);
@@ -283,7 +308,7 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
       const node = open.shift()!;
       if (node.from) {
         const gone = reach(node.move);
-        if (gone === Infinity && !burnsNear(node.move) && !inDoorway(node.move))
+        if (gone === Infinity && !burnsNear(node.move) && !inDoorway(node.move) && apart(node.move))
           return { best: node };
         if (gone === Infinity) second ??= node;
         else if (gone > latestAt) [latest, latestAt] = [node, gone];
@@ -546,9 +571,8 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
     const off = Math.hypot(dx, dz);
     const level = Math.abs(at.y - next.cell.y) < 1.01;
     // Where it comes to rest without another step.
-    const slide = nameAt(bot, floored(at.offset(0, -0.5, 0)))?.endsWith("ice")
-      ? SLIDE_ON_ICE
-      : SLIDE;
+    const ground = grip(nameAt(bot, floored(at.offset(0, -0.5, 0))));
+    const slide = 1 / (1 - ground.keeps);
     const [restX, restZ] = [dx - vx * slide, dz - vz * slide];
     const rest = Math.hypot(restX, restZ);
     const slow = Math.hypot(vx, vz) < SLOW;
@@ -574,10 +598,12 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
         return openDoor(walk, next.door);
       }
     }
-    // On the last cell it steers its slide too, so that it comes to rest inside.
-    const [toX, toZ] = way.length > 1 ? [dx, dz] : [restX, restZ];
+    // On the last cell it steers its slide too, so that it comes to rest inside. On ice it walks on for as long as it can
+    // still brake: to slide there is slow, and all the while it is nearer to the lava.
+    const speeds = way.length > 1 || off - brakesIn(Math.hypot(vx, vz), ground) > ARRIVED;
+    const [toX, toZ] = speeds ? [dx, dz] : [restX, restZ];
     void look(Math.atan2(-toX, -toZ), 0, true).catch(() => undefined);
-    press("forward", way.length > 1 || rest >= ARRIVED);
+    press("forward", speeds || rest >= ARRIVED);
     const wades = classifyHazardName(nameAt(bot, floored(at))) === "lava";
     press("jump", next.cell.y > at.y + 0.6 && (wades || (off < 1.4 && bot.entity.onGround)));
   };
