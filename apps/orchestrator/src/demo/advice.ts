@@ -24,6 +24,10 @@ const ADVICE: ReadonlyArray<[reason: RegExp, advice: string]> = [
     /\(key_has_no_workspace\)/,
     `This key belongs to the whole organization. Make a key for one workspace. ${AGAIN}`,
   ],
+  [
+    /\(own_spend_limit_reached\)/,
+    `Claude has reached a spend limit you set yourself. Raise it under Limits in the Claude Console, or wait until it resets. ${AGAIN}`,
+  ],
   [/^Claude HTTP 402\b/, `Look at Billing in the Claude Console. ${AGAIN}`],
   [
     /^Claude HTTP 403\b/,

@@ -15,7 +15,7 @@ import type { SkillContext } from "@civ/skills";
 import { bodyContext, executePlan } from "../executor.js";
 import { SettlementRuntime } from "../settlement-runtime.js";
 import { INTERRUPTED_BY_THREAT, watchThreats } from "../threat-watch.js";
-import { pickStations } from "./body-course-stations.js";
+import { pickStations, STATIONS } from "./body-course-stations.js";
 import {
   courseReport,
   runCourse,
@@ -79,6 +79,21 @@ export function killOwnServer(dir: string): number {
     }
   }
   return killed;
+}
+
+type Wire = {
+  on(name: string, listener: (packet: never) => void): void;
+  removeListener(name: string, listener: (packet: never) => void): void;
+};
+
+/** Hears the block-break effect as it comes from the server, whatever the dig makes of it. */
+export function listenForBreakEffect(bot: object, tell: (cell: Vec3) => void): () => void {
+  const wire = (bot as { _client: Wire })._client;
+  const hear = ({ effectId, location }: { effectId: number; location: Vec3 }) => {
+    if (effectId === 2001) tell({ x: location.x, y: location.y, z: location.z });
+  };
+  wire.on("world_event", hear);
+  return () => wire.removeListener("world_event", hear);
 }
 
 /** Another server on the port would answer the body in place of ours. */
@@ -517,6 +532,7 @@ export async function runBodyCourse(options: RunOptions): Promise<number> {
             live.on("physicsTick", tick);
             return () => void live.removeListener("physicsTick", tick);
           },
+          onBreakEffect: (tell) => listenForBreakEffect(bot(), tell),
           wait: sleep,
           until: async (ms, done) =>
             (await until(ms, () => signal.aborted || done())) && !signal.aborted,
@@ -557,7 +573,8 @@ export async function runBodyCourse(options: RunOptions): Promise<number> {
 async function main(args: string[]): Promise<number> {
   const [mode, ...rest] = args;
   if (mode === "check") {
-    for (const s of pickStations(rest)) console.log(`${s.name.padEnd(13)} ${s.what}`);
+    for (const s of rest.length ? pickStations(rest) : STATIONS)
+      console.log(`${s.name.padEnd(13)} ${s.what}${s.onlyByName ? " (only when named)" : ""}`);
     return 0;
   }
   const dir = process.env.COURSE_DIR;

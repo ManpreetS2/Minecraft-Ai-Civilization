@@ -100,10 +100,28 @@ function redactedSettings(config: AppConfig): Record<string, unknown> {
   );
 }
 
+/** All that git needs on Windows and a Mac. An allowlist, so that no API key in the environment reaches a child process. */
+const GIT_ENV = [
+  "PATH",
+  "HOME",
+  "XDG_CONFIG_HOME",
+  "TMPDIR",
+  "DEVELOPER_DIR",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "SYSTEMROOT",
+  "PROGRAMDATA",
+  "TEMP",
+  "TMP",
+];
+
 function git(args: string[]): string | undefined {
   try {
-    return execFileSync("git", args, {
+    // Without fsmonitor, git leaves no background process behind.
+    return execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
       cwd: workspaceRoot(),
+      env: Object.fromEntries(GIT_ENV.map((name) => [name, process.env[name]])),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
