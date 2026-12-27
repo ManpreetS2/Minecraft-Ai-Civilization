@@ -120,6 +120,39 @@ const POND = [
   [2, -2, -1, 1, 2],
 ] as const;
 
+const cellKey = ({ x, y, z }: Vec3) => `${x},${y},${z}`;
+
+/**
+ * Which of these blocks the server sent this body the break effect for. The dig takes that effect as proof that someone
+ * else broke the block, so a server that also sends it to the breaker makes every own dig look foreign.
+ */
+function hearBreaks(tools: StationTools) {
+  const heard = new Set<string>();
+  const stop = tools.onBreakEffect((cell) => void heard.add(cellKey(cell)));
+  return {
+    count: (cells: readonly Vec3[]) => cells.filter((cell) => heard.has(cellKey(cell))).length,
+    stop,
+  };
+}
+/** After the last dig, before the effects are counted: one that comes late counts too. */
+const LATE_EFFECT_MS = 2_000;
+
+/** Single stones on open grass, each with room around it. Three are to be mined and the others have to stay. */
+const STONES = [
+  [4, 0, -4],
+  [4, 0, 0],
+  [4, 0, 4],
+  [8, 0, -4],
+  [8, 0, 0],
+  [8, 0, 4],
+] as const;
+const STONES_TO_MINE = 3;
+
+const TRUNKS = [
+  [11, -2],
+  [14, 3],
+] as const;
+
 /** Water is left by trying again until the time is up, as a citizen would. */
 const outOfWater = (tools: StationTools, x: number) => goTo(tools, [x, 0, 0], 50);
 
@@ -335,23 +368,82 @@ export const STATIONS: readonly Station[] = [
       await tools.fill([5, 0, -8], [20, 0, 8], "grass_block");
       await tools.fill([7, 1, -7], [18, 1, 7], "grass_block");
       await tools.fill([9, 2, -6], [16, 2, 6], "grass_block");
-      for (const [x, z] of [
-        [11, -2],
-        [14, 3],
-      ] as const) {
+      for (const [x, z] of TRUNKS) {
         await tools.fill([x - 1, 6, z - 1], [x + 1, 7, z + 1], "oak_leaves[persistent=true]");
         await tools.fill([x, 3, z], [x, 6, z], "oak_log");
       }
     },
     async run(tools) {
-      let last: Attempt = { success: false };
-      for (let i = 1; i <= 6 && !tools.over(); i++) {
-        last = await tools.choose("gather_wood");
+      const trunks = TRUNKS.flatMap(([x, z]) => [3, 4, 5, 6].map((y) => tools.at(x, y, z)));
+      const effects = hearBreaks(tools);
+      const heard = () => `event 2001 came for ${effects.count(trunks)} logs`;
+      try {
+        let last: Attempt = { success: false };
+        for (let i = 1; i <= 6 && !tools.over(); i++) {
+          last = await tools.choose("gather_wood");
+          const logs = await tools.serverCount("oak_log");
+          if (logs < 2) continue;
+          await tools.wait(LATE_EFFECT_MS);
+          const facts = `${logs} logs after ${i} tries; ${heard()}`;
+          // The logs are surely his own work only while nobody else is on the server.
+          const alone =
+            effects.count(trunks) > 0 && (await tools.command("list", /There are (\d+)/i));
+          if (alone && alone[1] === "1")
+            throw new Error(`${facts}, and only he can have broken them`);
+          return facts;
+        }
         const logs = await tools.serverCount("oak_log");
-        if (logs >= 2) return `${logs} logs after ${i} tries`;
+        throw new Error(
+          `only ${logs} logs after 6 tries; ${heard()}; last ${last.success ? "ok" : why(last)}`,
+        );
+      } finally {
+        effects.stop();
       }
-      const logs = await tools.serverCount("oak_log");
-      throw new Error(`only ${logs} logs after 6 tries, last ${last.success ? "ok" : why(last)}`);
+    },
+  },
+  {
+    name: "stone",
+    what: "mine 3 stones and know them as his own digs",
+    limitMs: 45_000,
+    onlyByName: true,
+    async build(tools) {
+      // The course's ground is stone under the grass, and a citizen goes for the nearest stone there is.
+      await tools.fill([-20, -14, -20], [28, -2, 20], "dirt");
+      for (const [x, y, z] of STONES) await tools.fill([x, y, z], [x, y, z], "stone");
+    },
+    async run(tools) {
+      await tools.give("stone_pickaxe", 1);
+      const cells = STONES.map(([x, y, z]) => tools.at(x, y, z));
+      const left = new Set(cells.map(cellKey));
+      const effects = hearBreaks(tools);
+      try {
+        let own = 0;
+        let problem = "";
+        while (own < STONES_TO_MINE && !problem) {
+          const result = await tools.choose("mine_stone");
+          const dug = (result.data ?? {}) as { position?: Vec3; brokenBy?: string };
+          if (!result.success) problem = why(result);
+          else if (dug.brokenBy) problem = `does not know who broke it (${dug.brokenBy})`;
+          else if (!dug.position || !left.delete(cellKey(dug.position)))
+            problem = "names no stone of this station that was still there";
+          else own += 1;
+        }
+        // Also time for a fourth block to go, and for the last drop to be picked up.
+        await tools.wait(LATE_EFFECT_MS);
+        const cobblestone = await tools.serverCount("cobblestone");
+        const mined: Vec3[] = [];
+        for (const cell of cells) if (!(await tools.serverBlockIs(cell, "stone"))) mined.push(cell);
+        const gone = mined.length;
+        const came = effects.count(mined);
+        const facts = `event 2001 came for ${came} of ${gone} stones gone; ${own} reported as his own; server counts ${cobblestone} cobblestone`;
+        if (problem) throw new Error(`${facts}; ${problem}`);
+        if (gone !== STONES_TO_MINE || cobblestone !== STONES_TO_MINE)
+          throw new Error(`${facts}, and both should be ${STONES_TO_MINE}`);
+        if (came > 0) throw new Error(`${facts}; the breaker must not get that event`);
+        return facts;
+      } finally {
+        effects.stop();
+      }
     },
   },
   {
@@ -558,12 +650,12 @@ export const STATIONS: readonly Station[] = [
   },
 ];
 
-/** The named stations in the course's own order, or all. Throws for a name that is none. */
+/** The named stations in the course's own order, or all that do not have to be named. Throws for a name that is none. */
 export function pickStations(names: readonly string[]): Station[] {
   const unknown = names.filter((name) => !STATIONS.some((s) => s.name === name));
   if (unknown.length)
     throw new Error(
       `No station is called ${unknown.join(", ")}. Stations: ${STATIONS.map((s) => s.name).join(", ")}`,
     );
-  return STATIONS.filter((s) => !names.length || names.includes(s.name));
+  return STATIONS.filter((s) => (names.length ? names.includes(s.name) : !s.onlyByName));
 }

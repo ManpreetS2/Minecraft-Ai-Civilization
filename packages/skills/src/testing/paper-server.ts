@@ -87,6 +87,8 @@ export async function createPaperServer(options: PaperOptions = {}) {
     refuseDig: undefined as undefined | "silent" | "corrected",
     /** The server's dig takes this many times longer than the client reckons. */
     digFactor: 1,
+    /** Send the break effect also to the one who broke the block, which the vanilla server does not. */
+    tellBreaker: false,
     refusePlace: false,
     /** Extra delay before a placed block (and before its second half) is sent. */
     placeDelayMs: 0,
@@ -364,13 +366,13 @@ export async function createPaperServer(options: PaperOptions = {}) {
     const tool = held() ? registry.itemsByName[held()!.name].id : null;
     return block.digTime(tool, false, false, false, [], {}) * rules.digFactor;
   };
-  const breakBlock = (at: Pos) => setBlock(at, 0);
   /** Everyone near but the one who broke it is told of the break, just before the block changes. */
   const breakByOther = (at: Pos) => {
     const location = new Vec3(at.x, at.y, at.z);
     send("world_event", { effectId: 2001, location, data: stateAt(at), global: false });
-    breakBlock(at);
+    setBlock(at, 0);
   };
+  const breakBlock = (at: Pos) => (rules.tellBreaker ? breakByOther(at) : setBlock(at, 0));
   const dig = (packet: Packet) => {
     const at = packet.location as Pos;
     if (packet.status === 0) {
