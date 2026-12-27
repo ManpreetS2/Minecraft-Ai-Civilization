@@ -228,6 +228,24 @@ function staysUp(bot: Bot, at: Vec3, to: Vec3): boolean {
   });
 }
 
+/**
+ * A step up round a corner can be too tight to jump from here: the body would hit the wall beside the step, and have to
+ * jump again. Then this is the point in front of the step to walk to first.
+ */
+function besideStep(bot: Bot, at: Vec3, cell: Vec3): { x: number; z: number } | undefined {
+  const middle = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
+  if (canShift(bot, { ...at, y: cell.y }, middle)) return undefined;
+  return [
+    { x: at.x, z: middle.z },
+    { x: middle.x, z: at.z },
+  ].find(
+    ({ x, z }) =>
+      canShift(bot, at, { x, y: at.y, z }) &&
+      canShift(bot, { x, y: cell.y, z }, middle) &&
+      staysUp(bot, at, { x: x - 0.5, y: Math.floor(at.y + 0.01), z: z - 0.5 }),
+  );
+}
+
 /** Where a body comes down that has nothing under it in this cell, if it falls at most this far. A ladder slows it down. */
 function landing(bot: Bot, cell: Vec3, most: number): Vec3 | undefined {
   let fall = 0;
@@ -708,12 +726,18 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
         return openDoor(walk, next.door);
       }
     }
-    // On the last cell it steers its slide too, so that it comes to rest inside.
-    const [toX, toZ] = way.length > 1 ? [dx, dz] : [restX, restZ];
+    const climbs = next.cell.y > at.y + 0.6;
+    const detour = climbs && bot.entity.onGround ? besideStep(bot, at, next.cell) : undefined;
+    // Near the end of the last step it steers its slide too, so that it comes to rest inside.
+    const [toX, toZ] = detour
+      ? [detour.x - at.x, detour.z - at.z]
+      : way.length > 1 || off > 0.5
+        ? [dx, dz]
+        : [restX, restZ];
     void look(Math.atan2(-toX, -toZ), 0, true).catch(() => undefined);
     press("forward", way.length > 1 || rest >= (next.gap ? ARRIVED / 3 : ARRIVED));
     const wades = classifyHazardName(nameAt(bot, floored(at))) === "lava";
-    press("jump", next.cell.y > at.y + 0.6 && (wades || (off < 1.4 && bot.entity.onGround)));
+    press("jump", climbs && (wades || (!detour && off < 1.4 && bot.entity.onGround)));
   };
 
   bot.on("physicsTick", () => {

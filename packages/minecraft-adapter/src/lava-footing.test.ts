@@ -186,3 +186,22 @@ it.each<[string, Record<number, string>]>([
       expect.soft(t.lava.burned).toBe(0);
     }
 });
+
+it.each([0.94, 0.97, 1])(
+  "goes round the corner to a step up without a jump against the wall, from z=%d",
+  async (z) => {
+    // As on the real server: a fence post behind it, lava in front, and the only way out up beside the lava.
+    const terrain: Terrain = (bx, y, bz) => {
+      if (bx === 0 && y === 64 && bz === 0) return "oak_fence";
+      if (bx === 0 && bz > -4 && bz < 7) return y < 64 ? "stone" : "air";
+      if (bx === 1 && bz === 1) return y < 65 ? "stone" : "air";
+      return y < 72 ? "stone" : "air";
+    };
+    for (let delay = 0; delay < 500; delay += 25) {
+      const t = await flee(terrain, [0.5, 64, z], [0, 64, 3], true, delay);
+      expect.soft(t.lava.burned, `${delay} ms later`).toBe(0);
+      expect.soft(t.x).toBeGreaterThan(1.2);
+      expect.soft(t.y).toBeCloseTo(65, 1);
+    }
+  },
+);
