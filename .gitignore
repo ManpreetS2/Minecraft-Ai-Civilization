@@ -23,6 +23,7 @@ data/*.sqlite-wal
 data/*.sqlite-shm
 data/locks/
 data/body-course/
+data/demo-rehearsal/
 data/*.jsonl
 *.sqlite
 *.sqlite-journal

@@ -44,6 +44,26 @@ npx tsx apps/orchestrator/src/smoke-report.ts "$WORK/fixture-events.jsonl"
   half of the door. `builder` must say `scoped`; `legacy` means the run did not test what the demos use.
 - Run only one copy at a time; a second copy collides on `data/locks/atlas.body.lock` (`DUPLICATE_BODY`).
 
+# Demo rehearsal on a real server
+
+`run-demo-rehearsal.sh` runs the demo itself (`runDemo`: manager, planner, memory, run record, report, stop and resume)
+with real bodies on a throwaway Paper server. Fixed choices stand in for the models: they show that the path works, never
+what a model would do. Nothing is sent to a provider and no key is read. The rules above hold here too.
+
+```bash
+scripts/smoke/run-demo-rehearsal.sh solo /path/to/paper.jar   # one citizen, 12 minutes with dusk and a restart
+scripts/smoke/run-demo-rehearsal.sh duel /path/to/paper.jar   # two citizens in two groups
+```
+
+- Citizens are placed as in `docs/DEMO-RUNBOOK.md`, but close together. Later console help is written to the run as a note.
+- 10 seconds between decisions where the demo has 60 (`DEMO_REHEARSAL_COOLDOWN`). Other settings are in the script.
+- Output in `data/demo-rehearsal/`, never commit it: `summary.json` (every choice and how it ended, stops, leaks, the
+  server's own statistics), `report.txt` (the run report), `facts.jsonl` (prompts, events, and position, health and
+  inventory as the server gives them after each action).
+- It ends with 0 when every stop was clean, no private words reached another citizen and nothing tried to reach the
+  network. That says nothing about the choices: compare the summary with the report yourself.
+- One server on 127.0.0.1, port 25637, dashboard on 3987. It stops that server and deletes the world, also after Ctrl+C.
+
 # Body test course
 
 `run-body-course.sh` tests the body, not the citizen: one body goes through 25 small stations (walking, steps, a gap, a
