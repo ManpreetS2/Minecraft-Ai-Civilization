@@ -1,6 +1,6 @@
 # Demo runbook: one, two or four citizens
 
-Windows, or a Mac for the solo run (see "On a Mac" below). You type every command below yourself; nothing here is run for you. **Not yet proven
+Windows, or a Mac for the solo run. For the solo run there is one command for both (see "The solo run with one command"). You type every command below yourself; nothing here is run for you. **Not yet proven
 live:** these steps have not been tried against a real server or a real model provider.
 
 For your first run, do section 0, section 1 and then only **A solo run** in section 2. The rest is for the trial with two
@@ -19,7 +19,7 @@ citizens and the demo with four.
 6. Run `server\start.bat`. The first start stops by itself and creates `server\eula.txt`.
 7. Read the Minecraft EULA (https://aka.ms/MinecraftEULA). Only if you agree to it, change
    `eula=false` to `eula=true` in `server\eula.txt` yourself. Nothing in this project does it for you,
-   except `scripts/solo-run.sh`, which asks you first (see "On a Mac").
+   except `scripts/solo-run.sh`, which asks you first (see "The solo run with one command").
 
 Two things you may see on Windows:
 
@@ -28,16 +28,23 @@ Two things you may see on Windows:
 - Ctrl+C on a `pnpm` or `.bat` command may ask "Terminate batch job (Y/N)?". Answer `Y` once the
   program has finished shutting down.
 
-### On a Mac
+### The solo run with one command (Windows or a Mac)
 
-Only the solo run has steps for a Mac, and they have not been tried on one. Use the Terminal app, not Command Prompt.
+**On Windows, use Git Bash.** It comes with Git: open the project folder in Explorer, right-click an empty spot and choose "Open Git
+Bash here" (Windows 11: first "Show more options"). Command Prompt and PowerShell do not work for this. The free rehearsal below has
+worked on Windows 11 with a real Paper server; the paid run has only been tested there with stand-ins. To paste in
+Git Bash, press Shift+Insert or right-click and choose "Paste"; Ctrl+V does not paste there.
 
-**First, a free rehearsal.** Install Java 21, Node.js, pnpm and Git, clone the project and download Paper (steps 1 to 4 above).
-Then, in the project folder:
+**On a Mac, use the Terminal app.** Nothing here has been tried on one.
+
+**First, a free rehearsal.** Do steps 1 to 4 above. Then, in the project folder:
 
 ```bash
 scripts/solo-run.sh --rehearsal ~/Downloads/paper-1.21.11-132.jar
 ```
+
+`~/Downloads` is your own Downloads folder, on Windows too. Without a file name it takes `server/paper.jar`. For another folder on
+Windows, put the path in quotes: `"C:\My files\paper.jar"`.
 
 It asks only about the Minecraft EULA. It starts Paper with a throwaway world, puts Atlas in, checks the ground, stops everything,
 deletes the world and lists what worked. It takes no approval and no key, ignores a key that is already set, and uses no AI. If
@@ -59,7 +66,9 @@ scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar
 - Before it asks anything, it checks your Node.js version and that `demo/demo-solo.example.json` still says what it tells you:
   Claude Haiku 5.5, 20 minutes, 40 requests, $0.25. If you changed that file, it stops. For other limits, use the long way.
 - It then does the rest: a new world in a throwaway folder at 127.0.0.1, Atlas in it, `demo/demo-solo.json` with your approval
-  (30 minutes, 40 requests), the 20-minute run, and the report. It keeps the Mac awake, but leave the lid open.
+  (30 minutes, 40 requests), the 20-minute run, and the report. It keeps a Mac awake, but leave the lid open. It does not keep
+  Windows awake: if your PC goes to sleep within half an hour, turn that off first in Settings > System > Power.
+- Stop it with Ctrl+C in its own window and wait for "world deleted". Closing the window works too, but takes about a minute.
 - It stops before the paid part if Atlas does not stand on dry land (in water or water plants). Start it again for another world.
 - At the end it stops the server and deletes the world, or tells you which folder to delete yourself. The run and `report.txt` stay in `data/demo/<name>/`. An earlier
   `demo/demo-solo.json` of yours is moved there too.
@@ -67,7 +76,7 @@ scripts/solo-run.sh ~/Downloads/paper-1.21.11-132.jar
 - It refuses a second start on the same computer while one is going. It never resumes: after Ctrl+C, the next start is a new run,
   with its own approval and its own $0.25.
 
-**The long way.** Install Java 21, Node.js, pnpm and Git as above, with their Mac versions. Then type these in place of the Windows commands:
+**The long way on a Mac.** Install Java 21, Node.js, pnpm and Git as above, with their Mac versions. Then type these in place of the Windows commands:
 
 | Windows                              | Mac                                                        |
 | ------------------------------------ | ---------------------------------------------------------- |
@@ -174,7 +183,7 @@ counted as 2,000 input tokens. The 500 output tokens for each answer are a guess
 For a longer run, change `runMinutes` and all three request limits: `maxRequestsPerRun`, `maxRequests` under `limits`, and
 `maxRequests` under `paidRequests`. Use 80 for 60 minutes and 150 for 120. Leave both `spendAllowanceUsd` at 0.25.
 
-1. Get an API key from the Claude Console (`sk-ant-api...`), scoped to **one workspace**, in an account with credit. Max, Ultra
+1. Get an API key from the Claude Console (`sk-ant-api...`, or a personal `sk-ant-usr...`), scoped to **one workspace**, in an account with credit. Max, Ultra
    and Team plans include monthly API credit, but you must first claim it on claude.ai under Settings > Billing. As a second
    safety net, give that workspace its own small spend limit in the Console.
 2. Pick a start on dry land and put Atlas there: section 3, with only the lines for Atlas and site A, and
@@ -266,8 +275,8 @@ To use GPT, change `family` and `model`, remove `effort`, and use an OpenAI key.
 
 ### Keys
 
-Claude citizens need a Claude Console API key (`sk-ant-api...`) scoped to one workspace.
-Subscription and OAuth tokens are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
+Claude citizens need a Claude Console API key (`sk-ant-api...`, or a personal `sk-ant-usr...`) scoped to one workspace.
+Subscription and OAuth tokens (`sk-ant-oat...`) and admin keys are refused. `ANTHROPIC_CUSTOM_HEADERS` must not be set.
 
 Keys go in the environment (or your own `.env`) under the names in `credential.env`. Never put a key
 in the demo file.

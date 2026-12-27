@@ -1,15 +1,17 @@
 /**
- * scripts/solo-run.sh from start to end, typed into a real terminal (Python's pty), with a small stand-in for Java and
- * Paper that the real Minecraft client can join. The Claude API is replaced inside every Node program it starts.
+ * scripts/solo-run.sh from start to end, typed into a real terminal (Python's pty, on Windows one of Git Bash), with a small
+ * stand-in for Java and Paper that the real Minecraft client can join. The Claude API is replaced inside every Node program it starts.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -18,15 +20,33 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveFromRoot } from "@civ/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const KEY = "sk-ant-api03-synthetic-hidden-key-0123456789";
-const script = resolveFromRoot("scripts/solo-run.sh");
+const PERSONAL_KEY = "sk-ant-usr01-synthetic-hidden-key-0123456789";
+const windows = process.platform === "win32";
+const git = "C:\\Program Files\\Git";
+/** A path as the script prints it: Git Bash takes "C:/a" and prints "/c/a". */
+const shown = (path: string) =>
+  windows
+    ? path.replaceAll("\\", "/").replace(/^(\w):/, (_, drive: string) => `/${drive.toLowerCase()}`)
+    : path;
+const scriptFile = resolveFromRoot("scripts/solo-run.sh");
+const script = shown(scriptFile);
 const demoFile = resolveFromRoot("demo/demo-solo.json");
-const lock = `/tmp/civ-solo-run-${process.getuid?.()}`;
+const lock = windows
+  ? spawnSync(`${git}\\bin\\bash.exe`, ["-c", 'cygpath -w "/tmp/civ-solo-run-$(id -u)"'], {
+      encoding: "utf8",
+    }).stdout.trim()
+  : `/tmp/civ-solo-run-${process.getuid?.()}`;
+
+/** Git Bash itself can answer 130 for a program that got Ctrl+C, also when that ended well. */
+const afterCtrlC = windows ? [0, 130] : [0];
+/** For what does not depend on the system. It would make the tests on Windows minutes longer: SOLO_RUN_ALL=1 runs it there too. */
+const more = it.skipIf(windows && !process.env.SOLO_RUN_ALL);
 
 type Demo = {
   runMinutes: number;
@@ -61,6 +81,40 @@ while True:
         os.write(fd, os.read(0, 65536))
 _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status))
+`;
+
+/** The same in the Perl that comes with Git for Windows, where Python has no terminals. */
+const TERMINAL_WINDOWS = `
+use strict; use warnings; use POSIX ":sys_wait_h";
+my %before = map { $_ => 1 } glob "/dev/pty*";
+open(my $screen, "+<", "/dev/ptmx") or die "ptmx: $!";
+my ($name) = grep { !$before{$_} } glob "/dev/pty*";
+my $pid = fork;
+if (!$pid) {
+  POSIX::setsid();
+  open(my $terminal, "+<", $name) or die "$name: $!";
+  POSIX::dup2(fileno $terminal, $_) for 0 .. 2;
+  POSIX::close($_) for 3 .. 9;
+  exec @ARGV or die;
+}
+my ($status, $typing) = (undef, 1);
+while (1) {
+  my $want = "";
+  vec($want, fileno $screen, 1) = 1;
+  vec($want, 0, 1) = 1 if $typing;
+  my $ready = select($want, undef, undef, 0.2);
+  if ($ready > 0 && vec($want, fileno $screen, 1)) {
+    last unless sysread $screen, my $data, 65536;
+    syswrite STDOUT, $data;
+  }
+  if ($ready > 0 && $typing && vec($want, 0, 1)) {
+    if (sysread STDIN, my $data, 65536) { syswrite $screen, $data } else { $typing = 0 }
+  }
+  last if $ready == 0 && defined $status;
+  $status = $? if !defined $status && waitpid($pid, WNOHANG) == $pid;
+}
+if (!defined $status) { waitpid($pid, 0); $status = $? }
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
 `;
 
 /** When the stand-in for Paper ends by itself: while it starts, or once Atlas or the demo has to do with it. */
@@ -139,14 +193,19 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ type: "error", error: { type: "authentication_error", message: "x" } }, { status: 401 });
 };`,
   );
-  writeFileSync(join(dir, "terminal.py"), TERMINAL);
+  writeFileSync(join(dir, "terminal"), windows ? TERMINAL_WINDOWS : TERMINAL);
   writeFileSync(join(dir, "paper.jar"), "not a real jar");
   if (accepted) writeFileSync(join(dir, "eula.txt"), "#By the owner\r\neula=true\r\n");
   mkdirSync(join(dir, "tmp"));
   const env = {
-    ...process.env,
-    PATH: `${join(dir, "bin")}:${process.env.PATH}`,
-    TMPDIR: join(dir, "tmp"),
+    // On Windows the name can be Path, and there must not be two of them.
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^path$/i.test(name))),
+    PATH: [
+      join(dir, "bin"),
+      ...(windows ? [`${git}\\usr\\bin`, `${git}\\mingw64\\bin`] : []),
+      process.env.PATH,
+    ].join(delimiter),
+    TMPDIR: shown(join(dir, "tmp")),
     NODE_OPTIONS: `--import ${pathToFileURL(join(dir, "api.mjs")).href}`,
     // Left over from something else: the script must not use them.
     CIV_APPROVE_PAID_RUN: "solo-1",
@@ -154,8 +213,8 @@ globalThis.fetch = async (input, init) => {
   };
   const start = (program = ["bash", script], after: string[] = []) => {
     const child = spawn(
-      "python3",
-      [join(dir, "terminal.py"), ...program, join(dir, "paper.jar"), ...after],
+      windows ? `${git}\\usr\\bin\\perl.exe` : "python3",
+      [join(dir, "terminal"), ...program, shown(join(dir, "paper.jar")), ...after],
       { env },
     );
     const run = {
@@ -189,11 +248,22 @@ globalThis.fetch = async (input, init) => {
 /** The project in another folder, with spaces in its path. Only what the script and the demo need. */
 function copyProject(dir: string): string {
   const copy = join(dir, "my own project");
+  const root = resolveFromRoot("");
   for (const part of ["apps", "packages", "scripts", "demo"])
-    cpSync(resolveFromRoot(part), join(copy, part), { recursive: true, verbatimSymlinks: true });
+    cpSync(join(root, part), join(copy, part), {
+      recursive: true,
+      verbatimSymlinks: true,
+      // On Windows the links of pnpm hold whole paths, so those between our own packages must be made to point into the copy.
+      filter: (from, to) => {
+        if (!windows || !lstatSync(from).isSymbolicLink()) return true;
+        const target = relative(root, realpathSync(from));
+        symlinkSync(join(target.startsWith("node_modules") ? root : copy, target), to, "junction");
+        return false;
+      },
+    });
   for (const file of ["package.json", "pnpm-workspace.yaml", "tsconfig.base.json"])
     cpSync(resolveFromRoot(file), join(copy, file));
-  symlinkSync(resolveFromRoot("node_modules"), join(copy, "node_modules"));
+  symlinkSync(resolveFromRoot("node_modules"), join(copy, "node_modules"), "junction");
   rmSync(join(copy, "demo/demo-solo.json"), { force: true });
   return copy;
 }
@@ -221,10 +291,10 @@ function filesIn(path: string): string[] {
 
 it("checks for the Node.js versions that package.json asks for", () => {
   const { engines } = JSON.parse(readFileSync(resolveFromRoot("package.json"), "utf8"));
-  expect(readFileSync(script, "utf8")).toContain(`package.json: ${engines.node}\n`);
+  expect(readFileSync(scriptFile, "utf8")).toContain(`package.json: ${engines.node}\n`);
 });
 
-describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
+describe.skipIf(windows && !existsSync(git))("scripts/solo-run.sh", () => {
   it("does the whole run after the owner has typed its name and the key", async () => {
     const { dir, start, name, nothingLeft } = setup({ accepted: false });
     writeFileSync(demoFile, '{"mine":true}');
@@ -241,7 +311,8 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     await run.hears("Putting Atlas in the world");
     expect(run.said).toContain("That line was empty");
     expect(run.said.match(/press Ctrl\+C, and then Enter if nothing happens/g)).toHaveLength(3);
-    expect(readFileSync(join(dir, "core.txt"), "utf8")).toBe("0\n");
+    // Windows has no core files.
+    if (!windows) expect(readFileSync(join(dir, "core.txt"), "utf8")).toBe("0\n");
 
     const second = start();
     expect(await second.ended).toBe(1);
@@ -249,7 +320,15 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     expect(existsSync(lock)).toBe(true);
 
     await run.hears(/Simulation ready[\s\S]*stops in 20\.0 minutes/);
-    const listed = spawnSync("ps", ["-eo", "args"], { encoding: "utf8" }).stdout;
+    const listed = (
+      windows
+        ? spawnSync("powershell", [
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Process | ForEach-Object CommandLine",
+          ])
+        : spawnSync("ps", ["-eo", "args"])
+    ).stdout.toString();
     expect(run.said).toContain("join 127.0.0.1:25632 then");
     expect(listed).toContain("apps/orchestrator/src/demo/cli.ts demo/demo-solo.json");
     expect(listed).not.toContain(KEY);
@@ -279,7 +358,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     expect(server.settings).toContain("server-ip=127.0.0.1\n");
 
     run.type("\u0003");
-    expect(await run.ended).toBe(0);
+    expect(afterCtrlC).toContain(await run.ended);
     expect(run.said).toContain("Model accounting");
     expect(run.said).toContain(`# Run ${id}`);
     expect(run.said).toContain("Server stopped, world deleted.");
@@ -299,6 +378,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     ["another name", "solo-1\n", undefined, "Not approved"],
     ["only Enter", "\n", undefined, "Not approved"],
     ["a subscription token", undefined, "sk-ant-oat01-abc\n", "not a Claude Console API key"],
+    ["an admin key", undefined, "sk-ant-admin01-abc\n", "not a Claude Console API key"],
     ["a key with a space at its end", undefined, `${KEY} \n`, "stray character"],
     ["five empty lines for the key", undefined, "\n\n\n\n\n", "not a Claude Console API key"],
   ])(
@@ -340,7 +420,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     60_000,
   );
 
-  it.each([
+  more.each([
     ["model", (demo: Demo) => (demo.citizens[0]!.model = "claude-opus-5-5")],
     ["run length", (demo: Demo) => (demo.runMinutes = 60)],
     ["requests of the run", (demo: Demo) => (demo.spend.maxRequestsPerRun = 80)],
@@ -360,7 +440,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
       const demo = JSON.parse(readFileSync(resolveFromRoot(example), "utf8")) as Demo;
       change(demo);
       writeFileSync(join(copy, example), JSON.stringify(demo));
-      const run = start(["bash", join(copy, "scripts/solo-run.sh")]);
+      const run = start(["bash", shown(join(copy, "scripts/solo-run.sh"))]);
       // Without the check it would wait for the name.
       await run.hears(/is not the run this script describes|type its name/);
       expect(run.said).not.toContain("type its name");
@@ -387,22 +467,26 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     60_000,
   );
 
-  it("does not say that the world is deleted when it is not", async () => {
-    const { dir, start, name, command } = setup();
-    command("rm", "exit 1");
-    command("java", `[ "$1" != -version ] || echo 'openjdk version "21.0.5"' >&2`);
-    const run = start();
-    const id = await name(run);
-    run.type(`${id}\n`);
-    await run.hears("Paste your Claude API key");
-    run.type(`${KEY}\n`);
-    expect(await run.ended).toBe(1);
-    expect(run.said).toContain(`Could not delete ${join(dir, "tmp")}`);
-    expect(run.said).not.toContain("world deleted");
-    expect(existsSync(lock)).toBe(false);
-  }, 60_000);
+  more(
+    "does not say that the world is deleted when it is not",
+    async () => {
+      const { dir, start, name, command } = setup();
+      command("rm", "exit 1");
+      command("java", `[ "$1" != -version ] || echo 'openjdk version "21.0.5"' >&2`);
+      const run = start();
+      const id = await name(run);
+      run.type(`${id}\n`);
+      await run.hears("Paste your Claude API key");
+      run.type(`${KEY}\n`);
+      expect(await run.ended).toBe(1);
+      expect(run.said).toContain(`Could not delete ${shown(join(dir, "tmp"))}`);
+      expect(run.said).not.toContain("world deleted");
+      expect(existsSync(lock)).toBe(false);
+    },
+    60_000,
+  );
 
-  it.each(["no", "", "y"])(
+  more.each(["no", "", "y"])(
     "starts nothing, and asks for no approval, when the EULA is answered with '%s'",
     async (answer) => {
       const { dir, start, nothingLeft } = setup({ accepted: false });
@@ -420,17 +504,21 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     60_000,
   );
 
-  it("does not ask about the EULA again when it was accepted next to the Paper file", async () => {
-    const { start, name, nothingLeft } = setup();
-    const run = start();
-    await name(run);
-    expect(run.said).not.toContain("EULA");
-    run.type("\n");
-    expect(await run.ended).toBe(1);
-    nothingLeft();
-  }, 60_000);
+  more(
+    "does not ask about the EULA again when it was accepted next to the Paper file",
+    async () => {
+      const { start, name, nothingLeft } = setup();
+      const run = start();
+      await name(run);
+      expect(run.said).not.toContain("EULA");
+      run.type("\n");
+      expect(await run.ended).toBe(1);
+      nothingLeft();
+    },
+    60_000,
+  );
 
-  it.each(["water", "seagrass"])(
+  more.each(["water", "seagrass"])(
     "spends nothing when Atlas stands in %s",
     async (standsIn) => {
       const { start, name, asked, nothingLeft } = setup({ standsIn });
@@ -461,15 +549,17 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     await vi.waitFor(nothingLeft, { timeout: 90_000, interval: 200 });
     const { pid } = JSON.parse(readFileSync(join(dir, "server.json"), "utf8")) as { pid: number };
     expect(() => process.kill(pid, 0)).toThrow();
+    // It was told to stop, not cut off.
+    expect(readFileSync(join(dir, "console.txt"), "utf8")).toMatch(/\nstop\n$/);
   }, 180_000);
 
-  it("ends the run by itself, with the report, when Paper crashes", async () => {
+  it("ends the run by itself, with the report, when Paper crashes (with a personal key)", async () => {
     const { dir, start, name, nothingLeft } = setup();
     const run = start();
     const id = await name(run);
     run.type(`${id}\n`);
     await run.hears("Paste your Claude API key");
-    run.type(`${KEY}\n`);
+    run.type(`${PERSONAL_KEY}\n`);
     await run.hears(/stops in 20\.0 minutes/);
     const { pid } = JSON.parse(readFileSync(join(dir, "server.json"), "utf8")) as { pid: number };
     process.kill(pid, "SIGKILL");
@@ -477,14 +567,14 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
     expect(await run.ended).toBe(1);
     expect(run.said).toContain(`# Run ${id}`);
     expect(run.said).toContain("Model accounting");
-    expect(run.said).not.toContain(KEY);
+    expect(run.said).not.toContain(PERSONAL_KEY);
     const data = resolveFromRoot(`data/demo/${id}`);
     expect(readFileSync(join(data, "report.txt"), "utf8")).toContain(`# Run ${id}`);
     expect(readFileSync(join(data, "server.log"), "utf8")).toContain("Done (1.0s)!");
     nothingLeft();
   }, 120_000);
 
-  it.each(["start", "join", "dry land", "demo"] as const)(
+  more.each(["start", "join", "dry land", "demo"] as const)(
     "says that Paper stopped, and keeps its log, when it does so at: %s",
     async (dies) => {
       const { start, name, asked, nothingLeft } = setup({ dies });
@@ -500,7 +590,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
       if (dies === "demo") expect(run.said).toContain("You cannot start it by hand for this run");
       else expect(run.said).toContain("Nothing was spent.");
       const log = resolveFromRoot(`data/demo/${id}/server.log`);
-      expect(run.said).toContain(`Paper's whole log: ${log}`);
+      expect(run.said).toContain(`Paper's whole log: ${shown(log)}`);
       expect(readFileSync(log, "utf8")).toContain("Pretend reason why Paper ended");
       expect(existsSync(asked)).toBe(false);
       nothingLeft();
@@ -531,7 +621,7 @@ describe.skipIf(process.platform === "win32")("scripts/solo-run.sh", () => {
         `${readFileSync(join(dir, "api.mjs"), "utf8")}
 process.on("exit", () => appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(1), key: ${JSON.stringify(names)}.some((n) => process.env[n]), fetch: String(globalThis.fetch) }) + "\\n"));`,
       );
-      const file = join(copy, "scripts/solo-run.sh");
+      const file = shown(join(copy, "scripts/solo-run.sh"));
       const run = before
         ? start(["bash", file, "--rehearsal"])
         : start(["bash", file], ["--rehearsal"]);
@@ -555,7 +645,7 @@ process.on("exit", () => appendFileSync(${JSON.stringify(seen)}, JSON.stringify(
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as { args: string[]; key: boolean; fetch: string });
-      const demos = programs.filter(({ args }) => args[0]?.endsWith("demo/cli.ts"));
+      const demos = programs.filter(({ args }) => /demo[\\/]cli\.ts$/.test(args[0] ?? ""));
       expect(demos.map(({ args }) => args.slice(1))).toEqual([
         ["--place", "demo/demo-solo.example.json"],
       ]);
@@ -572,7 +662,7 @@ process.on("exit", () => appendFileSync(${JSON.stringify(seen)}, JSON.stringify(
   it("says in a rehearsal how far it got when Paper does not start", async () => {
     const { dir, start, nothingLeft } = setup({ dies: "start" });
     const copy = copyProject(dir);
-    const run = start(["bash", join(copy, "scripts/solo-run.sh"), "--rehearsal"]);
+    const run = start(["bash", shown(join(copy, "scripts/solo-run.sh")), "--rehearsal"]);
     expect(await run.ended).toBe(1);
     expect(run.said).toContain("Paper stopped by itself");
     expect(run.said).toContain("worked: Node.js, pnpm, Java");
@@ -599,68 +689,80 @@ process.on("exit", () => appendFileSync(${JSON.stringify(seen)}, JSON.stringify(
     30_000,
   );
 
-  it("stops asking at 40 requests, also in a project folder with spaces", async () => {
-    const { dir, start, name, asked, nothingLeft } = setup();
-    const copy = copyProject(dir);
-    // The real pause between two decisions would make this test take 40 minutes.
-    const example = join(copy, "demo/demo-solo.example.json");
-    const demo = JSON.parse(readFileSync(example, "utf8"));
-    writeFileSync(example, JSON.stringify({ ...demo, decisionCooldownSeconds: 1 }));
-    writeFileSync(join(dir, "api.mjs"), answering(asked));
-    const run = start(["bash", join(copy, "scripts/solo-run.sh")]);
-    const id = await name(run);
-    run.type(`${id}\n`);
-    await run.hears("Paste your Claude API key");
-    run.type(`${KEY}\n`);
-    await run.hears("The request limit of this run is reached", 240_000);
-    // Long enough for several more decisions.
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
-    const requests = readFileSync(asked, "utf8").trim().split("\n");
-    expect(requests).toHaveLength(40);
-    for (const line of requests)
-      expect(JSON.parse(line).url).toMatch(/^https:\/\/api\.anthropic\.com\//);
-    run.type("\u0003");
-    expect(await run.ended).toBe(0);
-    expect(readFileSync(join(copy, "data/demo", id, "report.txt"), "utf8")).toContain(
-      `# Run ${id}`,
-    );
-    expect(existsSync(resolveFromRoot(`data/demo/${id}`))).toBe(false);
-    nothingLeft();
-  }, 360_000);
+  more(
+    "stops asking at 40 requests, also in a project folder with spaces",
+    async () => {
+      const { dir, start, name, asked, nothingLeft } = setup();
+      const copy = copyProject(dir);
+      // The real pause between two decisions would make this test take 40 minutes.
+      const example = join(copy, "demo/demo-solo.example.json");
+      const demo = JSON.parse(readFileSync(example, "utf8"));
+      writeFileSync(example, JSON.stringify({ ...demo, decisionCooldownSeconds: 1 }));
+      writeFileSync(join(dir, "api.mjs"), answering(asked));
+      const run = start(["bash", shown(join(copy, "scripts/solo-run.sh"))]);
+      const id = await name(run);
+      run.type(`${id}\n`);
+      await run.hears("Paste your Claude API key");
+      run.type(`${KEY}\n`);
+      await run.hears("The request limit of this run is reached", 240_000);
+      // Long enough for several more decisions.
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      const requests = readFileSync(asked, "utf8").trim().split("\n");
+      expect(requests).toHaveLength(40);
+      for (const line of requests)
+        expect(JSON.parse(line).url).toMatch(/^https:\/\/api\.anthropic\.com\//);
+      run.type("\u0003");
+      expect(afterCtrlC).toContain(await run.ended);
+      expect(readFileSync(join(copy, "data/demo", id, "report.txt"), "utf8")).toContain(
+        `# Run ${id}`,
+      );
+      expect(existsSync(resolveFromRoot(`data/demo/${id}`))).toBe(false);
+      nothingLeft();
+    },
+    360_000,
+  );
 
-  it("stops asking when the approval has expired", async () => {
-    const { dir, start, name, asked, nothingLeft } = setup();
-    const copy = copyProject(dir);
-    const example = join(copy, "demo/demo-solo.example.json");
-    const demo = JSON.parse(readFileSync(example, "utf8"));
-    writeFileSync(example, JSON.stringify({ ...demo, decisionCooldownSeconds: 1 }));
-    // The approval lasts longer than the run, so the clock jumps past it after the third answer.
-    writeFileSync(
-      join(dir, "api.mjs"),
-      answering(
-        asked,
-        `if (count === 3) { const real = Date; const now = () => real.now() + 31 * 60_000; globalThis.Date = class extends real { constructor(...a) { a.length ? super(...a) : super(now()); } static now() { return now(); } }; }`,
-      ),
-    );
-    const run = start(["bash", join(copy, "scripts/solo-run.sh")]);
-    run.type(`${await name(run)}\n`);
-    await run.hears("Paste your Claude API key");
-    run.type(`${KEY}\n`);
-    await run.hears(/approval has expired[\s\S]*The time in "expiresAt" has passed/, 120_000);
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
-    expect(readFileSync(asked, "utf8").trim().split("\n")).toHaveLength(3);
-    run.type("\u0003");
-    expect(await run.ended).toBe(0);
-    nothingLeft();
-  }, 240_000);
+  more(
+    "stops asking when the approval has expired",
+    async () => {
+      const { dir, start, name, asked, nothingLeft } = setup();
+      const copy = copyProject(dir);
+      const example = join(copy, "demo/demo-solo.example.json");
+      const demo = JSON.parse(readFileSync(example, "utf8"));
+      writeFileSync(example, JSON.stringify({ ...demo, decisionCooldownSeconds: 1 }));
+      // The approval lasts longer than the run, so the clock jumps past it after the third answer.
+      writeFileSync(
+        join(dir, "api.mjs"),
+        answering(
+          asked,
+          `if (count === 3) { const real = Date; const now = () => real.now() + 31 * 60_000; globalThis.Date = class extends real { constructor(...a) { a.length ? super(...a) : super(now()); } static now() { return now(); } }; }`,
+        ),
+      );
+      const run = start(["bash", shown(join(copy, "scripts/solo-run.sh"))]);
+      run.type(`${await name(run)}\n`);
+      await run.hears("Paste your Claude API key");
+      run.type(`${KEY}\n`);
+      await run.hears(/approval has expired[\s\S]*The time in "expiresAt" has passed/, 120_000);
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      expect(readFileSync(asked, "utf8").trim().split("\n")).toHaveLength(3);
+      run.type("\u0003");
+      expect(afterCtrlC).toContain(await run.ended);
+      nothingLeft();
+    },
+    240_000,
+  );
 
   it("refuses an approval that is not typed in a terminal", () => {
     const { env, dir } = setup();
-    const { status, stderr } = spawnSync("bash", [script, join(dir, "paper.jar")], {
-      env,
-      input: `solo-1\n${KEY}\n`,
-      encoding: "utf8",
-    });
+    const { status, stderr } = spawnSync(
+      windows ? `${git}\\bin\\bash.exe` : "bash",
+      [script, shown(join(dir, "paper.jar"))],
+      {
+        env,
+        input: `solo-1\n${KEY}\n`,
+        encoding: "utf8",
+      },
+    );
     expect(status).toBe(1);
     expect(stderr).toContain("Start this yourself in a Terminal window");
   });

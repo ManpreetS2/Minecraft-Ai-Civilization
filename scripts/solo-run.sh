@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The first real solo run with Claude, in one command, for a Mac (or Linux): Atlas, 20 minutes, at most 40 requests and
-# $0.25, on a throwaway Paper server at 127.0.0.1. THIS SPENDS MONEY once you have typed the name of the run.
+# The first real solo run with Claude, in one command, for Windows (in a Git Bash window), a Mac or Linux: Atlas,
+# 20 minutes, at most 40 requests and $0.25, on a throwaway Paper server at 127.0.0.1. THIS SPENDS MONEY once you have
+# typed the name of the run.
 # Usage: scripts/solo-run.sh [/path/to/paper-1.21.11.jar]      (default: server/paper.jar)
 #        scripts/solo-run.sh --rehearsal [/path/to/paper-1.21.11.jar]
 #
@@ -49,9 +50,18 @@ if [ -n "$REHEARSAL" ]; then
   NO_API='data:text/javascript,globalThis.fetch=()=>Promise.reject(Error("no_API_in_a_rehearsal"))'
 fi
 
-case "$(uname -s)" in Darwin | Linux) ;; *) stop "This script is for a Mac. On Windows, follow docs/DEMO-RUNBOOK.md." ;; esac
-[ -t 0 ] || stop "Start this yourself in a Terminal window: it asks for your approval and your key."
+# In Git Bash, Java and Node.js are Windows programs: they cannot read a named pipe of Git Bash, and most signals just end
+# them.
+WINDOWS=""
+case "$(uname -s)" in
+  Darwin | Linux) ;;
+  MINGW* | MSYS*) WINDOWS=yes ;;
+  *) stop "This script is for Git Bash on Windows, a Mac or Linux." ;;
+esac
+[ -t 0 ] || stop "Start this yourself in a Terminal window (on Windows: Git Bash): it asks for your approval and your key."
 JAR="${GIVEN:-$REPO/server/paper.jar}"
+# A path copied in Explorer has \ in it.
+if [ -n "$WINDOWS" ]; then JAR="$(cygpath -u "$JAR")"; fi
 [ -f "$JAR" ] || stop "No Paper at $JAR. Download 1.21.11 build 132 from https://papermc.io/downloads/paper?version=1.21.11 and give its path."
 JAR="$(cd "$(dirname "$JAR")" && pwd)/$(basename "$JAR")"
 command -v node > /dev/null || stop "Node.js is missing. Install version 22 from https://nodejs.org"
@@ -78,6 +88,10 @@ WORKED=""
 worked() { WORKED="$WORKED  worked: $1
 "; }
 running() { [ -n "$1" ] && kill -0 "$1" 2> /dev/null; }
+# Asks a Node.js program to stop in the normal way. On Windows only Ctrl+C does that.
+tell_to_end() {
+  if [ -n "$WINDOWS" ]; then kill -INT "$1"; else kill "$1"; fi 2> /dev/null || true
+}
 # Waits until a program has ended, for at most so many seconds.
 ended() {
   local left="$2"
@@ -102,7 +116,7 @@ cleanup() {
   # Go on whatever fails: when the window was closed, even an echo does.
   set +e
   if running "$PLACE"; then
-    kill "$PLACE" 2> /dev/null || true
+    tell_to_end "$PLACE"
     ended "$PLACE" 20 || kill -9 "$PLACE" 2> /dev/null || true
   fi
   if running "$WATCH"; then kill "$WATCH" 2> /dev/null || true; fi
@@ -116,6 +130,8 @@ cleanup() {
       [ -z "$REHEARSAL" ] || { echo "The server did not stop when told to, and was ended by force." >&2; code=1; }
     fi
   fi
+  # The last writer of the server's console, so that nothing waits for it any more.
+  exec 4>&-
   if [ -n "$WORK" ]; then
     if rm -rf "$WORK" 2> /dev/null || { sleep 2; rm -rf "$WORK"; }; then
       echo "Server stopped, world deleted."
@@ -210,7 +226,7 @@ TEXT
   discard_input
   # The demo refuses such a key too, but only after Paper has started.
   case "$KEY" in *[![:graph:]]*) stop "The key has a space or another stray character in it. Copy it again. Nothing was started and nothing was spent." ;; esac
-  case "$KEY" in sk-ant-api*) ;; *) stop "That is not a Claude Console API key (sk-ant-api...). Nothing was started and nothing was spent." ;; esac
+  case "$KEY" in sk-ant-api* | sk-ant-usr*) ;; *) stop "That is not a Claude Console API key (sk-ant-api... or sk-ant-usr...). Nothing was started and nothing was spent." ;; esac
 fi
 DATA="data/demo/$RUN"
 
@@ -231,7 +247,12 @@ LOG="$WORK/server.log"
 echo "Starting Paper with a new world. The first time this takes a few minutes..."
 # Its own process group, so that Ctrl+C reaches Atlas first and the server only through "stop".
 set -m
-(cd "$WORK/server" && exec java -Xms1G -Xmx2G "-Dciv.solo=$RUN" -jar paper.jar --nogui < "$WORK/console" > "$LOG" 2>&1 4>&-) &
+(
+  exec 4>&-
+  # On Windows cat reads the named pipe and gives Java a plain one.
+  if [ -n "$WINDOWS" ]; then exec < <(exec cat "$WORK/console"); else exec < "$WORK/console"; fi
+  cd "$WORK/server" && exec java -Xms1G -Xmx2G "-Dciv.solo=$RUN" -jar paper.jar --nogui > "$LOG" 2>&1
+) &
 JAVA=$!
 set +m
 
@@ -283,7 +304,7 @@ done
 echo "execute at Atlas$DRY run say Atlas stands on dry land" >&4
 heard "$LOG" '\[Server\] Atlas stands on dry land' 15 "$PLACE" || unspent "$LOG" "Atlas is not on dry land. Start again for another world."
 worked "the check for dry land"
-kill "$PLACE" 2> /dev/null || true
+tell_to_end "$PLACE"
 ended "$PLACE" 30 || stop "Atlas did not leave the world. Nothing was spent."
 PLACE=""
 running "$JAVA" || unspent "$LOG" ""
@@ -323,7 +344,7 @@ code=0
   echo
   echo "Paper stopped by itself, so this run ends now. Atlas asks Claude nothing more."
   until [ -s "$WORK/demo.pid" ]; do sleep 1; done
-  kill "$(cat "$WORK/demo.pid")" 2> /dev/null
+  tell_to_end "$(cat "$WORK/demo.pid")"
 ) 4>&- &
 WATCH=$!
 printf '%s' "$KEY" | CIV_APPROVE_PAID_RUN="$TYPED" \
