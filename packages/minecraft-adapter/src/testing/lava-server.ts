@@ -16,6 +16,27 @@ const SIDES: Cell[] = [
   [0, 0, -1],
 ];
 
+const COLOURS =
+  "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black";
+const POTTED =
+  "torchflower oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling cherry_sapling dark_oak_sapling pale_oak_sapling mangrove_propagule fern dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley wither_rose red_mushroom brown_mushroom dead_bush cactus bamboo crimson_fungus warped_fungus crimson_roots warped_roots azalea_bush flowering_azalea_bush open_eyeblossom closed_eyeblossom";
+const HEADS =
+  "skeleton_skull skeleton_wall_skull wither_skeleton_skull wither_skeleton_wall_skull zombie_head zombie_wall_head player_head player_wall_head creeper_head creeper_wall_head dragon_head dragon_wall_head piglin_head piglin_wall_head";
+/**
+ * Blocks with a shape that are not "solid" to the game, so that lava flows into them. Written out by hand from the
+ * property "(Legacy) Solid" of the MCPropertyEncyclopedia, which reads it from the game (`BlockStateBase#isSolid`).
+ * Those that can hold water are not here: they take no lava.
+ */
+export const LETS_LAVA_IN = new Set([
+  ...COLOURS.split(" ").map((colour) => `${colour}_carpet`),
+  ...POTTED.split(" ").map((plant) => `potted_${plant}`),
+  ...HEADS.split(" "),
+  ..."moss_carpet pale_moss_carpet repeater comparator flower_pot lily_pad cocoa pitcher_crop".split(
+    " ",
+  ),
+  ..."azalea flowering_azalea end_rod chorus_plant chorus_flower".split(" "),
+]);
+
 export type LavaServer = {
   /** Someone pours a source here, or a block that held lava back is gone ("air"). */
   put(x: number, y: number, z: number, spec: string): void;
@@ -48,7 +69,7 @@ export function lavaServer(
   const holds = (x: number, y: number, z: number) => {
     const here = block(x, y, z);
     if (!here || /water|_door$|_sign$|ladder/.test(here.name)) return false;
-    return here.name === "lava" || here.boundingBox === "empty";
+    return here.name === "lava" || here.boundingBox === "empty" || LETS_LAVA_IN.has(here.name);
   };
   const isHole = (x: number, y: number, z: number) => holds(x, y - 1, z);
   let time = 0;

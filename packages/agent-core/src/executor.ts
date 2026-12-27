@@ -277,7 +277,17 @@ export async function executePlan(
   events: EventBus,
   runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
-  if (isLeavingLava(ctx.bot)) await waitUntilClearOfLava(ctx.bot, ctx.signal);
+  if (isLeavingLava(ctx.bot)) {
+    const started = Date.now();
+    await waitUntilClearOfLava(ctx.bot, ctx.signal);
+    // Its keys are still the reflex's: nothing that is started now would work.
+    if (isLeavingLava(ctx.bot)) {
+      const spent = Date.now() - started;
+      return ctx.signal?.aborted
+        ? fail("CANCELLED", "Stopped while getting away from lava", spent, false)
+        : fail("INTERRUPTED", "Still getting away from lava", spent, true);
+    }
+  }
   const inWater = await waitForDryLand(ctx, plan, store, runtime);
   if (inWater) return inWater;
   const water = new AbortController();
@@ -292,11 +302,12 @@ export async function executePlan(
     ]);
     const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
     const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
-    if (!result.success && escape && !ctx.signal?.aborted)
+    const leaving = lava.signal.aborted && isLeavingLava(ctx.bot);
+    if (!result.success && (escape || leaving) && !ctx.signal?.aborted)
       return {
         ...result,
         code: "INTERRUPTED",
-        error: `Stopped for a reflex: ${describeLavaEscape(escape)}`,
+        error: `Stopped for a reflex: ${escape ? describeLavaEscape(escape) : "still getting away from lava"}`,
         retryable: true,
       };
     return !result.success && water.signal.aborted && !ctx.signal?.aborted
