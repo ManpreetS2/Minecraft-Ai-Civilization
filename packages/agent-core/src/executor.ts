@@ -1750,6 +1750,7 @@ async function procureShelterItem(
   count: number,
 ): Promise<ActionResult> {
   if (item.endsWith("_planks")) return topUpPlanks(ctx, count);
+  if (STONE_ITEMS.has(item)) return gatherByTask(ctx, "mine_stone");
   const planksFor = item.endsWith("_door") ? 6 : item === "chest" ? 8 : 4;
   const plank = mostHeldPlank(heldCounts(ctx));
   const worksite = () =>

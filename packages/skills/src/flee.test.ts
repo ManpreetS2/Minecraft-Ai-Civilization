@@ -5,7 +5,7 @@ import {
   type Terrain,
 } from "@civ/minecraft-adapter/testing/land";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flee } from "./movement.js";
+import { flee, wander } from "./movement.js";
 import type { SkillContext } from "./context.js";
 
 let world: LandWorld | undefined;
@@ -48,3 +48,15 @@ describe("flee", () => {
     expect(away).toBeGreaterThan(14);
   }, 40_000);
 });
+
+// On a real server more than half of the walks to explore failed: the point 24 blocks away was up a tree or in a hill.
+it("wanders to ground it can reach", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  world = landWorld(
+    field((x, y) => (x > 15 && y >= 64 && y < 67 ? "oak_leaves" : undefined)),
+    [0.5, 64, 0.5],
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(await wander({ bot: world.bot } as SkillContext, 24)).toMatchObject({ success: true });
+  expect(world.bot.entity.position.x).toBeGreaterThan(10);
+}, 40_000);

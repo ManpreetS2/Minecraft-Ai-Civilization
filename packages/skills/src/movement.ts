@@ -1,5 +1,6 @@
 import {
   findGetaway,
+  findGroundTowards,
   followPlayer,
   navigationBackend,
   startFollowing,
@@ -81,7 +82,8 @@ export async function wander(
     y: pos.y,
     z: pos.z + Math.sin(angle) * distanceBlocks,
   };
-  const result = await moveTo(ctx, target, 3);
+  // The point itself is often up a tree or inside a hill.
+  const result = await moveTo(ctx, findGroundTowards(ctx.bot, target) ?? target, 3);
   if (!result.success) {
     return fail(result.code, result.error, result.durationMs, result.retryable);
   }
