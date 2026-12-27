@@ -20,14 +20,14 @@ afterEach(() => {
 
 type Spot = [number, number, number];
 
-async function flee(terrain: Terrain, at: Spot, source: Spot, nether = false) {
+async function flee(terrain: Terrain, at: Spot, source: Spot, nether = false, delay = 0) {
   const world = landWorld(terrain, at);
   installModernMovement(world.bot);
   installSurfaceReflex(world.bot);
   const escapes: LavaEscape[] = [];
   installLavaReflex(world.bot, (one) => escapes.push(one));
   const lava = lavaServer(world, { nether });
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(500 + delay);
   lava.put(...source, "lava");
   await vi.advanceTimersByTimeAsync(9_000);
   lava.stop();
@@ -145,4 +145,44 @@ it.each([
 it("but not one so deep that the fall kills", async () => {
   const t = await flee(deadEnd(TRAPDOORS[0]!, 34), [0.5, 64, 0.5], [-2, 64, 0], true);
   expect(t.stats.lowest).toBeGreaterThan(63);
+});
+
+/** A passage one block wide with these shafts in its floor, by x, and one more beside its start. */
+const shafts =
+  (inFloor: Record<number, string>, beside?: string): Terrain =>
+  (x, y, z) => {
+    if (beside && x === 0 && z === 1)
+      return y < 64 ? shaft(beside, y, 56) : y < 66 ? "air" : "stone";
+    if (z !== 0 || x < -4 || x > 12) return y < 72 ? "stone" : "air";
+    const block = inFloor[x];
+    if (block && y < 64) return shaft(block, y, 20);
+    return y < 64 ? "stone" : "air";
+  };
+const [NORTH, SOUTH, EAST, WEST] = TRAPDOORS as [string, string, string, string];
+const DELAYS = [0, 50, 100, 150, 200, 250];
+
+it.each([EAST, WEST])(
+  "crosses a deadly shaft whose plate lies across its way: %s",
+  async (block) => {
+    for (const from of [-2, -3])
+      for (const delay of DELAYS) {
+        const t = await flee(shafts({ 1: block }), [0.5, 64, 0.5], [from, 64, 0], true, delay);
+        expect.soft(t.x, `lava at ${from}, ${delay} ms later`).toBeGreaterThan(2);
+        expect.soft(t.stats.lowest).toBeGreaterThan(63);
+        expect.soft(t.lava.burned).toBe(0);
+      }
+  },
+);
+
+it.each<[string, Record<number, string>]>([
+  ["whose plate lies along its way", { 1: NORTH }],
+  ["whose plate lies along its way, on the other side", { 1: SOUTH }],
+  ["right behind another", { 1: EAST, 2: EAST }],
+])("rather than cross a deadly shaft %s it takes a fall that it survives", async (_name, floor) => {
+  for (const from of [-2, -3])
+    for (const delay of DELAYS) {
+      const t = await flee(shafts(floor, NORTH), [0.5, 64, 0.5], [from, 64, 0], true, delay);
+      expect.soft(t.y, `lava at ${from}, ${delay} ms later`).toBeCloseTo(56, 1);
+      expect.soft(t.lava.burned).toBe(0);
+    }
 });

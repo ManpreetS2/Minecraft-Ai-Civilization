@@ -200,11 +200,27 @@ function gapIn(bot: Bot, cell: Vec3): { x: number; z: number } {
   return { x: cell.x + between(x1, x2), z: cell.z + between(z1, z2) };
 }
 
-/** Has the body something under it all the way to `to`, at its height or a step lower? A step up is jumped. */
+/**
+ * Can a walking body cross this one shaft without falling? Only straight over a plate that lies across its way: that
+ * leaves a gap of 0.2 blocks, one tick of walking. Along the plate it is a whole cell.
+ */
+function isNarrow(bot: Bot, from: Vec3, to: Vec3): boolean {
+  if (from.y !== to.y || (from.x !== to.x && from.z !== to.z)) return false;
+  const shapes = (bot.blockAt(new Vec3Class(to.x, to.y - 1, to.z))?.shapes ?? []) as number[][];
+  return shapes.some(([x1, , z1, x2, y2, z2]) => {
+    const [thick, wide] = from.x !== to.x ? [x2! - x1!, z2! - z1!] : [z2! - z1!, x2! - x1!];
+    return thick! < 0.5 && wide! === 1 && y2 === 1;
+  });
+}
+
+/**
+ * Has the body something under it all the way to `to`, at its height or a step lower? A step up is jumped, and in the
+ * air it is not asked.
+ */
 function staysUp(bot: Bot, at: Vec3, to: Vec3): boolean {
   const end = under(to);
   const layer = Math.floor(at.y - 0.01);
-  if (to.y - 1 > layer) return true;
+  if (to.y - 1 > layer || !bot.entity.onGround) return true;
   const parts = Math.max(1, Math.ceil(Math.hypot(end.x - at.x, end.z - at.z) / 0.1));
   return Array.from({ length: parts + 1 }, (_, i) => i / parts).every((part) => {
     const [x, z] = [at.x + (end.x - at.x) * part, at.z + (end.z - at.z) * part];
@@ -329,12 +345,15 @@ function findWay(bot: Bot, { kind, touching: touches, arrivals }: Danger): Step[
     return way;
   };
   type Found = { best?: Node; second?: Node; latest?: Node; shaft?: Node };
-  /** `pushes`: past what stands beside it in its own cell. `fall`: also down where nothing is underfoot, this far. */
-  type How = { margin?: number; pushes?: boolean; fall?: number };
+  /**
+   * `pushes`: past what stands beside it in its own cell. `fall`: also down where nothing is underfoot, this far.
+   * `narrow`: only over single shafts that it is quick enough for.
+   */
+  type How = { margin?: number; pushes?: boolean; fall?: number; narrow?: boolean };
   /** `second`: safe, but beside a fire, or in a doorway, which could then not be shut. */
   const search = (
     cutsCorners: boolean,
-    { margin = MARGIN_TICKS, pushes = false, fall = 0 }: How = {},
+    { margin = MARGIN_TICKS, pushes = false, fall = 0, narrow = false }: How = {},
   ): Found => {
     const open: Node[] = [{ move: start, at: 0, spare: Infinity, step: { cell } }];
     const seen = new Map<string, number>([[keyOf(start), 0]]);
@@ -370,7 +389,18 @@ function findWay(bot: Bot, { kind, touching: touches, arrivals }: Danger): Step[
         const falls = !carries(bot, under(to));
         if (falls) {
           if (fall < Infinity && !fallsSafely(to, fall)) continue;
-        } else if (!node.from && fall === 0 && !staysUp(bot, bot.entity.position, to)) continue;
+          if (narrow && (!carries(bot, under(node.move)) || !isNarrow(bot, node.move, to)))
+            continue;
+        } else if (!node.from && (fall === 0 || narrow) && !staysUp(bot, bot.entity.position, to))
+          continue;
+        // On out of it the same way, or it is not that quick.
+        const into = node.step.gap && node.from?.move;
+        if (
+          narrow &&
+          into &&
+          (mx - node.move.x !== node.move.x - into.x || mz - node.move.z !== node.move.z - into.z)
+        )
+          continue;
         const step = {
           cell: to,
           door: door && { x: door.x, y: door.y, z: door.z },
@@ -408,21 +438,23 @@ function findWay(bot: Bot, { kind, touching: touches, arrivals }: Danger): Step[
     const found = search(true, { margin: 0, pushes: true, fall });
     return wayOf(safeOf(found) ?? found.shaft);
   };
-  /** Straight on over shafts to a floor behind them, however deep: the body is quick enough for one such cell. */
-  const across = (margin: number) =>
-    wayOf(safeOf(search(true, { margin, pushes: true, fall: Infinity })));
+  /** Over shafts to a floor behind them, however deep. */
+  const across = (margin: number, narrow: boolean) =>
+    wayOf(safeOf(search(true, { margin, pushes: true, fall: Infinity, narrow })));
   return (
     wayOf(safeOf(search(true, { margin: 0 })) ?? safeOf(pushing())) ??
     // Over or down an open trapdoor or a ladder only now that no floor is safe, and then rather that than lava.
     down(HARMLESS_FALL) ??
-    across(0) ??
+    across(0, true) ??
     // Even where the lava may come at the same moment.
     wayOf(
       safeOf(search(true, { margin: -Infinity })) ??
         safeOf(search(true, { margin: -Infinity, pushes: true })),
     ) ??
     down(HARMLESS_FALL + bot.health - 1) ??
-    across(-Infinity) ??
+    across(-Infinity, true) ??
+    // Most likely it falls to its death, but whoever stays burns for certain.
+    across(-Infinity, false) ??
     wayOf(end ?? pushing().latest) ??
     (kind === "lava" && touches ? wayThroughLava(bot) : undefined)
   );
