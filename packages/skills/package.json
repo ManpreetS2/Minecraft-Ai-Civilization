@@ -7,7 +7,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/mineflayer-craft-fixture.ts"
+    "./testing": "./src/testing/mineflayer-craft-fixture.ts",
+    "./testing/paper-server": "./src/testing/paper-server.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

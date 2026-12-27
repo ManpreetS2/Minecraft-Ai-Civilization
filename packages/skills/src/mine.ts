@@ -15,6 +15,7 @@ import {
   isWithinBlockReach,
   navigationBackend,
   shouldBlacklistTarget,
+  type BrokenBy,
   type ReturnHomePlan,
 } from "@civ/minecraft-adapter";
 import {
@@ -34,7 +35,7 @@ import { classifyStaleTarget } from "./gather.js";
 import { canFitDrop, inventorySpace, snapshotInventory } from "./inventory.js";
 import { depositItems } from "./inventory.js";
 import { pickupDroppedItem, countItem } from "./inventory-service.js";
-import { digUnlessAborted } from "./dig-abort.js";
+import { digUnlessAborted, goneNote } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
 import { obtainItem } from "./obtain.js";
 import { cancelledThisCitizen, optionalWorkInterrupted } from "./optional-work.js";
@@ -644,6 +645,8 @@ export async function mineKnownOre(
     prereq.profile.drops.map((name) => [name, countItem(ctx, name)]),
   );
   const mined: Array<{ name: string; position: Vec3 }> = [];
+  /** Blocks that went, but not (surely) by this citizen's dig. */
+  const notOwn: Array<{ name: string; by: BrokenBy }> = [];
   let actions = 0;
   let hiddenIgnored = 0;
   let curfewPlan: ReturnHomePlan | undefined;
@@ -708,7 +711,7 @@ export async function mineKnownOre(
       canHarvest: (block, tool) => knowledge.canHarvest(block, tool),
     });
     if (!next.ok) {
-      if (mined.length > 0) break;
+      if (mined.length + notOwn.length > 0) break;
       return fail(next.code, next.error, Date.now() - started, true, {
         notFound: next.code === "SEARCH_EXHAUSTED",
         hiddenIgnored,
@@ -740,7 +743,7 @@ export async function mineKnownOre(
     });
     if (!safety.ok) {
       ctx.body.unreachable.mark(target.position, 20_000);
-      if (mined.length > 0) break;
+      if (mined.length + notOwn.length > 0) break;
       return fail(safety.code, safety.error, Date.now() - started, true);
     }
 
@@ -827,8 +830,10 @@ export async function mineKnownOre(
         Date.now() - started,
         false,
       );
+    let dug: Awaited<ReturnType<typeof digUnlessAborted>>;
     try {
-      if ((await digUnlessAborted(ctx, current)) === "aborted") {
+      dug = await digUnlessAborted(ctx, current);
+      if (dug === "aborted") {
         return cancelledThisCitizen({
           durationMs: Date.now() - started,
           inventory: snapshotInventory(ctx).counts,
@@ -856,7 +861,8 @@ export async function mineKnownOre(
         true,
       );
     }
-    mined.push({ name: current.name, position: target.position });
+    if (dug === "done") mined.push({ name: current.name, position: target.position });
+    else notOwn.push({ name: current.name, by: dug });
     await pickupDroppedItem(ctx, undefined, 8);
   }
 
@@ -891,6 +897,17 @@ export async function mineKnownOre(
         quotaProgress: `${mined.length}/${bounds.amount}`,
       },
     });
+  }
+
+  const lost = notOwn.at(-1);
+  if (mined.length === 0 && gained <= 0 && lost) {
+    return fail(
+      "ITEM_NOT_FOUND",
+      `${goneNote(lost.name, lost.by)}, and no drop was collected`,
+      Date.now() - started,
+      true,
+      { resource: prereq.resource, mined, collected, hiddenIgnored, brokenBy: lost.by },
+    );
   }
 
   if (mined.length === 0 && gained <= 0) {

@@ -65,6 +65,8 @@ async function waitInBed(bot: SkillContext["bot"], signal?: AbortSignal): Promis
 
 /** Mineflayer waits 3 s for the server to lay the citizen down; a slow one takes longer. */
 const LATE_SLEEP_MS = 5_000;
+/** The server shows a bed as occupied and who lies in it in the same tick: longer than this, it is someone else. */
+const OCCUPANT_KNOWN_MS = 1_000;
 const GET_UP_MS = 5_000;
 
 const getUpWhenLate = new WeakMap<object, () => void>();
@@ -75,10 +77,11 @@ async function bedState(
   asleep: boolean,
   ms: number,
   signal?: AbortSignal,
+  hopeless: () => boolean = () => false,
 ): Promise<boolean> {
   const deadline = Date.now() + ms;
   while (Boolean(bot.isSleeping) !== asleep) {
-    if (Date.now() >= deadline || signal?.aborted) return false;
+    if (Date.now() >= deadline || signal?.aborted || hopeless()) return false;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return true;
@@ -96,7 +99,13 @@ async function lieDown(
   } catch (error) {
     const unanswered = error instanceof Error && error.message === "bot is not sleeping";
     if (!unanswered || typeof bot.once !== "function") throw error;
-    if (await bedState(bot, true, LATE_SLEEP_MS, signal)) return;
+    let occupiedSince: number | undefined;
+    const taken = () => {
+      const occupied = bot.blockAt(bed.position)?.getProperties?.().occupied;
+      occupiedSince = String(occupied) === "true" ? (occupiedSince ?? Date.now()) : undefined;
+      return occupiedSince !== undefined && Date.now() - occupiedSince >= OCCUPANT_KNOWN_MS;
+    };
+    if (await bedState(bot, true, LATE_SLEEP_MS, signal, taken)) return;
     const getUp = () => {
       forget();
       bot.wake().catch(() => undefined);
@@ -110,6 +119,7 @@ async function lieDown(
     };
     getUpWhenLate.set(bot, forget);
     bot.once("sleep", getUp);
+    if (taken()) throw new Error("the bed is occupied");
     throw error;
   }
 }

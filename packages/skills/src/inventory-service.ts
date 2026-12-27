@@ -1131,9 +1131,12 @@ export async function withdrawItem(
       moveError ? ctx.signal : undefined,
     );
     if (session.died) throw session.lost(block.name);
-    const removed = containerBefore - containerAfter;
-    const gained = Math.min(citizenAfter - citizenBefore, removed);
-    if (gained <= 0 || removed <= 0) {
+    // Others can put the same item in meanwhile, so the chest can have lost less than came out of it. After
+    // a confirmed move, count what the citizen got, up to what it took: it can pick some up as well.
+    const tried = already + (stack && left > 0 ? Math.min(left, stack.count) : 0);
+    const most = confirmed && !moveError ? tried : containerBefore - containerAfter;
+    const gained = Math.min(citizenAfter - citizenBefore, most);
+    if (gained <= 0) {
       if (moveError) throw moveError;
       return fail(
         "VERIFY_FAILED",

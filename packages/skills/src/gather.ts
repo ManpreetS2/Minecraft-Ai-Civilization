@@ -3,12 +3,13 @@ import {
   navigationBackend,
   retreatFromHazard,
   shouldBlacklistTarget,
+  type BrokenBy,
 } from "@civ/minecraft-adapter";
 import { refuseAccidentalPropertyBreak } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { findBlock } from "./observe.js";
-import { digUnlessAborted } from "./dig-abort.js";
+import { digUnlessAborted, goneNote } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
 import { moveTo } from "./movement.js";
 import { floorCell, isStandingInLiquid, isWaterName } from "./fish.js";
@@ -95,13 +96,20 @@ export function classifyStaleTarget(expected?: string, actual?: string): ErrorCo
 /**
  * Excavation-only: succeeds when the target block is verified gone.
  * Does **not** claim inventory acquisition — use `collectResource` for that.
+ * A block that someone else broke first is a failure; `brokenBy` is set when that cannot be told.
  */
 export async function mineBlock(
   ctx: SkillContext,
   names: string[],
   maxDistance = 32,
 ): Promise<
-  ActionResult<{ name: string; position: Vec3; excavated: true; resourceAcquired: false }>
+  ActionResult<{
+    name: string;
+    position: Vec3;
+    excavated: true;
+    resourceAcquired: false;
+    brokenBy?: BrokenBy;
+  }>
 > {
   return retry(
     async () => {
@@ -184,6 +192,7 @@ export async function mineBlock(
         return fail(protectedBlock.code, protectedBlock.error, Date.now() - started, false);
       }
       await lookAtPosition(ctx, target);
+      let dug: Awaited<ReturnType<typeof digUnlessAborted>>;
       try {
         if (ctx.signal?.aborted) {
           return fail("CANCELLED", "Cancelled before dig", Date.now() - started, false, {
@@ -198,7 +207,8 @@ export async function mineBlock(
             false,
           );
         }
-        if ((await digUnlessAborted(ctx, block)) === "aborted") {
+        dug = await digUnlessAborted(ctx, block);
+        if (dug === "aborted") {
           return fail("CANCELLED", "Cancelled during dig", Date.now() - started, false, {
             workComplete: false,
           });
@@ -221,6 +231,8 @@ export async function mineBlock(
           true,
         );
       }
+      if (dug === "other")
+        return fail("TARGET_GONE", goneNote(block.name, dug), Date.now() - started, true);
       // Excavation verified only — callers must not treat this as inventory gain.
       return ok(
         {
@@ -228,6 +240,7 @@ export async function mineBlock(
           position: target,
           excavated: true as const,
           resourceAcquired: false as const,
+          ...(dug === "unknown" ? { brokenBy: dug } : {}),
         },
         Date.now() - started,
       );

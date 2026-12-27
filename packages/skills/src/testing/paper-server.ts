@@ -98,6 +98,8 @@ export async function createPaperServer(options: PaperOptions = {}) {
     refuseClicks: false,
     /** Close the window just before handling this click in it (1 = the first). */
     closeAtClick: 0,
+    /** Someone else acts just before the server handles this click in a window (1 = the first). */
+    beforeClick: undefined as undefined | ((click: number) => void),
     eatMs: 1_610,
     /** Refuse to eat: nothing is ever answered. */
     refuseEat: false,
@@ -299,9 +301,13 @@ export async function createPaperServer(options: PaperOptions = {}) {
   };
   const click = (packet: Packet) => {
     if (packet.windowId !== view().id) return;
-    if (open && packet.slot !== -999 && ++clicksInWindow === rules.closeAtClick) {
-      closeFromServer();
-      return;
+    if (open && packet.slot !== -999) {
+      clicksInWindow += 1;
+      rules.beforeClick?.(clicksInWindow);
+      if (clicksInWindow === rules.closeAtClick) {
+        closeFromServer();
+        return;
+      }
     }
     const old = packet.stateId !== stateId;
     if (open && rules.refuseClicks) {
@@ -332,7 +338,8 @@ export async function createPaperServer(options: PaperOptions = {}) {
   const cook = (at: string) => {
     const slots = containers.get(at)!;
     if (slots[0]?.name !== "raw_iron" || (!slots[1] && !slots[2])) return;
-    if (!slots[2]) slots[1] = null;
+    const fuel = slots[1];
+    if (!slots[2] && fuel) slots[1] = fuel.count > 1 ? { ...fuel, count: fuel.count - 1 } : null;
     cooking = setTimeout(() => {
       cooking = undefined;
       const raw = slots[0];
@@ -358,6 +365,12 @@ export async function createPaperServer(options: PaperOptions = {}) {
     return block.digTime(tool, false, false, false, [], {}) * rules.digFactor;
   };
   const breakBlock = (at: Pos) => setBlock(at, 0);
+  /** Everyone near but the one who broke it is told of the break, just before the block changes. */
+  const breakByOther = (at: Pos) => {
+    const location = new Vec3(at.x, at.y, at.z);
+    send("world_event", { effectId: 2001, location, data: stateAt(at), global: false });
+    breakBlock(at);
+  };
   const dig = (packet: Packet) => {
     const at = packet.location as Pos;
     if (packet.status === 0) {
@@ -398,7 +411,8 @@ export async function createPaperServer(options: PaperOptions = {}) {
     if (MENU[target]) {
       if (!rules.ignoreOpen) setTimeout(() => openMenu(target, key(at)), rules.openDelayMs);
     } else if (target.endsWith("_bed")) {
-      if (!rules.refuseSleep)
+      const occupied = Block.fromStateId(stateAt(at), 0).getProperties().occupied;
+      if (!rules.refuseSleep && String(occupied) !== "true")
         setTimeout(() => {
           sleeping = true;
           send("entity_metadata", {
@@ -579,7 +593,14 @@ export async function createPaperServer(options: PaperOptions = {}) {
       if (open?.at === key(at)) sendChanges();
     },
     block: (at: Pos) => nameOf(stateAt(at)),
-    setBlock: (at: Pos, name: string) => setBlock(at, stateOf(name)),
+    breakByOther,
+    setBlock: (at: Pos, name: string, properties?: Record<string, unknown>) =>
+      setBlock(at, stateOf(name, properties)),
+    /** An item from the ground, also while a window is open. */
+    pickUp: (stack: NonNullable<Stack>) => {
+      store({ ...stack });
+      sendChanges();
+    },
     give: (slot: number, stack: Stack) => {
       player[slot] = copy(stack);
       sendAll();

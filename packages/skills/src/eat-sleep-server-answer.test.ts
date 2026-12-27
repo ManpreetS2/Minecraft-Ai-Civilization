@@ -82,6 +82,34 @@ describe("sleeping", () => {
     expect(server.asleep()).toBe(false);
   }, 20_000);
 
+  it("hears that the bed is occupied when another lay down in it first", async () => {
+    await start();
+    server.rules.latencyMs = 40;
+    // The other lies down after this citizen's click was sent and before it reaches the server.
+    const watch = setInterval(() => {
+      if (!server.sent.some(({ name }) => name === "block_place")) return;
+      clearInterval(watch);
+      const taken = { facing: "north", occupied: true };
+      server.setBlock(at, "white_bed", { ...taken, part: "foot" });
+      server.setBlock({ ...at, z: 7 }, "white_bed", { ...taken, part: "head" });
+    }, 1);
+    const result = await sleep(server.ctx, at);
+    expect(result).toMatchObject({
+      success: false,
+      code: "BED_OCCUPIED",
+      error: "the bed is occupied",
+    });
+  }, 20_000);
+
+  it("does not call the bed occupied when the server does not show that", async () => {
+    await start();
+    server.rules.refuseSleep = true;
+    expect(await sleep(server.ctx, at)).toMatchObject({
+      success: false,
+      code: "INTERACTION_FAILED",
+    });
+  }, 20_000);
+
   it("is out of bed when it says so", async () => {
     await start();
     server.rules.wakeDelayMs = 1_000;
