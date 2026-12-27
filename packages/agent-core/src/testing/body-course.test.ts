@@ -189,14 +189,19 @@ describe("the body course runner", () => {
 
 describe("the stations", () => {
   it("fit into the time of the course, with their preparation", () => {
-    const limits = STATIONS.reduce((sum, s) => sum + s.limitMs, 0);
-    expect(limits + STATIONS.length * 6_000).toBeLessThan(17 * 60_000);
+    const whole = pickStations([]);
+    const limits = whole.reduce((sum, s) => sum + s.limitMs, 0);
+    expect(limits + whole.length * 6_000).toBeLessThan(17 * 60_000);
     expect(new Set(STATIONS.map((s) => s.name)).size).toBe(STATIONS.length);
   });
 
   it("can be picked by name, and a wrong name is refused", () => {
     expect(pickStations(["pond", "walk"]).map((s) => s.name)).toEqual(["walk", "pond"]);
-    expect(pickStations([])).toHaveLength(STATIONS.length);
+    // Only this one has to be named: every other station is part of the whole course.
+    expect(STATIONS.filter((s) => !pickStations([]).includes(s)).map((s) => s.name)).toEqual([
+      "stone",
+    ]);
+    expect(pickStations(["stone", "wood"]).map((s) => s.name)).toEqual(["wood", "stone"]);
     expect(() => pickStations(["pnd"])).toThrow(/No station is called pnd\. Stations: walk,/);
   });
 });
