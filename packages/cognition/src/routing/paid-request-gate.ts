@@ -101,10 +101,13 @@ export class PaidRequestGate {
 
   /**
    * Continues the count of an earlier launch of the same run, and from now on saves every claimed attempt before it may
-   * be sent. `save` returns false if it could not, which revokes the gate.
+   * be sent. A count that cannot be read, or a `save` that returns false because it could not, revokes the gate.
    */
   persistTo(alreadyTaken: number, save: () => boolean): void {
-    this.taken = Math.max(this.taken, alreadyTaken);
+    // An unknown count must not become a fresh one, and NaN would pass every comparison with the ceiling.
+    if (Number.isSafeInteger(alreadyTaken) && alreadyTaken >= 0)
+      this.taken = Math.max(this.taken, alreadyTaken);
+    else this.revoke("the saved request count cannot be read");
     this.savers.push(save);
   }
 
