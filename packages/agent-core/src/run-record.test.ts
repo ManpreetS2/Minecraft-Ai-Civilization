@@ -449,6 +449,8 @@ describe("the text of each request", () => {
   it("gets its columns in an older database, whose rows are kept", () => {
     const path = dbPath();
     const old = new Database(path);
+    // This connection only prepares the old file.
+    old.pragma("synchronous = OFF");
     old.exec(`CREATE TABLE llm_calls (id TEXT PRIMARY KEY, citizen_id TEXT, timestamp TEXT NOT NULL,
         latency_ms INTEGER NOT NULL, ok INTEGER NOT NULL, goal TEXT, reason TEXT, error TEXT);
       INSERT INTO llm_calls VALUES ('a', 'c1', '2026-01-01', 5, 1, 'explore', 'why', NULL);`);

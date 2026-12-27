@@ -411,6 +411,8 @@ describe("owner policy: fail-closed provenance and per-record recovery", () => {
   it("constructor interruption rolls back provenance DDL, flags, audit and marker; closes its handle and recovers", () => {
     const file = path();
     const raw = new Database(file);
+    // This connection only prepares the old file: 72 waits for the disk.
+    raw.pragma("synchronous = OFF");
     raw.exec(
       readFileSync(new URL("./sec001-migration-qa/legacy-schema.sql", import.meta.url), "utf8"),
     );
