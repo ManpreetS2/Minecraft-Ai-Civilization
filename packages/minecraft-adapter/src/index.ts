@@ -216,6 +216,7 @@ export {
   shouldSkipInteriorApproach,
   type EnterHomeResult,
 } from "./enter-home.js";
+export { findGetaway } from "./getaway.js";
 export { probeReachability, scoreResourceTarget } from "./path-probe.js";
 export { rankResourceTargets, pickBestResourceTarget, type ResourceCandidate } from "./targets.js";
 export {

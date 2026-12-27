@@ -38,6 +38,8 @@ export type Step = {
   night?: boolean;
   /** Not before this share of the run has passed. */
   after?: number;
+  /** Given up once this share of the run has passed. */
+  until?: number;
 };
 
 const SOLO: Step[] = [
@@ -51,12 +53,13 @@ const SOLO: Step[] = [
   { goal: "craft_tools", resource: "stone_sword" },
   { goal: "gather_food", tries: 2 },
   { goal: "eat", tries: 1 },
-  { goal: "build_shelter", times: 20, tries: 30 },
+  { goal: "build_shelter", times: 20, tries: 30, until: 0.65 },
   { goal: "deposit", resource: /^cobblestone$/, count: 4, tries: 2 },
   { goal: "withdraw", resource: "cobblestone", count: 2, tries: 2 },
   { goal: "craft_tools", resource: "white_bed", tries: 1 },
   { goal: "eat", after: 0.7, tries: 3 },
   { goal: "sleep", night: true, tries: 5 },
+  { goal: "build_shelter", times: 20, tries: 30 },
   { goal: "farm", tries: 2 },
 ];
 const DUEL: Record<string, Step[]> = {
@@ -111,6 +114,7 @@ export class StandIn {
     );
     const night = /^- Time of day: .*night/m.test(prompt);
     const over = ({ step, ended, ok }: Running) =>
+      share > (step.until ?? 1) ||
       ended >= (step.tries ?? 4) ||
       (step.holds
         ? held.reduce((n, i) => n + (step.holds![0].test(i.name) ? i.count : 0), 0) >= step.holds[1]
