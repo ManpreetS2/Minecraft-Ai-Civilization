@@ -6,7 +6,8 @@ import { createEvent } from "@civ/shared";
 import { CivilizationStore } from "./store.js";
 
 describe("CivilizationStore", () => {
-  it("seeds five citizens and restores them", () => {
+  // A new file, written and opened again: it waits for the disk eight times, which took over 5 s on a busy Windows machine.
+  it("seeds five citizens and restores them", { timeout: 20_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), "civ-"));
     const path = join(dir, "test.sqlite");
     const store = new CivilizationStore(path);
