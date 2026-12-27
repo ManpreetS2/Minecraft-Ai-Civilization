@@ -270,6 +270,51 @@ describe("what a chest move is counted from", () => {
   }, 20_000);
 });
 
+describe("a withdrawal while others use the chest", () => {
+  const logs = (count: number) => ({ name: "oak_log", count });
+  /** The first click on a part of a stack takes it in hand, the second puts some of it down. */
+  const before = (click: 1 | 2, act: () => void) => {
+    server.rules.beforeClick = (now) => {
+      if (now === click) act();
+    };
+  };
+
+  it.each([4, 8, 20])(
+    "counts all 8 it took while %i of the same are put in through the other half",
+    async (added) => {
+      await start("chest", {});
+      server.fill(at, { 0: logs(10) });
+      before(2, () => server.fill(at, { 5: logs(added) }));
+      const result = await withdrawItem(server.ctx, "oak_log", 8, at);
+      expect(result).toMatchObject({ success: true, data: { count: 8 } });
+      expect(server.chest(at)).toEqual({ oak_log: 2 + added });
+      await expectHeld({ oak_log: 8 });
+    },
+    15_000,
+  );
+
+  it("does not count logs it picks up meanwhile", async () => {
+    await start("chest", { 36: logs(1) });
+    server.fill(at, { 0: logs(3) });
+    before(1, () => {
+      server.pickUp(logs(5));
+      server.fill(at, { 0: logs(3), 5: logs(9) });
+    });
+    const result = await withdrawItem(server.ctx, "oak_log", 3, at);
+    expect(result).toMatchObject({ success: true, data: { count: 3, citizenAfter: 9 } });
+    await expectHeld({ oak_log: 9 });
+  }, 15_000);
+
+  it("counts what a chest that closes hands over", async () => {
+    await start("chest", {});
+    server.fill(at, { 5: logs(64) });
+    server.rules.closeAtClick = 3;
+    const result = await withdrawItem(server.ctx, "oak_log", 8, at);
+    expect(result).toMatchObject({ success: true, data: { count: server.held().oak_log } });
+    expect((server.held().oak_log ?? 0) + (server.chest(at).oak_log ?? 0)).toBe(64);
+  }, 15_000);
+});
+
 describe("crafting table", () => {
   const planks = { 36: { name: "oak_planks", count: 10 } };
 
@@ -369,12 +414,56 @@ describe("furnace", () => {
       const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", 3, at);
       expect(result).toMatchObject({
         success: false,
-        error: "The furnace no longer holds what was put in; taking nothing",
+        error: "The furnace no longer holds exactly what was put in; taking nothing",
       });
       const bag: Record<string, number> = {};
       for (const { name, count } of Object.values(theirs)) bag[name] = count;
       expect(server.chest(at)).toEqual(bag);
       await expectHeld({ coal: 1 });
+    },
+    15_000,
+  );
+
+  it.each([
+    ["all of the ore", 3, 2],
+    ["part of the ore", 1, 1],
+  ])(
+    "leaves the other's items when two fill one empty furnace at once: %s",
+    async (_what, count, coal) => {
+      await start("furnace", ore);
+      server.rules.cookMs = 60_000;
+      const theirs = { 0: { name: "raw_iron", count: 4 }, 1: { name: "coal", count: coal } };
+      server.rules.beforeClick = (click) => {
+        if (click === 1) server.fill(at, theirs);
+      };
+      const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", count, at, 500);
+      await server.settle(300);
+      expect(server.chest(at).raw_iron).toBe(4 + count);
+      expect(server.held()).toMatchObject(
+        count < 3 ? { raw_iron: 3 - count, coal: 1 } : { coal: 1 },
+      );
+      expect(result).toMatchObject({
+        success: false,
+        error:
+          "Someone else filled the furnace at the same moment; the raw_iron and coal put in are still inside, mixed with theirs",
+      });
+    },
+    15_000,
+  );
+
+  it.each([2, 5])(
+    "cooks its own ore on when only %i coal came in beside its own",
+    async (coal) => {
+      await start("furnace", ore);
+      server.rules.beforeClick = (click) => {
+        // The fourth click puts this citizen's coal in.
+        const theirs = { 0: { name: "raw_iron", count: 3 }, 1: { name: "coal", count: coal } };
+        if (click === 4) server.fill(at, theirs);
+      };
+      const result = await smeltItem(server.ctx, "raw_iron", "iron_ingot", 3, at);
+      expect(result).toMatchObject({ success: true, data: { produced: 3 } });
+      expect(server.chest(at)).toEqual({ coal });
+      await expectHeld({ coal: 1, iron_ingot: 3 });
     },
     15_000,
   );

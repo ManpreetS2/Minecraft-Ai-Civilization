@@ -5,8 +5,10 @@ import {
   describeLavaEscape,
   installLavaReflex,
   onLavaEscape,
+  waitUntilClearOfLava,
   type LavaEscape,
 } from "./lava-reflex.js";
+import { logMovement } from "./movement-log.js";
 import { installModernMovement } from "./movement-sync.js";
 import { installSurfaceReflex } from "./surface-reflex.js";
 import { corridor, field, landWorld, type Terrain } from "./testing/land-world.js";
@@ -56,6 +58,8 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     ],
     ["in a passage", corridor(() => undefined), [2, 64, 0], false],
     ["in the Nether", field(() => undefined), [4, 64, 0], true],
+    ["over carpets", field((_x, y) => (y === 64 ? "white_carpet" : undefined)), [2, 64, 0], false],
+    ["over repeaters", field((_x, y) => (y === 64 ? "repeater" : undefined)), [2, 64, 0], false],
   ])(
     "%s: it walks to safe ground in time",
     async (_name, terrain, source, nether) => {
@@ -127,6 +131,192 @@ describe.concurrent("lava is about to reach a body that stands still", () => {
     t.stop();
     expect(t.escapes.map((e) => e.result)).toEqual(["no safe way"]);
     expect(t.moved()).toBeLessThan(0.05);
+  }, 20_000);
+
+  it("only leaning over a shaft that lava falls down, it moves back to the middle of its cell", async () => {
+    const shaft: Terrain = (x, y, z) => {
+      if (z !== 0 || x < 0 || x > 1) return y < 72 ? "stone" : "air";
+      if (x === 0) return y < 64 || y > 65 ? "stone" : "air";
+      return y < 55 ? "stone" : "air";
+    };
+    const t = await stand(shaft, [0.9, 64, 0.5]);
+    t.lava.put(1, 67, 0, "lava");
+    await seconds(7);
+    t.stop();
+    expect(t.lava.burned).toBe(0);
+    expect(t.escapes.map((e) => e.result)).toEqual(["safe"]);
+    expect(t.bot.entity.position.x).toBeLessThan(0.7);
+  }, 20_000);
+
+  it("does not cut a corner that lava is about to reach", async () => {
+    // The step at 1 65 1 is nearest, past the corner at 1 64 0. The other way out is the passage towards -x.
+    const terrain: Terrain = (x, y, z) => {
+      if (x === 1 && z === 1) return y < 65 ? "stone" : "air";
+      return y < (z === 0 && x > -7 && x < 7 ? 64 : 72) ? "stone" : "air";
+    };
+    const t = await stand(terrain, START, { nether: true });
+    const window = { id: 1 };
+    const closeWindow = () => {
+      Object.assign(t.bot, { currentWindow: null });
+      (t.bot.emit as (event: string, what: unknown) => void)("windowClose", window);
+    };
+    Object.assign(t.bot, { currentWindow: window, closeWindow });
+    t.lava.put(5, 64, 0, "lava");
+    await seconds(6);
+    t.stop();
+    expect(t.lava.burned).toBe(0);
+    expect(t.bot.entity.position.x).toBeLessThan(-1);
+  }, 20_000);
+
+  it.each(["oak_fence", "glass_pane"])(
+    "does not push against a %s that stands in the middle of its cell",
+    async (block) => {
+      const t = await stand(
+        field((x, y, z) => (x === 0 && y === 64 && z === 0 ? block : undefined)),
+        [0.5, 64, 0.94],
+      );
+      t.lava.put(0, 64, 3, "lava");
+      t.lava.put(3, 64, 1, "lava");
+      await seconds(7);
+      t.stop();
+      expect(t.lava.burned).toBe(0);
+    },
+    20_000,
+  );
+
+  it("nor against a mob that stands there", async () => {
+    const shaft: Terrain = (x, y, z) => {
+      if (z !== 0 || x < -1 || x > 1) return y < 72 ? "stone" : "air";
+      return y < (x === 1 ? 55 : 64) || (y > 65 && x < 1) ? "stone" : "air";
+    };
+    const t = await stand(shaft, [0.9, 64, 0.5]);
+    const position = t.bot.entity.position.clone();
+    position.x = 0.2;
+    Object.assign(t.bot.entities, { 99: { id: 99, position, width: 0.6, height: 1.8 } });
+    t.lava.put(1, 67, 0, "lava");
+    await seconds(1);
+    t.stop();
+    // The way leads on to the next cell, as it did before.
+    expect(t.moved()).toBeGreaterThan(0.6);
+  }, 20_000);
+
+  it("cuts such a corner after all when there is no other way out", async () => {
+    const terrain: Terrain = (x, y, z) => {
+      if (x === 1 && z === 1) return y < 65 ? "stone" : "air";
+      return y < (z === 0 && x >= 0 && x < 7 ? 64 : 72) ? "stone" : "air";
+    };
+    const t = await stand(terrain, START, { nether: true });
+    t.lava.put(3, 64, 0, "lava");
+    await seconds(5);
+    t.stop();
+    // The lava can brush it at the corner.
+    expect(t.lava.burned).toBeLessThan(10);
+    expect(t.bot.entity.position.y).toBe(65);
+  }, 20_000);
+
+  it("leaves with less than the usual margin when it would burn otherwise", async () => {
+    const terrain: Terrain = (x, y, z) => {
+      if (y < 64 || x !== 0 || z < -2 || z > 1) return y < 72 ? "stone" : "air";
+      return y > 64 || z >= 0 ? "air" : z === -1 ? "repeater" : "chest";
+    };
+    const t = await stand(terrain, [0.5, 64, 0.88], { nether: true });
+    t.lava.put(0, 64, 1, "lava");
+    await seconds(5);
+    t.stop();
+    expect(t.lava.health).toBeGreaterThan(0);
+    expect(t.bot.entity.position.z).toBeLessThan(-1);
+  }, 20_000);
+
+  it.each([0, 1, 2, 3, 4, 5])(
+    "steps back on its ledge, and not down under the lava, poured %i ticks later",
+    async (ticks) => {
+      const terrain: Terrain = (x, y, z) => {
+        if (x === 1 && z === 0) return y < 64 ? "stone" : "air";
+        const ledge = (x === 0 && z === 0) || (x === 1 && z === 1);
+        return ledge && (y === 65 || y === 66) ? "air" : "stone";
+      };
+      const t = await stand(terrain, [0.9, 65, 0.5], { nether: true });
+      await seconds(0.5 + ticks * 0.05);
+      t.lava.put(1, 68, 0, "lava");
+      await seconds(5);
+      t.stop();
+      expect(t.lava.burned).toBe(0);
+    },
+    20_000,
+  );
+
+  it.each([
+    "oak_trapdoor[facing=east,half=bottom,open=true]",
+    "oak_trapdoor[facing=west,half=bottom,open=true]",
+    "ladder[facing=east]",
+    "ladder[facing=north]",
+  ])(
+    "does not step into a shaft with %s from its edge",
+    async (block) => {
+      const shaft = field((x, y, z) => {
+        if (x !== 0 || z !== 0 || y > 63 || y < 50) return undefined;
+        return y === 63 || block.startsWith("ladder") ? block : "air";
+      });
+      const t = await stand(shaft, [0.12, 64, 0.5]);
+      t.lava.put(-4, 64, 0, "lava");
+      await seconds(7);
+      t.stop();
+      expect(t.lava.burned).toBe(0);
+      expect(t.world.stats.lowest).toBeGreaterThan(62.5);
+    },
+    20_000,
+  );
+
+  it.each([0, 2, 4])(
+    "gets away from the fence post it is pressed against when nothing else is left, poured %i ticks later",
+    async (ticks) => {
+      const terrain: Terrain = (x, y, z) => {
+        if (x === 0 && y === 64 && z === 0) return "oak_fence";
+        if (x === 0 && z > -4 && z < 7) return y < 64 ? "stone" : "air";
+        // The only way out.
+        if (x === 1 && z === 1) return y < 65 ? "stone" : "air";
+        return y < 72 ? "stone" : "air";
+      };
+      const t = await stand(terrain, [0.5, 64, 0.94], { nether: true });
+      await seconds(0.5 + ticks * 0.05);
+      t.lava.put(0, 64, 3, "lava");
+      await seconds(7);
+      t.stop();
+      expect(t.lava.health).toBeGreaterThan(0);
+      expect(t.bot.entity.position.x).toBeGreaterThan(1);
+      expect(t.bot.entity.position.y).toBeCloseTo(65, 1);
+    },
+    20_000,
+  );
+
+  it("looks for the way again when it is pushed off it", async () => {
+    // Lava lies in the ground between the way it takes and where the push leaves it.
+    const t = await stand(
+      field((x, y, z) => (y === 63 && z === 1 && x < 0 ? "lava" : undefined)),
+      START,
+    );
+    onLavaEscape(t.bot, () => setTimeout(() => t.world.teleport(-1.5, 64, 2.6), 150));
+    t.lava.put(2, 64, 0, "lava");
+    await seconds(5);
+    t.stop();
+    expect(t.lava.burned).toBe(0);
+    expect(t.bot.entity.position.z).toBeGreaterThan(2);
+  }, 20_000);
+
+  it("nobody waits for it longer than the limit", async () => {
+    const t = await stand(
+      field(() => undefined),
+      START,
+    );
+    // It waits for the window first, for more than a second.
+    Object.assign(t.bot, { currentWindow: { id: 1 }, closeWindow: () => undefined });
+    const begun = new Promise<void>((resolve) => onLavaEscape(t.bot, resolve));
+    t.lava.put(2, 64, 0, "lava");
+    await begun;
+    const since = Date.now();
+    expect(await waitUntilClearOfLava(t.bot, undefined, 100)).toBeUndefined();
+    expect(Date.now() - since).toBeLessThan(800);
+    t.stop();
   }, 20_000);
 
   const house =
@@ -241,3 +431,26 @@ it.each([
   },
   20_000,
 );
+
+it("the movement log names who let a key go, not the reflex that passed it on", async () => {
+  const log = vi.mocked(console.log);
+  const { bot, close } = landWorld(
+    corridor((x) => (x === 1 ? "stone" : undefined)),
+    START,
+  );
+  installModernMovement(bot);
+  logMovement(bot, () => undefined);
+  installLavaReflex(bot);
+  bot.setControlState("jump", true);
+  bot.setControlState("jump", false);
+  bot.setControlState("forward", true);
+  bot.setControlState("forward", false);
+  bot.setControlState("right", true);
+  bot.setControlState("left", true);
+  await seconds(3);
+  close();
+  const line = log.mock.calls
+    .map(([said]) => String(said))
+    .find((said) => said.includes("released="));
+  expect(line).toContain("released=forward by lava-reflex.test ");
+}, 20_000);
