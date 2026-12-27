@@ -118,21 +118,22 @@ exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
 `;
 
 /** When the stand-in for Paper ends by itself: while it starts, or once Atlas or the demo has to do with it. */
-type Dies = "start" | "join" | "dry land" | "demo";
+type Dies = "download" | "start" | "join" | "dry land" | "demo";
 
 /** Java and Paper: knows its version, says Done, lets Atlas join, answers the console, and stops on "stop". */
 const paper = (minecraft: string, dir: string, standsIn: string, dies?: Dies) => `
 import { createRequire } from "node:module";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const require = createRequire(${JSON.stringify(minecraft)});
 const version = "1.21.11";
 const registry = require("prismarine-registry")(version);
 const Chunk = require("prismarine-chunk")(registry);
 const settings = readFileSync("server.properties", "utf8");
-writeFileSync(${JSON.stringify(join(dir, "server.json"))}, JSON.stringify({ pid: process.pid, cwd: process.cwd(), settings }));
+writeFileSync(${JSON.stringify(join(dir, "server.json"))}, JSON.stringify({ pid: process.pid, cwd: process.cwd(), settings, cache: existsSync("cache/mojang_1.21.11.jar") }));
 const die = () => { console.log("Pretend reason why Paper ended"); process.exit(1); };
-if (${dies === "start"}) die();
+if (${dies === "download"}) console.log("Failed to download mojang_1.21.11.jar");
+if (${dies === "start" || dies === "download"}) die();
 let placed = false;
 const server = require("minecraft-protocol").createServer({
   version, "online-mode": false, host: "127.0.0.1", port: Number(/server-port=(\\d+)/.exec(settings)[1]),
@@ -297,6 +298,8 @@ it("checks for the Node.js versions that package.json asks for", () => {
 describe.skipIf(windows && !existsSync(git))("scripts/solo-run.sh", () => {
   it("does the whole run after the owner has typed its name and the key", async () => {
     const { dir, start, name, nothingLeft } = setup({ accepted: false });
+    mkdirSync(join(dir, "cache"));
+    writeFileSync(join(dir, "cache", "mojang_1.21.11.jar"), "left by an earlier start of Paper");
     writeFileSync(demoFile, '{"mine":true}');
     const run = start();
     await run.hears("https://aka.ms/MinecraftEULA");
@@ -356,6 +359,7 @@ describe.skipIf(windows && !existsSync(git))("scripts/solo-run.sh", () => {
     expect(left).toBeLessThan(30 * 60_000);
     const server = JSON.parse(readFileSync(join(dir, "server.json"), "utf8"));
     expect(server.settings).toContain("server-ip=127.0.0.1\n");
+    expect(server.cache).toBe(true);
 
     run.type("\u0003");
     expect(afterCtrlC).toContain(await run.ended);
@@ -660,11 +664,11 @@ process.on("exit", () => appendFileSync(${JSON.stringify(seen)}, JSON.stringify(
   );
 
   it("says in a rehearsal how far it got when Paper does not start", async () => {
-    const { dir, start, nothingLeft } = setup({ dies: "start" });
+    const { dir, start, nothingLeft } = setup({ dies: "download" });
     const copy = copyProject(dir);
     const run = start(["bash", shown(join(copy, "scripts/solo-run.sh")), "--rehearsal"]);
     expect(await run.ended).toBe(1);
-    expect(run.said).toContain("Paper stopped by itself");
+    expect(run.said).toContain("Paper could not download Minecraft's server file");
     expect(run.said).toContain("worked: Node.js, pnpm, Java");
     expect(run.said).not.toContain("worked: starting Paper");
     expect(run.said).not.toContain("Everything worked");

@@ -236,6 +236,13 @@ if command -v caffeinate > /dev/null; then caffeinate -i -w $$ & fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/civ-solo.XXXXXX")"
 mkdir "$WORK/server"
 cp "$JAR" "$WORK/server/paper.jar"
+# Paper downloads Minecraft's own server file (55 MB) at every new start, unless an earlier start left it next to the jar.
+# Paper checks that it is the right one.
+for file in "$(dirname "$JAR")"/cache/mojang_*.jar; do
+  [ -f "$file" ] || continue
+  mkdir -p "$WORK/server/cache"
+  cp "$file" "$WORK/server/cache/"
+done
 printf 'eula=true\n' > "$WORK/server/eula.txt"
 printf '%s\n' server-ip=127.0.0.1 "server-port=$PORT" online-mode=false level-name=solo-world spawn-protection=0 \
   difficulty=easy gamemode=survival enable-rcon=false enable-query=false white-list=false max-players=1 \
@@ -280,6 +287,7 @@ unspent() {
   fi
   tail -n 15 "$LOG" >&2 || true
   keep_log
+  ! grep -q '^Failed to download' "$LOG" || stop "Paper could not download Minecraft's server file. Check the internet connection and start again. Nothing was spent."
   stop "Paper stopped by itself. The reason should be in its last lines above. Nothing was spent."
 }
 if ! heard "$LOG" 'Done (' 600 "$JAVA"; then

@@ -47,7 +47,8 @@ scripts/solo-run.sh --rehearsal ~/Downloads/paper-1.21.11-132.jar
 Windows, put the path in quotes: `"C:\My files\paper.jar"`.
 
 It asks only about the Minecraft EULA. It starts Paper with a throwaway world, puts Atlas in, checks the ground, stops everything,
-deletes the world and lists what worked. It takes no approval and no key, ignores a key that is already set, and uses no AI. If
+deletes the world and lists what worked. Every start downloads Minecraft's server file (55 MB), unless Paper ran before in the folder
+of your Paper file and left it in `cache`. It takes no approval and no key, ignores a key that is already set, and uses no AI. If
 something fails, the reason is above the list, and Paper's log is kept if Paper was the problem. Go on when it says
 `Everything worked`.
 
