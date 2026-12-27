@@ -37,6 +37,8 @@ export type StationTools = {
    * Returns how to stop.
    */
   eachTick(look: (now: BodyState) => void): () => void;
+  /** Told of every block-break effect (world event 2001) the server sends this body. Returns how to stop. */
+  onBreakEffect(tell: (cell: Vec3) => void): () => void;
   wait(ms: number): Promise<void>;
   until(ms: number, done: () => boolean): Promise<boolean>;
   respawns(): number;
@@ -66,6 +68,8 @@ export type Station = {
   run(tools: StationTools): Promise<string>;
   /** The body is meant to die here once. */
   diesOnce?: boolean;
+  /** Runs only when it is named: the whole course has no time left for it. */
+  onlyByName?: boolean;
 };
 
 export type StationResult = {

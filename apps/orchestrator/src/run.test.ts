@@ -51,6 +51,7 @@ function launch(opts: {
   report?: { clean: boolean } | undefined;
   dashboardFails?: boolean;
   forceGraceMs?: number;
+  port?: number;
 }) {
   const { start = "ok", stop = "ok" } = opts;
   const report = "report" in opts ? opts.report : { clean: true };
@@ -84,10 +85,11 @@ function launch(opts: {
       order.push("dashboard.close");
     }),
   };
+  const log = vi.fn();
   const done = run({
-    config,
+    config: { ...config, MINECRAFT_PORT: opts.port ?? config.MINECRAFT_PORT },
     proc,
-    logger: { log: vi.fn(), error: vi.fn() },
+    logger: { log, error: vi.fn() },
     ensurePaper: async () => foreignPaper(),
     createManager: () => manager,
     startDashboard: async () => {
@@ -98,7 +100,7 @@ function launch(opts: {
     },
     forceGraceMs: opts.forceGraceMs,
   });
-  return { proc, order, listenersAt, manager, dashboard, stopGate, done };
+  return { proc, order, listenersAt, manager, dashboard, stopGate, done, log };
 }
 
 describe("run (production wiring)", () => {
@@ -118,6 +120,14 @@ describe("run (production wiring)", () => {
     expect(h.order.slice(0, 2)).toEqual(["dashboard.start", "start"]);
     h.proc.emit("SIGINT");
     await vi.waitFor(() => expect(h.proc.exits.length).toBe(1));
+  });
+
+  it("tells an observer the port this run uses", async () => {
+    const h = launch({ port: 25632 });
+    await h.done;
+    expect(h.log).toHaveBeenCalledWith(
+      "Human observer: join 127.0.0.1:25632 then /gamemode spectator",
+    );
   });
 
   it("a signal during a delayed start stops once, closes in order, and exits nonzero", async () => {

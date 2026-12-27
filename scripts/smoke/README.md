@@ -79,6 +79,11 @@ scripts/smoke/run-body-course.sh /path/to/paper.jar pond deep_water    # only th
 scripts/smoke/run-body-course.sh --list                                # their names; starts nothing
 ```
 
+- `stone` runs only when it is named (`... paper.jar stone wood`), because the whole course has no time left for it. A
+  citizen mines 3 stones, and it passes only if all three are reported as his own, the server counts 3 cobblestone and no
+  fourth stone is gone. The dig takes the server's block-break effect (event 2001) as proof that somebody else broke the
+  block. Both `stone` and `wood` say for how many of his blocks that effect came, and fail when it came for any,
+  also shortly after the block went. (`wood` only while nobody else is on the server, who could have broken the log.)
 - Every station starts on fresh ground by day, with full health, food and air and empty hands. It has its own time limit.
   A failure, a death or a lost connection ends that station only.
 - "Not reached" means that the station never started, with the reason. After 17.5 minutes no station starts.

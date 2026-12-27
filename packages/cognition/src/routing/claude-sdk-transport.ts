@@ -185,13 +185,15 @@ function mapError(error: unknown, attempt: AttemptState): ClaudeTransportError {
 }
 
 /**
- * No credit and a key without a workspace share one status and type, and only their documented message (read
- * 2026-12-26) tells them apart. The name returned is ours; the message itself is never passed on.
+ * No credit, a key without a workspace and a spend limit the owner set in the Console share one status and type, and
+ * only their documented message (read 2026-12-26) tells them apart. The name returned is ours; the message itself is never passed on.
  */
 function causeOf400(message: unknown): string | undefined {
   if (typeof message !== "string") return undefined;
   if (message.includes("credit balance is too low")) return "credit_balance_too_low";
   if (message.includes("not scoped to a workspace")) return "key_has_no_workspace";
+  if (/You have reached your specified (workspace )?API usage limits/.test(message))
+    return "own_spend_limit_reached";
   return undefined;
 }
 

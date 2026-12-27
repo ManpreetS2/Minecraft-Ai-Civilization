@@ -170,6 +170,8 @@ function legs(
 type Course = {
   kind: "hands" | "legs";
   stations: string[];
+  /** The pretend body has a raw connection to listen on. Nothing ever comes over it. */
+  wire?: boolean;
   /** Where the legs run their ticks in one go. */
   hurryWhile?(at: Vec3): boolean;
   /** Give the pretend server its own answer to a command. */
@@ -220,6 +222,8 @@ async function course(options: Course) {
       on: emitter.on.bind(emitter),
       once: emitter.once.bind(emitter),
       emit: emitter.emit.bind(emitter),
+      // With a wire the crafting code would expect the windows of a real server.
+      ...(options.wire ? { _client: new EventEmitter() } : {}),
       removeListener: emitter.removeListener.bind(emitter),
       isSleeping: false,
       async sleep() {
@@ -498,6 +502,13 @@ describe("the body test course against a pretend server", () => {
     expect(written.at(-1)).toBe("stop");
     expect(existsSync(join(dir, "out", "result.log"))).toBe(true);
   }, 120_000);
+
+  it("mines the three stones of their station as a citizen does", async () => {
+    const { table } = await course({ kind: "hands", stations: ["stone"], wire: true });
+    expect(table.stone).toBe(
+      "passed: event 2001 came for 0 of 3 stones gone; 3 reported as his own; server counts 3 cobblestone",
+    );
+  }, 60_000);
 
   it("asks only about its own zombie, and says when that one still lives", async () => {
     // On the real server there can be others far below the course, in the dark under its ground.
