@@ -179,6 +179,17 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
       ? `Took ${collected} ${item} out of your ${whose ?? "own"} chest`
       : undefined;
   }
+  if (task === "mine_stone") {
+    const { name, stoneGained, brokenBy } = result.data as {
+      name?: string;
+      stoneGained?: number;
+      brokenBy?: string;
+    };
+    if (brokenBy)
+      return `The ${name} you were digging went, by whom is not known; you hold ${stoneGained ? `${stoneGained} more stone` : "no more stone"} than before`;
+    if (stoneGained === 0)
+      return `Broke ${name}, but had not picked up anything from it when the task ended`;
+  }
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
   return undefined;
@@ -266,7 +277,17 @@ export async function executePlan(
   events: EventBus,
   runtime = new SettlementRuntime(),
 ): Promise<ActionResult> {
-  if (isLeavingLava(ctx.bot)) await waitUntilClearOfLava(ctx.bot, ctx.signal);
+  if (isLeavingLava(ctx.bot)) {
+    const started = Date.now();
+    await waitUntilClearOfLava(ctx.bot, ctx.signal);
+    // Its keys are still the reflex's: nothing that is started now would work.
+    if (isLeavingLava(ctx.bot)) {
+      const spent = Date.now() - started;
+      return ctx.signal?.aborted
+        ? fail("CANCELLED", "Stopped while getting away from lava", spent, false)
+        : fail("INTERRUPTED", "Still getting away from lava", spent, true);
+    }
+  }
   const inWater = await waitForDryLand(ctx, plan, store, runtime);
   if (inWater) return inWater;
   const water = new AbortController();
@@ -281,11 +302,12 @@ export async function executePlan(
     ]);
     const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
     const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
-    if (!result.success && escape && !ctx.signal?.aborted)
+    const leaving = lava.signal.aborted && isLeavingLava(ctx.bot);
+    if (!result.success && (escape || leaving) && !ctx.signal?.aborted)
       return {
         ...result,
         code: "INTERRUPTED",
-        error: `Stopped for a reflex: ${describeLavaEscape(escape)}`,
+        error: `Stopped for a reflex: ${escape ? describeLavaEscape(escape) : "still getting away from lava"}`,
         retryable: true,
       };
     return !result.success && water.signal.aborted && !ctx.signal?.aborted
@@ -956,21 +978,32 @@ function foodResultMeta(
   return undefined;
 }
 
+const STONE_BLOCKS = ["stone", "cobblestone", "deepslate"];
+const STONE_ITEMS = new Set([...STONE_BLOCKS, "cobbled_deepslate"]);
+const countStone = (ctx: SkillContext): number =>
+  ctx.bot.inventory
+    .items()
+    .filter((item) => STONE_ITEMS.has(item.name))
+    .reduce((sum, item) => sum + item.count, 0);
+
 async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResult> {
   if (task === "mine_stone") {
     const pick = ctx.bot.inventory.items().find((i) => PICKAXES.includes(i.name));
     if (pick) {
       await equipItem(ctx, pick.name);
     }
-    const mined = await mineBlock(ctx, ["stone", "cobblestone", "deepslate"], 48);
+    const before = countStone(ctx);
+    let mined = await mineBlock(ctx, STONE_BLOCKS, 48);
     if (!mined.success && mined.code === "BLOCK_NOT_FOUND") {
       await wander(ctx, 28);
-      return mineBlock(ctx, ["stone", "cobblestone", "deepslate"], 48);
+      mined = await mineBlock(ctx, STONE_BLOCKS, 48);
     }
-    if (mined.success) {
-      await collectItem(ctx, undefined, 8);
-    }
-    return mined;
+    if (!mined.success) return mined;
+    await collectItem(ctx, undefined, 8);
+    // The dig is done whether or not its drop was picked up: say which, and do not call it a failure.
+    // Not called `collected`: that at 0 would count as work not done.
+    const stoneGained = Math.max(0, countStone(ctx) - before);
+    return ok({ ...mined.data, stoneGained }, mined.durationMs);
   }
   return gatherWood(ctx);
 }
@@ -1019,7 +1052,9 @@ export function finalizeWoodGather(
   if (!attempt.success && attempt.code === "ITEM_NOT_FOUND") {
     return fail(
       "RESOURCE_NOT_ACQUIRED",
-      "Excavated a log but inventory log count did not increase",
+      attempt.details?.brokenBy
+        ? attempt.error
+        : "Excavated a log but inventory log count did not increase",
       attempt.durationMs,
       true,
       { workComplete: false },

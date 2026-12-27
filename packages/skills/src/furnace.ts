@@ -68,7 +68,7 @@ const SLOT_GAP_MS = 500;
 
 class NotOursError extends Error {
   constructor(furnace: string) {
-    super(`The ${furnace} no longer holds what was put in; taking nothing`);
+    super(`The ${furnace} no longer holds exactly what was put in; taking nothing`);
   }
 }
 
@@ -169,6 +169,7 @@ export async function smeltItem(
     await open(stopped);
   };
   let ownFuel = false;
+  let fuelUnits = 0;
   let loaded = false;
   const inputBefore = countItem(ctx, inName);
   const fuelBefore = countItem(ctx, fuel);
@@ -230,15 +231,29 @@ export async function smeltItem(
     loaded = true;
     await furnace.putInput(inType, null, count);
     if (!furnace.fuelItem()) {
-      const units = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
+      fuelUnits = Math.min(countItem(ctx, fuel), fuelUnitsNeeded(fuel, count));
       ownFuel = true;
-      await furnace.putFuel(fuelType, null, units);
+      await furnace.putFuel(fuelType, null, fuelUnits);
     }
     if (await session?.confirm()) {
       const cooked = furnace.outputItem()?.count ?? 0;
       const input = cooked + (furnace.inputItem()?.count ?? 0);
-      put = { input, fuel: furnace.fuelItem()?.count ?? 0 };
+      // Someone else can have filled the empty furnace at the same moment: only what was put in is ours.
+      put = {
+        input: Math.min(input, count),
+        fuel: furnace.fuelItem()?.count ?? 0,
+      };
+      const fuelToo = ownFuel ? ` and ${fuel}` : "";
+      // More fuel than was put in: theirs is among it, so leave it.
+      if (input > 0 && put.fuel > fuelUnits) ownFuel = false;
       if (input === 0) throw new Error(`The ${block.name} did not take the ${inName}`);
+      if (input > count) {
+        // Not to be told apart any more: nothing is taken back.
+        loaded = false;
+        throw new Error(
+          `Someone else filled the ${block.name} at the same moment; the ${inName}${fuelToo} put in are still inside, mixed with theirs`,
+        );
+      }
     }
     const deadline = Date.now() + waitMs;
     while (Date.now() < deadline && !ctx.signal?.aborted) {

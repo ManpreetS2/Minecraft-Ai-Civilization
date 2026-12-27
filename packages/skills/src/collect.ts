@@ -10,6 +10,7 @@ import {
   pickBestResourceTarget,
   SAFE_FALL_MAX_DROP,
   shouldBlacklistTarget,
+  type BrokenBy,
 } from "@civ/minecraft-adapter";
 import { minecraftKnowledge, refuseAccidentalPropertyBreak } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
@@ -18,7 +19,7 @@ import { findBlockCandidates } from "./observe.js";
 import { collectItem, leaveLiquid, leaveWaterIfLowOxygen } from "./gather.js";
 import { inventorySpace, canFitDrop } from "./inventory.js";
 import { expectedDropItems } from "./drop-mapping.js";
-import { digUnlessAborted } from "./dig-abort.js";
+import { digUnlessAborted, goneNote } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
 import { groundUnderLog, walkableGround } from "./ledge.js";
 import { equipForBlock } from "./tools.js";
@@ -49,6 +50,9 @@ export async function collectResource(
   let lastPos: Vec3 | undefined;
   let lastName = names[0] ?? "block";
   let mined = 0;
+  /** Of the blocks that went, those that went by this citizen's own dig, and how the last other one went. */
+  let brokenBy: BrokenBy | undefined;
+  let ownDigs = 0;
   let passedOver = 0;
   const skipped = new Set<string>();
   // One route search per standing cell, made only when a walk to low wood fails.
@@ -187,6 +191,7 @@ export async function collectResource(
       );
     }
     let gone = blockMissing(ctx, best.position, block.name);
+    let by: BrokenBy | undefined = gone ? "unknown" : undefined;
     if (!gone) {
       const approach = await navigationBackend().navigateToInteractWithBlock(
         ctx.bot,
@@ -246,6 +251,7 @@ export async function collectResource(
       );
       if (!current || current.name === "air") {
         gone = true;
+        by = "unknown";
       } else {
         if (!names.includes(current.name)) {
           skipped.add(key);
@@ -302,7 +308,8 @@ export async function collectResource(
           );
         }
         try {
-          if ((await digUnlessAborted(ctx, current)) === "aborted") {
+          const dug = await digUnlessAborted(ctx, current);
+          if (dug === "aborted") {
             return fail(
               "INTERRUPTED",
               "collectResource interrupted during dig",
@@ -315,6 +322,7 @@ export async function collectResource(
               },
             );
           }
+          if (dug !== "done") by = dug;
         } catch (error) {
           ctx.body.unreachable.mark(best.position, 20_000);
           skipped.add(key);
@@ -337,6 +345,8 @@ export async function collectResource(
       }
     }
     mined += 1;
+    if (by) brokenBy = by;
+    else ownDigs += 1;
     lastPos = best.position;
     lastName = block.name;
     // Drops spawn a few ticks after the dig and can land below/away from the citizen (high trunk logs):
@@ -367,14 +377,23 @@ export async function collectResource(
         workComplete: false,
       });
     }
+    const notOwn = ownDigs === 0 ? brokenBy : undefined;
     return fail(
       mined > 0 ? "ITEM_NOT_FOUND" : "BLOCK_NOT_FOUND",
       mined > 0
-        ? `Broke ${lastName} but did not collect a drop into inventory`
+        ? notOwn
+          ? `${goneNote(lastName, notOwn)}, and no drop was collected`
+          : `Broke ${lastName} but did not collect a drop into inventory`
         : `Could not collect ${names.join("/")}`,
       Date.now() - started,
       true,
-      { mined, collected: 0, workComplete: false, position: lastPos },
+      {
+        mined: ownDigs,
+        collected: 0,
+        workComplete: false,
+        position: lastPos,
+        ...(notOwn ? { brokenBy: notOwn } : {}),
+      },
     );
   }
   return ok(

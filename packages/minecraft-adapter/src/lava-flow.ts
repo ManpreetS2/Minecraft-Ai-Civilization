@@ -135,6 +135,11 @@ export function lavaArrivals(bot: Bot, changed: Iterable<LavaChange>): Map<strin
       flowInto(under, { amount: 8, falling: true, source: false }, at);
       // It is asked again once there is lava below it.
       if (lava.source) later(cell, at + delay);
+    } else {
+      // Lava that comes in above fills up the lava below, which then runs on further.
+      const lower = lavaAt(under);
+      if (lower && !lower.source && !lower.falling)
+        flowInto(under, { amount: 8, falling: true, source: false }, at);
     }
     const sides = beside(cell);
     const spreads = goesDown
@@ -147,8 +152,11 @@ export function lavaArrivals(bot: Bot, changed: Iterable<LavaChange>): Map<strin
     const steps = open.map((side) => (isHole(side) ? 0 : stepsToHole(side, 1, cell)));
     const least = Math.min(...steps);
     open.forEach((side, i) => {
-      if (steps[i] === least && (lavaAt(side)?.amount ?? 0) < amount)
-        flowInto(side, { amount, falling: false, source: false }, at);
+      if (steps[i] !== least) return;
+      // What a cell gets comes from the fullest cell beside it, not from the one that flows into it.
+      const full = Math.max(...beside(side).map((next) => lavaAt(next)?.amount ?? 0)) - drop;
+      if ((lavaAt(side)?.amount ?? 0) < full)
+        flowInto(side, { amount: full, falling: false, source: false }, at);
     });
   }
   return arrivals;
