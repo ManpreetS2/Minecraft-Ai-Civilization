@@ -4,6 +4,9 @@
  * makes the folder and deletes it afterwards. No model, no provider and no paid request: `fetch` answers the two provider
  * addresses itself and refuses everything else.
  *
+ * `local` is the free solo run instead: a model of this PC's own Ollama chooses, nothing is staged. That way does
+ * not use `fetch`, which refuses everything then.
+ *
  * The choices are test code. They say nothing about what a model would choose and must never become citizen behaviour.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -316,7 +319,9 @@ export type RehearsalOptions = {
   out: string;
   port: number;
   dashboardPort: number;
-  kind: "solo" | "duel";
+  kind: "solo" | "duel" | "local";
+  /** Another model of this PC's Ollama than the one in the example file. */
+  model?: string;
   minutes: number;
   cooldownSeconds: number;
 };
@@ -334,21 +339,26 @@ export async function runServerRehearsal(options: RehearsalOptions): Promise<num
     throw new Error("a port of the rehearsal is in use; nothing was started");
 
   // ---- the demo file, with this run's length and a pretend approval ----
-  const file = resolveFromRoot(`demo/demo-${kind === "solo" ? "solo" : "1v1"}.example.json`);
+  const local = kind === "local";
+  const example = { solo: "solo", duel: "1v1", local: "solo-local" }[kind];
+  const file = resolveFromRoot(`demo/demo-${example}.example.json`);
   const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown> & {
     spend: { maxRequestsPerRun: number };
-    citizens: Array<{ limits: { maxRequests: number } }>;
+    citizens: Array<{ limits: { maxRequests: number }; model: string; host: string }>;
   };
   raw.runId = `rehearsal-${kind}`;
   raw.runMinutes = minutes;
   raw.decisionCooldownSeconds = options.cooldownSeconds;
-  raw.paidRequests = {
-    ownerApprovalReference: "rehearsal, nothing is sent",
-    maxRequests: 1000,
-    expiresAt: new Date(t0 + 3_600_000).toISOString(),
-  };
   raw.spend.maxRequestsPerRun = 1000;
-  for (const c of raw.citizens) c.limits.maxRequests = 500;
+  if (local) raw.citizens[0]!.model = options.model ?? raw.citizens[0]!.model;
+  else {
+    raw.paidRequests = {
+      ownerApprovalReference: "rehearsal, nothing is sent",
+      maxRequests: 1000,
+      expiresAt: new Date(t0 + 3_600_000).toISOString(),
+    };
+    for (const c of raw.citizens) c.limits.maxRequests = 500;
+  }
   const demo = parseDemoConfig(JSON.stringify(raw));
   const keys = new Map(
     demo.citizens.map((c) => [
@@ -467,7 +477,7 @@ export async function runServerRehearsal(options: RehearsalOptions): Promise<num
   try {
     await server.start();
     const names = await place(server, demo, env);
-    const nameOf = (id: string) => demo.citizens.find((c) => c.citizenId === id)!.citizenName;
+    const nameOf = (id: string) => rosterFor(demo).find((c) => c.citizenId === id)!.citizenName;
 
     const doing = new Map<string, string>();
     let deaths = 0;
@@ -483,7 +493,7 @@ export async function runServerRehearsal(options: RehearsalOptions): Promise<num
       if (event.type === "TaskCompleted" || event.type === "TaskFailed") {
         const goal = doing.get(id) ?? "";
         const ok = event.type === "TaskCompleted";
-        minds.get(id)!.ended(goal, ok ? "ok" : `${String(p.code)}: ${String(p.error)}`, ok);
+        minds.get(id)?.ended(goal, ok ? "ok" : `${String(p.code)}: ${String(p.error)}`, ok);
         void serverView(server, nameOf(id)).then((facts) =>
           log("after", { id, goal, task: p.task, ok, code: p.code, facts }),
         );
@@ -495,7 +505,7 @@ export async function runServerRehearsal(options: RehearsalOptions): Promise<num
       await runDemo({
         demo,
         env,
-        paidApproval: demo.runId,
+        paidApproval: local ? undefined : demo.runId,
         dataDir,
         claudeTransports: (gate) =>
           liveClaudeTransportFactory(gate, pretendProvider as typeof fetch),
@@ -539,7 +549,7 @@ export async function runServerRehearsal(options: RehearsalOptions): Promise<num
       await sleep(5_000);
       if (over !== undefined) break;
       for (const name of names) log("server_view", { name, ...(await serverView(server, name)) });
-      if (!restarted && share() > 0.35) {
+      if (!local && !restarted && share() > 0.35) {
         restarted = true;
         const from = Date.now();
         proc.emit("SIGINT", "SIGINT");
@@ -573,7 +583,7 @@ export async function runServerRehearsal(options: RehearsalOptions): Promise<num
         if (!deaths)
           await intervene("damage Theo 100 minecraft:player_attack by Atlas", /Applied/i);
       }
-      if (!dark && share() > 0.6) {
+      if (!local && !dark && share() > 0.6) {
         dark = true;
         await intervene("time set 12600", /Set the time/i);
       }
@@ -647,15 +657,17 @@ async function main(mode: string | undefined): Promise<number> {
       console.log("The rehearsal's server was still running and was stopped.");
     return 0;
   }
-  if (mode !== "solo" && mode !== "duel") throw new Error("Say solo or duel");
+  if (mode !== "solo" && mode !== "duel" && mode !== "local")
+    throw new Error("Say solo, duel or local");
   return runServerRehearsal({
     dir,
     out: process.env.DEMO_REHEARSAL_OUT!,
     port: Number(process.env.DEMO_REHEARSAL_PORT ?? 25637),
     dashboardPort: Number(process.env.DEMO_REHEARSAL_DASHBOARD ?? 3987),
     kind: mode,
+    model: process.env.DEMO_REHEARSAL_MODEL,
     minutes: Number(process.env.DEMO_REHEARSAL_MINUTES ?? 12),
-    cooldownSeconds: Number(process.env.DEMO_REHEARSAL_COOLDOWN ?? 10),
+    cooldownSeconds: Number(process.env.DEMO_REHEARSAL_COOLDOWN ?? (mode === "local" ? 60 : 10)),
   });
 }
 

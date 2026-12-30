@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The demo itself on a throwaway local Paper server (127.0.0.1), with fixed choices in place of the models. Free.
+# local: no fixed choices, but the model DEMO_REHEARSAL_MODEL of this PC's Ollama, 60 seconds between decisions.
 # Only run it when the owner has authorized a run. Never commit its output. See README.md here.
-# Usage: scripts/smoke/run-demo-rehearsal.sh solo|duel /path/to/paper-1.21.11.jar
+# Usage: scripts/smoke/run-demo-rehearsal.sh solo|duel|local /path/to/paper-1.21.11.jar
 # DEMO_REHEARSAL_MINUTES (12), DEMO_REHEARSAL_COOLDOWN (10 seconds between decisions; the demo has 60),
 # DEMO_REHEARSAL_PORT (25637), DEMO_REHEARSAL_DASHBOARD (3987), DEMO_REHEARSAL_SEED, DEMO_REHEARSAL_OUT (a folder).
 set -euo pipefail
@@ -12,9 +13,9 @@ MAIN=apps/orchestrator/src/demo/server-rehearsal.ts
 # Git Bash: Node needs C:/..., not /c/...
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 
-KIND="${1:?solo or duel}"
+KIND="${1:?solo, duel or local}"
 JAR="${2:?path to a Paper 1.21.11 paper.jar}"
-case "$KIND" in solo | duel) ;; *) echo "Say solo or duel, not $KIND" >&2; exit 2 ;; esac
+case "$KIND" in solo | duel | local) ;; *) echo "Say solo, duel or local, not $KIND" >&2; exit 2 ;; esac
 [ -f "$JAR" ] || { echo "No such file: $JAR" >&2; exit 2; }
 JAR="$(cd "$(dirname "$JAR")" && pwd)/$(basename "$JAR")"
 cd "$REPO"
@@ -59,4 +60,5 @@ printf '%s\n' server-ip=127.0.0.1 "server-port=$DEMO_REHEARSAL_PORT" online-mode
   > "$DEMO_REHEARSAL_DIR/server/server.properties"
 keep_server_local "$DEMO_REHEARSAL_DIR/server"
 
-with_time_limit 1020 one node --import tsx "$MAIN" "$KIND"
+# A local run can be longer, and the model has to load first.
+with_time_limit "$((${DEMO_REHEARSAL_MINUTES:-12} * 72 + 600))" one node --import tsx "$MAIN" "$KIND"
