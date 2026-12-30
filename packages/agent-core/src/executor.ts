@@ -304,7 +304,9 @@ export async function executePlan(
       lava.signal,
       ...(ctx.signal ? [ctx.signal] : []),
     ]);
-    const inHole = await leaveHole({ ...ctx, signal }, plan, store);
+    const inHole = mustLeaveHole(ctx, plan)
+      ? await leaveHole({ ...ctx, signal }, plan, store)
+      : undefined;
     const done = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
     const result =
       inHole && !done.success
@@ -336,9 +338,12 @@ export async function executePlan(
 /** Work that is done somewhere else than at the bottom of a hole. Mining goes on where the citizen stands. */
 const DONE_ELSEWHERE = new Set([
   ...["depositItems", "withdrawItems", "returnHome", "travelTowardHousing", "returnToSettlement"],
-  ...["wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot", "fishShore"],
+  ...["wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot"],
   ...["buildStructure", "buildShelter", "buildCommunityShelter", "mineBlock"],
 ]);
+
+const mustLeaveHole = (ctx: SkillContext, plan: PlannedTask): boolean =>
+  DONE_ELSEWHERE.has(plan.action) && plan.task !== "mine_stone" && holeAround(ctx) !== undefined;
 
 /** Out of a hole no walk leads out of, on the way to the chosen work. Returns why it is still in one, if it is. */
 async function leaveHole(
@@ -346,8 +351,6 @@ async function leaveHole(
   plan: PlannedTask,
   store: CivilizationStore,
 ): Promise<string | undefined> {
-  if (!DONE_ELSEWHERE.has(plan.action) || plan.task === "mine_stone") return undefined;
-  if (!holeAround(ctx)) return undefined;
   if (plan.action === "craftItem" && (await findBlock(ctx, ["crafting_table"], 4)).success)
     return undefined;
   const out = store.hasScopedOwnership()
