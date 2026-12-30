@@ -14,12 +14,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each<[string, [number, number, number], boolean]>([
-  ["overhead and in reach", [0, 67, 0], false],
-  ["overhead but too high", [0, 71, 0], true],
-  ["beside the feet", [1, 64, 0], true],
-  ["in reach but to the side", [3, 66, 0], true],
-])("walks to a log only when that gets it nearer: %s", async (_where, [x, y, z], walks) => {
+it.each<[string, [number, number, number], boolean, number]>([
+  ["overhead and in reach", [0, 67, 0], false, 1],
+  ["overhead but too high", [0, 71, 0], false, 0],
+  ["beside the feet", [1, 64, 0], true, 1],
+  ["in reach but to the side", [3, 66, 0], true, 1],
+])("walks to a log only when that gets it nearer: %s", async (_where, [x, y, z], walks, digs) => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   const fx = createMineflayerCraftFixture({ start: { x: 0.5, y: 64, z: 0.5 } });
   fx.world.set(`${x},${y},${z}`, "oak_log");
@@ -34,5 +34,5 @@ it.each<[string, [number, number, number], boolean]>([
   setNavigationBackend(nav);
   await collectResource(fx.ctx, LOG_BLOCK_NAMES, 1, 48, undefined, { dropWaitMs: 50 });
   expect(walked).toHaveLength(walks ? 1 : 0);
-  if (!walks) expect(fx.stats.digs).toHaveLength(1);
+  expect(fx.stats.digs).toHaveLength(digs);
 });

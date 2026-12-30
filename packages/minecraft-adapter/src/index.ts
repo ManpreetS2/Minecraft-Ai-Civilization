@@ -79,6 +79,7 @@ export {
   canStandOn,
   isWithinBlockReach,
   findReachableInteractionPosition,
+  overheadInReach,
   findReachableMiningPosition,
   findReachablePlacementPosition,
   hasHeadroom,
