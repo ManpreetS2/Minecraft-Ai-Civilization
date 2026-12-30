@@ -6,6 +6,7 @@
 import { fail, ok, type ActionResult, type ErrorCode, type Vec3 } from "@civ/shared";
 import {
   equipToolForBlock,
+  leavesUnder,
   navigationBackend,
   overheadInReach,
   pickBestResourceTarget,
@@ -194,7 +195,15 @@ export async function collectResource(
     let gone = blockMissing(ctx, best.position, block.name);
     let by: BrokenBy | undefined = gone ? "unknown" : undefined;
     if (!gone) {
-      const approach = overheadInReach(ctx.bot, best.position)
+      const overhead = overheadInReach(ctx.bot, best.position);
+      // Leaves would hold its drop up there.
+      for (const cell of (overhead && leavesUnder(ctx.bot, best.position)) || []) {
+        const leaf = ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+        if (!leaf?.name.endsWith("_leaves") || ctx.authorizeGatherBlock?.(cell) === false) break;
+        const cleared = await digUnlessAborted(ctx, leaf).catch(() => undefined);
+        if (!cleared || cleared === "aborted") break;
+      }
+      const approach = overhead
         ? ok(undefined, 0)
         : await navigationBackend().navigateToInteractWithBlock(ctx.bot, best.position, {
             timeoutMs: ctx.timeoutMs ?? 18_000,

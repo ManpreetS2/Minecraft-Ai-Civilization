@@ -195,6 +195,19 @@ export function overheadInReach(bot: Bot, block: Vec3): boolean {
   return aside <= 1.5 && Math.hypot(aside, block.y + 0.5 - (body.y + 1.62)) <= OVERHEAD_REACH;
 }
 
+/** The leaves a drop from `block` would stay up on, or nothing when something else would hold it out of reach. */
+export function leavesUnder(bot: Bot, block: Vec3): Vec3[] | undefined {
+  const leaves: Vec3[] = [];
+  for (let y = block.y - 1; y >= Math.floor(bot.entity.position.y) + 1; y -= 1) {
+    const cell = { x: block.x, y, z: block.z };
+    const under = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+    if (!under) return undefined;
+    if (under.name.endsWith("_leaves")) leaves.push(cell);
+    else if (under.boundingBox !== "empty") return undefined;
+  }
+  return leaves;
+}
+
 export function findReachableMiningPosition(bot: Bot, block: Vec3): Vec3 | undefined {
   return findReachableInteractionPosition(bot, block, 2);
 }
