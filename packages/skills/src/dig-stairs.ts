@@ -20,6 +20,7 @@ const DANGER = /^(water|lava|bubble_column|fire|soul_fire|magma_block|powder_sno
 const BUILT = /_planks$|_door$|_bed$|chest$|^farmland$|_fence/;
 /** A body may get out by these, or it cannot be told. */
 const WAY_OUT = /^(water|bubble_column|ladder|scaffolding)$|vine|_door$|_trapdoor$|_fence_gate$/;
+const LOOSE = "loose ground is above";
 const BUILT_NEAR = 4;
 const SIDES = [
   [1, 0],
@@ -44,26 +45,27 @@ function ground(ctx: SkillContext, names: readonly string[] = []) {
     const block = at(x, y, z);
     return block?.boundingBox === "block" && !DANGER.test(block.name);
   };
+  /** Why a cell cannot be opened, or nothing. */
+  const refusal = ({ x, y, z }: Vec3): string | undefined => {
+    const block = at(x, y, z);
+    if (!block) return "the ground there is not loaded";
+    for (const [ax, ay, az] of AROUND)
+      if (DANGER.test(at(x + ax, y + ay, z + az)?.name ?? "")) return "water or lava";
+    if (open(x, y, z)) return undefined;
+    if (!LAND.has(block.name) && !names.includes(block.name)) return `${block.name} is there`;
+    if (FALLING.test(at(x, y + 1, z)?.name ?? "")) return LOOSE;
+    return ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock({ x, y, z })
+      ? "it is not yours"
+      : undefined;
+  };
   return {
     at,
     open,
     solid,
+    refusal,
     feet: (): Vec3 => {
       const { x, y, z } = bot.entity.position;
       return { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
-    },
-    /** Why a cell cannot be opened, or nothing. */
-    refusal({ x, y, z }: Vec3): string | undefined {
-      const block = at(x, y, z);
-      if (!block) return "the ground there is not loaded";
-      for (const [ax, ay, az] of AROUND)
-        if (DANGER.test(at(x + ax, y + ay, z + az)?.name ?? "")) return "water or lava";
-      if (open(x, y, z)) return undefined;
-      if (!LAND.has(block.name) && !names.includes(block.name)) return `${block.name} is there`;
-      if (FALLING.test(at(x, y + 1, z)?.name ?? "")) return "loose ground is above";
-      return ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock({ x, y, z })
-        ? "it is not yours"
-        : undefined;
     },
     /** Opens the cells in turn. Returns the first one that was one of `names`, or what went wrong. */
     async dig(cells: readonly Vec3[]): Promise<ActionResult<Vec3 | undefined>> {
@@ -71,6 +73,12 @@ function ground(ctx: SkillContext, names: readonly string[] = []) {
         if (ctx.signal?.aborted) return cancelled();
         const block = at(cell.x, cell.y, cell.z);
         if (!block || block.boundingBox === "empty") continue;
+        // Digging takes a while, and opens the ground: what was safe before the first cell need not be any more.
+        const why = refusal(cell);
+        if (why && why !== LOOSE)
+          return fail("TARGET_UNREACHABLE", `Stopped digging: ${why}`, 0, true, {
+            workComplete: false,
+          });
         // Earth needs no tool; without one for stone the dig says so by what it yields.
         await equipForBlock(ctx, block.name);
         try {
@@ -123,7 +131,7 @@ export async function digStairsTo(
     for (const cell of cells) {
       const why = refusal(cell);
       // The cell above is opened first, so only what lies over all three can come down.
-      if (why && (cell === cells[0] || why !== "loose ground is above")) return why;
+      if (why && (cell === cells[0] || why !== LOOSE)) return why;
     }
     return cells;
   };
@@ -231,7 +239,7 @@ export async function climbOutOfHole(
         if (!solid(to.x, from.y, to.z)) continue;
         // Over its own head first, then the two cells it goes into.
         const opened = [{ ...from, y: from.y + 2 }, { ...to, y: to.y + 1 }, to];
-        const no = opened.map(refusal).find((r, i) => r && (i < 2 || !/^loose/.test(r)));
+        const no = opened.map(refusal).find((r, i) => r && (i < 2 || r !== LOOSE));
         if (no) {
           why ||= no;
           continue;

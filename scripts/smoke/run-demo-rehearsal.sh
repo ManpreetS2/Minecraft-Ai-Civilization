@@ -18,6 +18,11 @@ JAR="${2:?path to a Paper 1.21.11 paper.jar}"
 case "$KIND" in solo | duel | local) ;; *) echo "Say solo, duel or local, not $KIND" >&2; exit 2 ;; esac
 [ -f "$JAR" ] || { echo "No such file: $JAR" >&2; exit 2; }
 JAR="$(cd "$(dirname "$JAR")" && pwd)/$(basename "$JAR")"
+# Java would download Mojang's server by itself. A rehearsal reaches nothing outside this computer.
+ls "$(dirname "$JAR")"/cache/mojang_*.jar > /dev/null 2>&1 || {
+  echo "No cache/mojang_*.jar next to $JAR: start that Paper once by hand first, so that it has its files." >&2
+  exit 2
+}
 cd "$REPO"
 export DEMO_REHEARSAL_PORT="${DEMO_REHEARSAL_PORT:-25637}"
 DEMO_REHEARSAL_OUT="$(native "${DEMO_REHEARSAL_OUT:-$REPO/data/demo-rehearsal/$KIND-$(date +%Y%m%d-%H%M%S)}")"

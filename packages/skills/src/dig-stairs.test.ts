@@ -107,3 +107,23 @@ it("digs nothing on open ground, and nothing that was built around it", async ()
   expect(!result.success && result.error).toContain("oak_planks is there");
   expect(cell.dug).toEqual([]);
 });
+
+it("stops when lava shows up beside the next cell while it digs", async () => {
+  let lava = false;
+  const { bot, ctx, dug } = forest();
+  const blockAt = bot.blockAt.bind(bot);
+  bot.blockAt = ((...args: Parameters<typeof blockAt>) => {
+    const block = blockAt(...args);
+    const { x, y, z } = args[0];
+    return lava && block && x === 3 && y === 62 && z === 0 ? { ...block, name: "lava" } : block;
+  }) as typeof bot.blockAt;
+  const dig = bot.dig.bind(bot);
+  bot.dig = (async (block: Parameters<typeof dig>[0]) => {
+    await dig(block);
+    // The first of the two cells of the second step.
+    if (block.position.x === 2) lava = true;
+  }) as typeof bot.dig;
+  const result = await digStairsTo(ctx, STONE);
+  expect(!result.success && result.error).toContain("water or lava");
+  expect(dug).toEqual(["grass_block", "grass_block"]);
+}, 20_000);

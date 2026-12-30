@@ -668,6 +668,21 @@ describe("sleep", () => {
     expect(w.bot.sleep).not.toHaveBeenCalled();
   });
 
+  // Tables that were broken since: the records are still there, the blocks are not.
+  it.each([
+    ["its own, it places the bed", "citizen_atlas", "ok"],
+    ["another citizen's, it does not", "citizen_maya", "ACCESS_DENIED"],
+  ])("where a table is gone that was %s", async (_, owner, outcome) => {
+    const w = world();
+    roof(w);
+    w.give("red_bed", 1);
+    const tables = communityPhysicalState(w.store).forCitizen(owner);
+    for (let x = -4; x <= 4; x += 1)
+      for (let z = -4; z <= 4; z += 1)
+        tables.registerAsset("crafting_table", "overworld", { x, y: 64, z });
+    expect(code(await w.run("sleep"))).toBe(outcome);
+  });
+
   it("places nothing by day", async () => {
     const w = world();
     roof(w);

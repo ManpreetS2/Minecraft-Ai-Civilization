@@ -1322,13 +1322,24 @@ async function withScopedGather(
         physical.accessibleAssets();
         const targetKey = physicalBlockKey(dimension, position);
         const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
+        const there = store.db
+          .prepare(
+            "SELECT kind, owner_id FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm')",
+          )
+          .all(targetKey, soilKey) as Array<{ kind: string; owner_id: string }>;
+        // Its own chest or table that is no longer there blocks nothing, so its record goes. Before this key is watched:
+        // the change notice would otherwise cancel the work.
+        const now = ctx.bot.blockAt(new Vec3Class(position.x, position.y, position.z))?.name;
+        const gone =
+          (now === "air" || now === "cave_air") &&
+          there.every(
+            ({ kind, owner_id }) =>
+              (kind === "chest" || kind === "crafting_table") && owner_id === ctx.citizenId,
+          );
+        const free = there.length === 0 || (gone && physical.abandonAsset(targetKey));
         selectedKeys.add(targetKey);
         selectedKeys.add(soilKey);
-        return !store.db
-          .prepare(
-            "SELECT 1 FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm') LIMIT 1",
-          )
-          .get(targetKey, soilKey);
+        return free;
       } catch {
         return false;
       }
