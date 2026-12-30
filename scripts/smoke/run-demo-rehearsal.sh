@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The demo itself on a throwaway local Paper server (127.0.0.1), with fixed choices in place of the models. Free.
-# local: no fixed choices, but the model DEMO_REHEARSAL_MODEL of this PC's Ollama, 60 seconds between decisions.
+# local: no fixed choices, but the model DEMO_REHEARSAL_MODEL of this PC's Ollama.
 # Only run it when the owner has authorized a run. Never commit its output. See README.md here.
 # Usage: scripts/smoke/run-demo-rehearsal.sh solo|duel|local /path/to/paper-1.21.11.jar
 # DEMO_REHEARSAL_MINUTES (12), DEMO_REHEARSAL_COOLDOWN (10 seconds between decisions; the demo has 60),

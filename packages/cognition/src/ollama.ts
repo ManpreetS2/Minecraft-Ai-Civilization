@@ -130,12 +130,18 @@ function formatMembers({ community, communityMembers: names }: CognitionPrompt):
   return `Other members of your community: ${listed.join(", ") || "none"}${more > 0 ? ` (and ${more} more not listed)` : ""}`;
 }
 
+const outOf20 = (value: number | undefined, scale = "") =>
+  value === undefined ? "unknown" : `${Math.round(value * 10) / 10} of 20${scale}`;
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
     prompt.sharedObjective ? `Shared objective: ${prompt.sharedObjective}` : "",
     prompt.personalityContext ?? "",
-    `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
+    `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, " (20 is full, 0 is starving)")}`,
+    prompt.closedIn
+      ? "You are closed in, with a block on every side: no mob can reach you here."
+      : "",
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
     formatMembers(prompt),

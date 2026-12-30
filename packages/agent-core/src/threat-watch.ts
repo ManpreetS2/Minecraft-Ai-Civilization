@@ -1,3 +1,5 @@
+import { closedIn } from "@civ/minecraft-adapter";
+
 export const INTERRUPTED_BY_THREAT = "INTERRUPTED_BY_THREAT" as const;
 
 export const THREAT_CHECK_INTERVAL_MS = 500;
@@ -19,15 +21,20 @@ export function detectThreat(
   body: WatchedBody,
   lastHealth: number | undefined,
 ): { reason: string; health: number | undefined } | undefined {
-  const health = body.getBot()?.health;
-  const hostile = body
-    .nearbyEntities(CREEPER_RADIUS)
-    .find(
-      (e) =>
-        e.hostile &&
-        (e.distance < HOSTILE_RADIUS ||
-          (e.name.toLowerCase().includes("creeper") && e.distance < CREEPER_RADIUS)),
-    );
+  const bot = body.getBot();
+  const health = bot?.health;
+  // Nothing gets at a body with whole blocks all round, and running would only open them.
+  const covered = bot != null && closedIn(bot as Parameters<typeof closedIn>[0]);
+  const hostile = covered
+    ? undefined
+    : body
+        .nearbyEntities(CREEPER_RADIUS)
+        .find(
+          (e) =>
+            e.hostile &&
+            (e.distance < HOSTILE_RADIUS ||
+              (e.name.toLowerCase().includes("creeper") && e.distance < CREEPER_RADIUS)),
+        );
   if (hostile) return { reason: `Hostile ${hostile.name} is too close`, health };
   if (
     health !== undefined &&

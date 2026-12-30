@@ -76,6 +76,8 @@ export type CognitionPrompt = {
   /** Names of the other current members of the citizen's own community. Absent for a citizen in none. */
   communityMembers?: readonly string[];
   /** Goals that cannot succeed for this citizen as things stand, whatever it does with them: not offered. */
+  /** Whole blocks on every side of the body. */
+  closedIn?: boolean;
   unavailableGoals?: readonly string[];
   /** Its community has a building with a chest its members share, or it may start one. */
   groupBuildings?: boolean;

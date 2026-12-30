@@ -835,6 +835,7 @@ export class AgentManager {
         citizenName: citizen.record.name,
         health: observation.health,
         hunger: observation.food,
+        ...(modelDriven && observation.closedIn ? { closedIn: true } : {}),
         community: this.store.hasCommunities()
           ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
           : undefined,
@@ -1124,7 +1125,7 @@ export class AgentManager {
 
     const taskStarted = Date.now();
     let damaged = false;
-    const watch = ["flee", "attack", "attackCitizen"].includes(plan.action)
+    const watch = ["flee", "attack", "attackCitizen", "takeCover"].includes(plan.action)
       ? undefined
       : watchThreats(citizen.body, citizen.abort, (reason) => {
           damaged = reason.startsWith(DAMAGE_REASON);

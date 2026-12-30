@@ -57,6 +57,7 @@ export const GOAL_ACTION_MAP: Record<Goal, Omit<GoalDispatch, "goal">> = {
   leave_community: { task: "leave_community", action: "leaveCommunity" },
   join_community: { task: "join_community", action: "joinCommunity" },
   invite_citizen: { task: "invite_citizen", action: "inviteCitizen" },
+  take_cover: { task: "take_cover", action: "takeCover" },
 };
 
 /** Actions that only a citizen's own decision may start: never a reflex, planner or directive. */
@@ -68,6 +69,7 @@ export const CHOICE_ONLY_ACTIONS = new Set([
   "joinCommunity",
   "inviteCitizen",
   "buildCommunityShelter",
+  "takeCover",
 ]);
 
 /**
@@ -149,6 +151,7 @@ export const EXECUTOR_ACTIONS = new Set([
   "leaveCommunity",
   "joinCommunity",
   "inviteCitizen",
+  "takeCover",
 ]);
 
 export function isDeferredGoal(goal: string): boolean {

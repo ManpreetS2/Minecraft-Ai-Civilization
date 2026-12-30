@@ -551,7 +551,10 @@ function planModelCitizen(input: PlannerInput): PlannedTask {
 /** Immediate physical danger only, and hunger with food held. */
 function emergencyReflex(input: PlannerInput, chosenGoal?: string): PlannedTask | undefined {
   const obs = input.observation;
-  const hostile = obs.nearby.find((e) => e.hostile && e.distance < 10);
+  // Nothing gets at a citizen that is closed in: running would only open its cover. One that chose to dig in is quicker
+  // under the ground than away.
+  const covered = obs.closedIn || chosenGoal === "take_cover";
+  const hostile = covered ? undefined : obs.nearby.find((e) => e.hostile && e.distance < 10);
   const flee = (reason: string) => task("survive", "flee_danger", "flee", "reflex", reason, 1);
   if ((obs.health ?? 20) <= 6 && hostile) return flee("Critical health near a hostile");
   if ((obs.food ?? 20) <= 7 && personalFoodCount(obs) > 0 && chosenGoal !== "eat") {

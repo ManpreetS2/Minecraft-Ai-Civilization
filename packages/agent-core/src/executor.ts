@@ -34,6 +34,7 @@ import {
   climbOutOfHole,
   digStairsTo,
   holeAround,
+  takeCover,
   getClearOfDanger,
   craftItem,
   cropAge,
@@ -141,6 +142,7 @@ const REMEMBERED_TASKS = new Set([
   "craft_tools",
   "work_farm",
   "sleep",
+  "take_cover",
 ]);
 
 /**
@@ -672,6 +674,11 @@ async function runPlan(
             ctx,
             store.getSettlement().origin ?? store.getSettlement().storage,
           );
+      break;
+    case "takeCover":
+      result = store.hasScopedOwnership()
+        ? await withScopedGather(ctx, store, takeCover)
+        : await takeCover(ctx);
       break;
     case "seekSafety":
       result = await executeScopedSafety(ctx, store);
