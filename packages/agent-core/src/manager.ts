@@ -180,7 +180,9 @@ export class AgentManager {
     const gate = this.hooks.paidGate;
     if (!gate?.runId) return gate;
     const key = `paid_requests:${gate.runId}`;
-    gate.persistTo(Number(this.store.getMeta(key) ?? 0), () => {
+    const saved = this.store.getMeta(key) ?? "0";
+    // Number("") is 0: a count that was lost must not look like a run that has sent nothing.
+    gate.persistTo(/^\d+$/.test(saved) ? Number(saved) : Number.NaN, () => {
       if (!this.store.isOpen()) return false;
       return this.store.safeWrite("paidRequests", () =>
         this.store.setMeta(key, String(gate.requestsTaken)),
