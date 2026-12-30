@@ -347,7 +347,17 @@ async function collectNearbyDrops(ctx: SkillContext): Promise<void> {
   if (picked.success) await wait(200);
 }
 
-async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
+/** From the eyes to the nearest point of a block, as the server measures it. A little less than its limit of 4.5. */
+const DIG_REACH = 4.4;
+function reaches(ctx: SkillContext, { x, y, z }: Vec3): boolean {
+  const from = ctx.body.position();
+  if (!from) return false;
+  const off = (at: number, low: number) => at - Math.min(Math.max(at, low), low + 1);
+  return Math.hypot(off(from.x, x), off(from.y + 1.62, y), off(from.z, z)) <= DIG_REACH;
+}
+
+/** `ground`: the height of the site. Leaves above it are cleared from below, never by climbing to them. */
+async function clearCell(ctx: SkillContext, pos: Vec3, ground: number): Promise<ActionResult> {
   const started = Date.now();
   const block = ctx.bot.blockAt(
     new Vec3Class(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)),
@@ -380,10 +390,15 @@ async function clearCell(ctx: SkillContext, pos: Vec3): Promise<ActionResult> {
   }
   const tool = await equipForBlock(ctx, block.name);
   if (!tool.success && tool.code === "MISSING_TOOL") return tool;
-  const moved = await moveTo(ctx, { x: pos.x + 0.5, y: pos.y, z: pos.z + 0.5 }, 3);
-  if (!moved.success && moved.code !== "PATH_BLOCKED") {
-    // still try from here
-  }
+  if (!reaches(ctx, pos))
+    await moveTo(ctx, { x: pos.x + 0.5, y: Math.min(pos.y, ground), z: pos.z + 0.5 }, 2);
+  if (!reaches(ctx, pos) && !ctx.signal?.aborted)
+    return fail(
+      "TARGET_UNREACHABLE",
+      `Could not get near enough to clear ${block.name} from the site`,
+      Date.now() - started,
+      true,
+    );
   await lookAtPosition(ctx, pos);
   if (ctx.signal?.aborted)
     return fail("CANCELLED", "Site clearing cancelled before digging", Date.now() - started, false);
@@ -449,7 +464,7 @@ async function clearSite(ctx: SkillContext, session: BuildSession): Promise<Acti
           );
         }
         if (CLEARABLE.has(name) || name.endsWith("_leaves")) {
-          const cleared = await clearCell(ctx, pos);
+          const cleared = await clearCell(ctx, pos, session.origin.y);
           if (!cleared.success) return cleared;
         } else if (!isReplaceableName(name)) {
           return fail(

@@ -37,3 +37,42 @@ it("looks for drops once, when the ground is clear", async () => {
   ).toEqual(["air", "air", "air"]);
   expect(pickups.tried).toBe(1);
 }, 30_000);
+
+// On a real server the citizen went looking for a way up to them, and dug at the leaves from 17 blocks away.
+it("clears leaves over the site while it stands below them", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const leaves = (x: number, y: number, z: number) =>
+    y >= 67 && y <= 69 && x >= 0 && x <= 8 && z >= 0 && z <= 8;
+  const land = landWorld(
+    // A hill far off from which the leaves can be walked on, and a hole under the first of them.
+    field((x, y, z) =>
+      x === 1 && z === 1 && (y === 63 || y === 62)
+        ? "air"
+        : leaves(x, y, z)
+          ? "oak_leaves"
+          : x > 8 && y >= 64 && y < 64 + (16 - x)
+            ? "dirt"
+            : undefined,
+    ),
+    [-3.5, 64, 2.5],
+  );
+  const { bot } = land;
+  const dig = bot.dig.bind(bot);
+  const from: number[][] = [];
+  bot.dig = (async (block: Parameters<typeof dig>[0]) => {
+    const { x, y, z } = bot.entity.position;
+    from.push([y, Math.hypot(block.position.x + 0.5 - x, block.position.z + 0.5 - z)]);
+    await dig(block);
+  }) as typeof bot.dig;
+  const ctx = {
+    bot: Object.assign(bot, { nearestEntity: () => null }),
+    body: { position: () => bot.entity.position, nearbyEntities: () => [] },
+  } as unknown as SkillContext;
+  const session = createBuildSession({ origin: { x: 1, y: 64, z: 1 } });
+  await advanceBlueprintBuild(ctx, session, { known: [], maxPlacements: 1 });
+  land.close();
+  expect(session.stage).not.toBe("SITE_CLEARING");
+  expect(from.length).toBeGreaterThan(10);
+  expect(Math.max(...from.map(([y]) => y!))).toBeLessThan(65);
+  expect(Math.max(...from.map(([, side]) => side!))).toBeLessThan(5);
+}, 120_000);
