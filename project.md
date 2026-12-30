@@ -324,6 +324,175 @@ After the first public demo, continue improving reliability and adding genuinely
 
 **Priority override:** The October 28 four-agent sprint remains a useful historical plan, but **the isolated upstream feasibility and fair comparison now come before substantial new work on our custom Mineflayer execution engine**. Continue essential existing-engine fixes only to preserve the baseline or resolve safety problems. Keep the previous PIANO, JEV and CoreProtect ideas as optional research—not multiple simultaneous mandatory rewrites.
 
+## Research order — individual autonomy before civilization (December 23, 2026)
+
+**Status:** The owner approved the three decisions below on December 23, 2026 (relayed through the ChatGPT and Claude review). The body test course passed 25 of 25 stations on a real Paper server on December 25, 2026 (one run on a Mac, commit `9753829`, no AI model, see #81). The only Windows run of the course so far, on an older commit, passed 13 of 24. No citizen driven by a real model has run yet. This does not authorize a live run, spending or a merge. This is the single roadmap for this work; it replaces the draft in PR #163 and keeps that draft's model shortlist below.
+
+**What changes:** the order of research, not the goal. The multi-citizen code, the locked 2v2 specification and Gates A–E stay. Work on groups waits until one citizen can live, act and remember reliably.
+
+**Principle: give citizens capabilities, not behaviors.** Curiosity, cooperation, creativity, distrust and culture are observed, never programmed, prompted or required.
+
+### Owner decisions
+
+1. **Order:** Phases 1 and 2 come before the locked 2v2 demo (Gate B). The demo itself is unchanged. This takes precedence over the 2v2-first order under "Current delivery priority".
+2. **Group rule:** leaving a group must not take away gathering, crafting, farming or building. It still costs access to shared resources.
+3. **Economy:** the wallets and external market planned in Gate C are deferred. Citizens can still give each other items.
+
+### Phases
+
+| Phase | Citizens | Question                                                 | Ready to move on when                                                                                    |
+| ----- | -------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1     | 1        | Can one citizen act on its own choices?                  | Core skills work on Windows, observations and memories are truthful, and it survives a restart as itself |
+| 2     | 1        | Do models, memory and experience change behavior?        | Planned trials are complete and reported, whatever they show                                             |
+| 3     | 2        | What do communication and shared history change?         | Speech, gifts and private memory work live; the 1v1 part of Gate A is complete                           |
+| 4     | 4        | Do cooperation, conflict and influence appear?           | Gate B is complete                                                                                       |
+| 5     | 8+       | Do customs or institutions form and outlast individuals? | Not started until server load and cost have been measured at smaller sizes                               |
+
+Moving on depends on working capabilities and completed trials, never on a citizen behaving in an interesting way. Phases 1 and 2 need a fixed time limit set beforehand, so that solo work cannot delay the social research indefinitely. One short two-citizen connection check should happen during Phase 1, because solo runs cannot reveal faults in speech, privacy or item exchange.
+
+### 1. Immediate engineering fixes
+
+- Verify connection, movement, gathering, crafting, building, eating, combat and respawn on Windows. Fix offered actions that cannot succeed.
+- On `main` since December 24, not yet tried with a real model: the time and visible surroundings, separate results for chosen and automatic actions, the age of memories, a one-citizen launcher, the group rule above, `gpt-6-luna` in place of `gpt-4.1-mini`, and gifts remembered by both citizens.
+- Before Phase 3: confirm in a live run that gifts and heard speech are remembered correctly, with speech kept as that speaker's claim.
+
+### 2. V1 acceptance requirements
+
+- Gates A and B are unchanged. V1 is still the 60-minute 2v2 demo on Windows.
+- The fixes above are required for V1 only where a gate depends on them.
+
+### 3. Autonomy experiments
+
+- **Phase 1:** compare the original survival prompt, kept unchanged as the control, with a neutral one that allows doing nothing, then add intentions the citizen can write, keep, change or drop. Change one thing at a time.
+- **Phase 2:** compare models on identical copies of one world. Test continuity by restarting a citizen, and by giving identical citizens different or exchanged memories.
+- **Phase 3:** add decisions triggered by conversation, then retrieval of memories about the person nearby.
+- **Phase 3, first contact:** see below. It needs working perception and chosen destinations first, and it does not delay the solo citizen.
+- **Record:** goals chosen, repeated pursuits, building, exploration, recovery after failure, inactivity, decisions and cost. None of these is a pass mark.
+
+#### Phase 3: first contact
+
+Two citizens start far apart. The question is whether they find each other, and what follows.
+
+| Condition | Citizens | Told that someone else exists? |
+| --------- | -------- | ------------------------------ |
+| 1         | 1        | No                             |
+| 2         | 1        | Yes (false, and disclosed)     |
+| 3         | 2        | No                             |
+| 4         | 2        | Yes                            |
+
+- "Not told" is the claim, not "ignorant": models already know Minecraft can have other players.
+- Citizens may call out, leave messages or search before meeting anyone. Those abilities are identical in every condition, and nothing in the prompt, group names or error messages may reveal another citizen.
+- Seeing someone requires line of sight. Today, anyone within 64 blocks is named, even through walls.
+- Set several starting distances and the run length beforehand. Never extend, move or rescue a run to cause a meeting. No contact is a result.
+- Compare meetings with simulated random walkers. Study behavior after contact separately, in runs labelled as staged.
+
+#### Optional later: contact through what was left behind
+
+Citizen A lives in a world and leaves. Citizen B then enters a copy of that world with no inherited memories. The control is B in the same world, untouched.
+
+- A is never told about a successor, and nothing is placed as a clue.
+- Record what B investigates, uses, changes or ignores. Settlement remains also give B free resources, so a second control should offer similar materials without signs of a person.
+- B must be able to see blocks first. Today the model is told nothing about them.
+
+#### Later solo experiments (each its own condition, none required for V1 or the first live run)
+
+- **Who decides survival:** (a) today's automatic reflexes, (b) danger reflexes only, (c) standing instructions the citizen writes itself, (d) decisions triggered by events, with no instructions. Use the same cap on decisions in each. Choosing to starve can only be fatal on Hard difficulty.
+- **Freedom of action:** today's goal menu against placing and digging at chosen spots, in short sequences that stop at the first failure. First test separately whether each model can place blocks where it means to.
+- **Learning:** memories only, against memories plus a private notebook the citizen may use or ignore. Notes are its beliefs, not facts. Test by changing one game rule, and count changed behavior, not the note.
+
+#### Later: building designs (not required for V1 or the first live run)
+
+`main` already holds seven designs that produce real blocks (two of them the same house), but citizens can only choose the basic shelter. Order, after building is verified on a real server:
+
+1. **Expose the existing designs.** The citizen chooses one, and later its place and direction. This is a convenience, never a recommendation. The citizen is not asked for a purpose. No new templates for now.
+2. **Free building:** placing and digging at chosen spots, as above.
+3. **Citizen designs:** a citizen may save something it built, reuse it elsewhere, and teach it to another citizen.
+
+**Know the cost before building.** Together with step 1, a citizen that picks a design first gets an estimate, then decides to build, look elsewhere or drop it. Most of the numbers already come from the existing build check. Still missing: blocks to dig, foundation blocks to fill holes (needed today but not counted), and showing any of it to the citizen.
+
+- Report counts of blocks to gather, dig, fill and place, not minutes, until real runs give measured speeds. Cells not seen are reported as unknown.
+- Report facts without recommending a choice. The code never levels ground or removes a structure unasked. Today it clears only plants, leaves and snow, and refuses the site otherwise.
+- Digging out a site waits for step 2, and only ever covers ground the citizen may change.
+
+Bridges and towers wait until crossing gaps and climbing work reliably. They are deferred, not ruled out.
+
+Record where every building's design came from: **developer-provided**, **the citizen's own**, or **learned from another citizen**, and in that case whether it was told or saw the building. Keep the parent design, so changes can be followed. No designs, library designs and free building are separate conditions.
+
+### 4. Long-term civilization research
+
+These are open questions, not engineering requirements.
+
+- First: whether influence follows measured task competence in mixed-model groups.
+- Then: whether customs survive newcomers replacing older citizens, with isolated newcomers as the control.
+- Architecture as culture: does a citizen's design spread, change and outlast its maker? Matching buildings made from a developer design are not evidence. Compare with citizens who never met the maker, since models may share the same ideas from training.
+- Property: do citizens develop and enforce ownership conventions when the software does not? See below.
+- Curiosity, read from logs once perception works: does a citizen pay a cost to check something that could prove it wrong? There is no "investigate" action, because counting its use would measure our menu.
+- Later: rumors, group problem-solving and response to environmental change.
+
+#### Property without enforcement (after V1)
+
+Existing protections stay for V1: chests, beds, crafting tables and farm plots remain locked to whoever placed them. The later experiment compares **locks on** with **locks off**. It needs citizens to be able to go to a place, dig a chosen block and open a chosen chest first.
+
+- **Keep three things apart.** History (who placed what) is recorded for us and never told to citizens. Physical access is what Minecraft allows. Social ownership exists only in what citizens say, remember, respect or defend.
+- **Reservations are not property.** The code may still stop two simultaneous actions from corrupting a structure or duplicating items. With locks off, a reservation covers one step, never a whole unfinished project, so anyone may take over, finish or ignore an abandoned building.
+- **Always enforced:** server security, world isolation, private memory and spending limits.
+- **No hints.** Prompts and errors do not say that something belongs to someone. A victim learns only what it could see, such as an empty chest. Taking is a deliberate act, never a side effect of gathering.
+- **Evidence:** leaving a useful chest alone when unobserved, asking first, returning things, a third citizen defending the builder, or others respecting a handover.
+- **Limit:** models already know about property. Unclear cases say more: an abandoned house, a dead builder, or a house two citizens built.
+- One citizen may ruin a run for everyone. Report it, do not repair it.
+
+### 5. Explicitly deferred
+
+- Programmed governments, currencies, promises, and trust or emotion scores.
+- Screenshots, a mechanics reference, and scripted reflection.
+- Seven-day runs, 20 citizens, permanent death, and new services or databases.
+
+### 6. Controls and limitations
+
+- Record where each action came from: **chosen** by the model, **delegated** by the citizen's own standing instructions, or **automatic** from the runtime. Record how it ended separately, since a chosen action can be stopped automatically. Report the automatic share with every autonomy result.
+
+- Pin models and prompts, use identical world copies, and set measures and thresholds before a trial.
+- Compare models at the same number of decisions, and use repeated identical runs to measure ordinary variation.
+- Report every run, including dull and failed ones. Any human help makes it an intervention run.
+- A few trials are exploratory. A citizen's stated reasons are weak evidence, and models may imitate stories from training.
+- Solo behavior is a comparison point, not a citizen's "true" personality. The same model may act differently in company.
+
+**Assumptions not yet tested:** the skills hold up on Windows and over a long run in ordinary terrain; the original "survival" wording steers citizens toward chores; one decision a minute is enough to act sensibly; and models can use the positions we give them.
+
+### Cost and local models
+
+Estimates for **one citizen making one decision a minute**, assuming 2,000 input and 300 output tokens, at the prices in `cloud-prices.ts`. They are not measurements.
+
+| Model      | Per hour |
+| ---------- | -------- |
+| Haiku 5.5  | $0.02    |
+| GPT-6 Luna | $0.03    |
+| Sonnet 5.6 | $0.42    |
+| Opus 5.6   | $0.84    |
+
+- Local inference on the RTX 4080 Super would remove API charges, but electricity remains and the GPU may be shared with Minecraft. Speed and quality have not been measured.
+- At one citizen, small hosted models are already cheap. Local models matter more for unlimited debugging, long runs and larger groups.
+- PR #214 added a free solo run on a local Ollama model. Before comparing local and hosted models, check that both get the same instructions and choices.
+- Use local models for debugging first. Treat each one as its own experimental condition, never as a silent substitute.
+
+### Conversational model behavior comparison — December 23, 2026 (post-demo research candidates, not implemented)
+
+**Research objective:** Study whether differences in conversational model behavior, rather than benchmark intelligence alone, change spontaneous citizen interactions in Minecraft. The owner is interested in the expressive, sometimes overly agreeable and surprising behavior associated with older GPT-4o conversations. Observe naturally occurring agreement, disagreement, belief revision, unusual conclusions, social initiative, and cooperation or conflict. Do not prompt citizens to be irrational, unusually agreeable, hostile, or theatrical; do not train for a desired social outcome. Expressive dialogue, sycophancy, and strategic competence are distinct properties, and none establishes consciousness or independent goals.
+
+**Candidate models (not a selection or proven behavioral equivalence):**
+
+- **GPT-4o (reference):** `gpt-4o-2024-11-20` is a pinned official API snapshot; its behavior is not necessarily identical to the former ChatGPT-specific GPT-4o. OpenAI's [model documentation](https://developers.openai.com/api/docs/models/gpt-4o) and [deprecation schedule](https://developers.openai.com/api/docs/deprecations) list January 14, 2027 as the shutdown date for GPT-4o and its remaining dated snapshots. An optional, separately authorized bounded reference measurement before retirement would be useful only if existing safety and live-run gates allow it; do not rush, bypass a gate, or spend without approval to meet that date. If unavailable, record the missing reference rather than silently substitute a model.
+- **Hermes 4 14B:** [Open-weight checkpoint](https://huggingface.co/NousResearch/Hermes-4-14B) with structured tool-call support; first candidate for local evaluation in conversational/non-thinking mode, where supported. **Hermes 3 8B** ([model card](https://huggingface.co/NousResearch/Hermes-3-Llama-3.1-8B)) offers a smaller comparison and emphasizes roleplaying, multi-turn conversation, and function calling. **DeepHermes 3 8B** ([model card](https://huggingface.co/NousResearch/DeepHermes-3-Llama-3-8B-Preview)) and **Qwen3 14B** ([model card](https://huggingface.co/Qwen/Qwen3-14B)) are optional additional thinking/non-thinking comparisons.
+- **Celeste V1.9 12B:** [Mistral NeMo-based community fine-tune](https://huggingface.co/nothingiisreal/MN-12B-Celeste-V1.9) focused on storytelling and roleplay; an exploratory social-dialogue candidate, not proven reliable for Minecraft action/tool selection. Test declared output contracts and licensing before any runtime use.
+- **Grok 4.3 (non-reasoning):** [Provider migration documentation](https://docs.grok.com/developers/migration/may-15-retirement) specifies `grok-4.3` with reasoning effort `none` as the replacement for the retired older non-reasoning Grok API models. This is an official metered API comparison candidate, not evidence of equivalence to GPT-4o.
+- **DeepSeek V4 Flash (non-thinking)** and **Gemini Flash (low or minimal reasoning when supported):** Optional hosted comparisons, using exact available model IDs verified before a run. Refer to [DeepSeek thinking-mode documentation](https://api-docs.deepseek.com/guides/thinking_mode/) and [Google Gemini thinking configuration](https://docs.cloud.google.com/gemini/platform/models/start/get-started-with-gemini-3). The [AI Epistemic Deference Index preprint](https://arxiv.org/abs/2606.07897) motivates testing provider differences in agreement behavior, but its text-only findings do not demonstrate the same behavior in Minecraft or establish that a particular candidate version is comparable to 4o.
+
+**Local feasibility:** Evaluate quantized 8B–14B candidates on the owner's Windows RTX 4080 Super (16 GB VRAM), preferably reusing an existing supported local inference interface. Measure actual GPU memory with Minecraft and the server running, context/KV-cache overhead, latency, concurrent citizen throughput, structured-action validity and resource usage. A quantized checkpoint fitting in memory alone is not proof of sufficient performance or reliable tool calling. No model download, new integration, fine-tuning, distillation, or paid inference is authorized by this note.
+
+**Comparison protocol:** Once the locked solo/1v1 and 60-minute 2v2 GPT/Claude gates are complete, start with matched, bounded, repeated trials using the same world conditions, neutral decision prompts, tool access, private-memory policy, initial traits, time and comparable inference budgets. Pin model versions, checkpoints/quantization, prompts, supported sampling and reasoning settings, and record every decision and intervention. Counterbalance starting positions, partner pairings and seeds; isolate same-model and mixed-model conditions where practical. Measure eligible opportunities for spontaneous speech/action, explicit disagreement, belief changes supported by observations versus unsupported peer claims, recurring dialogue/goal patterns, and actual physical outcomes. Report denominators, latency/cost, failures, abstentions, and no-contact or peaceful runs; distinguish mechanical action failures from genuine citizen choices. Do not rank models from one anecdotal run or count prompted/scripted behavior as emergence.
+
+**Scope:** Keep the locked GPT-family versus Claude-family V1 unchanged; alternative models are not replacements for either community and no additional feature is a prerequisite. Verify the exact available GPT and Claude model IDs and approved funding before the baseline, especially given the announced GPT-4o retirement. The next engineering discussion between ChatGPT and Claude should focus first on independently reviewing existing work and clearing actual demo blockers, not competing to build new features. Use existing GitHub/T3 coordination, scoped draft PRs, nonauthor reviews and the owner-only merge rule; no new automation, live Paper run, protected-world change, credential access, or budget authorization follows from this note.
+
 ## Build strategy
 
 ### Historical focused parallel-agent execution sprint — October 28, 2026 (harness feasibility is now the first priority)
