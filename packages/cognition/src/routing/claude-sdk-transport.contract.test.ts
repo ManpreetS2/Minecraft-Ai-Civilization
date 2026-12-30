@@ -519,6 +519,8 @@ describe("credentials", () => {
     ["an OpenAI-style key", "sk-synthetic-key"],
     ["an empty value", ""],
     ["a key with a space", "sk-ant-api03-a b"],
+    ["a personal key with a space", "sk-ant-usr01-a b"],
+    ["only the start of a personal key", "sk-ant-usr"],
   ])("refuses %s, without echoing it", (_name, value) => {
     let message = "";
     try {
@@ -530,8 +532,10 @@ describe("credentials", () => {
     if (value) expect(message).not.toContain(value);
   });
 
-  it("recognizes the documented key prefix", () => {
+  it("recognizes the documented key prefixes", () => {
     expect(isClaudeApiKeyFormat(API_KEY)).toBe(true);
+    expect(isClaudeApiKeyFormat("sk-ant-usr01-synthetic_personal-key")).toBe(true);
+    expect(isClaudeApiKeyFormat("sk-ant-usrSynthetic_personal-key")).toBe(true);
     expect(isClaudeApiKeyFormat(undefined)).toBe(false);
   });
 });

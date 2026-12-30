@@ -142,9 +142,9 @@ export class PaidRequestGate {
 }
 
 /**
- * Only a Claude Console API key may authenticate these requests. OAuth tokens from a Claude subscription or Claude Code
+ * Only a Claude Console API key may authenticate these requests: `sk-ant-api...`, or a personal `sk-ant-usr...`. OAuth tokens from a Claude subscription or Claude Code
  * (`sk-ant-oat...`) and admin keys (`sk-ant-admin...`) are refused. Checks the prefix only, not that the key is valid.
  */
 export function isClaudeApiKeyFormat(value: string | undefined): boolean {
-  return typeof value === "string" && /^sk-ant-api\d*-\S+$/.test(value);
+  return typeof value === "string" && /^sk-ant-(?:api\d*-\S+|usr[\w-]+)$/.test(value);
 }

@@ -117,6 +117,17 @@ describe("configuration preflight", () => {
     expect(JSON.stringify(report)).not.toContain(value);
   });
 
+  it("accepts a personal Console key for a Claude citizen", () => {
+    const report = preflightCitizenAssignments({
+      assignments: OFFLINE_2V2_ASSIGNMENTS,
+      resolveSecret: (ref) =>
+        ref.env.includes("CLAUDE") ? "sk-ant-usr01-synthetic-personal" : "gpt-key",
+      allowPaidRequests: true,
+      hasClaudeTransport: true,
+    });
+    expect(report.problems.filter((problem) => problem.includes("credential"))).toEqual([]);
+  });
+
   it("names bad models, duplicates and a missing family", () => {
     const gptOnly = [
       OFFLINE_2V2_ASSIGNMENTS[0]!,
