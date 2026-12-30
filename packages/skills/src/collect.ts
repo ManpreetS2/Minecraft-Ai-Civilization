@@ -193,14 +193,12 @@ export async function collectResource(
     let gone = blockMissing(ctx, best.position, block.name);
     let by: BrokenBy | undefined = gone ? "unknown" : undefined;
     if (!gone) {
-      const approach = await navigationBackend().navigateToInteractWithBlock(
-        ctx.bot,
-        best.position,
-        {
-          timeoutMs: ctx.timeoutMs ?? 18_000,
-          signal: ctx.signal,
-        },
-      );
+      const approach = overheadInReach(ctx, best.position)
+        ? ok(undefined, 0)
+        : await navigationBackend().navigateToInteractWithBlock(ctx.bot, best.position, {
+            timeoutMs: ctx.timeoutMs ?? 18_000,
+            signal: ctx.signal,
+          });
       const here = ctx.bot.entity?.position;
       const reach = here
         ? Math.hypot(best.position.x - here.x, best.position.y - here.y, best.position.z - here.z)
@@ -418,6 +416,17 @@ function blockMissing(ctx: SkillContext, position: Vec3, expected: string): bool
     new Vec3Class(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)),
   );
   return !after || after.name === "air" || after.name === "cave_air" || after.name !== expected;
+}
+
+/** Less than the 4.5 blocks the server allows from the eyes. */
+const OVERHEAD_REACH = 4.2;
+
+/** A log up the trunk the body stands under. No walk gets nearer, and one that tries takes until its time is up. */
+function overheadInReach(ctx: SkillContext, block: Vec3): boolean {
+  const body = ctx.bot.entity?.position;
+  if (!body || block.y < body.y + 1) return false;
+  const aside = Math.hypot(block.x + 0.5 - body.x, block.z + 0.5 - body.z);
+  return aside <= 1.5 && Math.hypot(aside, block.y + 0.5 - (body.y + 1.62)) <= OVERHEAD_REACH;
 }
 
 const DROP_WAIT_MS = 1_200;
