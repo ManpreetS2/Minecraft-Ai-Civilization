@@ -709,8 +709,27 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
   const without = async (w: ReturnType<typeof world>) =>
     [...((await ask(w)).unavailableGoals ?? [])].sort();
 
+  /** Something to put away and to eat. */
+  const carrying = { inventory: [{ name: "porkchop", count: 1 }], food: 10 };
+
+  it("offers deposit and eat only with something to put away or that can be eaten now", async () => {
+    const w = world(community);
+    const offered = async (names: string[], food: number) => {
+      w.see({ inventory: names.map((name) => ({ name, count: 1 })), food });
+      const left = await without(w);
+      return ["deposit", "eat"].filter((goal) => !left.includes(goal));
+    };
+    expect(await offered([], 5)).toEqual([]);
+    // Kept in the bag by a deposit of everything.
+    expect(await offered(["crafting_table", "stone_sword"], 5)).toEqual([]);
+    expect(await offered(["oak_log"], 5)).toEqual(["deposit"]);
+    expect(await offered(["porkchop"], 5)).toEqual(["deposit", "eat"]);
+    expect(await offered(["porkchop"], 20)).toEqual(["deposit"]);
+  });
+
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
     const w = world(community);
+    w.see(carrying);
     w.add("citizen_maya", "Maya");
     expect(await without(w)).toEqual([
       "contribute_to_project",
@@ -783,6 +802,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
 
   it("offers a citizen that is the only one no goal that needs another, and keeps the rest", async () => {
     const w = world();
+    w.see(carrying);
     expect(await without(w)).toEqual(expect.arrayContaining(["attack_citizen", "give_item"]));
     w.add("citizen_maya", "Maya");
     const both = await without(w);

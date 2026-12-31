@@ -45,7 +45,7 @@ import {
   HUNGER_REFLEX_TASKS,
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
-import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
+import { emptyHandedGoals, fellowMembers, impossibleGoals } from "./chosen-actions.js";
 import { groupChests } from "./own-chest.js";
 import { describeOwnPlaces, ownPlaces, ownShelter } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
@@ -853,6 +853,7 @@ export class AgentManager {
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
               ...(hasChest ? [] : (["withdraw"] as const)),
+              ...emptyHandedGoals(observation),
               ...(groupBuildings && !mayBuildForGroup
                 ? (["build_community_shelter"] as const)
                 : []),

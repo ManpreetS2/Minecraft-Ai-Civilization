@@ -6,6 +6,7 @@ import {
   fail,
   ok,
   type ActionResult,
+  type BodyObservation,
   type CitizenRecord,
   type EventBus,
   type SimEvent,
@@ -92,8 +93,8 @@ export function mayContribute(
 
 /**
  * The goals that cannot succeed for this citizen, whatever it targets, until its membership, invitations, project or the
- * roster change. Anything it could still bring about, or could learn by trying (no food, no bed, nobody in sight), stays
- * offered.
+ * roster change. Anything it could still bring about, or could learn by trying (no bed, nobody in sight), stays
+ * offered. What it carries is judged apart, by emptyHandedGoals.
  */
 /** Its own shelter stands and was checked from inside. */
 export const hasFinishedShelter = (project: { type?: string; status?: string } | undefined) =>
@@ -120,6 +121,23 @@ export function impossibleGoals(
   if (!mayContribute(project, citizenId)) goals.add("contribute_to_project");
   if (!hasFinishedShelter(project)) goals.add("go_home");
   return [...goals];
+}
+
+/**
+ * Goals that need something in the bag. With an empty one a citizen chose to put things away 140 times in a run, each
+ * time to fail in the same way.
+ */
+export function emptyHandedGoals({
+  inventory,
+  food,
+}: Pick<BodyObservation, "inventory" | "food">): Goal[] {
+  const knowledge = minecraftKnowledge();
+  const goals: Goal[] = [];
+  if (!inventory.some((item) => keepForStorage(item.name))) goals.push("deposit");
+  const canEat = (name: string) =>
+    knowledge.isFood(name) && knowledge.canEatNow({ hunger: food ?? 0 }, name);
+  if (!inventory.some((item) => canEat(item.name))) goals.push("eat");
+  return goals;
 }
 
 const nameOf = (store: CivilizationStore, id: string) => store.getCitizen(id)?.name ?? id;
