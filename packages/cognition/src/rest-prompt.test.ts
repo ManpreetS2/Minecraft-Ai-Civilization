@@ -22,6 +22,14 @@ it("tells how long the citizen has rested, and what it does not own", () => {
     "you chose rest 9 times in a row, for about 2 minutes so far",
   );
   expect(prompt({ ownPlaces: [] })).toContain("You have no bed, chest or farm of your own.");
+  const at = { name: "shelter", distance: 4.2, direction: "north-east" } as const;
+  const shelter = { placed: 5, total: 44, finished: false, at };
+  expect(prompt({ ownShelter: shelter })).toContain(
+    "Your own shelter is not finished: 4 blocks north-east, 5 of 44 blocks are in place.",
+  );
+  expect(prompt({ ownShelter: { ...shelter, finished: true } })).toContain(
+    "Your own shelter is finished: 4 blocks north-east.",
+  );
   expect(prompt({ hunger: 20 })).toContain("Hunger: 20 of 20 (full: nothing can be eaten now)");
   expect(prompt({ hunger: 6 })).toContain("Hunger: 6 of 20 (20 is full, 0 is starving)");
   expect(prompt({ settlementNeeds: ["wood"] })).toContain("Settlement needs: wood");

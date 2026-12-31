@@ -696,7 +696,7 @@ async function runPlan(
       break;
     case "craftItem": {
       // A named item means one more of it (or the count asked), whatever is already held.
-      const named = plan.item && minecraftKnowledge().normalizeItemName(plan.item);
+      const named = plan.item && plankOfHeldWood(ctx, plan.item);
       const total = named
         ? ctx.bot.inventory
             .items()
@@ -2123,7 +2123,8 @@ async function executeScopedCraft(
   }
   for (const offset of beside) {
     if (inPlans(Math.floor(pos.x) + offset.x, Math.floor(pos.z) + offset.z)) continue;
-    for (const dy of [0, 1]) {
+    // One down as well: on top of a rise there is nothing under the cells beside it.
+    for (const dy of [0, 1, -1]) {
       const dest = {
         x: Math.floor(pos.x) + offset.x,
         y: Math.floor(pos.y) + dy,
@@ -2295,6 +2296,16 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
   return wood.success
     ? ok({ ...(wood.data as object | undefined), unfinished: true }, wood.durationMs)
     : wood;
+}
+
+/** The item a name means. "Planks" of no wood in particular are made of the wood it holds. */
+function plankOfHeldWood(ctx: SkillContext, name: string): string {
+  const item = minecraftKnowledge().normalizeItemName(name);
+  if (item !== "oak_planks" || /oak/i.test(name)) return item;
+  const held = heldCounts(ctx);
+  const logs = Object.keys(held).filter((log) => plankForLog(log));
+  const most = logs.sort((a, b) => held[b]! - held[a]!)[0];
+  return most ? plankForLog(most)! : item;
 }
 
 function heldCounts(ctx: SkillContext): Record<string, number> {

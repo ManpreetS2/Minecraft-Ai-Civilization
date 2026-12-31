@@ -19,7 +19,7 @@ import { communityPhysicalState, physicalBlockKey } from "./community-physical-s
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import { dispatchCognitionGoal } from "./goal-dispatch.js";
 import { claimHome } from "./homes.js";
-import { ownPlaces } from "./own-places.js";
+import { ownPlaces, ownShelter } from "./own-places.js";
 import { planCitizen, type PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 
@@ -704,6 +704,37 @@ describe("farm", () => {
 });
 
 describe("craft_tools and defend", () => {
+  it("makes planks of the wood it holds when no wood is named", async () => {
+    const w = world();
+    w.store.db.exec("DELETE FROM community_members; DELETE FROM communities");
+    w.give("birch_log", 3);
+    for (const [asked, made] of [
+      ["plank", "birch_planks"],
+      ["wooden planks", "birch_planks"],
+      ["oak_planks", "oak_planks"],
+    ] as const) {
+      vi.mocked(obtainItem).mockClear();
+      await w.run("craft_tools", { item: asked });
+      expect(vi.mocked(obtainItem).mock.calls[0]?.[1], asked).toBe(made);
+    }
+  });
+
+  it("is told how far its own shelter is, and nothing before there is one", () => {
+    const w = world();
+    expect(ownShelter(w.ctx, w.store)).toBeUndefined();
+    const save = (project: object) =>
+      communityPhysicalState(w.store)
+        .forCitizen("citizen_atlas")
+        .saveConstructionProject(JSON.stringify(project));
+    const project = { type: "STARTER_SHELTER", site: { x: 4, y: 64, z: 0 }, placed: 5, total: 44 };
+    save({ ...project, status: "BUILDING" });
+    expect(ownShelter(w.ctx, w.store)).toMatchObject({ placed: 5, total: 44, finished: false });
+    save({ ...project, placed: 44, status: "COMPLETED" });
+    expect(ownShelter(w.ctx, w.store)).toMatchObject({ finished: true, at: { direction: "east" } });
+    save({ ...project, status: "CANCELLED" });
+    expect(ownShelter(w.ctx, w.store)).toBeUndefined();
+  });
+
   it("crafts one more of the item the citizen named, even when one is held", async () => {
     const w = world();
     w.give("wooden_hoe", 1);

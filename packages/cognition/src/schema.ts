@@ -93,6 +93,8 @@ export type CognitionPrompt = {
   surroundings?: Surroundings;
   /** The citizen's own recorded chests, beds and farm plots it still believes in, nearest first. */
   ownPlaces?: Sighting[];
+  /** The house it is building or has built for itself. */
+  ownShelter?: { placed: number; total: number; finished: boolean; at: Sighting };
   /** Latest executed model choice; never overwritten by an automatic action. */
   lastChosenActionOutcome?: ActionOutcomeReceipt;
   /** Latest non-model action, plus the number since the chosen receipt (or since recording began). */

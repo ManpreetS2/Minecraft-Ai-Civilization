@@ -428,7 +428,8 @@ function blockMissing(ctx: SkillContext, position: Vec3, expected: string): bool
   return !after || after.name === "air" || after.name === "cave_air" || after.name !== expected;
 }
 
-const DROP_WAIT_MS = 1_200;
+/** A log from up the trunk falls, cannot be picked up for half a second, and has to be walked to. */
+const DROP_WAIT_MS = 3_000;
 const DROP_POLL_MS = 40;
 const DROP_PICKUP_RADIUS = 8;
 

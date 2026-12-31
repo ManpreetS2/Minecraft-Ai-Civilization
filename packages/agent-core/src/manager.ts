@@ -47,7 +47,7 @@ import {
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
 import { groupChests } from "./own-chest.js";
-import { describeOwnPlaces, ownPlaces } from "./own-places.js";
+import { describeOwnPlaces, ownPlaces, ownShelter } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
@@ -823,6 +823,9 @@ export class AgentManager {
       const places = bot
         ? ownPlaces({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
         : [];
+      const shelter = bot
+        ? ownShelter({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
+        : undefined;
       // Its own, or one its group lets it use: the second is offered for use, and not told as a place of its own.
       const hasGroupChest =
         bot != null &&
@@ -871,6 +874,7 @@ export class AgentManager {
           : bot && this.store.hasScopedOwnership()
             ? []
             : undefined,
+        ...(shelter ? { ownShelter: shelter } : {}),
         ...(modelDriven && citizen.resting
           ? {
               resting: {

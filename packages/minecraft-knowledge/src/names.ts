@@ -1,7 +1,10 @@
 const ALIASES: Record<string, string> = {
   wooden_door: "oak_door",
   door: "oak_door",
+  plank: "oak_planks",
   planks: "oak_planks",
+  wood_planks: "oak_planks",
+  wooden_planks: "oak_planks",
   wood: "oak_log",
   log: "oak_log",
   logs: "oak_log",

@@ -130,6 +130,21 @@ function formatMembers({ community, communityMembers: names }: CognitionPrompt):
   return `Other members of your community: ${listed.join(", ") || "none"}${more > 0 ? ` (and ${more} more not listed)` : ""}`;
 }
 
+/** Without it a citizen with five blocks standing and the planks for the rest in hand read only of old failures. */
+function formatOwnShelter({
+  placed,
+  total,
+  finished,
+  at,
+}: NonNullable<CognitionPrompt["ownShelter"]>): string {
+  const blocks = Math.round(at.distance);
+  const where =
+    blocks < 1 ? "right here" : `${blocks} block${blocks === 1 ? "" : "s"} ${at.direction}`;
+  return finished
+    ? `Your own shelter is finished: ${where}.`
+    : `Your own shelter is not finished: ${where}, ${placed} of ${total} blocks are in place. Mobs can still get in.`;
+}
+
 const outOf20 = (value: number | undefined, scale = "") =>
   value === undefined ? "unknown" : `${Math.round(value * 10) / 10} of 20${scale}`;
 
@@ -153,6 +168,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
       : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
     prompt.ownPlaces?.length ? formatOwnPlaces(prompt.ownPlaces) : "",
     prompt.ownPlaces?.length === 0 ? "You have no bed, chest or farm of your own." : "",
+    prompt.ownShelter ? formatOwnShelter(prompt.ownShelter) : "",
     prompt.lastChosenActionOutcome
       ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
       : "",

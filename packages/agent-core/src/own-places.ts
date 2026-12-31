@@ -118,6 +118,36 @@ export function noteGone(ctx: SkillContext, store: CivilizationStore, kind: OwnP
   for (const place of own.places) if (place[0]!.kind === kind) learn(ctx, own.physical, place);
 }
 
+/** The shelter it has begun or finished for itself, as last recorded. Nothing before its site is chosen. */
+export function ownShelter(
+  ctx: SkillContext,
+  store: CivilizationStore,
+): { placed: number; total: number; finished: boolean; at: Sighting } | undefined {
+  const here = ctx.body.position();
+  if (!here || !ctx.citizenId || !store.hasScopedOwnership()) return undefined;
+  const saved = communityPhysicalState(store).forCitizen(ctx.citizenId).loadConstructionProject();
+  if (!saved) return undefined;
+  const { type, status, site, placed, total } = JSON.parse(saved) as {
+    type?: string;
+    status?: string;
+    site?: Vec3;
+    placed?: number;
+    total?: number;
+  };
+  if (type !== "STARTER_SHELTER" || !site || !total || status === "CANCELLED") return undefined;
+  const at = { x: site.x + 0.5, y: site.y, z: site.z + 0.5 };
+  return {
+    placed: Math.min(placed ?? 0, total),
+    total,
+    finished: status === "COMPLETED",
+    at: {
+      name: "shelter",
+      distance: Math.hypot(at.x - here.x, at.y - here.y, at.z - here.z),
+      direction: directionTo(here, at),
+    },
+  };
+}
+
 /** The same places as the prompt tells them. */
 export function describeOwnPlaces(here: Vec3 | undefined, places: OwnPlace[]): Sighting[] {
   if (!here) return [];
