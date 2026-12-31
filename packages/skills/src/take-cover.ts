@@ -130,7 +130,16 @@ export async function takeCover(
     const dug = await dig([below]);
     if (!dug.success) return dug;
     const landed = () => bot.entity.onGround && feet().y <= below.y;
-    for (let tick = 0; tick < 20 && !landed(); tick += 1) await bot.waitForTicks(1);
+    // A hit pushes the body to the edge, where it hangs over the hole: it walks to the middle and falls in.
+    for (let tick = 0; tick < 30 && !landed(); tick += 1) {
+      if (tick >= 6 && bot.entity.onGround) {
+        const eyes = bot.entity.position.y + 1;
+        await bot.lookAt(new Vec3Class(below.x + 0.5, eyes, below.z + 0.5), true);
+        bot.setControlState("forward", true);
+      }
+      await bot.waitForTicks(1);
+      bot.setControlState("forward", false);
+    }
     if (!landed()) return no("the body did not go down");
   }
   return ok({ closedIn: true, position: feet() }, spent());

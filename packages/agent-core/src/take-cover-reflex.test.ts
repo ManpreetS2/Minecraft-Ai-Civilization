@@ -12,7 +12,13 @@ const zombie = {
   position: { x: 2, y: 64, z: 0 },
 };
 
-function plan(health: number, closedIn: boolean, llmGoal?: string) {
+function plan(
+  health: number,
+  closedIn: boolean,
+  llmGoal?: string,
+  more: object = {},
+  last?: string,
+) {
   return planCitizen({
     citizenId: "citizen_atlas",
     observation: {
@@ -25,7 +31,9 @@ function plan(health: number, closedIn: boolean, llmGoal?: string) {
       inventory: [],
       players: [],
       nearby: [zombie] as never,
+      ...more,
     },
+    lastOutcome: last ? ({ code: last } as never) : undefined,
     settlement: { needs: [] } as unknown as SettlementState,
     assignedNeeds: [],
     modelDriven: true,
@@ -42,6 +50,20 @@ describe("a mob beside a citizen", () => {
 
   it.each([20, 5])("does not displace the choice to take cover at health %s", (health) => {
     expect(plan(health, false, "take_cover")).toMatchObject({ action: "takeCover", source: "llm" });
+  });
+
+  it("is shut out from the bottom of a hole, when there is earth to do it with", () => {
+    const dirt = { inventory: [{ name: "dirt", count: 1 }] };
+    const hole = { inOpenHole: true };
+    expect(plan(20, false, "gather_food", { ...hole, ...dirt })).toMatchObject({
+      action: "takeCover",
+      source: "reflex",
+    });
+    expect(plan(20, false, "gather_food", hole).action).toBe("flee");
+    expect(plan(20, false, "gather_food", dirt).action).toBe("flee");
+    // The cover did not close: it tries to get out instead.
+    const failed = plan(20, false, "gather_food", { ...hole, ...dirt }, "TARGET_UNREACHABLE");
+    expect(failed.action).toBe("flee");
   });
 
   it("stops work in the open, and not under cover", () => {

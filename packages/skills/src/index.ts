@@ -3,7 +3,7 @@ export { moveTo, followEntity, followEntityLive, flee, wander } from "./movement
 export { observeNearby, findBlock, findBlockCandidates } from "./observe.js";
 export { mineBlock, collectItem, classifyStaleTarget, inWater, botWorldGetter } from "./gather.js";
 export { collectResource } from "./collect.js";
-export { climbOutOfHole, digStairsTo, holeAround } from "./dig-stairs.js";
+export { climbOutOfHole, COVERS as HOLE_COVERS, digStairsTo, holeAround } from "./dig-stairs.js";
 export { takeCover } from "./take-cover.js";
 export { obtainItem, recipeFor, missingPrerequisites, prerequisiteChain } from "./obtain.js";
 export {

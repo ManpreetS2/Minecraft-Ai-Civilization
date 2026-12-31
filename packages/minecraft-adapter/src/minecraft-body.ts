@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { closedIn } from "./closed-in.js";
+import { closedIn, inOpenHole } from "./closed-in.js";
 import mineflayer, { type Bot, type BotOptions } from "mineflayer";
 import {
   createEvent,
@@ -494,6 +494,7 @@ export class MinecraftBody extends EventEmitter {
       players: this.nearbyPlayers(),
       nearby: this.nearbyEntities(),
       ...(bot && closedIn(bot) ? { closedIn: true } : {}),
+      ...(bot && inOpenHole(bot) ? { inOpenHole: true } : {}),
       heldItem: bot?.heldItem?.name,
       nearbyHousingBlocks: this.housingObservation.read(bot),
     };

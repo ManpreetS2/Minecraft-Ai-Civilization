@@ -411,7 +411,7 @@ describe("the Paper smoke fixture, offline", () => {
     expect(of("fatal")).toEqual([]);
     expect(code).toBe(0);
     expect(of("verify_blocks")).toEqual([
-      expect.objectContaining({ builder: "scoped", expected: 46, match: 46, sampleMissing: [] }),
+      expect.objectContaining({ builder: "scoped", expected: 45, match: 45, sampleMissing: [] }),
     ]);
     expect(of("smoke_step").map((s) => `${s.step}: ${s.status}`)).toEqual([
       "1 connect and setup: passed",

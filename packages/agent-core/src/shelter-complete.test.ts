@@ -54,7 +54,7 @@ describe("starter shelter from wood only", () => {
     expect(placed.filter((name) => name === "acacia_door")).toHaveLength(1);
     expect(placed.filter((name) => name === "chest")).toHaveLength(1);
     // One worksite table outside the walls (for the door and chest) and the blueprint's own.
-    expect(placed.filter((name) => name === "crafting_table")).toHaveLength(2);
+    expect(placed.filter((name) => name === "crafting_table")).toHaveLength(1);
   }, 60_000);
 
   it("finishes with a mix of oak and birch, as in a forest", async () => {

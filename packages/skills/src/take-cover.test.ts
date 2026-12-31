@@ -1,7 +1,7 @@
 /** A night without a house, on Mineflayer's own physics: down into the ground, closed overhead, and out again. */
 import { afterEach, expect, it, vi } from "vitest";
 import type { Vec3 } from "vec3";
-import { closedIn } from "@civ/minecraft-adapter";
+import { closedIn, inOpenHole } from "@civ/minecraft-adapter";
 import { field, landWorld, type LandWorld } from "@civ/minecraft-adapter/testing/land";
 import type { SkillContext } from "./context.js";
 import { climbOutOfHole, holeAround } from "./dig-stairs.js";
@@ -103,6 +103,35 @@ it("steps off its own wall to ground it can dig", async () => {
   expect(bot.blockAt(bot.entity.position.offset(0, 0, 0).floored().offset(0, 2, 0))?.name).toBe(
     "dirt",
   );
+}, 30_000);
+
+it.each([0.2, -0.25])(
+  "still gets down when a hit pushes it %s to the edge",
+  async (push) => {
+    const { bot, ctx } = meadow();
+    const dig = bot.dig.bind(bot);
+    let hits = 0;
+    bot.dig = async (block: Parameters<typeof dig>[0]) => {
+      if (hits++ === 0) world!.push(push, 0, 0);
+      await dig(block);
+    };
+    expect(await takeCover(ctx)).toMatchObject({ success: true });
+    expect(closedIn(bot)).toBe(true);
+  },
+  30_000,
+);
+
+it("closes the hole it stands in at once", async () => {
+  const { bot, ctx, dug, held } = meadow(
+    (x, y, z) => (x === 0 && z === 0 && y >= 61 && y <= 63 ? "air" : undefined),
+    [0.3, 61, 0.6],
+  );
+  held.set("dirt", 1);
+  expect(inOpenHole(bot)).toBe(true);
+  expect(await takeCover(ctx)).toMatchObject({ success: true });
+  expect(dug).toEqual([]);
+  expect(closedIn(bot)).toBe(true);
+  expect(inOpenHole(bot)).toBe(false);
 }, 30_000);
 
 it("goes deeper past an open side", async () => {
