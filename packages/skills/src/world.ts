@@ -627,6 +627,9 @@ export async function placeBlock(
     if (!stands()) {
       // Navigation goals name the block to stand in.
       await navigationBackend().navigateNear(ctx.bot, from.cell, 0.5, walk);
+      // Beside the cell counts as arrived: a citizen stood one block to the side of its doorway for five minutes.
+      if (!stands() && !ctx.signal?.aborted && typeof ctx.bot.setControlState === "function")
+        await goToCell(ctx, from.cell, Math.min(walk.timeoutMs, 5_000));
     }
     if (!stands())
       return fail(

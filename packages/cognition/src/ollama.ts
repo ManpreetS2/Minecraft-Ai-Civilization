@@ -131,18 +131,26 @@ function formatMembers({ community, communityMembers: names }: CognitionPrompt):
 }
 
 /** Without it a citizen with five blocks standing and the planks for the rest in hand read only of old failures. */
-function formatOwnShelter({
-  placed,
-  total,
-  finished,
-  at,
-}: NonNullable<CognitionPrompt["ownShelter"]>): string {
+function formatOwnShelter(
+  { placed, total, finished, at }: NonNullable<CognitionPrompt["ownShelter"]>,
+  closedIn = false,
+): string {
   const blocks = Math.round(at.distance);
   const where =
     blocks < 1 ? "right here" : `${blocks} block${blocks === 1 ? "" : "s"} ${at.direction}`;
   return finished
-    ? `Your own shelter is finished: ${where}.`
+    ? `Your own shelter is finished: ${where}.${closedIn ? "" : " You are not shut in, so mobs can reach you."}`
     : `Your own shelter is not finished: ${where}, ${placed} of ${total} blocks are in place. Mobs can still get in.`;
+}
+
+/** With 5 health, 16 hunger and food in hand a citizen went out at night for more food "to prevent starvation". */
+function hungerScale({ health, hunger }: CognitionPrompt): string {
+  if ((hunger ?? 0) >= 20) return " (full: nothing can be eaten now)";
+  const healing =
+    health !== undefined && health < 20 && hunger !== undefined && hunger < 18
+      ? "; lost health comes back only at 18 or more"
+      : "";
+  return ` (20 is full, 0 is starving${healing})`;
 }
 
 const outOf20 = (value: number | undefined, scale = "") =>
@@ -153,7 +161,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Citizen: ${prompt.citizenName}`,
     prompt.sharedObjective ? `Shared objective: ${prompt.sharedObjective}` : "",
     prompt.personalityContext ?? "",
-    `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, (prompt.hunger ?? 0) >= 20 ? " (full: nothing can be eaten now)" : " (20 is full, 0 is starving)")}`,
+    `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, hungerScale(prompt))}`,
     prompt.closedIn
       ? "You are closed in, with a block or a shut door on every side: no mob can reach you here."
       : "",
@@ -168,7 +176,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
       : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
     prompt.ownPlaces?.length ? formatOwnPlaces(prompt.ownPlaces) : "",
     prompt.ownPlaces?.length === 0 ? "You have no bed, chest or farm of your own." : "",
-    prompt.ownShelter ? formatOwnShelter(prompt.ownShelter) : "",
+    prompt.ownShelter ? formatOwnShelter(prompt.ownShelter, prompt.closedIn) : "",
     prompt.lastChosenActionOutcome
       ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
       : "",

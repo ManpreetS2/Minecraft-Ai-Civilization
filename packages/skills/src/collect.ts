@@ -359,13 +359,17 @@ export async function collectResource(
     lastName = block.name;
     // Drops spawn a few ticks after the dig and can land below/away from the citizen (high trunk logs):
     // retry pickup within a bounded radius and time, then judge by the real inventory delta.
-    const deadline = Date.now() + Math.max(0, opts.dropWaitMs ?? DROP_WAIT_MS);
+    const dropWaitMs = Math.max(0, opts.dropWaitMs ?? DROP_WAIT_MS);
+    const deadline = Date.now() + dropWaitMs;
+    // One walk can use up the time on a drop that hangs in the leaves: this one gets a second try.
+    let triesLeft = dropWaitMs > 0 ? 2 : 1;
     do {
+      triesLeft -= 1;
       await collectItem(ctx, undefined, DROP_PICKUP_RADIUS);
       if (countMatching(ctx, names) > countAtIterationStart) break;
-      if (ctx.signal?.aborted || Date.now() >= deadline) break;
+      if (ctx.signal?.aborted || (Date.now() >= deadline && triesLeft <= 0)) break;
       await new Promise((resolve) => setTimeout(resolve, DROP_POLL_MS));
-    } while (Date.now() < deadline);
+    } while (Date.now() < deadline || triesLeft > 0);
     await waitForInventoryGain(
       ctx,
       () => countMatching(ctx, names),

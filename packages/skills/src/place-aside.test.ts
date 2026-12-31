@@ -55,3 +55,40 @@ it.each<[string, [number, number, number], [number, number, number]]>([
   },
   30_000,
 );
+
+/** The walk "near" the doorstep ends a cell beside it: a citizen was refused its own door there 32 times. */
+it.each([-1, 1])(
+  "hangs a door from the doorstep, not from %i block beside it",
+  async (aside) => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    world = landWorld(
+      field((x, y, z) => {
+        const wall = z === 1 && y <= 67 && Math.abs(x) <= 2 && (x !== 0 || y === 64 || y === 67);
+        return y < 64 ? "dirt" : wall || (y === 64 && z > 1) ? "oak_planks" : "air";
+      }),
+      [0.5 + aside, 64, 0.5],
+    );
+    const { bot } = world;
+    let hungFrom: number | undefined;
+    Object.assign(bot, {
+      inventory: { slots: [], items: () => [{ name: "oak_door", count: 1 }] },
+      equip: async () => undefined,
+      async placeBlock(support: { position: Vec3 }, face: Vec3) {
+        const cell = support.position.plus(face);
+        hungFrom = bot.entity.position.x;
+        world!.set(cell.x, cell.y, cell.z, "oak_door[facing=south,half=lower]");
+        world!.set(cell.x, cell.y + 1, cell.z, "oak_door[facing=south,half=upper]");
+      },
+    });
+    const ctx = { bot, body: { position: () => bot.entity.position } } as unknown as SkillContext;
+    const purpose = { purpose: "shelter_blueprint", structureId: "door" } as const;
+    const from = {
+      cell: { x: 0, y: 64, z: 0 },
+      accepts: (body: { x: number; z: number }) => Math.abs(body.x - 0.5) < 1.5 - body.z,
+    };
+    const result = await placeBlock(ctx, "oak_door", { x: 0, y: 65, z: 1 }, purpose, from);
+    expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+    expect(Math.abs(hungFrom! - 0.5)).toBeLessThan(0.5);
+  },
+  30_000,
+);
