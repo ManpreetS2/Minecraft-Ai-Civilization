@@ -1134,7 +1134,7 @@ export function finalizeWoodGather(
       "RESOURCE_NOT_ACQUIRED",
       attempt.details?.brokenBy
         ? attempt.error
-        : "Excavated a log but inventory log count did not increase",
+        : `Excavated a log but inventory log count did not increase${attempt.details?.dropLeft ? `: ${String(attempt.details.dropLeft)}` : ""}`,
       attempt.durationMs,
       true,
       { workComplete: false },

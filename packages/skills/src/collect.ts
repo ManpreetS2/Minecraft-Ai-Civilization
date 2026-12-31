@@ -400,6 +400,7 @@ export async function collectResource(
         collected: 0,
         workComplete: false,
         position: lastPos,
+        ...(mined > 0 && lastPos ? { dropLeft: whereDropsLie(ctx, lastPos) } : {}),
         ...(notOwn ? { brokenBy: notOwn } : {}),
       },
     );
@@ -408,6 +409,27 @@ export async function collectResource(
     { name: lastName, collected: gained, position: lastPos ?? { x: 0, y: 0, z: 0 } },
     Date.now() - started,
   );
+}
+
+/** What became of a drop that was not picked up, as far as the body can see. */
+export function whereDropsLie(ctx: SkillContext, from: Vec3): string {
+  const here = ctx.bot.entity?.position;
+  const drop = Object.values(ctx.bot.entities ?? {})
+    .filter((entity) => entity.position && /^item$/i.test(entity.name ?? ""))
+    .map(({ position }) => ({
+      position,
+      away: Math.hypot(position.x - from.x, position.y - from.y, position.z - from.z),
+    }))
+    .sort((a, b) => a.away - b.away)[0];
+  if (!drop || !here || drop.away > 16) return "no drop is in sight";
+  const { x, y, z } = drop.position;
+  const cell = (dy: number) =>
+    ctx.bot.blockAt(new Vec3Class(Math.floor(x), Math.floor(y + dy), Math.floor(z)))?.name ??
+    "nothing known";
+  const aside = Math.round(Math.hypot(x - here.x, z - here.z));
+  const up = Math.round(y - here.y);
+  const height = up === 0 ? "level with you" : `${Math.abs(up)} ${up > 0 ? "above" : "below"} you`;
+  return `a drop lies ${aside} blocks away, ${height}, in ${cell(0.1)} on ${cell(-0.4)}`;
 }
 
 /** Trees this close to one below a ledge are behind the same drop. */
