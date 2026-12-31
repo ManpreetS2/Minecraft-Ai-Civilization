@@ -95,6 +95,10 @@ export function mayContribute(
  * roster change. Anything it could still bring about, or could learn by trying (no food, no bed, nobody in sight), stays
  * offered.
  */
+/** Its own shelter stands and was checked from inside. */
+export const hasFinishedShelter = (project: { type?: string; status?: string } | undefined) =>
+  project?.type === "STARTER_SHELTER" && project.status === "COMPLETED";
+
 export function impossibleGoals(
   store: CivilizationStore,
   citizenId: string,
@@ -114,6 +118,7 @@ export function impossibleGoals(
     /* No scope of its own: the executor refuses it as well. */
   }
   if (!mayContribute(project, citizenId)) goals.add("contribute_to_project");
+  if (!hasFinishedShelter(project)) goals.add("go_home");
   return [...goals];
 }
 

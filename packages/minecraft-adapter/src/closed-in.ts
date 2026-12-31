@@ -14,25 +14,58 @@ function whole(bot: Bot, cell: Vec3): boolean {
   );
 }
 
-/** The body stands in a space of its own size with whole blocks on every side: no mob gets at it, and none sees it. */
+/** The small shelter has four cells inside, a hole two. In more room than this a mob could be in there as well. */
+const MAX_ROOM = 6;
+const NEIGHBOURS = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+] as const;
+
+/** No mob on easy or normal opens or breaks a door that is shut, and none sees through it. */
+function shutDoor(bot: Bot, cell: Vec3): boolean {
+  const block = bot.blockAt(cell);
+  if (!block?.name?.endsWith("_door")) return false;
+  return String(block.getProperties?.().open) === "false";
+}
+
+/** The body is in a space, a hole or a small room, with whole blocks or a shut door on every side. */
 export function closedIn(bot: Bot): boolean {
-  return walls(bot) === "closed";
-}
-
-/** The same with nothing overhead: there is no running out of it. */
-export function inOpenHole(bot: Bot): boolean {
-  return walls(bot) === "open above";
-}
-
-function walls(bot: Bot): "closed" | "open above" | undefined {
   const position = bot.entity?.position;
-  if (!position || typeof bot.blockAt !== "function") return undefined;
+  if (!position || typeof bot.blockAt !== "function") return false;
   const feet = new Vec3(
     Math.floor(position.x),
     Math.floor(position.y + 0.01),
     Math.floor(position.z),
   );
-  if (!whole(bot, feet.offset(0, -1, 0))) return undefined;
+  const room = [feet];
+  const seen = new Set([feet.toString()]);
+  for (const cell of room) {
+    for (const [x, y, z] of NEIGHBOURS) {
+      const next = cell.offset(x, y, z);
+      if (seen.has(next.toString())) continue;
+      seen.add(next.toString());
+      if (whole(bot, next) || shutDoor(bot, next)) continue;
+      if (room.length >= MAX_ROOM) return false;
+      room.push(next);
+    }
+  }
+  return true;
+}
+
+/** A hole of the body's own width with nothing overhead: there is no running out of it. */
+export function inOpenHole(bot: Bot): boolean {
+  const position = bot.entity?.position;
+  if (!position || typeof bot.blockAt !== "function") return false;
+  const feet = new Vec3(
+    Math.floor(position.x),
+    Math.floor(position.y + 0.01),
+    Math.floor(position.z),
+  );
+  if (!whole(bot, feet.offset(0, -1, 0))) return false;
   const sides = [0, 1].every((up) =>
     [
       [1, 0],
@@ -41,8 +74,5 @@ function walls(bot: Bot): "closed" | "open above" | undefined {
       [0, -1],
     ].every(([x, z]) => whole(bot, feet.offset(x!, up, z!))),
   );
-  if (!sides) return undefined;
-  const over = feet.offset(0, 2, 0);
-  if (whole(bot, over)) return "closed";
-  return bot.blockAt(over)?.boundingBox === "empty" ? "open above" : undefined;
+  return sides && bot.blockAt(feet.offset(0, 2, 0))?.boundingBox === "empty";
 }

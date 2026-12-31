@@ -177,6 +177,7 @@ export const GOALS = [
   "join_community",
   "invite_citizen",
   "take_cover",
+  "go_home",
   "build_community_shelter",
 ] as const satisfies readonly CognitionGoal[];
 

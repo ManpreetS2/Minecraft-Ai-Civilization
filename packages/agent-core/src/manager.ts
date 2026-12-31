@@ -1094,6 +1094,7 @@ export class AgentManager {
         "joinCommunity",
         "inviteCitizen",
         "takeCover",
+        "goHome",
       ]).has(plan.action)
     ) {
       if (plan.source === "llm") citizen.chosen = undefined;
@@ -1146,7 +1147,7 @@ export class AgentManager {
 
     const taskStarted = Date.now();
     let damaged = false;
-    const watch = ["flee", "attack", "attackCitizen", "takeCover"].includes(plan.action)
+    const watch = ["flee", "attack", "attackCitizen", "takeCover", "goHome"].includes(plan.action)
       ? undefined
       : watchThreats(citizen.body, citizen.abort, (reason) => {
           damaged = reason.startsWith(DAMAGE_REASON);

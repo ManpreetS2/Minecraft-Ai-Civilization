@@ -229,6 +229,12 @@ export async function obtainItem(
       const notDug = notABlock(step.item);
       if (notDug)
         return fail("BLOCK_NOT_FOUND", notDug, Date.now() - started, false, { item: name });
+      const tool = missingPickaxe(ctx, collectBlocks(step.item));
+      if (tool && !nextStack.includes(tool)) {
+        const made = await obtainItem(ctx, tool, 1, depth + 1, nextStack);
+        if (!made.success) return made;
+        continue;
+      }
       const collected = await collectResource(
         ctx,
         collectBlocks(step.item),
@@ -326,6 +332,14 @@ export async function obtainItem(
       item: name,
     },
   );
+}
+
+/** The simplest pickaxe that gives anything of these blocks, when nothing held does. Stone gives nothing to bare hands. */
+function missingPickaxe(ctx: SkillContext, blocks: string[]): string | undefined {
+  const knowledge = minecraftKnowledge();
+  const gives = (tool?: string) => blocks.some((block) => knowledge.canHarvest(block, tool));
+  if (gives() || ctx.bot.inventory.items().some((item) => gives(item.name))) return undefined;
+  return ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"].find(gives);
 }
 
 async function ensureCraftingTable(

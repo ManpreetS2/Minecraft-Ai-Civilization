@@ -686,11 +686,17 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
     const w = world(community);
     w.add("citizen_maya", "Maya");
-    expect(await without(w)).toEqual(["contribute_to_project", "join_community", "withdraw"]);
+    expect(await without(w)).toEqual([
+      "contribute_to_project",
+      "go_home",
+      "join_community",
+      "withdraw",
+    ]);
 
     leaveByChoice(w.store, "citizen_atlas");
     expect(await without(w)).toEqual([
       "contribute_to_project",
+      "go_home",
       "invite_citizen",
       "join_community",
       "leave_community",
@@ -703,7 +709,12 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     expect(invited.memories.join()).toContain("(join_community, naming Maya)");
 
     joinByChoice(w.store, "citizen_atlas", "citizen_maya");
-    expect(await without(w)).toEqual(["contribute_to_project", "join_community", "withdraw"]);
+    expect(await without(w)).toEqual([
+      "contribute_to_project",
+      "go_home",
+      "join_community",
+      "withdraw",
+    ]);
   });
 
   it("tells a member with an invitation what stands in the way of accepting it", async () => {

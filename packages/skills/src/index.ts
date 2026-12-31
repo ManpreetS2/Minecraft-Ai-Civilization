@@ -182,6 +182,7 @@ export {
   advanceBlueprintBuild,
   resumeBlueprintBuild,
   validateBuiltStructure,
+  enterBuiltShelter,
   selectBlueprintSite,
   decideStructureAction,
   scanRecognizedStructures,

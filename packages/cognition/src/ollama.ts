@@ -155,7 +155,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     prompt.personalityContext ?? "",
     `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, (prompt.hunger ?? 0) >= 20 ? " (full: nothing can be eaten now)" : " (20 is full, 0 is starving)")}`,
     prompt.closedIn
-      ? "You are closed in, with a block on every side: no mob can reach you here."
+      ? "You are closed in, with a block or a shut door on every side: no mob can reach you here."
       : "",
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",

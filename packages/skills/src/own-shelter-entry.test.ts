@@ -1,9 +1,11 @@
 /** A citizen's own small shelter, as planned: walked into and out of on Mineflayer's own physics, door and all. */
 import { afterEach, expect, it, vi } from "vitest";
 import { worldPosition } from "@civ/minecraft-knowledge";
+import { closedIn } from "@civ/minecraft-adapter";
 import { landWorld, type LandWorld } from "@civ/minecraft-adapter/testing/land";
 import {
   createBuildSession,
+  enterBuiltShelter,
   expandedFromSession,
   validateBuiltStructure,
 } from "./blueprint-build.js";
@@ -62,6 +64,15 @@ it.each(["south", "north", "east", "west"] as const)(
     // Nothing is held, so nothing can be put in the chest: the walk is what is tested.
     expect(result.failures).toEqual(["WORKSTATION_UNREACHABLE"]);
     expect(result).toMatchObject({ entered: true, exited: true });
+
+    // Later, from further off: in, with the door shut behind it, and no mob gets at it there.
+    const far = at({ dx: plan.entranceLocal.dx - 1, dy: 0, dz: -7 });
+    world.teleport(far.x + 0.5, 64, far.z + 0.5);
+    expect(closedIn(bot)).toBe(false);
+    const home = await enterBuiltShelter(ctx, session);
+    expect(home, JSON.stringify(home)).toMatchObject({ success: true, data: { doorShut: true } });
+    expect(closedIn(bot)).toBe(true);
+    expect(await enterBuiltShelter(ctx, session)).toMatchObject({ success: true });
   },
   60_000,
 );

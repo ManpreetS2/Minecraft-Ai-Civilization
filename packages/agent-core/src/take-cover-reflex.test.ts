@@ -33,7 +33,7 @@ function plan(
       nearby: [zombie] as never,
       ...more,
     },
-    lastOutcome: last ? ({ code: last } as never) : undefined,
+    lastOutcome: last ? ({ action: last, success: false } as never) : undefined,
     settlement: { needs: [] } as unknown as SettlementState,
     assignedNeeds: [],
     modelDriven: true,
@@ -52,6 +52,11 @@ describe("a mob beside a citizen", () => {
     expect(plan(health, false, "take_cover")).toMatchObject({ action: "takeCover", source: "llm" });
   });
 
+  it("does not turn a citizen round on its way home, unless there was no way in", () => {
+    expect(plan(20, false, "go_home").action).toBe("goHome");
+    expect(plan(20, false, "go_home", {}, "goHome").action).toBe("flee");
+  });
+
   it("is shut out from the bottom of a hole, when there is earth to do it with", () => {
     const dirt = { inventory: [{ name: "dirt", count: 1 }] };
     const hole = { inOpenHole: true };
@@ -62,7 +67,7 @@ describe("a mob beside a citizen", () => {
     expect(plan(20, false, "gather_food", hole).action).toBe("flee");
     expect(plan(20, false, "gather_food", dirt).action).toBe("flee");
     // The cover did not close: it tries to get out instead.
-    const failed = plan(20, false, "gather_food", { ...hole, ...dirt }, "TARGET_UNREACHABLE");
+    const failed = plan(20, false, "gather_food", { ...hole, ...dirt }, "takeCover");
     expect(failed.action).toBe("flee");
   });
 

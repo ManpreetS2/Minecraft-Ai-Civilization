@@ -552,14 +552,17 @@ function planModelCitizen(input: PlannerInput): PlannedTask {
 /** Immediate physical danger only, and hunger with food held. */
 function emergencyReflex(input: PlannerInput, chosenGoal?: string): PlannedTask | undefined {
   const obs = input.observation;
+  const failed = (action: string) =>
+    input.lastOutcome?.action === action && input.lastOutcome.success === false;
   // Nothing gets at a citizen that is closed in: running would only open its cover. One that chose to dig in is quicker
-  // under the ground than away.
-  const covered = obs.closedIn || chosenGoal === "take_cover";
+  // under the ground than away, and one on its way home is running already, unless there was no way in.
+  const covered =
+    obs.closedIn || chosenGoal === "take_cover" || (chosenGoal === "go_home" && !failed("goHome"));
   const hostile = covered ? undefined : obs.nearby.find((e) => e.hostile && e.distance < 10);
   // From the bottom of a hole every way is blocked: one was hit there until it died, with the earth to close it in hand.
   const shut =
     obs.inOpenHole &&
-    input.lastOutcome?.code !== "TARGET_UNREACHABLE" &&
+    !failed("takeCover") &&
     obs.inventory.some((item) => HOLE_COVERS.includes(item.name));
   const flee = (reason: string) =>
     shut

@@ -35,6 +35,7 @@ import {
   digStairsTo,
   holeAround,
   takeCover,
+  enterBuiltShelter,
   getClearOfDanger,
   craftItem,
   cropAge,
@@ -69,6 +70,7 @@ import {
   attackNamedCitizen,
   defendAgainstHostile,
   giveItem,
+  hasFinishedShelter,
   holdsChestAndGoods,
   inviteNamedCitizen,
   joinCommunity,
@@ -92,7 +94,7 @@ import { noteGone } from "./own-places.js";
 import { chestOutOfSight, hasOwnChest, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
-import { executeBuildStructurePlan } from "./build-structure.js";
+import { executeBuildStructurePlan, type BuildStructureProject } from "./build-structure.js";
 import {
   communityPhysicalState,
   physicalBlockKey,
@@ -674,6 +676,9 @@ async function runPlan(
             ctx,
             store.getSettlement().origin ?? store.getSettlement().storage,
           );
+      break;
+    case "goHome":
+      result = await goHome(ctx, store);
       break;
     case "takeCover":
       result = store.hasScopedOwnership()
@@ -2296,6 +2301,18 @@ async function bootstrapTools(ctx: SkillContext): Promise<ActionResult> {
   return wood.success
     ? ok({ ...(wood.data as object | undefined), unfinished: true }, wood.durationMs)
     : wood;
+}
+
+/** Into its own finished shelter. */
+async function goHome(ctx: SkillContext, store: CivilizationStore): Promise<ActionResult> {
+  const saved =
+    ctx.citizenId && store.hasScopedOwnership()
+      ? communityPhysicalState(store).forCitizen(ctx.citizenId).loadConstructionProject()
+      : undefined;
+  const project = saved ? (JSON.parse(saved) as BuildStructureProject) : undefined;
+  if (!hasFinishedShelter(project) || !project?.session)
+    return fail("HOME_MISSING", "You have no finished shelter of your own", 0, false);
+  return enterBuiltShelter(ctx, project.session);
 }
 
 /** The item a name means. "Planks" of no wood in particular are made of the wood it holds. */

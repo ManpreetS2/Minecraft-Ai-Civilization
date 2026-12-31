@@ -38,7 +38,7 @@ import { moveTo } from "./movement.js";
 import { openDoor } from "./doors.js";
 import { closeDoor } from "./library.js";
 import { equipForBlock } from "./tools.js";
-import { placeBlock } from "./world.js";
+import { goToCell, placeBlock } from "./world.js";
 import { digUnlessAborted } from "./dig-abort.js";
 import { lookAtPosition } from "./look.js";
 import type { PlacementIntent } from "./placement.js";
@@ -822,6 +822,51 @@ export async function resumeBlueprintBuild(
   session.status = "IN_PROGRESS";
   revalidateSession(ctx, session);
   return advanceBlueprintBuild(ctx, session, opts);
+}
+
+/** Through the door of a shelter that stands, onto the free cell inside, and the door shut behind. */
+export async function enterBuiltShelter(
+  ctx: SkillContext,
+  session: BuildSession,
+): Promise<ActionResult<{ position: Vec3; doorShut: true }>> {
+  const started = Date.now();
+  const no = (code: "INTERIOR_UNREACHABLE" | "ENTRANCE_BLOCKED", error: string) =>
+    fail(code, error, Date.now() - started, true, { workComplete: false });
+  const expanded = expandedFromSession(session);
+  const at = ({ dx, dy, dz }: { dx: number; dy: number; dz: number }) =>
+    worldPosition(session.origin!, dx, dy, dz, expanded.blueprint.footprint, session.facing);
+  const free = expanded.interiorLocal.filter(
+    (cell) => !expanded.workstationLocal.some((work) => work.dx === cell.dx && work.dz === cell.dz),
+  );
+  const { dx, dz } = expanded.entranceLocal;
+  free.sort((a, b) => Math.hypot(a.dx - dx, a.dz - dz) - Math.hypot(b.dx - dx, b.dz - dz));
+  if (!session.origin || !free[0]) return no("INTERIOR_UNREACHABLE", "There is no room inside");
+  const inside = at(free[0]);
+  const entrance = at(expanded.entranceLocal);
+  const within = () => {
+    const { x, y, z } = ctx.bot.entity.position;
+    return (
+      Math.abs(y - inside.y) < 0.6 &&
+      free.some((cell) => {
+        const place = at(cell);
+        return Math.floor(x) === place.x && Math.floor(z) === place.z;
+      })
+    );
+  };
+  if (!within()) {
+    const door = entranceApproach(session);
+    const toDoor = await moveTo(ctx, { x: door.x + 0.5, y: door.y, z: door.z + 0.5 }, 1.6);
+    if (!toDoor.success) return toDoor;
+    const opened = await openDoor(ctx, entrance);
+    if (!opened.success) return no("ENTRANCE_BLOCKED", `The door did not open: ${opened.error}`);
+    await goToCell(ctx, inside, 8_000);
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Stopped on the way in", Date.now() - started, false);
+    if (!within()) return no("INTERIOR_UNREACHABLE", "Reached the door but did not get inside");
+  }
+  if (!(await shutDoor(ctx, entrance)))
+    return no("ENTRANCE_BLOCKED", "Inside, but the door did not shut");
+  return ok({ position: inside, doorShut: true as const }, Date.now() - started);
 }
 
 export async function validateBuiltStructure(
