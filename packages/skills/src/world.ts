@@ -497,6 +497,7 @@ async function stepOutOf(
   walk: { timeoutMs?: number },
 ): Promise<void> {
   const { bot } = ctx;
+  if (typeof bot.setControlState !== "function") return;
   if (!bodyIn(ctx, dest) || bot.registry?.blocksByName[name]?.boundingBox === "empty") return;
   const { x, y, z } = bot.entity.position;
   const spots: Array<{ cell: Vec3; cost: number }> = [];
