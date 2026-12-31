@@ -1207,6 +1207,27 @@ const isLightOut = (ctx: SkillContext): boolean => {
   return typeof tick === "number" && tick < DUSK_TICK;
 };
 
+/** In one run a citizen went after the same cow in a pit 25 times, 20 s each. */
+const LEAVE_ANIMAL_MS = 5 * 60_000;
+/** One that has walked this far since may be reached another way. */
+const MOVED_ON_BLOCKS = 6;
+const notCaught = new WeakMap<object, Map<number, { until: number; at: Vec3 }>>();
+
+function leaveAnimal(ctx: SkillContext, { id, position }: { id: number; position: Vec3 }): void {
+  const left = notCaught.get(ctx.bot) ?? new Map<number, { until: number; at: Vec3 }>();
+  notCaught.set(ctx.bot, left.set(id, { until: Date.now() + LEAVE_ANIMAL_MS, at: position }));
+}
+
+function isLeftAlone(ctx: SkillContext, { id, position }: { id: number; position: Vec3 }): boolean {
+  const left = notCaught.get(ctx.bot)?.get(id);
+  return (
+    left !== undefined &&
+    Date.now() < left.until &&
+    Math.hypot(position.x - left.at.x, position.y - left.at.y, position.z - left.at.z) <
+      MOVED_ON_BLOCKS
+  );
+}
+
 async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
   const foodBefore = countInventoryFood(ctx);
   // A young bush drops nothing and is destroyed by digging it, so only ripe ones are food.
@@ -1231,11 +1252,13 @@ async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
     .nearbyEntities(FOOD_SIGHT)
     .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()));
   const animals = foodMobs
-    .filter((e) => isHuntable(ctx, e.id))
+    .filter((e) => isHuntable(ctx, e.id) && !isLeftAlone(ctx, e))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, MAX_HUNT_CANDIDATES);
   for (const [index, animal] of animals.entries()) {
     const hunted = await huntAnimal(ctx, animal.id);
+    if (!hunted.success && ["TARGET_UNREACHABLE", "ENTITY_ESCAPED"].includes(hunted.code))
+      leaveAnimal(ctx, animal);
     // One that cannot be reached must not hide the others.
     const tryNext =
       !hunted.success && ["TARGET_UNREACHABLE", "ENTITY_REMOVED"].includes(hunted.code);
@@ -1248,7 +1271,9 @@ async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
 
   const spared = foodMobs.some((e) => hasNameTag(ctx, e.id))
     ? ". Food animals with a name tag are nearby, and those are never killed"
-    : "";
+    : foodMobs.some((e) => isLeftAlone(ctx, e))
+      ? ". An animal is near, but you could not get to it just now"
+      : "";
   if (foodBefore > 0) {
     return fail(
       "FOOD_NOT_ACQUIRED",

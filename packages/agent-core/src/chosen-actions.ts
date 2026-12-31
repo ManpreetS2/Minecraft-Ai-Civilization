@@ -127,13 +127,17 @@ export function impossibleGoals(
  * Goals that need something in the bag. With an empty one a citizen chose to put things away 140 times in a run, each
  * time to fail in the same way.
  */
-export function emptyHandedGoals({
-  inventory,
-  food,
-}: Pick<BodyObservation, "inventory" | "food">): Goal[] {
+export function emptyHandedGoals(
+  { inventory, food }: Pick<BodyObservation, "inventory" | "food">,
+  /** Where only chests it may use count: whether it knows of one. */
+  hasChest: boolean,
+): Goal[] {
   const knowledge = minecraftKnowledge();
   const goals: Goal[] = [];
-  if (!inventory.some((item) => keepForStorage(item.name))) goals.push("deposit");
+  // A chest in the bag is put down first, for the other things.
+  const holdsChest = inventory.some((item) => item.name === "chest");
+  const storable = inventory.some((item) => item.name !== "chest" && keepForStorage(item.name));
+  if (!storable || !(hasChest || holdsChest)) goals.push("deposit");
   const canEat = (name: string) =>
     knowledge.isFood(name) && knowledge.canEatNow({ hunger: food ?? 0 }, name);
   if (!inventory.some((item) => canEat(item.name))) goals.push("eat");

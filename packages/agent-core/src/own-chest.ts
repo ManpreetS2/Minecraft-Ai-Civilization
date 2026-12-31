@@ -2,7 +2,7 @@ import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { canReceive, moveTo, withdrawItems, type SkillContext } from "@civ/skills";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { noteContents, noteGone, ownPlaces } from "./own-places.js";
+import { noteContents, noteGone, ownPlaces, type OwnPlace } from "./own-places.js";
 import type { CivilizationStore } from "./store.js";
 import { walkBackTo } from "./walk-back.js";
 import {
@@ -59,6 +59,15 @@ function joinedToAnother(ctx: SkillContext, chest: Vec3, usable: Vec3[]): boolea
   });
 }
 
+/** The food it last saw most of in its own chests. */
+function rememberedFood(chests: OwnPlace[]): string | undefined {
+  const knowledge = minecraftKnowledge();
+  return chests
+    .flatMap(({ contents }) => Object.entries(contents ?? {}))
+    .filter(([name, count]) => count > 0 && knowledge.isFood(name))
+    .sort(([, a], [, b]) => b - a)[0]?.[0];
+}
+
 /**
  * Take items out of the citizen's own recorded chest, or else one of its current group's, the nearest that has any. It reports what was seen to move. `open` authorizes and reserves one chest for as long as it is used.
  */
@@ -70,15 +79,21 @@ export async function takeFromOwnChest(
   open: OpenChest,
 ): Promise<ActionResult> {
   const knowledge = minecraftKnowledge();
-  const item = itemName ? knowledge.normalizeItemName(itemName) : "";
-  if (!item || !knowledge.getItem(item))
-    return fail("INVALID_ARGUMENT", "No item was named to take out", 0, false);
+  const places = ownPlaces(ctx, store).filter((place) => place.kind === "chest");
+  const named = itemName ? knowledge.normalizeItemName(itemName) : "";
+  // With no item named, or only "food", it is food it goes for.
+  const item = named && knowledge.getItem(named) ? named : rememberedFood(places);
+  if (!item)
+    return fail(
+      "INVALID_ARGUMENT",
+      "No item was named to take out, and you remember no food in your own chest",
+      0,
+      false,
+    );
   const wanted = count ?? knowledge.stackSize(item);
   if (!Number.isSafeInteger(wanted) || wanted <= 0)
     return fail("INVALID_ARGUMENT", "How many to take must be a positive number", 0, false);
-  const own = ownPlaces(ctx, store)
-    .filter((place) => place.kind === "chest")
-    .map((place) => place.nearest);
+  const own = places.map((place) => place.nearest);
   const shared = groupChests(ctx, store);
   const chests: Chest[] = [
     ...own.slice(0, MAX_CHESTS).map((at) => ({ at, whose: "own" as const })),

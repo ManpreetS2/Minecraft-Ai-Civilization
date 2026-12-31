@@ -853,7 +853,7 @@ export class AgentManager {
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
               ...(hasChest ? [] : (["withdraw"] as const)),
-              ...emptyHandedGoals(observation),
+              ...emptyHandedGoals(observation, hasChest || !this.store.hasScopedOwnership()),
               ...(groupBuildings && !mayBuildForGroup
                 ? (["build_community_shelter"] as const)
                 : []),

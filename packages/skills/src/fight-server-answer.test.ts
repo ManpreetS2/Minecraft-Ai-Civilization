@@ -21,14 +21,14 @@ async function start(type: number, end: "dies" | "vanishes") {
 const die = (entityId: number) =>
   server.client.emit("entity_status", { entityId, entityStatus: 3 });
 const remove = (...entityIds: number[]) => server.client.emit("entity_destroy", { entityIds });
-function spawn(entityId: number, type: number) {
+function spawn(entityId: number, type: number, below = 0) {
   const { x, y, z } = server.bot.entity.position;
   server.client.emit("spawn_entity", {
     entityId,
     objectUUID: `00000000-0000-0000-0000-0000000000${entityId}`,
     type,
-    x: x + 2,
-    y,
+    x: x + (below ? 0 : 2),
+    y: y - below,
     z,
     pitch: 0,
     yaw: 0,
@@ -95,5 +95,16 @@ describe("hunting", () => {
       success: false,
       code: "ENTITY_REMOVED",
     });
+  });
+
+  it("does not swing from above at an animal too far down to be hit", async () => {
+    server = await createPaperServer({});
+    Object.assign(server.ctx.body, { trackEntity() {}, clearTrackedEntity() {} });
+    spawn(MOB, COW, 2.9);
+    let swings = 0;
+    server.bot.attack = () => void (swings += 1);
+    const result = await huntAnimal({ ...server.ctx, timeoutMs: 2_000 }, MOB);
+    expect(result.success).toBe(false);
+    expect(swings).toBe(0);
   });
 });

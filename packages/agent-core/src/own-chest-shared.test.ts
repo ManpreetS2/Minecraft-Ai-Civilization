@@ -46,7 +46,7 @@ it("takes 8 and no more while 4 of the same are put in", async () => {
 
 it("remembers everything in the chest after each use, also when what it wanted was not there", async () => {
   server.fill(at, { 0: { name: "beef", count: 4 }, 1: { name: "stone_pickaxe", count: 1 } });
-  const take = (item: string, count: number) =>
+  const take = (item: string | undefined, count: number) =>
     takeFromOwnChest(server.ctx, store, item, count, (_chest, use) =>
       use({ ...server.ctx, authorizeContainer: () => true }),
     );
@@ -56,6 +56,10 @@ it("remembers everything in the chest after each use, also when what it wanted w
   expect(remembered()).toEqual({ beef: 4, stone_pickaxe: 1 });
   expect(await take("beef", 2)).toMatchObject({ success: true, data: { count: 2 } });
   expect(remembered()).toEqual({ beef: 2, stone_pickaxe: 1 });
+  // Naming nothing, or just "food", takes the food it remembers.
+  expect(await take(undefined, 1)).toMatchObject({ success: true, data: { item: "beef" } });
+  expect(await take("food", 1)).toMatchObject({ success: true, data: { item: "beef" } });
+  expect(await take(undefined, 1)).toMatchObject({ success: false, code: "INVALID_ARGUMENT" });
   const put = await executePlan(
     server.ctx,
     {
@@ -72,5 +76,5 @@ it("remembers everything in the chest after each use, also when what it wanted w
     new EventBus(),
   );
   expect(put).toMatchObject({ success: true });
-  expect(remembered()).toEqual({ beef: 3, stone_pickaxe: 1 });
+  expect(remembered()).toEqual({ stone_pickaxe: 1, beef: 1 });
 }, 30_000);

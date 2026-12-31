@@ -710,15 +710,26 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     [...((await ask(w)).unavailableGoals ?? [])].sort();
 
   /** Something to put away and to eat. */
-  const carrying = { inventory: [{ name: "porkchop", count: 1 }], food: 10 };
+  const carrying = {
+    inventory: ["porkchop", "chest"].map((name) => ({ name, count: 1 })),
+    food: 10,
+  };
 
   it("offers deposit and eat only with something to put away or that can be eaten now", async () => {
     const w = world(community);
+    Object.assign(w.bot, { game: { dimension: "overworld" }, blockAt: () => ({ name: "chest" }) });
     const offered = async (names: string[], food: number) => {
       w.see({ inventory: names.map((name) => ({ name, count: 1 })), food });
       const left = await without(w);
       return ["deposit", "eat"].filter((goal) => !left.includes(goal));
     };
+    // With no chest there is nowhere to put anything, except with one in the bag.
+    expect(await offered(["oak_log"], 5)).toEqual([]);
+    expect(await offered(["chest"], 5)).toEqual([]);
+    expect(await offered(["oak_log", "chest"], 5)).toEqual(["deposit"]);
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .registerAsset("chest", "overworld", { x: 0, y: 64, z: -3 });
     expect(await offered([], 5)).toEqual([]);
     // Kept in the bag by a deposit of everything.
     expect(await offered(["crafting_table", "stone_sword"], 5)).toEqual([]);
