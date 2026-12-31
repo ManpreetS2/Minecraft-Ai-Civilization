@@ -41,7 +41,10 @@ import {
   craftItem,
   cropAge,
   depositItems,
+  climbDownTree,
   eatFood,
+  eatUntilFed,
+  isUpATree,
   huntAnimal,
   hasNameTag,
   isHuntable,
@@ -325,11 +328,15 @@ export async function executePlan(
         true,
       );
     const inHole = leavesHole ? await leaveHole({ ...ctx, signal }, plan, store) : undefined;
+    const inTree =
+      DONE_ELSEWHERE.has(plan.action) && plan.action !== "mineBlock" && isUpATree(ctx)
+        ? await leaveTree({ ...ctx, signal }, store)
+        : undefined;
     const done = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
-    const result =
-      inHole && !done.success
-        ? { ...done, error: `${done.error} (you are in a hole and could not dig out: ${inHole})` }
-        : done;
+    const stuck = inHole
+      ? `you are in a hole and could not dig out: ${inHole}`
+      : inTree && `you are up a tree: ${inTree}`;
+    const result = stuck && !done.success ? { ...done, error: `${done.error} (${stuck})` } : done;
     const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
     const leaving = lava.signal.aborted && isLeavingLava(ctx.bot);
     if (!result.success && (escape || leaving) && !ctx.signal?.aborted)
@@ -392,6 +399,14 @@ async function leaveHole(
   return out.success || ctx.signal?.aborted ? undefined : out.error;
 }
 
+/** Down to the ground first, on the way to work elsewhere. Returns why it is still up there, if it is. */
+async function leaveTree(ctx: SkillContext, store: CivilizationStore): Promise<string | undefined> {
+  const down = store.hasScopedOwnership()
+    ? await withScopedGather(ctx, store, (scopedCtx) => climbDownTree(scopedCtx))
+    : await climbDownTree(ctx);
+  return down.success || ctx.signal?.aborted ? undefined : down.error;
+}
+
 async function runPlan(
   ctx: SkillContext,
   plan: PlannedTask,
@@ -439,7 +454,7 @@ async function runPlan(
       result = joinCommunity(ctx, store, plan.targetName, events);
       break;
     case "eatFood": {
-      result = await eatFood(ctx);
+      result = await (plan.source === "llm" ? eatUntilFed(ctx) : eatFood(ctx));
       const eaten = result.success ? (result.data as { consumed?: boolean }) : undefined;
       if (plan.source === "llm" && eaten?.consumed === false)
         result = fail("VERIFY_FAILED", "Nothing was observed to be eaten", 0, true);

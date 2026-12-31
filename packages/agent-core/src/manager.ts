@@ -878,7 +878,11 @@ export class AgentManager {
           : bot && this.store.hasScopedOwnership()
             ? []
             : undefined,
-        ...(shelter ? { ownShelter: shelter } : {}),
+        ...(shelter
+          ? { ownShelter: shelter }
+          : bot && this.store.hasScopedOwnership()
+            ? { ownShelter: null }
+            : {}),
         ...(modelDriven && citizen.resting
           ? {
               resting: {

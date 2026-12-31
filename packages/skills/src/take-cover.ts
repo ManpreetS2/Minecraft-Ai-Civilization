@@ -21,7 +21,7 @@ const OFF_MIDDLE = 0.15;
 const GROUND_NEAR = 5;
 
 /** The step onto a cell ends short of its middle and slides on. This waits that out and does the rest at a sneak. */
-async function toMiddle({ bot, signal }: SkillContext, cell: Vec3): Promise<void> {
+export async function toMiddle({ bot, signal }: SkillContext, cell: Vec3): Promise<void> {
   const off = () => {
     const { x, z } = bot.entity.position;
     return Math.max(Math.abs(x - cell.x - 0.5), Math.abs(z - cell.z - 0.5));

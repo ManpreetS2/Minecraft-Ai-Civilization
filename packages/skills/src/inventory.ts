@@ -144,6 +144,30 @@ export async function eatFood(
   return ok({ item: food.name, food: ctx.bot.food ?? 0, consumed }, Date.now() - started);
 }
 
+/** From this much on, lost health comes back. */
+const HEALS_AT = 18;
+const MAX_BITES = 12;
+
+/**
+ * Eats on until lost health can come back. After one bite a citizen with half a heart put seven porkchops away again.
+ * Food that harms is eaten one at a time.
+ */
+export async function eatUntilFed(ctx: SkillContext): ReturnType<typeof eatFood> {
+  const first = await eatFood(ctx);
+  let last = first;
+  for (let bites = 1; bites < MAX_BITES; bites += 1) {
+    if (!last.success || !last.data.consumed || HARMFUL_FOOD.has(last.data.item)) break;
+    if (ctx.signal?.aborted || (ctx.bot.food ?? 20) >= HEALS_AT) break;
+    const more = ctx.bot.inventory
+      .items()
+      .some(({ name }) => minecraftKnowledge().isFood(name) && !HARMFUL_FOOD.has(name));
+    if (!more) break;
+    last = await eatFood(ctx);
+  }
+  // What was eaten is eaten, whatever became of a later bite.
+  return last.success ? last : first;
+}
+
 export type ContainerTarget = Vec3;
 
 type MineflayerRecipe = {
