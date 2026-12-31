@@ -6,6 +6,7 @@ import {
   closedIn,
   floatsSafely,
   floatTo,
+  inOpenHole,
   describeLavaEscape,
   isLeavingLava,
   isStranded,
@@ -227,6 +228,17 @@ const FLOAT_AWAY_MS = 20_000;
 
 const threatNear = (ctx: SkillContext) => ctx.body.nearbyEntities(12).find((e) => e.hostile);
 
+/** A hole takes a few seconds to dig. */
+const TOO_NEAR_TO_DIG = 6;
+
+/** With a mob at arm's length the hole is a trap: it stands over it, and nothing can be put there. So first some way off. */
+async function getClearOfMob(ctx: SkillContext): Promise<void> {
+  const mob = threatNear(ctx);
+  if (!mob || mob.distance > TOO_NEAR_TO_DIG || isStranded(ctx.bot)) return;
+  if (closedIn(ctx.bot) || inOpenHole(ctx.bot)) return;
+  await flee(ctx, mob.position, FLEE_BLOCKS);
+}
+
 /** Eating, or swimming away from a mob, can be done afloat. Everything else needs the ground. */
 function worksAfloat(ctx: SkillContext, plan: PlannedTask): boolean {
   if (!floatsSafely(ctx.bot)) return false;
@@ -363,7 +375,7 @@ export async function executePlan(
 /** Work that is done somewhere else than at the bottom of a hole. Mining goes on where the citizen stands. */
 const DONE_ELSEWHERE = new Set([
   ...["depositItems", "withdrawItems", "returnHome", "travelTowardHousing", "returnToSettlement"],
-  ...["wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot"],
+  ...["goHome", "wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot"],
   ...["buildStructure", "buildShelter", "buildCommunityShelter", "mineBlock"],
 ]);
 
@@ -375,14 +387,15 @@ const MOB_AT_THE_HOLE = 8;
 
 /**
  * A mob that would come in as soon as this closed hole is opened. One citizen opened and closed its hole 50 times in a
- * run beside a waiting zombie, until that stood where the lid goes. A mob in a cave farther down does not count.
+ * run beside a waiting zombie, until that stood where the lid goes. A mob in a cave farther down does not count. By day
+ * it goes out all the same: one zombie in the shade kept a citizen in its hole from morning to evening.
  */
 function mobOutside(ctx: SkillContext): { name: string; distance: number } | undefined {
-  if (!closedIn(ctx.bot)) return undefined;
+  if (isLightOut(ctx) || !closedIn(ctx.bot)) return undefined;
   const { y } = ctx.bot.entity.position;
   return ctx.body
     .nearbyEntities(MOB_AT_THE_HOLE)
-    .find((e) => e.hostile && e.distance < MOB_AT_THE_HOLE && e.position.y >= y - 0.5);
+    .find((e) => e.hostile && e.distance < MOB_AT_THE_HOLE && e.position.y >= y + 0.5);
 }
 
 /** Out of a hole no walk leads out of, on the way to the chosen work. Returns why it is still in one, if it is. */
@@ -732,6 +745,7 @@ async function runPlan(
       result = await goHome(ctx, store);
       break;
     case "takeCover":
+      await getClearOfMob(ctx);
       result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, takeCover)
         : await takeCover(ctx);

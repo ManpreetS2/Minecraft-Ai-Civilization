@@ -68,6 +68,11 @@ export function ground(ctx: SkillContext, names: readonly string[] = []) {
       if (DANGER.test(at(x + ax, y + ay, z + az)?.name ?? "")) return "water or lava";
     if (open(x, y, z)) return undefined;
     if (!LAND.has(block.name) && !names.includes(block.name)) return `${block.name} is there`;
+    // One dug its hole under its own front door, which fell off.
+    const holdsDoor = [[0, 0], ...SIDES].some(([dx, dz]) =>
+      /_door$/.test(at(x + dx!, y + 1, z + dz!)?.name ?? ""),
+    );
+    if (holdsDoor) return "a door stands there";
     if (FALLING.test(at(x, y + 1, z)?.name ?? "")) return LOOSE;
     return ctx.authorizeGatherBlock && !ctx.authorizeGatherBlock({ x, y, z })
       ? "it is not yours"

@@ -1,5 +1,10 @@
 /** A hole in the ground, closed overhead: what keeps a citizen without a house alive through a night. */
-import { closedIn, isVerifiedStanding, stepToStandingCell } from "@civ/minecraft-adapter";
+import {
+  closedIn,
+  inOpenHole,
+  isVerifiedStanding,
+  stepToStandingCell,
+} from "@civ/minecraft-adapter";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
@@ -49,7 +54,7 @@ async function toDiggableGround(ctx: SkillContext): Promise<void> {
   const diggable = ({ x, y, z }: Vec3) =>
     [1, 2, 3].every((down) => !refusal({ x, y: y - down, z })) && solid(x, y - 4, z);
   const here = feet();
-  if (!refusal({ ...here, y: here.y - 1 })) return;
+  if (inOpenHole(ctx.bot) || diggable(here)) return;
   const spots: Vec3[] = [];
   for (let dx = -GROUND_NEAR; dx <= GROUND_NEAR; dx += 1)
     for (let dz = -GROUND_NEAR; dz <= GROUND_NEAR; dz += 1)

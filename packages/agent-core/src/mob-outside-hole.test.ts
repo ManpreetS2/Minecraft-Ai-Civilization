@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 /** Two deep in earth with a lid on, and one mob at a height. */
-async function leave(mobY: number | undefined, action = "wander") {
+async function leave(mobY: number | undefined, action = "wander", tick = 15_000) {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   world = landWorld(
     field((x, y, z) => {
@@ -26,6 +26,7 @@ async function leave(mobY: number | undefined, action = "wander") {
     [0.5, 61, 0.5],
   );
   const { bot } = world;
+  Object.assign(bot, { time: { timeOfDay: tick } });
   Object.assign(bot, { inventory: { slots: [], items: () => [] }, equip: async () => undefined });
   expect(closedIn(bot)).toBe(true);
   const abort = new AbortController();
@@ -58,6 +59,13 @@ describe("work elsewhere, chosen in a closed hole", () => {
       code: "TARGET_UNREACHABLE",
       error: expect.stringMatching(/a zombie is 4 blocks away outside/),
     });
+  });
+
+  it("comes out by day all the same, and also to go home", async () => {
+    expect((await leave(64, "wander", 6_000)).opened).toBe(true);
+    world?.close();
+    store?.close();
+    expect((await leave(undefined, "goHome")).opened).toBe(true);
   });
 
   it.each([

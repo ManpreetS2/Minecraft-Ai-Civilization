@@ -66,9 +66,13 @@ describe("a mob beside a citizen", () => {
     });
     expect(plan(20, false, "gather_food", hole).action).toBe("flee");
     expect(plan(20, false, "gather_food", dirt).action).toBe("flee");
-    // The cover did not close: it tries to get out instead.
+    // The cover did not close, as the zombie stands there: it is pushed off, and then the cover is tried again.
     const failed = plan(20, false, "gather_food", { ...hole, ...dirt }, "takeCover");
-    expect(failed.action).toBe("flee");
+    expect(failed).toMatchObject({ action: "attack", source: "reflex" });
+    expect(plan(20, false, "gather_food", { ...hole, ...dirt }, "attack").action).toBe("takeCover");
+    const creeper = { nearby: [{ ...zombie, name: "creeper" }] };
+    const beside = { ...hole, ...dirt, ...creeper };
+    expect(plan(20, false, "gather_food", beside, "takeCover").action).toBe("flee");
   });
 
   it("stops work in the open, and not under cover", () => {
