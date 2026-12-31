@@ -1,6 +1,6 @@
 import type { Bot } from "mineflayer";
 import type { Vec3 } from "@civ/shared";
-import { findReachableInteractionPosition } from "./interaction.js";
+import { findReachableInteractionPosition, leavesUnder, overheadInReach } from "./interaction.js";
 import { probeReachability, scoreResourceTarget } from "./path-probe.js";
 import { occupantNear } from "./occupancy.js";
 
@@ -36,14 +36,17 @@ export function rankResourceTargets(
       : 99;
     const inReach =
       Boolean(origin) && distance <= 4.5 && Math.abs(block.position.y - (origin?.y ?? 0)) <= 2;
+    // Its drop has to come down: with the trunk still under it, the lower log goes first.
+    const overhead =
+      overheadInReach(bot, block.position) && leavesUnder(bot, block.position) !== undefined;
     const congested = occupantNear(interaction ?? block.position, bot.username, 1.1);
     const score = scoreResourceTarget({
       distance,
-      probeCost: probe.cost + (congested ? 20 : 0),
+      probeCost: overhead ? 0 : probe.cost + (congested ? 20 : 0),
       claimed: Boolean(options.claimed?.(block.position)),
       blacklisted: Boolean(options.blacklisted?.(block.position)),
       hazards: options.hazardsNear?.(block.position) ?? 0,
-      interactionOk: (Boolean(interaction) && probe.reachable) || inReach,
+      interactionOk: (Boolean(interaction) && probe.reachable) || inReach || overhead,
     });
     ranked.push({ ...block, score, cost: probe.cost, interaction });
   }

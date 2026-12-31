@@ -6,7 +6,9 @@
 import { fail, ok, type ActionResult, type ErrorCode, type Vec3 } from "@civ/shared";
 import {
   equipToolForBlock,
+  leavesUnder,
   navigationBackend,
+  overheadInReach,
   pickBestResourceTarget,
   SAFE_FALL_MAX_DROP,
   shouldBlacklistTarget,
@@ -193,14 +195,20 @@ export async function collectResource(
     let gone = blockMissing(ctx, best.position, block.name);
     let by: BrokenBy | undefined = gone ? "unknown" : undefined;
     if (!gone) {
-      const approach = await navigationBackend().navigateToInteractWithBlock(
-        ctx.bot,
-        best.position,
-        {
-          timeoutMs: ctx.timeoutMs ?? 18_000,
-          signal: ctx.signal,
-        },
-      );
+      const overhead = overheadInReach(ctx.bot, best.position);
+      // Leaves would hold its drop up there.
+      for (const cell of (overhead && leavesUnder(ctx.bot, best.position)) || []) {
+        const leaf = ctx.bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+        if (!leaf?.name.endsWith("_leaves") || ctx.authorizeGatherBlock?.(cell) === false) break;
+        const cleared = await digUnlessAborted(ctx, leaf).catch(() => undefined);
+        if (!cleared || cleared === "aborted") break;
+      }
+      const approach = overhead
+        ? ok(undefined, 0)
+        : await navigationBackend().navigateToInteractWithBlock(ctx.bot, best.position, {
+            timeoutMs: ctx.timeoutMs ?? 18_000,
+            signal: ctx.signal,
+          });
       const here = ctx.bot.entity?.position;
       const reach = here
         ? Math.hypot(best.position.x - here.x, best.position.y - here.y, best.position.z - here.z)
@@ -351,13 +359,17 @@ export async function collectResource(
     lastName = block.name;
     // Drops spawn a few ticks after the dig and can land below/away from the citizen (high trunk logs):
     // retry pickup within a bounded radius and time, then judge by the real inventory delta.
-    const deadline = Date.now() + Math.max(0, opts.dropWaitMs ?? DROP_WAIT_MS);
+    const dropWaitMs = Math.max(0, opts.dropWaitMs ?? DROP_WAIT_MS);
+    const deadline = Date.now() + dropWaitMs;
+    // One walk can use up the time on a drop that hangs in the leaves: this one gets a second try.
+    let triesLeft = dropWaitMs > 0 ? 2 : 1;
     do {
+      triesLeft -= 1;
       await collectItem(ctx, undefined, DROP_PICKUP_RADIUS);
       if (countMatching(ctx, names) > countAtIterationStart) break;
-      if (ctx.signal?.aborted || Date.now() >= deadline) break;
+      if (ctx.signal?.aborted || (Date.now() >= deadline && triesLeft <= 0)) break;
       await new Promise((resolve) => setTimeout(resolve, DROP_POLL_MS));
-    } while (Date.now() < deadline);
+    } while (Date.now() < deadline || triesLeft > 0);
     await waitForInventoryGain(
       ctx,
       () => countMatching(ctx, names),
@@ -392,6 +404,7 @@ export async function collectResource(
         collected: 0,
         workComplete: false,
         position: lastPos,
+        ...(mined > 0 && lastPos ? { dropLeft: whereDropsLie(ctx, lastPos) } : {}),
         ...(notOwn ? { brokenBy: notOwn } : {}),
       },
     );
@@ -400,6 +413,27 @@ export async function collectResource(
     { name: lastName, collected: gained, position: lastPos ?? { x: 0, y: 0, z: 0 } },
     Date.now() - started,
   );
+}
+
+/** What became of a drop that was not picked up, as far as the body can see. */
+export function whereDropsLie(ctx: SkillContext, from: Vec3): string {
+  const here = ctx.bot.entity?.position;
+  const drop = Object.values(ctx.bot.entities ?? {})
+    .filter((entity) => entity.position && /^item$/i.test(entity.name ?? ""))
+    .map(({ position }) => ({
+      position,
+      away: Math.hypot(position.x - from.x, position.y - from.y, position.z - from.z),
+    }))
+    .sort((a, b) => a.away - b.away)[0];
+  if (!drop || !here || drop.away > 16) return "no drop is in sight";
+  const { x, y, z } = drop.position;
+  const cell = (dy: number) =>
+    ctx.bot.blockAt(new Vec3Class(Math.floor(x), Math.floor(y + dy), Math.floor(z)))?.name ??
+    "nothing known";
+  const aside = Math.round(Math.hypot(x - here.x, z - here.z));
+  const up = Math.round(y - here.y);
+  const height = up === 0 ? "level with you" : `${Math.abs(up)} ${up > 0 ? "above" : "below"} you`;
+  return `a drop lies ${aside} blocks away, ${height}, in ${cell(0.1)} on ${cell(-0.4)}`;
 }
 
 /** Trees this close to one below a ledge are behind the same drop. */
@@ -420,7 +454,8 @@ function blockMissing(ctx: SkillContext, position: Vec3, expected: string): bool
   return !after || after.name === "air" || after.name === "cave_air" || after.name !== expected;
 }
 
-const DROP_WAIT_MS = 1_200;
+/** A log from up the trunk falls, cannot be picked up for half a second, and has to be walked to. */
+const DROP_WAIT_MS = 3_000;
 const DROP_POLL_MS = 40;
 const DROP_PICKUP_RADIUS = 8;
 

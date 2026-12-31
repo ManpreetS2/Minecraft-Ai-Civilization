@@ -47,7 +47,7 @@ import {
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
 import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
 import { groupChests } from "./own-chest.js";
-import { describeOwnPlaces, ownPlaces } from "./own-places.js";
+import { describeOwnPlaces, ownPlaces, ownShelter } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
 import { buildCitizenContextPack, persistentFactsForCognition } from "./citizen-context.js";
 import { lapseInvitations, seedCommunitiesOnce, standingInvitations } from "./community-config.js";
@@ -97,6 +97,8 @@ type RuntimeCitizen = {
   reflexRetryAt?: Map<string, number>;
   pendingLlm?: HighLevelDecision;
   chosen?: Choice;
+  /** Rest chosen again and again: no action runs, so no receipt tells of it. */
+  resting?: { since: number; times: number };
 };
 
 /** A model citizen's chosen goal: kept until it is done, fails or a newer decision replaces it. */
@@ -751,6 +753,8 @@ export class AgentManager {
     const modelDriven = this.modelDriven(citizen.record.id);
     if (modelDriven && fresh) {
       citizen.chosen = { decision: fresh, scope: currentScope, damaged: 0, stalls: 0 };
+      const { since = Date.now(), times = 0 } = citizen.resting ?? {};
+      citizen.resting = fresh.goal === "rest" ? { since, times: times + 1 } : undefined;
     }
     if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
     const chosen = citizen.chosen;
@@ -821,6 +825,9 @@ export class AgentManager {
       const places = bot
         ? ownPlaces({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
         : [];
+      const shelter = bot
+        ? ownShelter({ body: citizen.body, bot, citizenId: citizen.record.id }, this.store)
+        : undefined;
       // Its own, or one its group lets it use: the second is offered for use, and not told as a place of its own.
       const hasGroupChest =
         bot != null &&
@@ -837,6 +844,7 @@ export class AgentManager {
         citizenName: citizen.record.name,
         health: observation.health,
         hunger: observation.food,
+        ...(modelDriven && observation.closedIn ? { closedIn: true } : {}),
         community: this.store.hasCommunities()
           ? (this.store.getCommunityDirectory().communityOf(citizen.record.id) ?? "none")
           : undefined,
@@ -863,7 +871,20 @@ export class AgentManager {
         ],
         nearbyCitizens: surroundings?.citizens.map((seen) => seen.name) ?? [],
         surroundings,
-        ownPlaces: places.length ? describeOwnPlaces(citizen.body.position(), places) : undefined,
+        ownPlaces: places.length
+          ? describeOwnPlaces(citizen.body.position(), places)
+          : bot && this.store.hasScopedOwnership()
+            ? []
+            : undefined,
+        ...(shelter ? { ownShelter: shelter } : {}),
+        ...(modelDriven && citizen.resting
+          ? {
+              resting: {
+                times: citizen.resting.times,
+                minutes: Math.round((rememberedAt - citizen.resting.since) / 60_000),
+              },
+            }
+          : {}),
         ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
         ...(scoped
@@ -1074,6 +1095,8 @@ export class AgentManager {
         "leaveCommunity",
         "joinCommunity",
         "inviteCitizen",
+        "takeCover",
+        "goHome",
       ]).has(plan.action)
     ) {
       if (plan.source === "llm") citizen.chosen = undefined;
@@ -1126,7 +1149,7 @@ export class AgentManager {
 
     const taskStarted = Date.now();
     let damaged = false;
-    const watch = ["flee", "attack", "attackCitizen"].includes(plan.action)
+    const watch = ["flee", "attack", "attackCitizen", "takeCover", "goHome"].includes(plan.action)
       ? undefined
       : watchThreats(citizen.body, citizen.abort, (reason) => {
           damaged = reason.startsWith(DAMAGE_REASON);

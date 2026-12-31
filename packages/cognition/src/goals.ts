@@ -28,6 +28,8 @@ export const GOALS = [
   "join_community",
   "invite_citizen",
   "withdraw",
+  "take_cover",
+  "go_home",
   "build_community_shelter",
 ] as const;
 
@@ -41,6 +43,8 @@ const NON_MEMBER_FACT =
 /** What some goals do, as facts. No advice for or against. */
 const GOAL_FACTS = [
   "rest: do nothing.",
+  "take_cover: dig straight down where you stand and close the hole over you. In earth this takes a few seconds and needs no tool. No mob can reach or shoot you there, and you stay until you choose other work.",
+  "go_home: walk into your own finished shelter and shut the door behind you. Mobs stay outside, and you stay until you choose other work.",
   "withdraw: take targetCount of targetResource back out of your own chest.",
   "invite_citizen: invite the citizen in targetCitizenId, whom you can see, to your community.",
   "join_community: accept a standing invitation from the citizen in targetCitizenId. You lose the use of what you placed as a non-member, except your own chests.",
@@ -94,6 +98,8 @@ export const MODEL_GOALS = [
   "leave_community",
   "join_community",
   "invite_citizen",
+  "take_cover",
+  "go_home",
   "rest",
 ] as const satisfies readonly Goal[];
 
@@ -125,7 +131,10 @@ export const GOAL_ALIASES: Record<string, Goal> = {
   flee: "seek_safety",
   run: "seek_safety",
   survive: "seek_safety",
-  hide: "seek_safety",
+  hide: "take_cover",
+  return_home: "go_home",
+  go_inside: "go_home",
+  dig_in: "take_cover",
   talk: "socialize",
   chat: "socialize",
   converse: "socialize",

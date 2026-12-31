@@ -326,7 +326,7 @@ describe("solo run", () => {
     expect(asked.length).toBeGreaterThan(0);
     for (const prompt of asked) {
       expect(prompt).toContain("Citizen: Atlas");
-      expect(prompt).toContain("Settlement needs: none");
+      expect(prompt).not.toContain("Settlement needs");
       expect(prompt).toContain("What you see now");
       expect(prompt).not.toMatch(/community|non-member|NEED_|\bgroups?\b/);
     }
@@ -672,7 +672,7 @@ describe("paid runs across a relaunch", () => {
                 "requests": 2,
                 "reservedUsd": 0,
                 "retries": 1,
-                "unverifiedHoldUsd": 0.00043231,
+                "unverifiedHoldUsd": 0.00047933,
               },
               "citizen_ava": {
                 "estimatedSpendUsd": 0,
@@ -706,10 +706,10 @@ describe("paid runs across a relaunch", () => {
               },
             },
             "experiment": {
-              "availableUsd": 4.99956769,
+              "availableUsd": 4.99952067,
               "closed": false,
               "closedReason": undefined,
-              "heldUsd": 0.00043231,
+              "heldUsd": 0.00047933,
               "inFlight": 0,
               "maxConcurrency": 4,
               "maxRequestsPerRun": 300,

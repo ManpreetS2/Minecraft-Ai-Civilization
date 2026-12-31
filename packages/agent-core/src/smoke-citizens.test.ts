@@ -60,13 +60,13 @@ describe("smoke fixture shelter", () => {
     expect(complete).toBe(true);
     const found = check();
     expect(found).toMatchObject({ builder: "scoped", status: "COMPLETED", sampleMissing: [] });
-    expect(found.expected).toBe(46);
-    expect(found.match).toBe(46);
+    expect(found.expected).toBe(45);
+    expect(found.match).toBe(45);
     // The old check read this, which the scoped builder never writes.
     expect(store.getSettlement().origin).toBeUndefined();
     // A block that is not there is noticed, and another citizen has no shelter.
     const roof = { x: found.origin!.x, y: found.origin!.y + 1, z: found.origin!.z };
-    expect(check(roof)).toMatchObject({ match: 45 });
+    expect(check(roof)).toMatchObject({ match: 44 });
     expect(check(roof).sampleMissing[0]).toMatch(/=air$/);
     expect(checkOwnShelter(store, "citizen_bravo", () => "air")).toMatchObject({
       builder: "none",

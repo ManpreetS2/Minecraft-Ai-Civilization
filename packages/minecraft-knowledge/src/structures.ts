@@ -873,7 +873,9 @@ function expandBoxShelter(
       optional: !blueprint.requiredFeatures.includes("chest"),
     });
   }
-  if (include.has("crafting_table")) {
+  // Beside the chest in a room of two it would leave nowhere to stand, and the house could not be entered.
+  const free = (width - 2) * (depth - 2) - (include.has("chest") ? 1 : 0);
+  if (include.has("crafting_table") && free > 1) {
     blocks.push({
       dx: width - 2,
       dy: 1,

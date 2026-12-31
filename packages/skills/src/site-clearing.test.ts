@@ -76,3 +76,34 @@ it("clears leaves over the site while it stands below them", async () => {
   expect(Math.max(...from.map(([y]) => y!))).toBeLessThan(65);
   expect(Math.max(...from.map(([, side]) => side!))).toBeLessThan(5);
 }, 120_000);
+
+/**
+ * The doorway is one step up, and a jump needs three free cells: with leaves two blocks over the doorstep two shelters
+ * on a real server were finished and could not be entered.
+ */
+it("clears the leaves over the doorstep, and leaves the trunk beside it", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  // The door is at 3,64,1 and faces the low z side.
+  const land = landWorld(
+    field((x, y, z) =>
+      x === 2 && z === 0 && y >= 64 ? "oak_log" : y === 66 && z <= 0 ? "oak_leaves" : undefined,
+    ),
+    [4.5, 64, -3.5],
+  );
+  const { bot } = land;
+  const ctx = {
+    bot: Object.assign(bot, { nearestEntity: () => null }),
+    body: { position: () => bot.entity.position, nearbyEntities: () => [] },
+  } as unknown as SkillContext;
+  const session = createBuildSession({ facing: "south", origin: { x: 1, y: 64, z: 1 } });
+  await advanceBlueprintBuild(ctx, session, { known: [], maxPlacements: 1 });
+  land.close();
+  const name = (x: number, y: number, z: number) =>
+    bot.blockAt(bot.entity.position.offset(0, 0, 0).set(x, y, z))?.name;
+  expect(session.stage).not.toBe("SITE_CLEARING");
+  expect([name(3, 66, 0), name(2, 66, 0), name(5, 66, 0)]).toEqual([
+    "air",
+    "oak_log",
+    "oak_leaves",
+  ]);
+}, 30_000);

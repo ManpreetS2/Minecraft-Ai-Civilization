@@ -266,6 +266,75 @@ const FRESH_DROP_MS = 700;
 /** A step takes under half a second; much longer means the game stopped answering. */
 const STEP_TOO_LONG_MS = 2_000;
 
+/** One drop is not worth a longer walk: felled logs lay close by while 20 s went into one caught in the leaves. */
+const WALK_TO_DROP_MS = 6_000;
+/** How long a drop no way led to is left alone, for as long as it lies where it lay. */
+const LEAVE_DROP_MS = 60_000;
+type Drop = { id?: number; position: { x: number; y: number; z: number } };
+const outOfReach = new WeakMap<object, Map<string, number>>();
+const dropKey = ({ id, position }: Drop) =>
+  `${id}@${Math.floor(position.x)},${Math.floor(position.y)},${Math.floor(position.z)}`;
+
+/** A drop from up the trunk is in the air for up to a second. No way leads to a place in the air. */
+const FALL_MS = 1_500;
+const ALMOST_DOWN = 0.3;
+async function untilLanded(ctx: SkillContext, drops: Drop[]): Promise<void> {
+  const falling = () =>
+    drops.some(({ position: { x, y, z } }) => {
+      const under = ctx.bot.blockAt?.(
+        new Vec3Class(Math.floor(x), Math.floor(y - ALMOST_DOWN), Math.floor(z)),
+        false,
+      );
+      return under?.name === "air";
+    });
+  const until = Date.now() + FALL_MS;
+  while (falling() && Date.now() < until && !ctx.signal?.aborted)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+/** To a block's middle; a little less than the server's limit. */
+const LEAF_REACH = 4.3;
+
+/**
+ * Many trees carry leaves one block over the ground, and what falls at the trunk lies where no body fits. Leaves between
+ * the body and the drop, at the height of its feet and head, come away by hand in half a second each.
+ */
+async function clearLowLeaves(ctx: SkillContext, drop: Drop["position"]): Promise<boolean> {
+  const here = ctx.bot.entity?.position;
+  if (!here || Math.abs(drop.y - here.y) > 1.3) return false;
+  const feet = Math.floor(drop.y + 0.1);
+  const far = Math.hypot(drop.x - here.x, drop.z - here.z);
+  const seen = new Set<string>();
+  let cleared = false;
+  for (let along = 0; along <= far + 0.25; along += 0.25) {
+    const part = far === 0 ? 0 : Math.min(1, along / far);
+    // As wide as a body, or its shoulder still catches on the next cell.
+    for (const side of [0, -0.3, 0.3])
+      for (const y of [feet, feet + 1]) {
+        const across = far === 0 ? { x: 0, z: 0 } : { x: here.z - drop.z, z: drop.x - here.x };
+        const x = Math.floor(here.x + (drop.x - here.x) * part + (across.x / (far || 1)) * side);
+        const z = Math.floor(here.z + (drop.z - here.z) * part + (across.z / (far || 1)) * side);
+        const key = `${x},${y},${z}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const leaf = ctx.bot.blockAt?.(new Vec3Class(x, y, z));
+        if (!leaf?.name.endsWith("_leaves")) continue;
+        if (Math.hypot(x + 0.5 - here.x, y + 0.5 - here.y - 1.62, z + 0.5 - here.z) > LEAF_REACH)
+          return cleared;
+        if (ctx.signal?.aborted || ctx.authorizeGatherBlock?.({ x, y, z }) === false)
+          return cleared;
+        const dug = await digUnlessAborted(ctx, leaf).catch(() => undefined);
+        if (!dug || dug === "aborted") return cleared;
+        cleared = true;
+      }
+  }
+  return cleared;
+}
+
+/** Near ones on the ground first; what hangs higher than a jump comes last. */
+const effort = (from: Drop["position"], { position }: Drop) =>
+  Math.hypot(position.x - from.x, position.z - from.z) + (position.y - from.y > 1.3 ? 100 : 0);
+
 async function pickUpNearbyItems(
   ctx: SkillContext,
   itemName: string | undefined,
@@ -279,6 +348,9 @@ async function pickUpNearbyItems(
     return fail("NOT_CONNECTED", "Not spawned", Date.now() - started);
   }
   const before = bot.inventory.items().reduce((sum, item) => sum + item.count, 0);
+  const given = outOfReach.get(bot) ?? new Map<string, number>();
+  outOfReach.set(bot, given);
+  for (const [key, since] of given) if (started - since > LEAVE_DROP_MS) given.delete(key);
   const nearby = Object.values(bot.entities).filter((entity) => {
     if (!entity.position) return false;
     const raw = `${entity.name ?? ""} ${entity.displayName ?? ""}`.toLowerCase();
@@ -288,6 +360,7 @@ async function pickUpNearbyItems(
       Boolean((entity as { item?: unknown }).item);
     if (!isItem) return false;
     if (origin.distanceTo(entity.position) > maxDistance) return false;
+    if (given.has(dropKey(entity))) return false;
     // Never walk into water for a drop (Atlas drowned doing this).
     return !inWater(floorCell(entity.position), getBlock);
   });
@@ -306,12 +379,29 @@ async function pickUpNearbyItems(
 
   let reached = 0;
   const reachedDrops: Array<(typeof nearby)[number]> = [];
-  for (const entity of nearby.slice(0, 8)) {
+  await untilLanded(ctx, nearby);
+  // Up on the leaves of a tree no way leads to it, and each try cost up to 20 s.
+  const walkable = nearby.filter(({ position: { x, y, z } }) => {
+    if (y - origin.y <= 1.3) return true;
+    const under = bot.blockAt?.(
+      new Vec3Class(Math.floor(x), Math.floor(y - 0.1), Math.floor(z)),
+      false,
+    );
+    return !under?.name.endsWith("_leaves");
+  });
+  walkable.sort((a, b) => effort(origin, a) - effort(origin, b));
+  for (const entity of walkable.slice(0, 8)) {
     if (ctx.signal?.aborted) break;
     const pos = entity.position;
     if (!pos) continue;
-    const move = await moveTo(ctx, { x: pos.x, y: pos.y, z: pos.z }, 1.2);
-    if (!move.success) continue;
+    const timeoutMs = Math.min(ctx.timeoutMs ?? WALK_TO_DROP_MS, WALK_TO_DROP_MS);
+    const walk = () => moveTo({ ...ctx, timeoutMs }, { x: pos.x, y: pos.y, z: pos.z }, 1.2);
+    let move = await walk();
+    if (!move.success && (await clearLowLeaves(ctx, pos))) move = await walk();
+    if (!move.success) {
+      if (!ctx.signal?.aborted) given.set(dropKey(entity), Date.now());
+      continue;
+    }
     reached += 1;
     reachedDrops.push(entity);
   }

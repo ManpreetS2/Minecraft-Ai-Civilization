@@ -71,12 +71,12 @@ export async function flee(
 export async function wander(
   ctx: SkillContext,
   distanceBlocks = 24,
+  angle = Math.random() * Math.PI * 2,
 ): Promise<ActionResult<{ position: Vec3; doorsLeftOpen?: string[] }>> {
   const pos = ctx.bot.entity?.position;
   if (!pos) {
     return fail("NOT_CONNECTED", "Cannot wander without a body", 0);
   }
-  const angle = Math.random() * Math.PI * 2;
   const target = {
     x: pos.x + Math.cos(angle) * distanceBlocks,
     y: pos.y,

@@ -3,7 +3,12 @@
  * everywhere), and up out of a hole that the citizen can no longer walk out of, its own diggings as a rule.
  */
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
-import { attemptStepJump, navigationBackend, stepToStandingCell } from "@civ/minecraft-adapter";
+import {
+  attemptStepJump,
+  closedIn,
+  navigationBackend,
+  stepToStandingCell,
+} from "@civ/minecraft-adapter";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { digUnlessAborted } from "./dig-abort.js";
@@ -15,6 +20,15 @@ const LAND = new Set([
   ...["moss_block", "sand", "red_sand", "gravel", "sandstone", "red_sandstone", "stone"],
   ...["granite", "diorite", "andesite", "deepslate", "tuff", "calcite", "dripstone_block"],
 ]);
+/** What a citizen closes a hole over itself with, best first. Stone comes out of the ground as cobblestone. */
+export const COVERS = [
+  "dirt",
+  "coarse_dirt",
+  "cobblestone",
+  "cobbled_deepslate",
+  "stone",
+  "granite",
+].concat(["diorite", "andesite", "tuff"]);
 const FALLING = /^(red_)?sand$|^gravel$/;
 const DANGER = /^(water|lava|bubble_column|fire|soul_fire|magma_block|powder_snow)$/;
 const BUILT = /_planks$|_door$|_bed$|chest$|^farmland$|_fence/;
@@ -33,9 +47,10 @@ const AROUND = [...SIDES.map(([x, z]) => [x, 0, z] as const), [0, 1, 0], [0, -1,
 type Side = readonly [number, number];
 
 /** Reading and opening the ground, shared by both ways. */
-function ground(ctx: SkillContext, names: readonly string[] = []) {
+export function ground(ctx: SkillContext, names: readonly string[] = []) {
   const { bot } = ctx;
-  const at = (x: number, y: number, z: number) => bot.blockAt(new Vec3Class(x, y, z));
+  const at = (x: number, y: number, z: number): ReturnType<SkillContext["bot"]["blockAt"]> =>
+    bot.blockAt(new Vec3Class(x, y, z));
   /** Open for a body: nothing there that stops or hurts it. */
   const open = (x: number, y: number, z: number) => {
     const block = at(x, y, z);
@@ -223,9 +238,20 @@ export async function climbOutOfHole(
 ): Promise<ActionResult<{ steps: number }>> {
   const started = Date.now();
   const { bot } = ctx;
-  const { solid, feet, refusal, dig } = ground(ctx);
+  const { at, solid, feet, refusal, dig } = ground(ctx);
   const no = (error: string) =>
     fail("TARGET_UNREACHABLE", error, Date.now() - started, true, { workComplete: false });
+  // The lid it closed over itself may be cobblestone, which is not dug anywhere else: that may be somebody's wall.
+  if (closedIn(bot)) {
+    const { x, y, z } = feet();
+    const lid = at(x, y + 2, z);
+    const mayDig = !ctx.authorizeGatherBlock || ctx.authorizeGatherBlock({ x, y: y + 2, z });
+    const falls = FALLING.test(at(x, y + 3, z)?.name ?? "");
+    if (lid && COVERS.includes(lid.name) && !LAND.has(lid.name) && mayDig && !falls) {
+      await equipForBlock(ctx, lid.name);
+      if ((await digUnlessAborted(ctx, lid)) === "aborted") return cancelled();
+    }
+  }
   let way: Side = SIDES[0];
   let missed = 0;
   for (let steps = 0; steps <= maxSteps; steps += 1) {

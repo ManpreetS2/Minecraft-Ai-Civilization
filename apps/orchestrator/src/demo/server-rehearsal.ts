@@ -667,7 +667,7 @@ async function main(mode: string | undefined): Promise<number> {
     kind: mode,
     model: process.env.DEMO_REHEARSAL_MODEL,
     minutes: Number(process.env.DEMO_REHEARSAL_MINUTES ?? 12),
-    cooldownSeconds: Number(process.env.DEMO_REHEARSAL_COOLDOWN ?? (mode === "local" ? 60 : 10)),
+    cooldownSeconds: Number(process.env.DEMO_REHEARSAL_COOLDOWN ?? 10),
   });
 }
 

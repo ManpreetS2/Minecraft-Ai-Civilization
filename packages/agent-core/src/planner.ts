@@ -7,6 +7,7 @@ import type {
 } from "@civ/shared";
 import { FOOD_ITEM_NAMES } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
+import { HOLE_COVERS } from "@civ/skills";
 import { intentToPlan, type DirectiveIntent, type DirectiveMode } from "./directive-parse.js";
 import {
   animalsNearby,
@@ -551,8 +552,22 @@ function planModelCitizen(input: PlannerInput): PlannedTask {
 /** Immediate physical danger only, and hunger with food held. */
 function emergencyReflex(input: PlannerInput, chosenGoal?: string): PlannedTask | undefined {
   const obs = input.observation;
-  const hostile = obs.nearby.find((e) => e.hostile && e.distance < 10);
-  const flee = (reason: string) => task("survive", "flee_danger", "flee", "reflex", reason, 1);
+  const failed = (action: string) =>
+    input.lastOutcome?.action === action && input.lastOutcome.success === false;
+  // Nothing gets at a citizen that is closed in: running would only open its cover. One that chose to dig in is quicker
+  // under the ground than away, and one on its way home is running already, unless there was no way in.
+  const covered =
+    obs.closedIn || chosenGoal === "take_cover" || (chosenGoal === "go_home" && !failed("goHome"));
+  const hostile = covered ? undefined : obs.nearby.find((e) => e.hostile && e.distance < 10);
+  // From the bottom of a hole every way is blocked: one was hit there until it died, with the earth to close it in hand.
+  const shut =
+    obs.inOpenHole &&
+    !failed("takeCover") &&
+    obs.inventory.some((item) => HOLE_COVERS.includes(item.name));
+  const flee = (reason: string) =>
+    shut
+      ? task("survive", "take_cover", "takeCover", "reflex", `${reason}, and it is in a hole`, 1)
+      : task("survive", "flee_danger", "flee", "reflex", reason, 1);
   if ((obs.health ?? 20) <= 6 && hostile) return flee("Critical health near a hostile");
   if ((obs.food ?? 20) <= 7 && personalFoodCount(obs) > 0 && chosenGoal !== "eat") {
     return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is held", 0.95);

@@ -55,6 +55,10 @@ export type BodyObservation = {
   inventory: InventoryItem[];
   players: PlayerInfo[];
   nearby: NearbyEntity[];
+  /** Whole blocks on every side of the body: no mob gets at it. */
+  closedIn?: boolean;
+  /** The same, but open overhead: it cannot run from here. */
+  inOpenHole?: boolean;
   heldItem?: string;
   nearbyHousingBlocks?: Array<{ name: string; position: { x: number; y: number; z: number } }>;
   nearbyStructures?: Array<{

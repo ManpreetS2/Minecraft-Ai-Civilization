@@ -44,7 +44,7 @@ async function buildFrom(inventory: Array<{ name: string; count: number }>) {
 }
 
 describe("starter shelter from wood only", () => {
-  it("finishes with acacia: matching door, chest and crafting table, plank where no torch", async () => {
+  it("finishes with acacia: matching door and chest, plank where no torch", async () => {
     const { fx, failures, complete } = await buildFrom([{ name: "acacia_log", count: 24 }]);
     expect(failures).toEqual([]);
     expect(complete).toBe(true);
@@ -53,8 +53,8 @@ describe("starter shelter from wood only", () => {
     expect(placed.filter((name) => name === "acacia_planks")).toHaveLength(43);
     expect(placed.filter((name) => name === "acacia_door")).toHaveLength(1);
     expect(placed.filter((name) => name === "chest")).toHaveLength(1);
-    // One worksite table outside the walls (for the door and chest) and the blueprint's own.
-    expect(placed.filter((name) => name === "crafting_table")).toHaveLength(2);
+    // One worksite table outside the walls (for the door and chest), and none inside.
+    expect(placed.filter((name) => name === "crafting_table")).toHaveLength(1);
   }, 60_000);
 
   it("finishes with a mix of oak and birch, as in a forest", async () => {

@@ -130,23 +130,58 @@ function formatMembers({ community, communityMembers: names }: CognitionPrompt):
   return `Other members of your community: ${listed.join(", ") || "none"}${more > 0 ? ` (and ${more} more not listed)` : ""}`;
 }
 
+/** Without it a citizen with five blocks standing and the planks for the rest in hand read only of old failures. */
+function formatOwnShelter(
+  { placed, total, finished, at }: NonNullable<CognitionPrompt["ownShelter"]>,
+  closedIn = false,
+): string {
+  const blocks = Math.round(at.distance);
+  const where =
+    blocks < 1 ? "right here" : `${blocks} block${blocks === 1 ? "" : "s"} ${at.direction}`;
+  return finished
+    ? `Your own shelter is finished: ${where}.${closedIn ? "" : " You are not shut in, so mobs can reach you."}`
+    : `Your own shelter is not finished: ${where}, ${placed} of ${total} blocks are in place. Mobs can still get in.`;
+}
+
+/** With 5 health, 16 hunger and food in hand a citizen went out at night for more food "to prevent starvation". */
+function hungerScale({ health, hunger }: CognitionPrompt): string {
+  if ((hunger ?? 0) >= 20) return " (full: nothing can be eaten now)";
+  const healing =
+    health !== undefined && health < 20 && hunger !== undefined && hunger < 18
+      ? "; lost health comes back only at 18 or more"
+      : "";
+  return ` (20 is full, 0 is starving${healing})`;
+}
+
+const outOf20 = (value: number | undefined, scale = "") =>
+  value === undefined ? "unknown" : `${Math.round(value * 10) / 10} of 20${scale}`;
+
 export function formatPrompt(prompt: CognitionPrompt): string {
   return [
     `Citizen: ${prompt.citizenName}`,
     prompt.sharedObjective ? `Shared objective: ${prompt.sharedObjective}` : "",
     prompt.personalityContext ?? "",
-    `Health: ${prompt.health ?? "unknown"} Hunger: ${prompt.hunger ?? "unknown"}`,
+    `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, hungerScale(prompt))}`,
+    prompt.closedIn
+      ? "You are closed in, with a block or a shut door on every side: no mob can reach you here."
+      : "",
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
     formatMembers(prompt),
     `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
-    `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
+    // "none" was read as "nothing needs doing".
+    prompt.settlementNeeds.length ? `Settlement needs: ${prompt.settlementNeeds.join(", ")}` : "",
     prompt.surroundings
       ? formatSurroundings(prompt.surroundings)
       : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
     prompt.ownPlaces?.length ? formatOwnPlaces(prompt.ownPlaces) : "",
+    prompt.ownPlaces?.length === 0 ? "You have no bed, chest or farm of your own." : "",
+    prompt.ownShelter ? formatOwnShelter(prompt.ownShelter, prompt.closedIn) : "",
     prompt.lastChosenActionOutcome
       ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
+      : "",
+    prompt.resting
+      ? `After that you chose rest ${prompt.resting.times === 1 ? "once" : `${prompt.resting.times} times in a row`}, for ${prompt.resting.minutes < 1 ? "less than a minute" : `about ${prompt.resting.minutes} minute${prompt.resting.minutes === 1 ? "" : "s"}`} so far. You made and gathered nothing in that time.`
       : "",
     prompt.lastAutomaticActionOutcome
       ? `Automatic actions (not chosen by you) since ${prompt.lastChosenActionOutcome ? "your last chosen action" : "receipt recording began"}: ${prompt.lastAutomaticActionOutcome.count}; latest [${prompt.lastAutomaticActionOutcome.source}]: ${formatActionOutcome(prompt.lastAutomaticActionOutcome)}`

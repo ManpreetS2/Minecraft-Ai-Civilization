@@ -84,6 +84,17 @@ describe("crafting beside a neighbour's table", () => {
     30_000,
   );
 
+  it("sets its own down a step lower from the top of a rise", async () => {
+    const t = setup();
+    const { x, z } = t.fx.bot.entity.position.floored();
+    t.w.world.blocks.set(`${x},64,${z}`, "dirt");
+    t.fx.bot.entity.position.y = 65;
+    const result = await t.craft();
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(t.fx.count("wooden_pickaxe")).toBe(1);
+    expect(t.tables()).toBe(1);
+  }, 30_000);
+
   it("makes its own beside someone else's and crafts on the first try", async () => {
     const t = setup();
     const theirs = t.table("gpt-b", 1, 0);

@@ -75,6 +75,10 @@ export type CognitionPrompt = {
   community?: string;
   /** Names of the other current members of the citizen's own community. Absent for a citizen in none. */
   communityMembers?: readonly string[];
+  /** Whole blocks on every side of the body. */
+  closedIn?: boolean;
+  /** How often in a row it has chosen to rest, and for how many minutes. */
+  resting?: { times: number; minutes: number };
   /** Goals that cannot succeed for this citizen as things stand, whatever it does with them: not offered. */
   unavailableGoals?: readonly string[];
   /** Its community has a building with a chest its members share, or it may start one. */
@@ -89,6 +93,8 @@ export type CognitionPrompt = {
   surroundings?: Surroundings;
   /** The citizen's own recorded chests, beds and farm plots it still believes in, nearest first. */
   ownPlaces?: Sighting[];
+  /** The house it is building or has built for itself. */
+  ownShelter?: { placed: number; total: number; finished: boolean; at: Sighting };
   /** Latest executed model choice; never overwritten by an automatic action. */
   lastChosenActionOutcome?: ActionOutcomeReceipt;
   /** Latest non-model action, plus the number since the chosen receipt (or since recording began). */

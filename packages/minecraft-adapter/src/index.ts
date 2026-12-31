@@ -1,3 +1,4 @@
+export { closedIn, inOpenHole } from "./closed-in.js";
 export { HOME_REACH, setHomeRecords, type HomeRecords } from "./door-owners.js";
 export { MinecraftBody, type MinecraftBodyOptions } from "./minecraft-body.js";
 export {
@@ -78,6 +79,8 @@ export {
   canStandOn,
   isWithinBlockReach,
   findReachableInteractionPosition,
+  leavesUnder,
+  overheadInReach,
   findReachableMiningPosition,
   findReachablePlacementPosition,
   hasHeadroom,

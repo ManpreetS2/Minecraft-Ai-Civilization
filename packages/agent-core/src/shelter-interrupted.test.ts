@@ -84,10 +84,10 @@ const loseInventory = (fx: Awaited<ReturnType<typeof halfBuilt>>["fx"]) => {
 describe("an interrupted shelter build", () => {
   it("resumes the same hut after a restart", async () => {
     const hut = await halfBuilt();
-    expect(hut.built()).toBeLessThan(46);
+    expect(hut.built()).toBeLessThan(45);
     hut.restart();
     expect(await hut.finish()).toEqual({ complete: true, errors: [] });
-    expect(hut.built()).toBe(46);
+    expect(hut.built()).toBe(45);
     expect(hut.origin()).toEqual(hut.start);
     hut.close();
   }, 30_000);
@@ -116,7 +116,7 @@ describe("an interrupted shelter build", () => {
       hut.world.set(`${14 + (i % 6)},64,${12 + Math.floor(i / 6)}`, "oak_log");
     hut.restart();
     expect((await hut.finish()).complete).toBe(true);
-    expect(hut.built()).toBe(46);
+    expect(hut.built()).toBe(45);
     hut.close();
   }, 60_000);
 
@@ -138,7 +138,7 @@ describe("an interrupted shelter build", () => {
       const hut = await halfBuilt();
       expect(hut.world.delete(hut.key(dx!, dy!, dz!))).toBe(true);
       expect(await hut.finish()).toEqual({ complete: true, errors: [] });
-      expect(hut.built()).toBe(46);
+      expect(hut.built()).toBe(45);
       hut.close();
     },
     30_000,
