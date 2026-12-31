@@ -7,7 +7,7 @@ import {
   type ActionResult,
   type Vec3,
 } from "@civ/shared";
-import { navigationBackend } from "@civ/minecraft-adapter";
+import { isVerifiedStanding, navigationBackend, stepToStandingCell } from "@civ/minecraft-adapter";
 import { minecraftKnowledge, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
@@ -452,6 +452,70 @@ async function missingPart(
 
 const alreadyThere = (name: string) => `${name} was already there; nothing was placed`;
 
+/** Into the middle of a cell nearby. The route finder gives up on the plain step down from a wall. */
+export async function goToCell(ctx: SkillContext, cell: Vec3, timeoutMs = 5_000): Promise<void> {
+  const { bot, signal } = ctx;
+  const { x, y, z } = bot.entity.position;
+  const beside = Math.max(Math.abs(cell.x - Math.floor(x)), Math.abs(cell.z - Math.floor(z))) <= 1;
+  if (beside && cell.y <= y + 0.01 && y - cell.y <= 2) {
+    await stepToStandingCell(bot, cell, signal, { maxDrop: 2 });
+    // The walk ends as the body leaves the edge: the drop itself takes a few ticks more.
+    // Both: the flag alone is a tick old, and the height alone is reached while it still falls and drifts.
+    const down = () => bot.entity.onGround && Math.floor(bot.entity.position.y + 0.01) === cell.y;
+    for (let tick = 0; tick < 15 && !down(); tick += 1) await bot.waitForTicks(1);
+    const at = bot.entity.position;
+    if (down() && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z) return;
+  }
+  const middle = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
+  await navigationBackend().navigateToPosition(bot, middle, { range: 0.4, timeoutMs, signal });
+}
+
+/** Half as wide as a body. */
+const BODY_REACH = 0.3;
+const ASIDE_TRIES = 4;
+
+/** The body stands where a block is to go. */
+function bodyIn(ctx: SkillContext, cell: Vec3): boolean {
+  const body = ctx.bot.entity?.position;
+  return Boolean(
+    body &&
+    Math.abs(body.x - (cell.x + 0.5)) < 0.5 + BODY_REACH &&
+    Math.abs(body.z - (cell.z + 0.5)) < 0.5 + BODY_REACH &&
+    body.y < cell.y + 1 &&
+    body.y + 1.8 > cell.y,
+  );
+}
+
+/**
+ * The server places no block where a body is, and the walk above counts as arrived there. On the wall it was building a
+ * citizen was refused the same plank for nine minutes.
+ */
+async function stepOutOf(
+  ctx: SkillContext,
+  dest: Vec3,
+  name: string,
+  walk: { timeoutMs?: number },
+): Promise<void> {
+  const { bot } = ctx;
+  if (!bodyIn(ctx, dest) || bot.registry?.blocksByName[name]?.boundingBox === "empty") return;
+  const { x, y, z } = bot.entity.position;
+  const spots: Array<{ cell: Vec3; cost: number }> = [];
+  for (let dx = -2; dx <= 2; dx += 1)
+    for (let dz = -2; dz <= 2; dz += 1)
+      for (let dy = -2; dy <= 1; dy += 1) {
+        const cell = { x: dest.x + dx, y: dest.y + dy, z: dest.z + dz };
+        if ((dx === 0 && dz === 0) || !isVerifiedStanding(bot, cell)) continue;
+        // Down from the wall rather than along it: the next block of the wall goes there.
+        const along = cell.y >= Math.floor(y + 0.01) ? 1 : 0;
+        spots.push({ cell, cost: Math.hypot(cell.x + 0.5 - x, cell.z + 0.5 - z) + along });
+      }
+  spots.sort((a, b) => a.cost - b.cost);
+  for (const { cell } of spots.slice(0, ASIDE_TRIES)) {
+    if (ctx.signal?.aborted || !bodyIn(ctx, dest)) return;
+    await goToCell(ctx, cell, Math.min(walk.timeoutMs ?? 5_000, 5_000));
+  }
+}
+
 export async function placeBlock(
   ctx: SkillContext,
   itemName: string,
@@ -574,6 +638,7 @@ export async function placeBlock(
   } else {
     const move = await navigationBackend().navigateToPlaceBlock(ctx.bot, position, walk);
     if (!move.success) return move;
+    await stepOutOf(ctx, dest, name, walk);
   }
   const existing = bot.blockAt(dest);
   if (existing && !knowledge.isReplaceable(existing.name) && existing.name !== "air") {

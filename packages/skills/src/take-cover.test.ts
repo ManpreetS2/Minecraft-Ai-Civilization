@@ -83,7 +83,7 @@ it("opens its own lid of cobblestone again", async () => {
 }, 60_000);
 
 it.each<[string, Cell, string]>([
-  ["water beside it", (x, y) => (x === 1 && y === 63 ? "water" : undefined), "water or lava"],
+  ["water under it", (_x, y) => (y === 62 ? "water" : undefined), "water or lava"],
   ["planks under it", (_x, y) => (y === 63 ? "oak_planks" : undefined), "oak_planks is there"],
   ["a cave under it", (_x, y) => (y === 62 || y === 61 ? "air" : undefined), "a hole is below"],
 ])("digs nothing with %s", async (_name, other, why) => {
@@ -92,6 +92,18 @@ it.each<[string, Cell, string]>([
   expect(!result.success && result.error).toContain(why);
   expect(dug).toEqual([]);
 });
+
+it("steps off its own wall to ground it can dig", async () => {
+  const { bot, ctx } = meadow(
+    (x, y, z) => (y === 64 && z === 0 && x >= 0 ? "oak_planks" : undefined),
+    [0.5, 65, 0.5],
+  );
+  expect(await takeCover(ctx)).toMatchObject({ success: true });
+  expect(closedIn(bot)).toBe(true);
+  expect(bot.blockAt(bot.entity.position.offset(0, 0, 0).floored().offset(0, 2, 0))?.name).toBe(
+    "dirt",
+  );
+}, 30_000);
 
 it("goes deeper past an open side", async () => {
   const { bot, ctx, dug } = meadow((x, y, z) =>

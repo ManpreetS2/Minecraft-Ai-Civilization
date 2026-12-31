@@ -1,10 +1,10 @@
 /** A hole in the ground, closed overhead: what keeps a citizen without a house alive through a night. */
-import { closedIn, stepToStandingCell } from "@civ/minecraft-adapter";
+import { closedIn, isVerifiedStanding, stepToStandingCell } from "@civ/minecraft-adapter";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { Vec3 as Vec3Class } from "vec3";
 import type { SkillContext } from "./context.js";
 import { COVERS, ground } from "./dig-stairs.js";
-import { placeAgainst } from "./world.js";
+import { goToCell, placeAgainst } from "./world.js";
 
 const SIDES = [
   [1, 0],
@@ -15,6 +15,56 @@ const SIDES = [
 /** Three make a body's height and its lid. The rest is for a side that is open: a slope, or a cave beside it. */
 const MAX_DIGS = 6;
 const PICKUP_MS = 2_000;
+/** Nearer to the middle than this, the body fits through the hole it digs. */
+const OFF_MIDDLE = 0.15;
+
+const GROUND_NEAR = 5;
+
+/** The step onto a cell ends short of its middle and slides on. This waits that out and does the rest at a sneak. */
+async function toMiddle({ bot, signal }: SkillContext, cell: Vec3): Promise<void> {
+  const off = () => {
+    const { x, z } = bot.entity.position;
+    return Math.max(Math.abs(x - cell.x - 0.5), Math.abs(z - cell.z - 0.5));
+  };
+  const sliding = () => Math.hypot(bot.entity.velocity.x, bot.entity.velocity.z) > 0.01;
+  for (let tries = 0; tries < 4; tries += 1) {
+    for (let tick = 0; tick < 10 && sliding(); tick += 1) await bot.waitForTicks(1);
+    if (signal?.aborted || off() <= OFF_MIDDLE) return;
+    const eyes = bot.entity.position.y + 1;
+    await bot.lookAt(new Vec3Class(cell.x + 0.5, eyes, cell.z + 0.5), true);
+    try {
+      bot.setControlState("sneak", true);
+      bot.setControlState("forward", true);
+      for (let tick = 0; tick < 10 && off() > OFF_MIDDLE; tick += 1) await bot.waitForTicks(1);
+    } finally {
+      bot.setControlState("forward", false);
+      bot.setControlState("sneak", false);
+    }
+  }
+}
+
+/** Off somebody's floor, or its own wall, to the nearest ground that can be dug. Stays when there is none. */
+async function toDiggableGround(ctx: SkillContext): Promise<void> {
+  const { solid, feet, refusal } = ground(ctx);
+  const diggable = ({ x, y, z }: Vec3) =>
+    [1, 2, 3].every((down) => !refusal({ x, y: y - down, z })) && solid(x, y - 4, z);
+  const here = feet();
+  if (!refusal({ ...here, y: here.y - 1 })) return;
+  const spots: Vec3[] = [];
+  for (let dx = -GROUND_NEAR; dx <= GROUND_NEAR; dx += 1)
+    for (let dz = -GROUND_NEAR; dz <= GROUND_NEAR; dz += 1)
+      for (let dy = -2; dy <= 1; dy += 1) {
+        const cell = { x: here.x + dx, y: here.y + dy, z: here.z + dz };
+        if (isVerifiedStanding(ctx.bot, cell) && diggable(cell)) spots.push(cell);
+      }
+  const away = (c: Vec3) => Math.hypot(c.x - here.x, c.y - here.y, c.z - here.z);
+  spots.sort((a, b) => away(a) - away(b));
+  for (const spot of spots.slice(0, 3)) {
+    if (ctx.signal?.aborted) return;
+    await goToCell(ctx, spot);
+    if (diggable(feet())) return;
+  }
+}
 
 export async function takeCover(
   ctx: SkillContext,
@@ -35,8 +85,11 @@ export async function takeCover(
   };
 
   if (closedIn(bot)) return ok({ closedIn: true, position: feet() }, spent());
+  await toDiggableGround(ctx);
+  if (ctx.signal?.aborted) return cancelled();
   // Off the edge of its cell the body would stay up on the block beside it.
   await stepToStandingCell(bot, feet(), ctx.signal, { maxDrop: 1 });
+  await toMiddle(ctx, feet());
 
   for (let digs = 0; ; digs += 1) {
     if (ctx.signal?.aborted) return cancelled();
