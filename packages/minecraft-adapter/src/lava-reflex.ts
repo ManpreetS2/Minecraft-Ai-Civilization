@@ -47,6 +47,8 @@ const HALF_WIDTH = 0.3;
 const HEIGHT = 1.8;
 /** What the body gets up on without a jump. */
 const STEP = 0.6;
+/** Falling this far does not hurt. Every block more costs one point of health. */
+const HARMLESS_FALL = 3;
 const CONTROLS = ["forward", "back", "left", "right", "jump", "sprint", "sneak"] as const;
 
 export type LavaEscape = {
@@ -61,7 +63,8 @@ export type LavaEscape = {
   durationMs: number;
 };
 type Danger = { kind: "lava" | "fire"; touching: boolean; arrivals: Map<string, number> };
-type Step = { cell: Vec3; door?: Vec3 };
+/** `gap`: nothing is underfoot there, and this is the point to fall through. */
+type Step = { cell: Vec3; door?: Vec3; gap?: { x: number; z: number } };
 type Walk = {
   danger: Danger;
   since: number;
@@ -167,6 +170,92 @@ function canShift(bot: Bot, at: Vec3, to: Vec3, own?: Vec3): boolean {
   });
 }
 
+/**
+ * Is there something under a body whose middle is over this point, in the layer of blocks `y`? The pathfinder takes an
+ * open trapdoor or a ladder for a floor, but its shape is only at the edge of the cell, beside the body.
+ */
+function carries(bot: Bot, { x, y, z }: Vec3): boolean {
+  return cellsOf({ x, y, z })
+    .filter((cell) => cell.y === y)
+    .some((cell) =>
+      (bot.blockAt(new Vec3Class(cell.x, y, cell.z))?.shapes ?? []).some((shape) => {
+        const [x1, , z1, x2, , z2] = shape as number[];
+        const [dx, dz] = [x - cell.x, z - cell.z];
+        return Math.min(x2! - dx, dx - x1!, z2! - dz, dz - z1!) > 1e-3 - HALF_WIDTH;
+      }),
+    );
+}
+/** The point in the layer below the cell, under a body in the middle of it. */
+const under = ({ x, y, z }: Vec3): Vec3 => ({ x: x + 0.5, y: y - 1, z: z + 0.5 });
+
+/** Where in such a cell a body falls past what is at its edge. */
+function gapIn(bot: Bot, cell: Vec3): { x: number; z: number } {
+  const [x1, , z1, x2, , z2] = (bot.blockAt(new Vec3Class(cell.x, cell.y - 1, cell.z))
+    ?.shapes?.[0] ?? []) as number[];
+  // Between a thin plate at one side of the cell and the other side.
+  const between = (from = 0, to = 1) => (to < 0.5 ? (to + 1) / 2 : from > 0.5 ? from / 2 : 0.5);
+  return { x: cell.x + between(x1, x2), z: cell.z + between(z1, z2) };
+}
+
+/**
+ * Can a walking body cross this one shaft without falling? Only straight over a plate that lies across its way: that
+ * leaves a gap of 0.2 blocks, one tick of walking. Along the plate it is a whole cell.
+ */
+function isNarrow(bot: Bot, from: Vec3, to: Vec3): boolean {
+  if (from.y !== to.y || (from.x !== to.x && from.z !== to.z)) return false;
+  const shapes = (bot.blockAt(new Vec3Class(to.x, to.y - 1, to.z))?.shapes ?? []) as number[][];
+  return shapes.some(([x1, , z1, x2, y2, z2]) => {
+    const [thick, wide] = from.x !== to.x ? [x2! - x1!, z2! - z1!] : [z2! - z1!, x2! - x1!];
+    return thick! < 0.5 && wide! === 1 && y2 === 1;
+  });
+}
+
+/**
+ * Has the body something under it all the way to `to`, at its height or a step lower? A step up is jumped, and in the
+ * air it is not asked.
+ */
+function staysUp(bot: Bot, at: Vec3, to: Vec3): boolean {
+  const end = under(to);
+  const layer = Math.floor(at.y - 0.01);
+  if (to.y - 1 > layer || !bot.entity.onGround) return true;
+  const parts = Math.max(1, Math.ceil(Math.hypot(end.x - at.x, end.z - at.z) / 0.1));
+  return Array.from({ length: parts + 1 }, (_, i) => i / parts).every((part) => {
+    const [x, z] = [at.x + (end.x - at.x) * part, at.z + (end.z - at.z) * part];
+    return [layer, layer - 1].some((y) => carries(bot, { x, y, z }));
+  });
+}
+
+/**
+ * A step up round a corner can be too tight to jump from here: the body would hit the wall beside the step, and have to
+ * jump again. Then this is the point in front of the step to walk to first.
+ */
+function besideStep(bot: Bot, at: Vec3, cell: Vec3): { x: number; z: number } | undefined {
+  const middle = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
+  if (canShift(bot, { ...at, y: cell.y }, middle)) return undefined;
+  return [
+    { x: at.x, z: middle.z },
+    { x: middle.x, z: at.z },
+  ].find(
+    ({ x, z }) =>
+      canShift(bot, at, { x, y: at.y, z }) &&
+      canShift(bot, { x, y: cell.y, z }, middle) &&
+      staysUp(bot, at, { x: x - 0.5, y: Math.floor(at.y + 0.01), z: z - 0.5 }),
+  );
+}
+
+/** Where a body comes down that has nothing under it in this cell, if it falls at most this far. A ladder slows it down. */
+function landing(bot: Bot, cell: Vec3, most: number): Vec3 | undefined {
+  let fall = 0;
+  for (let { y } = cell; fall <= most; y -= 1) {
+    const at = { ...cell, y };
+    const name = nameAt(bot, { ...at, y: y - 1 });
+    if (name === undefined || classifyHazardName(name)) return undefined;
+    if (carries(bot, under(at))) return cellIsUnsafeToEnter(bot, at) ? undefined : at;
+    fall = name === "ladder" || name === "vine" ? 0 : fall + 1;
+  }
+  return undefined;
+}
+
 /** How far `at` is from the straight line between two points. */
 function offLine(at: Vec3, from: { x: number; z: number }, to: { x: number; z: number }): number {
   const [dx, dz] = [to.x - from.x, to.z - from.z];
@@ -207,6 +296,8 @@ function wayThroughLava(bot: Bot): Step[] | undefined {
   const seen = new Set([keyOf(start)]);
   const at = (cell: Vec3) => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
   while (open.length > 0 && seen.size < WADE_CELLS) {
+    const floors: Vec3[][] = [];
+    const gaps: Vec3[][] = [];
     const way = open.shift()!;
     const last = way[way.length - 1]!;
     if (at(last)?.name !== "lava" && way.length > 1) return way.slice(1).map((cell) => ({ cell }));
@@ -221,8 +312,10 @@ function wayThroughLava(bot: Bot): Step[] | undefined {
       if (seen.has(keyOf(to)) || !clear || at({ ...to, y: to.y - 1 })?.boundingBox !== "block")
         continue;
       seen.add(keyOf(to));
-      open.push([...way, to]);
+      (carries(bot, under(to)) ? floors : gaps).push([...way, to]);
     }
+    // Over an open trapdoor or a ladder only if there is no floor as near: another cell of lava is worse.
+    open.push(...floors, ...gaps);
   }
   return undefined;
 }
@@ -232,13 +325,13 @@ function wayThroughLava(bot: Bot): Step[] | undefined {
  * one that it gets to last, if that is later than here. For a body that only leans over into the danger, the nearest
  * can be the middle of its own cell.
  */
-function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] | undefined {
+function findWay(bot: Bot, { kind, touching: touches, arrivals }: Danger): Step[] | undefined {
   const planner = configureMovements(bot).movements as unknown as RoutePlanner;
   const { x, y, z } = bot.entity.position;
   const cell = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
-  const under = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+  const own = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
   // On a carpet the body counts as in its cell, as for the pathfinder.
-  const stands = y - cell.y > 0.1 && bot.entity.onGround && under?.boundingBox === "block";
+  const stands = y - cell.y > 0.1 && bot.entity.onGround && own?.boundingBox === "block";
   const start = new Move(cell.x, cell.y + (stands ? 1 : 0), cell.z, 0, 0);
   /** `spare`: the fewest ticks between the body leaving a cell, or a corner, and the lava getting there. */
   type Node = { move: RouteMove; at: number; spare: number; step: Step; from?: Node };
@@ -261,16 +354,15 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
   ];
   const inside = (at: Vec3) => ({ x: at.x + 0.5, y, z: at.z + 0.5 });
   const middle = inside(cell);
-  /** Something to stand on under the middle: an open trapdoor or a ladder has a shape, but beside it. */
-  const carries = () =>
-    (bot.blockAt(new Vec3Class(start.x, start.y - 1, start.z))?.shapes ?? []).some((shape) => {
-      const [x1, , z1, x2, , z2] = shape as number[];
-      return Math.min(x2! - 0.5, 0.5 - x1!, z2! - 0.5, 0.5 - z1!) > 1e-3 - HALF_WIDTH;
-    });
+  /** Not further than `most`, and to where the lava does not get. */
+  const fallsSafely = (from: Vec3, most: number) => {
+    const down = most > 0 ? landing(bot, from, most) : undefined;
+    return down !== undefined && reach(down) === Infinity;
+  };
   const canStayHere = () =>
     reach(start) === Infinity &&
     planner.getBlock(start, 0, -1, 0).physical &&
-    carries() &&
+    carries(bot, under(start)) &&
     !touching(bot, middle) &&
     !cellIsUnsafeToEnter(bot, start) &&
     canShift(bot, bot.entity.position, middle);
@@ -295,18 +387,28 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
     for (let node: Node | undefined = end; node?.from; node = node.from) way.unshift(node.step);
     return way;
   };
-  type Found = { best?: Node; second?: Node; latest?: Node };
+  type Found = { best?: Node; second?: Node; latest?: Node; shaft?: Node };
+  /**
+   * `pushes`: past what stands beside it in its own cell. `fall`: also down where nothing is underfoot, this far.
+   * `narrow`: only over single shafts that it is quick enough for.
+   */
+  type How = { margin?: number; pushes?: boolean; fall?: number; narrow?: boolean };
   /** `second`: safe, but beside a fire, or in a doorway, which could then not be shut. */
-  const search = (cutsCorners: boolean, margin = MARGIN_TICKS, pushes = false): Found => {
+  const search = (
+    cutsCorners: boolean,
+    { margin = MARGIN_TICKS, pushes = false, fall = 0, narrow = false }: How = {},
+  ): Found => {
     const open: Node[] = [{ move: start, at: 0, spare: Infinity, step: { cell } }];
     const seen = new Map<string, number>([[keyOf(start), 0]]);
     let latest: Node | undefined;
     let latestAt = reach(start) + MARGIN_TICKS;
     let second: Node | undefined;
+    let shaft: Node | undefined;
     for (let looked = 0; open.length > 0 && looked < SEARCH_CELLS; looked += 1) {
       open.sort((a, b) => a.at - b.at);
       const node = open.shift()!;
-      if (node.from) {
+      if (node.step.gap) shaft ??= node;
+      else if (node.from) {
         const gone = reach(node.move);
         if (gone === Infinity && !burnsNear(node.move) && !inDoorway(node.move) && apart(node.move))
           return { best: node };
@@ -327,7 +429,26 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
         if (at + margin > reached || cellIsUnsafeToEnter(bot, to)) continue;
         if ([to, { ...to, y: my - 1 }].some((c) => classifyHazardName(nameAt(bot, c)) === "water"))
           continue;
-        const step = { cell: to, door: door && { x: door.x, y: door.y, z: door.z } };
+        const falls = !carries(bot, under(to));
+        if (falls) {
+          if (fall < Infinity && !fallsSafely(to, fall)) continue;
+          if (narrow && (!carries(bot, under(node.move)) || !isNarrow(bot, node.move, to)))
+            continue;
+        } else if (!node.from && (fall === 0 || narrow) && !staysUp(bot, bot.entity.position, to))
+          continue;
+        // On out of it the same way, or it is not that quick.
+        const into = node.step.gap && node.from?.move;
+        if (
+          narrow &&
+          into &&
+          (mx - node.move.x !== node.move.x - into.x || mz - node.move.z !== node.move.z - into.z)
+        )
+          continue;
+        const step = {
+          cell: to,
+          door: door && { x: door.x, y: door.y, z: door.z },
+          gap: falls ? gapIn(bot, to) : undefined,
+        };
         let spare = Math.min(node.spare, reached - at, cut - at);
         if (node.from) spare = Math.min(spare, reach(node.move) - at);
         // The pathfinder does not see what stands beside the body in its own cell.
@@ -337,7 +458,7 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
         open.push({ move, at, spare, step, from: node });
       }
     }
-    return { second, latest };
+    return { second, latest, shaft };
   };
   if (canStayHere() && !burnsNear(start) && !inDoorway(start)) return [{ cell }];
   const clear = search(false);
@@ -350,12 +471,36 @@ function findWay(bot: Bot, { kind, touching: inIt, arrivals }: Danger): Step[] |
   if (safe ?? risky.best ?? risky.second) return end && wayTo(end);
   if (canStayHere()) return [{ cell }];
   // Too close for the usual margin, but whoever stays is reached for certain.
-  const hurried = search(true, 0);
-  const pushing = search(true, 0, true);
-  const last =
-    hurried.best ?? hurried.second ?? pushing.best ?? pushing.second ?? end ?? pushing.latest;
-  if (last) return wayTo(last);
-  return inIt && kind === "lava" ? wayThroughLava(bot) : undefined;
+  const safeOf = (found: Found) => found.best ?? found.second;
+  const pushing = () => search(true, { margin: 0, pushes: true });
+  const wayOf = (node?: Node) => node && wayTo(node);
+  /** Down the shaft at whose edge it stands already, or one on its way. */
+  const down = (fall: number): Step[] | undefined => {
+    if (!carries(bot, under(start)) && fallsSafely(start, fall))
+      return [{ cell: floored(start), gap: gapIn(bot, start) }];
+    const found = search(true, { margin: 0, pushes: true, fall });
+    return wayOf(safeOf(found) ?? found.shaft);
+  };
+  /** Over shafts to a floor behind them, however deep. */
+  const across = (margin: number, narrow: boolean) =>
+    wayOf(safeOf(search(true, { margin, pushes: true, fall: Infinity, narrow })));
+  return (
+    wayOf(safeOf(search(true, { margin: 0 })) ?? safeOf(pushing())) ??
+    // Over or down an open trapdoor or a ladder only now that no floor is safe, and then rather that than lava.
+    down(HARMLESS_FALL) ??
+    across(0, true) ??
+    // Even where the lava may come at the same moment.
+    wayOf(
+      safeOf(search(true, { margin: -Infinity })) ??
+        safeOf(search(true, { margin: -Infinity, pushes: true })),
+    ) ??
+    down(HARMLESS_FALL + bot.health - 1) ??
+    across(-Infinity, true) ??
+    // Most likely it falls to its death, but whoever stays burns for certain.
+    across(-Infinity, false) ??
+    wayOf(end ?? pushing().latest) ??
+    (kind === "lava" && touches ? wayThroughLava(bot) : undefined)
+  );
 }
 
 /** Watch this body from now on. Call it after `installSurfaceReflex`: air comes first. */
@@ -536,10 +681,17 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
       if (bot.currentWindow && !gone) bot.closeWindow(bot.currentWindow);
     }
     if (walk.opening) return;
+    const ahead = walk.way?.[0]?.cell;
+    if (ahead && walk.way?.length === 1 && walk.way[0]!.gap && at.y < ahead.y - 0.01) {
+      // Down the shaft. At its bottom everything looks different.
+      if (!bot.entity.onGround && bot.entity.velocity.y < 0) return release();
+      if (bot.entity.onGround && at.y < ahead.y - 0.9) walk.way = undefined;
+    }
+    // Fallen too far to climb back to its way.
+    if (ahead && bot.entity.onGround && at.y < ahead.y - 1.6) walk.way = undefined;
     walk.idle += 1;
     let pushedOff: Step[] | undefined;
-    const ahead = walk.way?.[0]?.cell;
-    if (ahead && walk.leg && bot.entity.onGround) {
+    if (ahead && walk.way && walk.leg && bot.entity.onGround) {
       // After a push the straight line to the next cell can lead over anything.
       const middle = { x: ahead.x + 0.5, z: ahead.z + 0.5 };
       if (offLine(at, walk.leg, middle) > OFF_WAY) [walk.way, pushedOff] = [undefined, walk.way];
@@ -554,7 +706,9 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
       const rests = bot.entity.onGround && Math.hypot(vx, vz) < SLOW;
       // Something keeps it from the middle of the cell. It is out of danger all the same.
       if (!found && stuck && rests && walk.way?.length === 1) return end("safe");
-      if (found || !walk.way) walk.way = findWay(bot, walk.danger) ?? pushedOff;
+      // The old way only when the danger is still there: after a push it can lead over anything.
+      if (found || !walk.way)
+        walk.way = findWay(bot, walk.danger) ?? (found ? pushedOff : undefined);
       if (!walk.way) {
         release();
         if (found) return end("not finished");
@@ -567,7 +721,8 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
     const { way } = walk;
     const next = way[0]!;
     const { x: vx, z: vz } = bot.entity.velocity;
-    const [dx, dz] = [next.cell.x + 0.5 - at.x, next.cell.z + 0.5 - at.z];
+    const goal = (way.length === 1 && next.gap) || { x: next.cell.x + 0.5, z: next.cell.z + 0.5 };
+    const [dx, dz] = [goal.x - at.x, goal.z - at.z];
     const off = Math.hypot(dx, dz);
     const level = Math.abs(at.y - next.cell.y) < 1.01;
     // Where it comes to rest without another step.
@@ -576,7 +731,8 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
     const [restX, restZ] = [dx - vx * slide, dz - vz * slide];
     const rest = Math.hypot(restX, restZ);
     const slow = Math.hypot(vx, vz) < SLOW;
-    if (way.length === 1 && Math.max(off, rest) < ARRIVED && bot.entity.onGround && slow) {
+    const arrived = Math.max(off, rest) < ARRIVED && bot.entity.onGround && slow;
+    if (way.length === 1 && arrived && !next.gap) {
       const found = danger();
       if (!found?.touching) return end(found ? "not finished" : "safe");
       // The lava was here first: on at once.
@@ -598,14 +754,19 @@ export function installLavaReflex(bot: Bot, told?: (escape: LavaEscape) => void)
         return openDoor(walk, next.door);
       }
     }
-    // On the last cell it steers its slide too, so that it comes to rest inside. On ice it walks on for as long as it can
-    // still brake: to slide there is slow, and all the while it is nearer to the lava.
+    const climbs = next.cell.y > at.y + 0.6;
+    const detour = climbs && bot.entity.onGround ? besideStep(bot, at, next.cell) : undefined;
+    // Keep walking while it can still brake, including on ice.
     const speeds = way.length > 1 || off - brakesIn(Math.hypot(vx, vz), ground) > ARRIVED;
-    const [toX, toZ] = speeds ? [dx, dz] : [restX, restZ];
+    const [toX, toZ] = detour
+      ? [detour.x - at.x, detour.z - at.z]
+      : speeds
+        ? [dx, dz]
+        : [restX, restZ];
     void look(Math.atan2(-toX, -toZ), 0, true).catch(() => undefined);
-    press("forward", speeds || rest >= ARRIVED);
+    press("forward", Boolean(detour) || speeds || rest >= (next.gap ? ARRIVED / 3 : ARRIVED));
     const wades = classifyHazardName(nameAt(bot, floored(at))) === "lava";
-    press("jump", next.cell.y > at.y + 0.6 && (wades || (off < 1.4 && bot.entity.onGround)));
+    press("jump", climbs && (wades || (!detour && off < 1.4 && bot.entity.onGround)));
   };
 
   bot.on("physicsTick", () => {

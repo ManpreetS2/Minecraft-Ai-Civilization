@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PAID_RUN_APPROVAL_ENV, PaidRequestGate } from "@civ/cognition";
 import { loadConfig } from "@civ/shared";
 import { AgentManager } from "./manager.js";
+import { CivilizationStore } from "./store.js";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -49,7 +50,12 @@ function setup() {
     await manager["cognition"].decide(prompt).catch(() => undefined);
     await manager.stop();
   };
-  return { network, approved, ask };
+  const save = (count: string) => {
+    const store = new CivilizationStore(config.DATABASE_PATH);
+    store.setMeta("paid_requests:run-7", count);
+    store.close();
+  };
+  return { network, approved, ask, save };
 }
 
 describe("paid requests from the configured cloud provider", () => {
@@ -66,4 +72,14 @@ describe("paid requests from the configured cloud provider", () => {
     await t.ask(t.approved());
     expect(t.network).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["", "  ", "x", "-1", "1.5", "1"])(
+    "sends nothing with %j as the saved count",
+    async (count) => {
+      const t = setup();
+      t.save(count);
+      await t.ask(t.approved());
+      expect(t.network).not.toHaveBeenCalled();
+    },
+  );
 });
