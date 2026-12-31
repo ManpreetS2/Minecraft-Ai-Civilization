@@ -206,6 +206,12 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
 const PICKAXES = ["wooden_pickaxe", "stone_pickaxe", "iron_pickaxe"];
 const RIPE_BERRY_AGE = 2;
 const MAX_HUNT_CANDIDATES = 3;
+/** How far a citizen looks for food, and how it walks on when there is none: one way, turning where it is stopped. */
+const FOOD_SIGHT = 32;
+const FOOD_SEARCH_LEGS = 3;
+const FOOD_SEARCH_STEP = 28;
+/** After this it gets dark; monsters come out in the open. */
+const DUSK_TICK = 12_000;
 const FOOD_MOBS = new Set(["cow", "pig", "chicken", "sheep", "mooshroom"]);
 
 /** How long an action waits for a body that is on its way out of the water. */
@@ -1164,6 +1170,37 @@ export function countInventoryFood(ctx: SkillContext): number {
  * Never treats log mining as food acquisition.
  */
 export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
+  const started = Date.now();
+  let result = await gatherFoodInSight(ctx);
+  let angle = Math.random() * Math.PI * 2;
+  let walks = 0;
+  for (let leg = 0; leg < FOOD_SEARCH_LEGS && nothingToEatInSight(result); leg += 1) {
+    if (!ctx.bot.entity?.position || !isLightOut(ctx) || threatNear(ctx)) break;
+    const walked = await wander(ctx, FOOD_SEARCH_STEP, angle);
+    if (ctx.signal?.aborted)
+      return fail("CANCELLED", "Looking for food was stopped", Date.now() - started, false);
+    if (walked.success) walks += 1;
+    else angle += Math.PI / 2;
+    result = await gatherFoodInSight(ctx);
+  }
+  if (!nothingToEatInSight(result) || result.success || walks === 0) return result;
+  return {
+    ...result,
+    error: `${result.error}. You also walked on and looked from ${walks} more ${walks === 1 ? "place" : "places"}`,
+    durationMs: Date.now() - started,
+  };
+}
+
+/** The search itself found nothing: not a hunt or a harvest that went wrong. */
+const nothingToEatInSight = (result: ActionResult): boolean =>
+  !result.success && result.details?.noFoodInSight === true;
+
+const isLightOut = (ctx: SkillContext): boolean => {
+  const tick = ctx.bot.time?.timeOfDay;
+  return typeof tick === "number" && tick < DUSK_TICK;
+};
+
+async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
   const foodBefore = countInventoryFood(ctx);
   // A young bush drops nothing and is destroyed by digging it, so only ripe ones are food.
   const picking: SkillContext = {
@@ -1174,16 +1211,18 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
       return age !== undefined && age < RIPE_BERRY_AGE;
     },
   };
-  const berries = await findBlock(picking, ["sweet_berry_bush"], 20);
+  const berries = await findBlock(picking, ["sweet_berry_bush"], FOOD_SIGHT);
   if (berries.success) {
-    const mined = await mineBlock(picking, ["sweet_berry_bush"], 20);
+    const mined = await mineBlock(picking, ["sweet_berry_bush"], FOOD_SIGHT);
     if (mined.success) {
       await collectItem(ctx, undefined, 8);
     }
     return finalizeFoodGather(ctx, foodBefore, mined, "sweet_berry_bush");
   }
 
-  const foodMobs = ctx.body.nearbyEntities(20).filter((e) => FOOD_MOBS.has(e.name.toLowerCase()));
+  const foodMobs = ctx.body
+    .nearbyEntities(FOOD_SIGHT)
+    .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()));
   const animals = foodMobs
     .filter((e) => isHuntable(ctx, e.id))
     .sort((a, b) => a.distance - b.distance)
@@ -1209,6 +1248,7 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
       `Inventory already holds ${foodBefore} food and no new food source was found; not credited as newly gathered (use eatFood to consume)${spared}`,
       0,
       true,
+      { noFoodInSight: true },
     );
   }
 
@@ -1217,6 +1257,7 @@ export async function gatherFood(ctx: SkillContext): Promise<ActionResult> {
     `No edible berries, food animals, or food items available — not mining wood as food${spared}`,
     0,
     true,
+    { noFoodInSight: true },
   );
 }
 
@@ -2312,7 +2353,9 @@ async function goHome(ctx: SkillContext, store: CivilizationStore): Promise<Acti
   const project = saved ? (JSON.parse(saved) as BuildStructureProject) : undefined;
   if (!hasFinishedShelter(project) || !project?.session)
     return fail("HOME_MISSING", "You have no finished shelter of your own", 0, false);
-  return enterBuiltShelter(ctx, project.session);
+  const { origin } = project.session;
+  const notThere = origin && (await walkBackTo(ctx, origin, "shelter"));
+  return notThere ?? enterBuiltShelter(ctx, project.session);
 }
 
 /** The item a name means. "Planks" of no wood in particular are made of the wood it holds. */
