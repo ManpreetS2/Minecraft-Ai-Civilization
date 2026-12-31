@@ -1,6 +1,7 @@
 import {
   BLOCK_GROUPS,
   sanitizePromptText,
+  type OwnSighting,
   type Sighting,
   type Surroundings,
   type ViewPart,
@@ -71,17 +72,34 @@ function byKind(seen: Sighting[], cut: boolean): string {
 }
 
 const MAX_OWN_PER_KIND = 2;
+const MAX_CONTENTS = 16;
+
+/** A memory of the last look inside, said as one. */
+function contentsOf({ contents }: OwnSighting): string {
+  if (!contents) return "";
+  const held = Object.entries(contents).filter(([, count]) => count > 0);
+  if (!held.length) return " (empty when you last used it)";
+  const left = held.length - MAX_CONTENTS;
+  const list = held
+    .slice(0, MAX_CONTENTS)
+    .map(([name, count]) => `${sanitizePromptText(name).slice(0, MAX_NAME)} x${count}`);
+  return ` (when you last used it, it held ${list.join(", ")}${left > 0 ? ` and ${left} more item types` : ""})`;
+}
 
 /** Where the citizen's own things are, in the words used for what it sees. At most two of each kind. */
-export function formatOwnPlaces(places: Sighting[]): string {
+export function formatOwnPlaces(places: OwnSighting[]): string {
   const listed = places.filter(
     ({ name }, i) => places.slice(0, i).filter((p) => p.name === name).length < MAX_OWN_PER_KIND,
   );
   const left = places.length - listed.length;
   return `Your own places, from memory (nearest first): ${listed
-    .map((place) => `${nameOf(place)} ${placeOf(place)}`)
+    .map((place) => `${nameOf(place)} ${placeOf(place)}${contentsOf(place)}`)
     .join("; ")}${left > 0 ? `; ${left} more farther away left out` : ""}`;
 }
+
+const TICKS_PER_MINUTE = 1_200;
+const minutesText = (minutes: number) =>
+  minutes < 1.5 ? "minute" : `${Math.round(minutes)} minutes`;
 
 /** Minecraft's day starts at 06:00, and each hour is 1,000 ticks. */
 function timeText(timeOfDay: number | undefined): string {
@@ -96,7 +114,7 @@ function timeText(timeOfDay: number | undefined): string {
       : timeOfDay <= 13_000
         ? "dusk"
         : timeOfDay < 23_000
-          ? "night"
+          ? `night for about another ${minutesText((23_000 - timeOfDay) / TICKS_PER_MINUTE)}; until then mobs appear outside in the dark`
           : "dawn";
   return `${clock}, ${phase}`;
 }

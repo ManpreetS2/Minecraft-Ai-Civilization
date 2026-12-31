@@ -168,7 +168,8 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Occupation: ${prompt.occupation ?? "unassigned"}`,
     prompt.community ? `Your community: ${prompt.community}` : "",
     formatMembers(prompt),
-    `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
+    // Without it, three logs were read as "inventory is full", and put away over and over.
+    `Inventory: ${formatInventory(prompt.inventory) || "empty"}${prompt.usedSlots === undefined ? "" : ` (${prompt.usedSlots} of 36 slots used)`}`,
     // "none" was read as "nothing needs doing".
     prompt.settlementNeeds.length ? `Settlement needs: ${prompt.settlementNeeds.join(", ")}` : "",
     prompt.surroundings

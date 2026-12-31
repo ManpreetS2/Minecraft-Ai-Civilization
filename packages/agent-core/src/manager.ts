@@ -862,6 +862,7 @@ export class AgentManager {
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
+        ...(modelDriven && bot?.inventory ? { usedSlots: bot.inventory.items().length } : {}),
         // Without communities these are targets for a five-person settlement, which would be an assigned objective.
         settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [

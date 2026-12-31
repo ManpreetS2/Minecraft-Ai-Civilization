@@ -879,6 +879,8 @@ export async function depositItem(
     item: string;
     citizenAfter: number;
     containerAfter: number;
+    /** All the chest was seen to hold afterwards. */
+    contents: Record<string, number>;
     position: Vec3;
     /** Set when the chest holds less than was put in: someone took it out again. */
     note?: string;
@@ -1002,6 +1004,7 @@ export async function depositItem(
         item: name,
         citizenAfter,
         containerAfter,
+        contents,
         position: found.data.position,
         ...(gained < deposited
           ? {
@@ -1031,7 +1034,14 @@ export async function withdrawItem(
   count = 1,
   container?: ContainerTarget,
 ): Promise<
-  ActionResult<{ item: string; count: number; citizenAfter: number; containerAfter: number }>
+  ActionResult<{
+    item: string;
+    count: number;
+    citizenAfter: number;
+    containerAfter: number;
+    /** All the container was seen to hold afterwards. */
+    contents: Record<string, number>;
+  }>
 > {
   const started = Date.now();
   const name = normalizeName(itemName);
@@ -1146,7 +1156,10 @@ export async function withdrawItem(
       );
     }
     ctx.events?.emit(createEvent("ItemWithdrawn", { item: name, count: gained }, ctx.citizenId));
-    return ok({ item: name, count: gained, citizenAfter, containerAfter }, Date.now() - started);
+    return ok(
+      { item: name, count: gained, citizenAfter, containerAfter, contents },
+      Date.now() - started,
+    );
   } catch (error) {
     if (error instanceof WindowOpenError && error.cancelled)
       return fail("CANCELLED", error.message, Date.now() - started, false);

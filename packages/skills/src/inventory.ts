@@ -1178,7 +1178,7 @@ export async function depositItems(
   }
   let deposited = 0;
   let position: Vec3 | undefined;
-  const contents: Record<string, number> = {};
+  let contents: Record<string, number> = {};
   for (const name of unique) {
     const result = await depositItem(
       ctx,
@@ -1192,7 +1192,7 @@ export async function depositItems(
     }
     deposited += result.data.deposited;
     position = result.data.position;
-    contents[name] = result.data.containerAfter;
+    contents = result.data.contents;
   }
   if (deposited === 0 || !position) {
     return fail("DEPOSIT_FAILED", "No items moved into container", Date.now() - started, true);
@@ -1212,7 +1212,7 @@ export async function withdrawItems(
     {
       item: result.data.item,
       count: result.data.count,
-      contents: { [result.data.item]: result.data.containerAfter },
+      contents: result.data.contents,
     },
     result.durationMs,
   );

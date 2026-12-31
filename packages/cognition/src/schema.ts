@@ -1,4 +1,4 @@
-import type { Sighting, Surroundings } from "@civ/shared";
+import type { OwnSighting, Sighting, Surroundings } from "@civ/shared";
 import { z } from "zod";
 import { GOALS, type Goal } from "./goals.js";
 import { normalizeDecisionInput } from "./normalize.js";
@@ -92,7 +92,9 @@ export type CognitionPrompt = {
   /** What the citizen can see right now; replaces the bare list of names in the text. */
   surroundings?: Surroundings;
   /** The citizen's own recorded chests, beds and farm plots it still believes in, nearest first. */
-  ownPlaces?: Sighting[];
+  ownPlaces?: OwnSighting[];
+  /** Of the 36 places for things it carries, how many are taken. */
+  usedSlots?: number;
   /** The house it is building or has built for itself. */
   ownShelter?: { placed: number; total: number; finished: boolean; at: Sighting };
   /** Latest executed model choice; never overwritten by an automatic action. */

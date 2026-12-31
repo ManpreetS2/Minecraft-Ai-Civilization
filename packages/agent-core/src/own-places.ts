@@ -1,5 +1,5 @@
 import { directionTo } from "@civ/minecraft-adapter";
-import type { Sighting, Vec3 } from "@civ/shared";
+import type { OwnSighting, Sighting, Vec3 } from "@civ/shared";
 import { botWorldGetter, hasLineOfSight, type SkillContext } from "@civ/skills";
 import {
   communityPhysicalState,
@@ -11,7 +11,13 @@ import type { CivilizationStore } from "./store.js";
 import { blockNameAt, usableSettlementChest, verifyWorkstation } from "./workstations.js";
 
 export type OwnPlaceKind = "chest" | "bed" | "farm";
-export type OwnPlace = { kind: OwnPlaceKind; cells: PhysicalAsset[]; nearest: Vec3 };
+export type OwnPlace = {
+  kind: OwnPlaceKind;
+  cells: PhysicalAsset[];
+  nearest: Vec3;
+  /** What it last saw in this chest. */
+  contents?: Record<string, number>;
+};
 
 const NAMES: Record<OwnPlaceKind, string> = { chest: "chest", bed: "bed", farm: "farm plot" };
 /** Near enough to notice, by day or night, that something is gone. */
@@ -100,6 +106,9 @@ export function ownPlaces(ctx: SkillContext, store: CivilizationStore): OwnPlace
       kind: cells[0]!.kind as OwnPlaceKind,
       cells,
       nearest: cells.map((cell) => cell.position).sort((a, b) => away(a) - away(b))[0]!,
+      ...(cells[0]!.kind === "chest"
+        ? { contents: own.physical.chestContents(cells[0]!.key) }
+        : {}),
     }))
     .sort((a, b) => away(a.nearest) - away(b.nearest));
 }
@@ -116,6 +125,20 @@ export function noteGone(ctx: SkillContext, store: CivilizationStore, kind: OwnP
   const own = recorded(ctx, store);
   if (!own) return;
   for (const place of own.places) if (place[0]!.kind === kind) learn(ctx, own.physical, place);
+}
+
+/** For a transfer that has just shown what a chest holds: the citizen remembers it. */
+export function noteContents(
+  ctx: SkillContext,
+  store: CivilizationStore,
+  chest: Vec3,
+  contents: Record<string, number> | undefined,
+): void {
+  const dimension = ctx.bot.game?.dimension?.replace(/^minecraft:/, "");
+  if (!contents || !ctx.citizenId || !dimension || !store.hasScopedOwnership()) return;
+  communityPhysicalState(store)
+    .forCitizen(ctx.citizenId)
+    .noteChestContents(physicalBlockKey(dimension, chest), contents);
 }
 
 /** The shelter it has begun or finished for itself, as last recorded. Nothing before its site is chosen. */
@@ -149,14 +172,15 @@ export function ownShelter(
 }
 
 /** The same places as the prompt tells them. */
-export function describeOwnPlaces(here: Vec3 | undefined, places: OwnPlace[]): Sighting[] {
+export function describeOwnPlaces(here: Vec3 | undefined, places: OwnPlace[]): OwnSighting[] {
   if (!here) return [];
-  return places.map(({ kind, nearest }) => {
+  return places.map(({ kind, nearest, contents }) => {
     const at = { x: nearest.x + 0.5, y: nearest.y, z: nearest.z + 0.5 };
     return {
       name: NAMES[kind],
       distance: Math.hypot(at.x - here.x, at.y - here.y, at.z - here.z),
       direction: directionTo(here, at),
+      ...(contents ? { contents } : {}),
     };
   });
 }

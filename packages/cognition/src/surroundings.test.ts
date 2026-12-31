@@ -33,7 +33,7 @@ describe("the prompt's account of what the citizen sees", () => {
     ).toBe(
       [
         "What you see now (every direction, up to 32 blocks, only what is in line of sight; nearest first):",
-        "- Time of day: 20:30, night",
+        "- Time of day: 20:30, night for about another 7 minutes; until then mobs appear outside in the dark",
         "- Weather: raining",
         "- Hostile mobs: zombie 6 blocks north; zombie 9 blocks north",
         "- Animals: cow x2, nearest 4 blocks east; pig 9 blocks north",

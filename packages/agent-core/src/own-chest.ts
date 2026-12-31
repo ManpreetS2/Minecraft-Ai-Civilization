@@ -2,7 +2,7 @@ import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { canReceive, moveTo, withdrawItems, type SkillContext } from "@civ/skills";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { noteGone, ownPlaces } from "./own-places.js";
+import { noteContents, noteGone, ownPlaces } from "./own-places.js";
 import type { CivilizationStore } from "./store.js";
 import { walkBackTo } from "./walk-back.js";
 import {
@@ -116,7 +116,14 @@ export async function takeFromOwnChest(
         ...scoped,
         authorizeContainer: (cell) => alone() && (scoped.authorizeContainer?.(cell) ?? false),
       };
-      return takeStacks(guarded, { at: chest, whose }, item, wanted, (n) => (taken += n));
+      return takeStacks(
+        guarded,
+        { at: chest, whose },
+        item,
+        wanted,
+        (n) => (taken += n),
+        (contents) => noteContents(ctx, store, chest, contents),
+      );
     });
     // What was seen to move has moved, even if something ended it early: told as done, a choice is not made twice.
     if (taken > 0) return ok({ item, count: taken, collected: taken, whose }, result.durationMs);
@@ -139,6 +146,7 @@ async function takeStacks(
   item: string,
   wanted: number,
   took: (count: number) => void,
+  saw: (contents: Record<string, number>) => void,
 ): Promise<ActionResult> {
   let left = wanted;
   for (;;) {
@@ -149,9 +157,11 @@ async function takeStacks(
     const moved = await withdrawItems(ctx, item, fits, chest.at);
     if (!moved.success) {
       const contents = moved.details?.contents as Record<string, number> | undefined;
+      if (contents) saw(contents);
       return contents ? { ...moved, error: holdsInstead(chest, item, contents) } : moved;
     }
     took(moved.data.count);
+    saw(moved.data.contents);
     left -= moved.data.count;
     if (left <= 0 || !moved.data.contents[item]) return moved;
   }

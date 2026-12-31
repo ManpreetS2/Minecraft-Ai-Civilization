@@ -13,11 +13,13 @@ import {
   type ActionResult,
   type BodyObservation,
 } from "@civ/shared";
+import type { SkillContext } from "@civ/skills";
 import { inviteByChoice, joinByChoice, leaveByChoice } from "./community-config.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
 import { AgentManager } from "./manager.js";
 import { rememberedText } from "./memory-age.js";
+import { noteContents } from "./own-places.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 import { loadCitizenLastOutcome } from "./task-recovery.js";
@@ -429,6 +431,30 @@ describe("a citizen is told where its own things are", () => {
       "Your own places, from memory (nearest first): chest 5 blocks north; farm plot 20 blocks west; bed 301 blocks east",
     );
     expect(line).not.toMatch(/should|best|use |remember to|go /i);
+  });
+
+  it("tells what its own chest held when it last used it, until it finds that chest gone", async () => {
+    const w = world(solo);
+    const { blocks, own } = land(w);
+    own("chest", [0, 64, -5]);
+    const ctx = {
+      bot: w.bot,
+      body: w.atlas.body,
+      citizenId: "citizen_atlas",
+    } as unknown as SkillContext;
+    const chest = { x: 0, y: 64, z: -5 };
+    noteContents(ctx, w.store, chest, { beef: 4, oak_log: 12 });
+    expect(await told(w)).toMatch(
+      /chest 5 blocks north \(when you last used it, it held beef x4, oak_log x12\)$/,
+    );
+    noteContents(ctx, w.store, chest, {});
+    expect(await told(w)).toMatch(/\(empty when you last used it\)$/);
+    noteContents(ctx, w.store, chest, { beef: 4 });
+    blocks.delete("0,64,-5");
+    expect(await told(w)).toBeUndefined();
+    // Another chest on the same spot is not the one it looked into.
+    blocks.set("0,64,-5", "chest");
+    expect(await told(w)).toMatch(/chest 5 blocks north$/);
   });
 
   it("tells at most two of each kind, and how many it left out", async () => {

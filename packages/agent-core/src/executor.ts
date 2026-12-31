@@ -90,7 +90,7 @@ import {
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
 import { groupChests, takeFromOwnChest } from "./own-chest.js";
-import { noteGone } from "./own-places.js";
+import { noteContents, noteGone } from "./own-places.js";
 import { chestOutOfSight, hasOwnChest, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
@@ -525,6 +525,13 @@ async function runPlan(
             depositItems(keepingClaim(containerCtx, runtime, key), named, chest, count),
           ),
         );
+        if (result.success)
+          noteContents(
+            ctx,
+            store,
+            chest,
+            (result.data as { contents?: Record<string, number> }).contents,
+          );
       } finally {
         runtime.claims.release("container", key, ctx.citizenId);
       }
