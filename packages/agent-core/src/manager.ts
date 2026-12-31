@@ -97,6 +97,8 @@ type RuntimeCitizen = {
   reflexRetryAt?: Map<string, number>;
   pendingLlm?: HighLevelDecision;
   chosen?: Choice;
+  /** Rest chosen again and again: no action runs, so no receipt tells of it. */
+  resting?: { since: number; times: number };
 };
 
 /** A model citizen's chosen goal: kept until it is done, fails or a newer decision replaces it. */
@@ -749,6 +751,8 @@ export class AgentManager {
     const modelDriven = this.modelDriven(citizen.record.id);
     if (modelDriven && fresh) {
       citizen.chosen = { decision: fresh, scope: currentScope, damaged: 0, stalls: 0 };
+      const { since = Date.now(), times = 0 } = citizen.resting ?? {};
+      citizen.resting = fresh.goal === "rest" ? { since, times: times + 1 } : undefined;
     }
     if (citizen.chosen && citizen.chosen.scope !== currentScope) citizen.chosen = undefined;
     const chosen = citizen.chosen;
@@ -862,7 +866,19 @@ export class AgentManager {
         ],
         nearbyCitizens: surroundings?.citizens.map((seen) => seen.name) ?? [],
         surroundings,
-        ownPlaces: places.length ? describeOwnPlaces(citizen.body.position(), places) : undefined,
+        ownPlaces: places.length
+          ? describeOwnPlaces(citizen.body.position(), places)
+          : bot && this.store.hasScopedOwnership()
+            ? []
+            : undefined,
+        ...(modelDriven && citizen.resting
+          ? {
+              resting: {
+                times: citizen.resting.times,
+                minutes: Math.round((rememberedAt - citizen.resting.since) / 60_000),
+              },
+            }
+          : {}),
         ...citizen.lastOutcome?.promptReceipts,
         ...contextPack?.promptExtras,
         ...(scoped
@@ -1073,6 +1089,7 @@ export class AgentManager {
         "leaveCommunity",
         "joinCommunity",
         "inviteCitizen",
+        "takeCover",
       ]).has(plan.action)
     ) {
       if (plan.source === "llm") citizen.chosen = undefined;

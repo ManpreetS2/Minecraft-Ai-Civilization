@@ -138,7 +138,7 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     `Citizen: ${prompt.citizenName}`,
     prompt.sharedObjective ? `Shared objective: ${prompt.sharedObjective}` : "",
     prompt.personalityContext ?? "",
-    `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, " (20 is full, 0 is starving)")}`,
+    `Health: ${outOf20(prompt.health)} Hunger: ${outOf20(prompt.hunger, (prompt.hunger ?? 0) >= 20 ? " (full: nothing can be eaten now)" : " (20 is full, 0 is starving)")}`,
     prompt.closedIn
       ? "You are closed in, with a block on every side: no mob can reach you here."
       : "",
@@ -146,13 +146,18 @@ export function formatPrompt(prompt: CognitionPrompt): string {
     prompt.community ? `Your community: ${prompt.community}` : "",
     formatMembers(prompt),
     `Inventory: ${formatInventory(prompt.inventory) || "empty"}`,
-    `Settlement needs: ${prompt.settlementNeeds.join(", ") || "none"}`,
+    // "none" was read as "nothing needs doing".
+    prompt.settlementNeeds.length ? `Settlement needs: ${prompt.settlementNeeds.join(", ")}` : "",
     prompt.surroundings
       ? formatSurroundings(prompt.surroundings)
       : `Nearby citizens: ${prompt.nearbyCitizens.map(sanitizePromptText).join(", ") || "not seen from here"}`,
     prompt.ownPlaces?.length ? formatOwnPlaces(prompt.ownPlaces) : "",
+    prompt.ownPlaces?.length === 0 ? "You have no bed, chest or farm of your own." : "",
     prompt.lastChosenActionOutcome
       ? `Your last chosen action receipt: ${formatActionOutcome(prompt.lastChosenActionOutcome)}`
+      : "",
+    prompt.resting
+      ? `After that you chose rest ${prompt.resting.times === 1 ? "once" : `${prompt.resting.times} times in a row`}, for ${prompt.resting.minutes < 1 ? "less than a minute" : `about ${prompt.resting.minutes} minute${prompt.resting.minutes === 1 ? "" : "s"}`} so far. You made and gathered nothing in that time.`
       : "",
     prompt.lastAutomaticActionOutcome
       ? `Automatic actions (not chosen by you) since ${prompt.lastChosenActionOutcome ? "your last chosen action" : "receipt recording began"}: ${prompt.lastAutomaticActionOutcome.count}; latest [${prompt.lastAutomaticActionOutcome.source}]: ${formatActionOutcome(prompt.lastAutomaticActionOutcome)}`
