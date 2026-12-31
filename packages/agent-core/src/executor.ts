@@ -3,6 +3,7 @@ import {
   cellCenter,
   executeReturnHome,
   findRefuge,
+  closedIn,
   floatsSafely,
   floatTo,
   describeLavaEscape,
@@ -314,9 +315,16 @@ export async function executePlan(
       lava.signal,
       ...(ctx.signal ? [ctx.signal] : []),
     ]);
-    const inHole = mustLeaveHole(ctx, plan)
-      ? await leaveHole({ ...ctx, signal }, plan, store)
-      : undefined;
+    const leavesHole = mustLeaveHole(ctx, plan);
+    const outside = leavesHole ? mobOutside(ctx) : undefined;
+    if (outside)
+      return fail(
+        "TARGET_UNREACHABLE",
+        `You stayed in your closed hole: a ${outside.name} is ${Math.max(1, Math.round(outside.distance))} blocks away outside, and opening the hole would let it in`,
+        0,
+        true,
+      );
+    const inHole = leavesHole ? await leaveHole({ ...ctx, signal }, plan, store) : undefined;
     const done = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
     const result =
       inHole && !done.success
@@ -354,6 +362,21 @@ const DONE_ELSEWHERE = new Set([
 
 const mustLeaveHole = (ctx: SkillContext, plan: PlannedTask): boolean =>
   DONE_ELSEWHERE.has(plan.action) && plan.task !== "mine_stone" && holeAround(ctx) !== undefined;
+
+/** As near as this, a mob sends a citizen in the open running. */
+const MOB_AT_THE_HOLE = 8;
+
+/**
+ * A mob that would come in as soon as this closed hole is opened. One citizen opened and closed its hole 50 times in a
+ * run beside a waiting zombie, until that stood where the lid goes. A mob in a cave farther down does not count.
+ */
+function mobOutside(ctx: SkillContext): { name: string; distance: number } | undefined {
+  if (!closedIn(ctx.bot)) return undefined;
+  const { y } = ctx.bot.entity.position;
+  return ctx.body
+    .nearbyEntities(MOB_AT_THE_HOLE)
+    .find((e) => e.hostile && e.distance < MOB_AT_THE_HOLE && e.position.y >= y - 0.5);
+}
 
 /** Out of a hole no walk leads out of, on the way to the chosen work. Returns why it is still in one, if it is. */
 async function leaveHole(
