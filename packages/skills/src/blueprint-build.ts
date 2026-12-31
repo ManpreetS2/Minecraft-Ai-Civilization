@@ -477,8 +477,31 @@ async function clearSite(ctx: SkillContext, session: BuildSession): Promise<Acti
       }
     }
   }
+  const doorstep = await clearDoorstep(ctx, session);
+  if (!doorstep.success) return doorstep;
   await collectNearbyDrops(ctx);
   return ok({ cleared: true }, Date.now() - started);
+}
+
+/**
+ * The doorway is one step up, and a jump needs three free cells: under leaves two blocks over the doorstep two finished
+ * shelters on a real server could not be entered. Only leaves go; anything else there is left and does not stop the work.
+ */
+async function clearDoorstep(ctx: SkillContext, session: BuildSession): Promise<ActionResult> {
+  const { x, y, z } = entranceApproach(session);
+  const door = doorCell(session);
+  for (const [ahead, height] of [
+    [0, 3],
+    [1, 2],
+  ] as const) {
+    for (let dy = 0; dy < height; dy += 1) {
+      const pos = { x: x + (x - door.x) * ahead, y: y + dy, z: z + (z - door.z) * ahead };
+      if (!blockName(ctx, pos)?.endsWith("_leaves")) continue;
+      const cleared = await clearCell(ctx, pos, y);
+      if (!cleared.success && ctx.signal?.aborted) return cleared;
+    }
+  }
+  return ok({}, 0);
 }
 
 function nextUnplacedBlock(
@@ -857,6 +880,7 @@ export async function enterBuiltShelter(
     const door = entranceApproach(session);
     const toDoor = await moveTo(ctx, { x: door.x + 0.5, y: door.y, z: door.z + 0.5 }, 1.6);
     if (!toDoor.success) return toDoor;
+    await clearDoorstep(ctx, session);
     const opened = await openDoor(ctx, entrance);
     if (!opened.success) return no("ENTRANCE_BLOCKED", `The door did not open: ${opened.error}`);
     await goToCell(ctx, inside, 8_000);
@@ -914,6 +938,7 @@ export async function validateBuiltStructure(
     1.6,
   );
   if (!toApproach.success) failures.push("ENTRANCE_BLOCKED");
+  await clearDoorstep(ctx, session);
   const door = await openDoor(ctx, entrance);
   if (!door.success || !door.data.opened) failures.push("ENTRANCE_BLOCKED");
 
