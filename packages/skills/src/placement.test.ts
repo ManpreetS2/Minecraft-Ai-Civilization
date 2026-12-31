@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isReplaceableName } from "@civ/minecraft-knowledge";
 import { evaluateFunctionalPlacement, isFunctionalItem, type WorldCell } from "./placement.js";
 
 function grid(
@@ -54,6 +55,22 @@ describe("semantic functional placement", () => {
     expect(decision.code).toBe("PURPOSELESS_PLACEMENT");
     expect(decision.reason).toMatch(/freestanding|doorway/i);
   });
+
+  it.each(["leaf_litter", "short_grass", "bush", "short_dry_grass"])(
+    "sets a worksite table down where %s lies: what covers a forest floor gives way",
+    (cover) => {
+      const getBlock = (x: number, y: number) =>
+        y < 64
+          ? { name: "grass_block", boundingBox: "block" as const }
+          : { name: y === 64 ? cover : "air", boundingBox: "empty" as const };
+      const position = { x: 0, y: 64, z: 0 };
+      const purpose = "temporary_worksite" as const;
+      expect(
+        evaluateFunctionalPlacement({ item: "crafting_table", purpose, position, getBlock }),
+      ).toMatchObject({ ok: true });
+      expect(isReplaceableName(cover)).toBe(true);
+    },
+  );
 
   it("rejects a crafting table without worksite or building purpose", () => {
     const getBlock = grid({

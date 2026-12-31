@@ -631,6 +631,27 @@ describe("sleep", () => {
     expect(w.bot.sleep).toHaveBeenCalledTimes(2);
   });
 
+  // On a real server a citizen put its chest on the floor plan of its own shelter, which then could never be finished.
+  it.each([
+    ["sleep", "red_bed"],
+    ["deposit", "chest"],
+  ])("to %s, puts no %s where the shelter it is building goes", async (goal, item) => {
+    const w = world();
+    roof(w);
+    w.give(item, 1);
+    w.give("cobblestone", 5);
+    const site = { x: 1, y: 64, z: -1 };
+    const project = { blueprintId: "basic_shelter_v1", facing: "south", status: "BLOCKED", site };
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .saveConstructionProject(JSON.stringify(project));
+    await w.run(goal);
+    const put = [...w.blocks].filter(([, name]) => name === item).map(([at]) => at.split(","));
+    expect(put.length).toBeGreaterThan(0);
+    for (const [x, , z] of put.map((at) => at.map(Number) as [number, number, number]))
+      expect(x >= 1 && x < 5 && z >= -1 && z < 2, `${item} at ${x} ${z}`).toBe(false);
+  });
+
   it("never uses another citizen's bed, claimed or placed", async () => {
     const w = world();
     w.blocks.set("3,64,0", "red_bed");
@@ -645,6 +666,21 @@ describe("sleep", () => {
       .registerAsset("bed", "overworld", { x: 0, y: 64, z: 3 });
     expect(code(await w.run("sleep"))).toBe("BED_MISSING");
     expect(w.bot.sleep).not.toHaveBeenCalled();
+  });
+
+  // Tables that were broken since: the records are still there, the blocks are not.
+  it.each([
+    ["its own, it places the bed", "citizen_atlas", "ok"],
+    ["another citizen's, it does not", "citizen_maya", "ACCESS_DENIED"],
+  ])("where a table is gone that was %s", async (_, owner, outcome) => {
+    const w = world();
+    roof(w);
+    w.give("red_bed", 1);
+    const tables = communityPhysicalState(w.store).forCitizen(owner);
+    for (let x = -4; x <= 4; x += 1)
+      for (let z = -4; z <= 4; z += 1)
+        tables.registerAsset("crafting_table", "overworld", { x, y: 64, z });
+    expect(code(await w.run("sleep"))).toBe(outcome);
   });
 
   it("places nothing by day", async () => {

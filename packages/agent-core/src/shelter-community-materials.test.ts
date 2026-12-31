@@ -79,6 +79,34 @@ describe("community shelter from an empty inventory", () => {
     120_000,
   );
 
+  // On a real server the build stopped with "cobblestone has no crafting recipe" as soon as some was held.
+  it("mines the stone that a build of someone who holds a little of it asks for", async () => {
+    const { w, fx, project, tick } = setup("oak");
+    for (let i = 0; i < 90; i++)
+      w.world.blocks.set(`${(i % 10) - 5},64,${12 + Math.floor(i / 10)}`, "stone");
+    for (const [slot, name, count] of [
+      [30, "cobblestone", 5],
+      [31, "wooden_pickaxe", 1],
+    ] as const) {
+      const stack = {
+        slot,
+        name,
+        count,
+        type: fx.bot.registry.itemsByName[name]!.id,
+        metadata: null,
+      };
+      (fx.items as unknown[]).push(stack);
+      fx.bot.inventory.slots[slot] = stack as never;
+    }
+    const errors: string[] = [];
+    w.manager.events.on((event) => {
+      if (event.type === "TaskFailed") errors.push(String(event.payload.error));
+    });
+    for (let t = 0; t < 240 && project()?.status !== "COMPLETED"; t++) await tick();
+    expect(errors.filter((error) => error.includes("no crafting recipe"))).toEqual([]);
+    expect(project()?.status).toBe("COMPLETED");
+  }, 120_000);
+
   it("completes one after leaving its community, gathering and crafting everything alone", async () => {
     const { w, fx, tick } = setup("oak");
     expect(leaveByChoice(w.store, "gpt-a")).toBe("north");

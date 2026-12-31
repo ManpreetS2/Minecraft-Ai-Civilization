@@ -108,6 +108,10 @@ async function run(name: string, { drop, onDig, effectAfterMs, players = 1 }: Di
     for (let x = 0; x < 16; x++)
       for (let z = 0; z < 16; z++) server.setBlock({ x, y: 63, z }, "grass_block");
     await station.build!(tools);
+    // The body of the model does not walk, so a hill is built around it. Without a step up it would first dig itself out.
+    const { x, y, z } = server.bot.entity.position.floored();
+    for (const up of [1, 2]) server.setBlock({ x: x - 1, y: y + up, z }, "air");
+    await server.settle(50);
     return await station.run(tools).then(
       (reason) => `passed: ${reason}`,
       (error: Error) => `failed: ${error.message}`,

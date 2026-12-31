@@ -31,6 +31,9 @@ import {
   attack,
   collectItem,
   collectResource,
+  climbOutOfHole,
+  digStairsTo,
+  holeAround,
   getClearOfDanger,
   craftItem,
   cropAge,
@@ -101,6 +104,7 @@ import { SettlementRuntime } from "./settlement-runtime.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { spaceIdenticalFailures } from "./repeat-failure-wait.js";
 import {
+  GROUND_COVER,
   BASIC_SHELTER_ID,
   getBlueprint,
   minecraftKnowledge,
@@ -300,7 +304,14 @@ export async function executePlan(
       lava.signal,
       ...(ctx.signal ? [ctx.signal] : []),
     ]);
-    const result = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    const inHole = mustLeaveHole(ctx, plan)
+      ? await leaveHole({ ...ctx, signal }, plan, store)
+      : undefined;
+    const done = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
+    const result =
+      inHole && !done.success
+        ? { ...done, error: `${done.error} (you are in a hole and could not dig out: ${inHole})` }
+        : done;
     const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
     const leaving = lava.signal.aborted && isLeavingLava(ctx.bot);
     if (!result.success && (escape || leaving) && !ctx.signal?.aborted)
@@ -322,6 +333,30 @@ export async function executePlan(
     stopListening();
     stopListeningForLava();
   }
+}
+
+/** Work that is done somewhere else than at the bottom of a hole. Mining goes on where the citizen stands. */
+const DONE_ELSEWHERE = new Set([
+  ...["depositItems", "withdrawItems", "returnHome", "travelTowardHousing", "returnToSettlement"],
+  ...["wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot"],
+  ...["buildStructure", "buildShelter", "buildCommunityShelter", "mineBlock"],
+]);
+
+const mustLeaveHole = (ctx: SkillContext, plan: PlannedTask): boolean =>
+  DONE_ELSEWHERE.has(plan.action) && plan.task !== "mine_stone" && holeAround(ctx) !== undefined;
+
+/** Out of a hole no walk leads out of, on the way to the chosen work. Returns why it is still in one, if it is. */
+async function leaveHole(
+  ctx: SkillContext,
+  plan: PlannedTask,
+  store: CivilizationStore,
+): Promise<string | undefined> {
+  if (plan.action === "craftItem" && (await findBlock(ctx, ["crafting_table"], 4)).success)
+    return undefined;
+  const out = store.hasScopedOwnership()
+    ? await withScopedGather(ctx, store, (scopedCtx) => climbOutOfHole(scopedCtx))
+    : await climbOutOfHole(ctx);
+  return out.success || ctx.signal?.aborted ? undefined : out.error;
 }
 
 async function runPlan(
@@ -351,6 +386,7 @@ async function runPlan(
       result = await sleepInBed(ctx, store, {
         sleepAtHome: () => executeScopedHomeUse(ctx, "sleep", store),
         place: (run) => withScopedGather(ctx, store, run),
+        inTheWay: inPlannedBuildings(ctx, store),
       });
       if (!result.success && result.code === "BED_MISSING") noteGone(ctx, store, "bed");
       break;
@@ -414,7 +450,9 @@ async function runPlan(
       let withGroup = !hasOwnChest(ctx, store);
       let chest = knownChest(ctx, store, withGroup);
       if (!chest && plan.source === "llm" && holdsChestAndGoods(ctx)) {
-        const placed = await withScopedGather(ctx, store, placeHeldChest);
+        const placed = await withScopedGather(ctx, store, (scoped) =>
+          placeHeldChest(scoped, inPlannedBuildings(ctx, store)),
+        );
         if (!placed.success && !chestOutOfSight(ctx, store, withGroup)) {
           result = placed;
           break;
@@ -979,6 +1017,10 @@ function foodResultMeta(
 }
 
 const STONE_BLOCKS = ["stone", "cobblestone", "deepslate"];
+const NO_WAY_TO_STONE = new Set([
+  ...["BLOCK_NOT_FOUND", "TARGET_UNREACHABLE", "PATH_BLOCKED", "PATH_FAILED", "STUCK"],
+  ...["TIMEOUT", "HAZARD_BLOCKED"],
+]);
 const STONE_ITEMS = new Set([...STONE_BLOCKS, "cobbled_deepslate"]);
 const countStone = (ctx: SkillContext): number =>
   ctx.bot.inventory
@@ -998,7 +1040,27 @@ async function gatherByTask(ctx: SkillContext, task: string): Promise<ActionResu
       await wander(ctx, 28);
       mined = await mineBlock(ctx, STONE_BLOCKS, 48);
     }
-    if (!mined.success) return mined;
+    // No way leads to the stone found, or none was found: under the earth there is some. Bare hands would gain none.
+    if (pick && !mined.success && NO_WAY_TO_STONE.has(mined.code) && !ctx.signal?.aborted) {
+      const down = await digStairsTo(ctx, STONE_BLOCKS);
+      if (!down.success)
+        return down.code === "TARGET_UNREACHABLE"
+          ? { ...mined, error: `${mined.error}. ${down.error}` }
+          : down;
+      mined = ok(
+        {
+          name: down.data.name,
+          position: down.data.position,
+          excavated: true as const,
+          resourceAcquired: false as const,
+        },
+        down.durationMs,
+      );
+    }
+    if (!mined.success)
+      return pick || !NO_WAY_TO_STONE.has(mined.code)
+        ? mined
+        : { ...mined, error: `${mined.error}. Without a pickaxe you do not dig down to it` };
     await collectItem(ctx, undefined, 8);
     // The dig is done whether or not its drop was picked up: say which, and do not call it a failure.
     // Not called `collected`: that at 0 would count as work not done.
@@ -1263,13 +1325,24 @@ async function withScopedGather(
         physical.accessibleAssets();
         const targetKey = physicalBlockKey(dimension, position);
         const soilKey = physicalBlockKey(dimension, { ...position, y: position.y - 1 });
+        const there = store.db
+          .prepare(
+            "SELECT kind, owner_id FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm')",
+          )
+          .all(targetKey, soilKey) as Array<{ kind: string; owner_id: string }>;
+        // Its own chest or table that is no longer there blocks nothing, so its record goes. Before this key is watched:
+        // the change notice would otherwise cancel the work.
+        const now = ctx.bot.blockAt(new Vec3Class(position.x, position.y, position.z))?.name;
+        const gone =
+          (now === "air" || now === "cave_air") &&
+          there.every(
+            ({ kind, owner_id }) =>
+              (kind === "chest" || kind === "crafting_table") && owner_id === ctx.citizenId,
+          );
+        const free = there.length === 0 || (gone && physical.abandonAsset(targetKey));
         selectedKeys.add(targetKey);
         selectedKeys.add(soilKey);
-        return !store.db
-          .prepare(
-            "SELECT 1 FROM physical_assets WHERE resource_key=? OR (resource_key=? AND kind='farm') LIMIT 1",
-          )
-          .get(targetKey, soilKey);
+        return free;
       } catch {
         return false;
       }
@@ -1694,6 +1767,7 @@ async function procureShelterItem(
   count: number,
 ): Promise<ActionResult> {
   if (item.endsWith("_planks")) return topUpPlanks(ctx, count);
+  if (STONE_ITEMS.has(item)) return gatherByTask(ctx, "mine_stone");
   const planksFor = item.endsWith("_door") ? 6 : item === "chest" ? 8 : 4;
   const plank = mostHeldPlank(heldCounts(ctx));
   const worksite = () =>
@@ -1959,6 +2033,9 @@ async function executeScopedCraft(
     return fail("ACCESS_DENIED", "Crafting requires a known citizen", 0, false);
   }
   const scopedContext = scopedCraftingContext(ctx, store)!;
+  // Before anything is gathered or a table set down for it.
+  if (requestedItem && !minecraftKnowledge().getItem(requestedItem))
+    return fail("UNKNOWN_ITEM", `Unknown item ${requestedItem}`, 0, false, { item: requestedItem });
   const target =
     requestedItem ?? (plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx));
   if (
@@ -2012,9 +2089,7 @@ async function executeScopedCraft(
     cleanupPolicy: "pickup_when_idle",
   };
   // Its own planned shelter and the one it plans for its group: a table stands in the way of either.
-  const footprints = [false, true]
-    .map((forGroup) => plannedFootprint(physical.loadConstructionProject(forGroup)))
-    .filter((footprint) => footprint !== undefined);
+  const footprints = plannedFootprints(physical);
   const inPlans = (x: number, z: number) => footprints.some((plan) => plan.covers(x, z));
   const planned = footprints.find((plan) => plan.covers(Math.floor(pos!.x), Math.floor(pos!.z)));
   const beside = [
@@ -2113,6 +2188,25 @@ function plannedFootprint(
       (x === doorstep.x && z === doorstep.z),
     outside: { x: site.x - 2, y: site.y, z: site.z + 1 },
   };
+}
+
+/** Its own planned shelter and the one it plans for its group, as far as they are not finished. */
+const plannedFootprints = (physical: {
+  loadConstructionProject: (forGroup?: boolean) => string | undefined;
+}) =>
+  [false, true]
+    .map((forGroup) => plannedFootprint(physical.loadConstructionProject(forGroup)))
+    .filter((footprint) => footprint !== undefined);
+
+/** Whether something put down there would stand in the way of what this citizen is still building. */
+function inPlannedBuildings(ctx: SkillContext, store: CivilizationStore): (cell: Vec3) => boolean {
+  if (!ctx.citizenId || !store.hasScopedOwnership()) return () => false;
+  try {
+    const plans = plannedFootprints(communityPhysicalState(store).forCitizen(ctx.citizenId));
+    return ({ x, z }) => plans.some((plan) => plan.covers(x, z));
+  } catch {
+    return () => false; // No scope of its own: placing is refused as well.
+  }
 }
 
 /**
@@ -2272,7 +2366,7 @@ async function ensureShelterWorktable(
       if (door && x === origin.x + door.dx && z < minZ) continue;
       for (const y of [origin.y, origin.y - 1, origin.y + 1]) {
         const name = blockAt({ x, y, z })?.name;
-        if (name !== "air" && name !== "cave_air" && name !== "short_grass") continue;
+        if (name !== "air" && name !== "cave_air" && !GROUND_COVER.includes(name ?? "")) continue;
         if (blockAt({ x, y: y - 1, z })?.boundingBox !== "block") continue;
         spots.push({ x, y, z });
       }

@@ -1,4 +1,5 @@
 import type { Vec3 } from "@civ/shared";
+import { GROUND_COVER } from "./blocks.js";
 
 export const STRUCTURE_TYPES = [
   "BASIC_SHELTER",
@@ -1218,18 +1219,7 @@ export type SiteCheck = {
   solidFloor: number;
 };
 
-const REPLACEABLE = new Set([
-  "air",
-  "cave_air",
-  "void_air",
-  "short_grass",
-  "grass",
-  "tall_grass",
-  "fern",
-  "dead_bush",
-  "snow",
-  "glow_lichen",
-]);
+const REPLACEABLE = new Set(["air", "cave_air", "void_air", "glow_lichen", ...GROUND_COVER]);
 
 export function isReplaceableName(name: string | undefined): boolean {
   if (!name) return true;

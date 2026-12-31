@@ -1,5 +1,5 @@
 import type { Vec3 } from "@civ/shared";
-import { refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
+import { GROUND_COVER, refuseAccidentalPropertyReplace } from "@civ/minecraft-knowledge";
 import { Vec3 as Vec3Class } from "vec3";
 
 export type PlacementPurpose =
@@ -33,17 +33,7 @@ export type PlacementDecision = {
   reason?: string;
 };
 
-const REPLACEABLE = new Set([
-  "air",
-  "cave_air",
-  "void_air",
-  "short_grass",
-  "grass",
-  "tall_grass",
-  "fern",
-  "dead_bush",
-  "snow",
-]);
+const REPLACEABLE = new Set(["air", "cave_air", "void_air", ...GROUND_COVER]);
 
 export function isFunctionalItem(name: string): boolean {
   const n = name.replace(/^minecraft:/, "");

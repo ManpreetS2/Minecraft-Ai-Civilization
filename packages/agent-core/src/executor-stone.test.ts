@@ -1,6 +1,7 @@
 /** What mine_stone reports and leaves in memory: Mineflayer's own bot against a model of the server. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EventBus } from "@civ/shared";
+import { field, landWorld } from "@civ/minecraft-adapter/testing/land";
 import { createPaperServer, standStill, walkAgain } from "@civ/skills/testing/paper-server";
 import { completionMemoryForTask, executePlan } from "./executor.js";
 import type { PlannedTask } from "./planner.js";
@@ -77,3 +78,55 @@ it.each([0, 2])(
   },
   15_000,
 );
+
+/** A meadow with stone four blocks down; `hole` is open to the sky. The body has what the skills ask of a real one. */
+function meadow(items: string[], hole = false) {
+  walkAgain();
+  const land = landWorld(
+    field((x, y, z) => {
+      if (y > 63 || (hole && x === 0 && z === 0 && y > 58)) return "air";
+      return y === 63 ? "grass_block" : y > 60 ? "dirt" : "stone";
+    }),
+    [0.5, hole ? 59 : 64, 0.5],
+  );
+  const held = items.map((name) => ({ name, count: 1, type: 1, slot: 36 }));
+  Object.assign(land.bot, {
+    inventory: { slots: [], items: () => held },
+    equip: async () => undefined,
+    findBlocks: () => [],
+    findBlock: () => null,
+    nearestEntity: () => null,
+  });
+  const body = { position: () => land.bot.entity.position };
+  const ctx = { ...server.ctx, bot: land.bot, body } as unknown as typeof server.ctx;
+  const run = async (what: PlannedTask) => {
+    const result = await executePlan(ctx, what, store, new EventBus());
+    land.close();
+    return { result, y: land.bot.entity.position.y };
+  };
+  return run;
+}
+
+it.each([
+  ["with a pickaxe digs down to", ["stone_pickaxe"], true],
+  ["with bare hands leaves", [], false],
+])(
+  "%s the stone under a meadow that no path leads to",
+  async (_, items, reached) => {
+    const { result, y } = await meadow(items)(plan);
+    expect(result.success, JSON.stringify(result)).toBe(reached);
+    if (reached) expect(result).toMatchObject({ data: { name: "stone", excavated: true } });
+    else expect(y).toBeGreaterThanOrEqual(64);
+  },
+  60_000,
+);
+
+it("gets out of a hole first when the chosen work is somewhere else", async () => {
+  const { y } = await meadow([], true)({ ...plan, task: "explore", action: "wander" });
+  expect(y).toBeGreaterThanOrEqual(64);
+}, 60_000);
+
+it("stays in the hole to mine on", async () => {
+  const { y } = await meadow(["stone_pickaxe"], true)(plan);
+  expect(y).toBeLessThan(60);
+}, 60_000);

@@ -1,4 +1,10 @@
-import { followPlayer, navigationBackend, startFollowing } from "@civ/minecraft-adapter";
+import {
+  findGetaway,
+  findGroundTowards,
+  followPlayer,
+  navigationBackend,
+  startFollowing,
+} from "@civ/minecraft-adapter";
 import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import type { SkillContext } from "./context.js";
 
@@ -30,6 +36,9 @@ export function followEntityLive(
   return startFollowing(ctx.bot, username);
 }
 
+/** A mob follows, so where to run is looked at again after this long. A sprint covers the usual distance in half of it. */
+const FLEE_MS = 8_000;
+
 export async function flee(
   ctx: SkillContext,
   from: Vec3,
@@ -42,12 +51,16 @@ export async function flee(
   const dx = pos.x - from.x;
   const dz = pos.z - from.z;
   const mag = Math.hypot(dx, dz) || 1;
-  const target = {
+  const target = findGetaway(ctx.bot, from, distanceBlocks) ?? {
     x: pos.x + (dx / mag) * distanceBlocks,
     y: pos.y,
     z: pos.z + (dz / mag) * distanceBlocks,
   };
-  const result = await moveTo(ctx, target, 2);
+  const result = await moveTo(
+    { ...ctx, timeoutMs: Math.min(ctx.timeoutMs ?? FLEE_MS, FLEE_MS) },
+    target,
+    2,
+  );
   if (!result.success) {
     return fail(result.code, result.error, result.durationMs, result.retryable);
   }
@@ -69,7 +82,8 @@ export async function wander(
     y: pos.y,
     z: pos.z + Math.sin(angle) * distanceBlocks,
   };
-  const result = await moveTo(ctx, target, 3);
+  // The point itself is often up a tree or inside a hill.
+  const result = await moveTo(ctx, findGroundTowards(ctx.bot, target) ?? target, 3);
   if (!result.success) {
     return fail(result.code, result.error, result.durationMs, result.retryable);
   }

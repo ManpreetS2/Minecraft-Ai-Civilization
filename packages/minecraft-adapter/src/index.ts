@@ -6,6 +6,7 @@ export {
   VALID_USERNAME,
   WHISPER_COMMAND,
 } from "./server-commands.js";
+export { stepToStandingCell } from "./obstacle-detour.js";
 export { directionTo, lookAround, SIGHT_RANGE } from "./surroundings.js";
 export { patchMineflayerCrafting } from "./craft-patch.js";
 export { patchMineflayerDigging, type BrokenBy } from "./dig-patch.js";
@@ -215,6 +216,7 @@ export {
   shouldSkipInteriorApproach,
   type EnterHomeResult,
 } from "./enter-home.js";
+export { findGetaway, findGroundTowards } from "./getaway.js";
 export { probeReachability, scoreResourceTarget } from "./path-probe.js";
 export { rankResourceTargets, pickBestResourceTarget, type ResourceCandidate } from "./targets.js";
 export {

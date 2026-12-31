@@ -1,5 +1,5 @@
 import { createEvent, fail, ok, LOG_BLOCK_NAMES, type ActionResult } from "@civ/shared";
-import { minecraftKnowledge } from "@civ/minecraft-knowledge";
+import { GROUND_COVER, minecraftKnowledge } from "@civ/minecraft-knowledge";
 import type { SkillContext } from "./context.js";
 import { Vec3 as Vec3Class } from "vec3";
 import { collectResource } from "./collect.js";
@@ -406,15 +406,7 @@ async function placeAdjacentCraftingTable(ctx: SkillContext) {
     { x: 1, z: -1 },
     { x: -1, z: 1 },
   ];
-  const replaceable = new Set([
-    "air",
-    "cave_air",
-    "short_grass",
-    "grass",
-    "tall_grass",
-    "snow",
-    "fern",
-  ]);
+  const replaceable = new Set(["air", "cave_air", ...GROUND_COVER]);
   for (const y of [originY, originY + 1, originY - 1]) {
     for (const offset of offsets) {
       const dest = new Vec3Class(originX + offset.x, y, originZ + offset.z);
