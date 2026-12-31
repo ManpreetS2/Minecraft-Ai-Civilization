@@ -277,11 +277,12 @@ const dropKey = ({ id, position }: Drop) =>
 
 /** A drop from up the trunk is in the air for up to a second. No way leads to a place in the air. */
 const FALL_MS = 1_500;
+const ALMOST_DOWN = 0.3;
 async function untilLanded(ctx: SkillContext, drops: Drop[]): Promise<void> {
   const falling = () =>
     drops.some(({ position: { x, y, z } }) => {
       const under = ctx.bot.blockAt?.(
-        new Vec3Class(Math.floor(x), Math.floor(y - 0.1), Math.floor(z)),
+        new Vec3Class(Math.floor(x), Math.floor(y - ALMOST_DOWN), Math.floor(z)),
         false,
       );
       return under?.name === "air";
