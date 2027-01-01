@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.24.0",
+    "@anthropic-ai/sdk": "1.25.0",
     "@civ/memory": "workspace:*",
     "@civ/psychology": "workspace:*",
     "@civ/shared": "workspace:*",
