@@ -45,7 +45,7 @@ import {
   HUNGER_REFLEX_TASKS,
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
-import { emptyHandedGoals, fellowMembers, impossibleGoals } from "./chosen-actions.js";
+import { emptyHandedGoals, fellowMembers, hasBed, impossibleGoals } from "./chosen-actions.js";
 import { groupChests } from "./own-chest.js";
 import { describeOwnPlaces, ownPlaces, ownShelter } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
@@ -853,7 +853,14 @@ export class AgentManager {
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
               ...(hasChest ? [] : (["withdraw"] as const)),
-              ...emptyHandedGoals(observation, hasChest || !this.store.hasScopedOwnership()),
+              ...(hasBed(this.store, citizen.record.id, observation.inventory)
+                ? []
+                : (["sleep"] as const)),
+              ...emptyHandedGoals(
+                observation,
+                hasChest || !this.store.hasScopedOwnership(),
+                hasGroupChest,
+              ),
               ...(groupBuildings && !mayBuildForGroup
                 ? (["build_community_shelter"] as const)
                 : []),
@@ -967,7 +974,12 @@ export class AgentManager {
           this.emitIfLive(
             createEvent(
               "LLMDecisionMade",
-              { goal: decision.goal, reason: decision.reason, provider: providerName },
+              {
+                goal: decision.goal,
+                ...(decision.targetResource ? { targetResource: decision.targetResource } : {}),
+                reason: decision.reason,
+                provider: providerName,
+              },
               citizen.record.id,
             ),
           );

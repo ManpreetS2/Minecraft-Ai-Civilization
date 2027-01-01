@@ -75,7 +75,7 @@ const MAX_OWN_PER_KIND = 2;
 const MAX_CONTENTS = 16;
 
 /** A memory of the last look inside, said as one. */
-function contentsOf({ contents }: OwnSighting): string {
+function contentsOf({ contents, hasFood }: OwnSighting): string {
   if (!contents) return "";
   const held = Object.entries(contents).filter(([, count]) => count > 0);
   if (!held.length) return " (empty when you last used it)";
@@ -83,7 +83,7 @@ function contentsOf({ contents }: OwnSighting): string {
   const list = held
     .slice(0, MAX_CONTENTS)
     .map(([name, count]) => `${sanitizePromptText(name).slice(0, MAX_NAME)} x${count}`);
-  return ` (when you last used it, it held ${list.join(", ")}${left > 0 ? ` and ${left} more item types` : ""})`;
+  return ` (when you last used it, it held ${list.join(", ")}${left > 0 ? ` and ${left} more item types` : ""}${hasFood === false ? "; no food" : ""})`;
 }
 
 /** Where the citizen's own things are, in the words used for what it sees. At most two of each kind. */
@@ -110,11 +110,11 @@ function timeText(timeOfDay: number | undefined): string {
     .join(":");
   const phase =
     timeOfDay < 12_000
-      ? "day"
+      ? `day for about another ${minutesText((12_000 - timeOfDay) / TICKS_PER_MINUTE)}`
       : timeOfDay <= 13_000
-        ? "dusk"
+        ? "dusk, dark within a minute"
         : timeOfDay < 23_000
-          ? `night for about another ${minutesText((23_000 - timeOfDay) / TICKS_PER_MINUTE)}; until then mobs appear outside in the dark`
+          ? `night, mobs appear outside in the dark; morning in about ${minutesText((23_000 - timeOfDay) / TICKS_PER_MINUTE).replace(/^minute$/, "a minute")}`
           : "dawn";
   return `${clock}, ${phase}`;
 }

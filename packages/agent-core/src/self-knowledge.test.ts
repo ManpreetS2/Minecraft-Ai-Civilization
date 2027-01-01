@@ -711,7 +711,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
 
   /** Something to put away and to eat. */
   const carrying = {
-    inventory: ["porkchop", "chest"].map((name) => ({ name, count: 1 })),
+    inventory: ["porkchop", "oak_log", "chest"].map((name) => ({ name, count: 1 })),
     food: 10,
   };
 
@@ -734,8 +734,22 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     // Kept in the bag by a deposit of everything.
     expect(await offered(["crafting_table", "stone_sword"], 5)).toEqual([]);
     expect(await offered(["oak_log"], 5)).toEqual(["deposit"]);
-    expect(await offered(["porkchop"], 5)).toEqual(["deposit", "eat"]);
-    expect(await offered(["porkchop"], 20)).toEqual(["deposit"]);
+    expect(await offered(["porkchop"], 5)).toEqual(["eat"]);
+    expect(await offered(["porkchop", "oak_log"], 20)).toEqual(["deposit"]);
+  });
+
+  it("offers sleep only with a bed it carries or placed", async () => {
+    const w = world(community);
+    Object.assign(w.bot, { game: { dimension: "overworld" }, blockAt: () => null });
+    w.see(carrying);
+    expect(await without(w)).toContain("sleep");
+    w.see({ inventory: [{ name: "white_bed", count: 1 }] });
+    expect(await without(w)).not.toContain("sleep");
+    w.see(carrying);
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .registerAsset("bed", "overworld", { x: 0, y: 64, z: -3 });
+    expect(await without(w)).not.toContain("sleep");
   });
 
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
@@ -746,6 +760,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "contribute_to_project",
       "go_home",
       "join_community",
+      "sleep",
       "withdraw",
     ]);
 
@@ -756,6 +771,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "invite_citizen",
       "join_community",
       "leave_community",
+      "sleep",
       "withdraw",
     ]);
 
@@ -769,6 +785,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "contribute_to_project",
       "go_home",
       "join_community",
+      "sleep",
       "withdraw",
     ]);
   });

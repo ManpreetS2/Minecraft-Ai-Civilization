@@ -672,7 +672,7 @@ describe("paid runs across a relaunch", () => {
                 "requests": 2,
                 "reservedUsd": 0,
                 "retries": 1,
-                "unverifiedHoldUsd": 0.00051646,
+                "unverifiedHoldUsd": 0.00054945,
               },
               "citizen_ava": {
                 "estimatedSpendUsd": 0,
@@ -706,10 +706,10 @@ describe("paid runs across a relaunch", () => {
               },
             },
             "experiment": {
-              "availableUsd": 4.99948354,
+              "availableUsd": 4.99945055,
               "closed": false,
               "closedReason": undefined,
-              "heldUsd": 0.00051646,
+              "heldUsd": 0.00054945,
               "inFlight": 0,
               "maxConcurrency": 4,
               "maxRequestsPerRun": 300,

@@ -22,7 +22,7 @@ import {
   inWater,
   isAttackAllowed,
   countItem,
-  keepForStorage,
+  spareItems,
   evaluateFarmPreconditions,
   findTillablePlot,
   hasLineOfSight,
@@ -93,7 +93,7 @@ export function mayContribute(
 
 /**
  * The goals that cannot succeed for this citizen, whatever it targets, until its membership, invitations, project or the
- * roster change. Anything it could still bring about, or could learn by trying (no bed, nobody in sight), stays
+ * roster change. Anything it could still bring about, or could learn by trying (nobody in sight), stays
  * offered. What it carries is judged apart, by emptyHandedGoals.
  */
 /** Its own shelter stands and was checked from inside. */
@@ -124,6 +124,29 @@ export function impossibleGoals(
 }
 
 /**
+ * Whether a choice to sleep can find a bed: a home's, one it placed or was given, or one it carries. With none, a citizen
+ * chose to sleep eight times in a run.
+ */
+export function hasBed(
+  store: CivilizationStore,
+  citizenId: string,
+  inventory: readonly { name: string }[],
+): boolean {
+  return (
+    !store.hasScopedOwnership() ||
+    inventory.some((item) => item.name.endsWith("_bed")) ||
+    store.getCitizenHome(citizenId)?.status === "active" ||
+    communityPhysicalState(store)
+      .forCitizen(citizenId)
+      .accessibleAssets()
+      .some((asset) => asset.kind === "bed")
+  );
+}
+
+const goodsBesideChest = (items: readonly { name: string; count: number }[]) =>
+  [...spareItems(items).keys()].some((name) => name !== "chest");
+
+/**
  * Goals that need something in the bag. With an empty one a citizen chose to put things away 140 times in a run, each
  * time to fail in the same way.
  */
@@ -131,12 +154,16 @@ export function emptyHandedGoals(
   { inventory, food }: Pick<BodyObservation, "inventory" | "food">,
   /** Where only chests it may use count: whether it knows of one. */
   hasChest: boolean,
+  sharesChest = false,
 ): Goal[] {
   const knowledge = minecraftKnowledge();
   const goals: Goal[] = [];
   // A chest in the bag is put down first, for the other things.
   const holdsChest = inventory.some((item) => item.name === "chest");
-  const storable = inventory.some((item) => item.name !== "chest" && keepForStorage(item.name));
+  // For a group's chest anything may be meant, and named.
+  const storable = sharesChest
+    ? inventory.some((item) => item.name !== "chest")
+    : goodsBesideChest(inventory);
   if (!storable || !(hasChest || holdsChest)) goals.push("deposit");
   const canEat = (name: string) =>
     knowledge.isFood(name) && knowledge.canEatNow({ hunger: food ?? 0 }, name);
@@ -493,8 +520,7 @@ export async function sleepInBed(
 }
 
 export const holdsChestAndGoods = (ctx: SkillContext): boolean =>
-  countItem(ctx, "chest") > 0 &&
-  ctx.bot.inventory.items().some((item) => item.name !== "chest" && keepForStorage(item.name));
+  countItem(ctx, "chest") > 0 && goodsBesideChest(ctx.bot.inventory.items());
 
 const standsInTheWay = (what: string): ActionResult =>
   fail(

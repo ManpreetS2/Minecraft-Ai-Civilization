@@ -1,5 +1,6 @@
 import { directionTo } from "@civ/minecraft-adapter";
 import type { OwnSighting, Sighting, Vec3 } from "@civ/shared";
+import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { botWorldGetter, hasLineOfSight, type SkillContext } from "@civ/skills";
 import {
   communityPhysicalState,
@@ -180,7 +181,14 @@ export function describeOwnPlaces(here: Vec3 | undefined, places: OwnPlace[]): O
       name: NAMES[kind],
       distance: Math.hypot(at.x - here.x, at.y - here.y, at.z - here.z),
       direction: directionTo(here, at),
-      ...(contents ? { contents } : {}),
+      ...(contents
+        ? {
+            contents,
+            hasFood: Object.keys(contents).some(
+              (name) => contents[name]! > 0 && minecraftKnowledge().isFood(name),
+            ),
+          }
+        : {}),
     };
   });
 }

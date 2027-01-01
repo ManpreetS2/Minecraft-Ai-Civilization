@@ -34,6 +34,9 @@ const behindDrop = new WeakMap<object, Map<string, number>>();
 /** The route search does not model jumps, so a held log still gets an occasional real attempt. */
 const HELD_RETRY_MS = 10 * 60_000;
 
+/** One log after another out of reach once took a citizen four and a half minutes. */
+const FRUITLESS_MS = 60_000;
+
 export async function collectResource(
   ctx: SkillContext,
   names: string[],
@@ -55,6 +58,7 @@ export async function collectResource(
   /** Of the blocks that went, those that went by this citizen's own dig, and how the last other one went. */
   let brokenBy: BrokenBy | undefined;
   let ownDigs = 0;
+  let searchedSince = started;
   let passedOver = 0;
   const skipped = new Set<string>();
   // One route search per standing cell, made only when a walk to low wood fails.
@@ -248,6 +252,7 @@ export async function collectResource(
         }
         skipped.add(key);
         lastApproachFailure = { code: approach.code, error: approach.error };
+        if (Date.now() - searchedSince > FRUITLESS_MS) break;
         continue;
       }
       let current = ctx.bot.blockAt(
@@ -353,6 +358,7 @@ export async function collectResource(
       }
     }
     mined += 1;
+    searchedSince = Date.now();
     if (by) brokenBy = by;
     else ownDigs += 1;
     lastPos = best.position;

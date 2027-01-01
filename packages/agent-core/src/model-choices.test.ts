@@ -1236,13 +1236,13 @@ describe("a citizen in a run without communities", () => {
     return inside;
   };
 
-  it("puts away only the item it named, and everything when it named none", async () => {
+  it("puts away only the item it named, and all it does not keep on it when it named none", async () => {
     const w = world(true);
     w.blocks.set("2,64,0", "chest");
     own(w).registerAsset("chest", "overworld", { x: 2, y: 64, z: 0 });
     w.give("cobblestone", 40);
     w.give("wooden_pickaxe", 1);
-    w.give("bread", 3);
+    w.give("bread", 11);
     const inside = openChest(w);
     expect(code(await w.run("deposit", { item: "cobblestone", count: 30 }))).toBe("ok");
     expect(inside).toEqual({ cobblestone: 30 });
@@ -1251,7 +1251,11 @@ describe("a citizen in a run without communities", () => {
     expect(code(await w.run("deposit", { item: "cobblestone", count: 64 }))).toBe("ok");
     expect(inside).toEqual({ cobblestone: 40 });
     expect(code(await w.run("deposit"))).toBe("ok");
-    expect(inside).toEqual({ cobblestone: 40, wooden_pickaxe: 1, bread: 3 });
+    expect(inside).toEqual({ cobblestone: 40, bread: 3 });
+    // The tool and some food stay on it, unless it names them.
+    expect(code(await w.run("deposit"))).toBe("ITEM_NOT_FOUND");
+    expect(code(await w.run("deposit", { item: "wooden_pickaxe" }))).toBe("ok");
+    expect(inside).toEqual({ cobblestone: 40, bread: 3, wooden_pickaxe: 1 });
   });
 
   it("walks back to its own chest when that is out of sight, and to the nearest of two", async () => {

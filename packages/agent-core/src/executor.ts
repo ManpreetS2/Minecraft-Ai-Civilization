@@ -98,6 +98,7 @@ import { groupChests, takeFromOwnChest } from "./own-chest.js";
 import { noteContents, noteGone } from "./own-places.js";
 import { chestOutOfSight, hasOwnChest, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
+import { madeItem } from "./task-recovery.js";
 import { bestCraftTarget } from "./tools.js";
 import { executeBuildStructurePlan, type BuildStructureProject } from "./build-structure.js";
 import {
@@ -202,6 +203,10 @@ export function completionMemoryForTask(task: string, result: ActionResult): str
       return `The ${name} you were digging went, by whom is not known; you hold ${stoneGained ? `${stoneGained} more stone` : "no more stone"} than before`;
     if (stoneGained === 0)
       return `Broke ${name}, but had not picked up anything from it when the task ended`;
+  }
+  if (task === "craft_tools") {
+    const made = madeItem(result);
+    if (made) return `Made ${made}`;
   }
   // Without these, a citizen that crafts and mines well would remember only its failures.
   if (REMEMBERED_TASKS.has(task)) return `Completed ${task}`;
@@ -2175,6 +2180,13 @@ async function executeScopedCraft(
     return fail("UNKNOWN_ITEM", `Unknown item ${requestedItem}`, 0, false, { item: requestedItem });
   const target =
     requestedItem ?? (plan.task === "craft_table" ? "crafting_table" : bestCraftTarget(ctx));
+  if (!target)
+    return fail(
+      "INVALID_ARGUMENT",
+      "You already carry a pickaxe, an axe and a sword. Name the item to make; tools of stone take cobblestone",
+      0,
+      false,
+    );
   if (
     requestedItem &&
     ctx.bot.inventory
