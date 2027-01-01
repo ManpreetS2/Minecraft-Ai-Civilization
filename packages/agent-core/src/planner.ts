@@ -564,10 +564,17 @@ function emergencyReflex(input: PlannerInput, chosenGoal?: string): PlannedTask 
     obs.inOpenHole &&
     !failed("takeCover") &&
     obs.inventory.some((item) => HOLE_COVERS.includes(item.name));
+  // Something stands where the lid goes. A blow pushes it off, and then the lid goes on.
+  const strike =
+    obs.inOpenHole &&
+    failed("takeCover") &&
+    obs.nearby.some((e) => e.hostile && e.distance < 4 && !/creeper/i.test(e.name));
   const flee = (reason: string) =>
-    shut
-      ? task("survive", "take_cover", "takeCover", "reflex", `${reason}, and it is in a hole`, 1)
-      : task("survive", "flee_danger", "flee", "reflex", reason, 1);
+    strike
+      ? task("survive", "defend", "attack", "reflex", `${reason}, and stands over its hole`, 1)
+      : shut
+        ? task("survive", "take_cover", "takeCover", "reflex", `${reason}, and it is in a hole`, 1)
+        : task("survive", "flee_danger", "flee", "reflex", reason, 1);
   if ((obs.health ?? 20) <= 6 && hostile) return flee("Critical health near a hostile");
   if ((obs.food ?? 20) <= 7 && personalFoodCount(obs) > 0 && chosenGoal !== "eat") {
     return task("survive", "eat", "eatFood", "reflex", "Hunger is low and food is held", 0.95);

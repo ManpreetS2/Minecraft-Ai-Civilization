@@ -152,3 +152,13 @@ it("stops when told to, and leaves what is not the citizen's", async () => {
   expect(await takeCover({ ...ctx, signal: stop.signal })).toMatchObject({ code: "CANCELLED" });
   expect(dug).toEqual([]);
 });
+
+it("digs beside a door, never under it nor before it", async () => {
+  const { bot, ctx } = meadow((x, y, z) =>
+    x === 1 && z === 0 && (y === 64 || y === 65) ? "oak_door" : undefined,
+  );
+  expect(await takeCover(ctx)).toMatchObject({ success: true });
+  expect(closedIn(bot)).toBe(true);
+  const { x, z } = bot.entity.position;
+  expect(Math.abs(Math.floor(x) - 1) + Math.abs(Math.floor(z))).toBeGreaterThan(1);
+}, 30_000);

@@ -442,7 +442,13 @@ async function putSwordAway(ctx: SkillContext): Promise<boolean> {
 }
 
 const HUNT_REACH = 3;
+/** From the edge of a pit the eyes are too far from an animal at its bottom: the server ignores those hits. */
+const HUNT_DROP = 2;
 const HUNT_SWING_MS = 600;
+
+const inHuntReach = (me: Vec3, animal: Vec3) =>
+  Math.hypot(me.x - animal.x, me.y - animal.y, me.z - animal.z) <= HUNT_REACH &&
+  me.y - animal.y <= HUNT_DROP;
 
 /** Walk up to one food animal and hit it until it is gone, within a time limit. */
 export async function huntAnimal(
@@ -500,11 +506,11 @@ export async function huntAnimal(
       if (inWater(floorCell(live.position), getBlock)) {
         return fail("TARGET_UNREACHABLE", "The animal is in water", Date.now() - started, true);
       }
-      if (ctx.bot.entity.position.distanceTo(live.position) > HUNT_REACH) {
+      if (!inHuntReach(ctx.bot.entity.position, live.position)) {
         const timeoutMs = Math.max(1, deadline - Date.now());
         const moved = await moveTo({ ...ctx, timeoutMs }, { ...live.position }, 2);
         if (ctx.signal?.aborted) return cancelled();
-        if (ctx.bot.entity.position.distanceTo(live.position) > HUNT_REACH) {
+        if (!inHuntReach(ctx.bot.entity.position, live.position)) {
           failedMoves += 1;
           if (!moved.success && failedMoves >= 3) {
             return fail("TARGET_UNREACHABLE", moved.error, Date.now() - started, true);

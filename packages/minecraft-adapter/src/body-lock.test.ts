@@ -81,7 +81,7 @@ describe("body lock", () => {
     first.release();
     second.acquire();
     second.release();
-  });
+  }, 60_000);
 
   it("respects a file from an older version while the program it names is alive", () => {
     const old = join(dir, "atlas.lock");

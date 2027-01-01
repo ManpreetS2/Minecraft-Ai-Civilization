@@ -13,11 +13,13 @@ import {
   type ActionResult,
   type BodyObservation,
 } from "@civ/shared";
+import type { SkillContext } from "@civ/skills";
 import { inviteByChoice, joinByChoice, leaveByChoice } from "./community-config.js";
 import { communityPhysicalState } from "./community-physical-state.js";
 import { HUNGER_REFLEX_BACKOFF_MS } from "./failure-backoff.js";
 import { AgentManager } from "./manager.js";
 import { rememberedText } from "./memory-age.js";
+import { noteContents } from "./own-places.js";
 import type { PlannedTask } from "./planner.js";
 import { CivilizationStore } from "./store.js";
 import { loadCitizenLastOutcome } from "./task-recovery.js";
@@ -431,6 +433,30 @@ describe("a citizen is told where its own things are", () => {
     expect(line).not.toMatch(/should|best|use |remember to|go /i);
   });
 
+  it("tells what its own chest held when it last used it, until it finds that chest gone", async () => {
+    const w = world(solo);
+    const { blocks, own } = land(w);
+    own("chest", [0, 64, -5]);
+    const ctx = {
+      bot: w.bot,
+      body: w.atlas.body,
+      citizenId: "citizen_atlas",
+    } as unknown as SkillContext;
+    const chest = { x: 0, y: 64, z: -5 };
+    noteContents(ctx, w.store, chest, { beef: 4, oak_log: 12 });
+    expect(await told(w)).toMatch(
+      /chest 5 blocks north \(when you last used it, it held beef x4, oak_log x12\)$/,
+    );
+    noteContents(ctx, w.store, chest, {});
+    expect(await told(w)).toMatch(/\(empty when you last used it\)$/);
+    noteContents(ctx, w.store, chest, { beef: 4 });
+    blocks.delete("0,64,-5");
+    expect(await told(w)).toBeUndefined();
+    // Another chest on the same spot is not the one it looked into.
+    blocks.set("0,64,-5", "chest");
+    expect(await told(w)).toMatch(/chest 5 blocks north$/);
+  });
+
   it("tells at most two of each kind, and how many it left out", async () => {
     const w = world(solo);
     const { own } = land(w);
@@ -683,8 +709,38 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
   const without = async (w: ReturnType<typeof world>) =>
     [...((await ask(w)).unavailableGoals ?? [])].sort();
 
+  /** Something to put away and to eat. */
+  const carrying = {
+    inventory: ["porkchop", "chest"].map((name) => ({ name, count: 1 })),
+    food: 10,
+  };
+
+  it("offers deposit and eat only with something to put away or that can be eaten now", async () => {
+    const w = world(community);
+    Object.assign(w.bot, { game: { dimension: "overworld" }, blockAt: () => ({ name: "chest" }) });
+    const offered = async (names: string[], food: number) => {
+      w.see({ inventory: names.map((name) => ({ name, count: 1 })), food });
+      const left = await without(w);
+      return ["deposit", "eat"].filter((goal) => !left.includes(goal));
+    };
+    // With no chest there is nowhere to put anything, except with one in the bag.
+    expect(await offered(["oak_log"], 5)).toEqual([]);
+    expect(await offered(["chest"], 5)).toEqual([]);
+    expect(await offered(["oak_log", "chest"], 5)).toEqual(["deposit"]);
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .registerAsset("chest", "overworld", { x: 0, y: 64, z: -3 });
+    expect(await offered([], 5)).toEqual([]);
+    // Kept in the bag by a deposit of everything.
+    expect(await offered(["crafting_table", "stone_sword"], 5)).toEqual([]);
+    expect(await offered(["oak_log"], 5)).toEqual(["deposit"]);
+    expect(await offered(["porkchop"], 5)).toEqual(["deposit", "eat"]);
+    expect(await offered(["porkchop"], 20)).toEqual(["deposit"]);
+  });
+
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
     const w = world(community);
+    w.see(carrying);
     w.add("citizen_maya", "Maya");
     expect(await without(w)).toEqual([
       "contribute_to_project",
@@ -757,6 +813,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
 
   it("offers a citizen that is the only one no goal that needs another, and keeps the rest", async () => {
     const w = world();
+    w.see(carrying);
     expect(await without(w)).toEqual(expect.arrayContaining(["attack_citizen", "give_item"]));
     w.add("citizen_maya", "Maya");
     const both = await without(w);

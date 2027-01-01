@@ -54,6 +54,10 @@ export function migratePhysicalState(db: Database.Database): void {
         resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL,
         PRIMARY KEY(resource_key,citizen_id)
       );
+      CREATE TABLE IF NOT EXISTS physical_chest_contents (
+        resource_key TEXT NOT NULL, citizen_id TEXT NOT NULL, contents_json TEXT NOT NULL,
+        PRIMARY KEY(resource_key,citizen_id)
+      );
       CREATE TABLE IF NOT EXISTS community_building_projects (
         citizen_id TEXT NOT NULL, community_id TEXT NOT NULL, project_json TEXT NOT NULL,
         PRIMARY KEY(citizen_id, community_id)
@@ -492,6 +496,32 @@ export class CitizenPhysicalState {
           : "DELETE FROM physical_missing_assets WHERE resource_key=? AND citizen_id=?",
       )
       .run(key, this.citizenId);
+    // Another chest put on the same spot later is not the one it looked into.
+    if (missing)
+      this.store.db
+        .prepare("DELETE FROM physical_chest_contents WHERE resource_key=? AND citizen_id=?")
+        .run(key, this.citizenId);
+  }
+
+  /** What this citizen last saw in a chest. It is a memory: others may have used the chest since. */
+  noteChestContents(key: string, contents: Record<string, number>): void {
+    this.transaction(() =>
+      this.store.db
+        .prepare("INSERT OR REPLACE INTO physical_chest_contents VALUES (?,?,?)")
+        .run(key, this.citizenId, JSON.stringify(contents)),
+    );
+  }
+
+  /** Undefined for a chest it has never looked into. */
+  chestContents(key: string): Record<string, number> | undefined {
+    return this.transaction(() => {
+      const row = this.store.db
+        .prepare(
+          "SELECT contents_json AS json FROM physical_chest_contents WHERE resource_key=? AND citizen_id=?",
+        )
+        .get(key, this.citizenId) as { json: string } | undefined;
+      return row && (JSON.parse(row.json) as Record<string, number>);
+    });
   }
 
   /**

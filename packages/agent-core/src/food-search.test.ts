@@ -64,6 +64,18 @@ describe("looking for food on foot", () => {
     expect(wander).not.toHaveBeenCalled();
   });
 
+  it("leaves an animal it could not get to, and looks for another", async () => {
+    const ctx = setup({ cowAfter: 0 });
+    huntAnimal.mockImplementation(async () => fail("ENTITY_ESCAPED", "got away", 20_000, true));
+    expect(await gatherFood(ctx)).toMatchObject({ code: "ENTITY_ESCAPED" });
+    expect(await gatherFood(ctx)).toMatchObject({
+      code: "FOOD_NOT_FOUND",
+      error: expect.stringMatching(/could not get to it/),
+    });
+    expect(huntAnimal).toHaveBeenCalledTimes(1);
+    expect(wander).toHaveBeenCalled();
+  });
+
   it("gives up after three walks one way, and says it looked", async () => {
     const result = await gatherFood(setup());
     expect(result).toMatchObject({

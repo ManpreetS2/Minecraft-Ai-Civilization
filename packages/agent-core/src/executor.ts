@@ -3,8 +3,10 @@ import {
   cellCenter,
   executeReturnHome,
   findRefuge,
+  closedIn,
   floatsSafely,
   floatTo,
+  inOpenHole,
   describeLavaEscape,
   isLeavingLava,
   isStranded,
@@ -40,7 +42,10 @@ import {
   craftItem,
   cropAge,
   depositItems,
+  climbDownTree,
   eatFood,
+  eatUntilFed,
+  isUpATree,
   huntAnimal,
   hasNameTag,
   isHuntable,
@@ -90,7 +95,7 @@ import {
 import type { PlannedTask } from "./planner.js";
 import type { CivilizationStore } from "./store.js";
 import { groupChests, takeFromOwnChest } from "./own-chest.js";
-import { noteGone } from "./own-places.js";
+import { noteContents, noteGone } from "./own-places.js";
 import { chestOutOfSight, hasOwnChest, knownChest } from "./workstations.js";
 import { blocksAway, WALK_BACK_BLOCKS, walkBackTo } from "./walk-back.js";
 import { bestCraftTarget } from "./tools.js";
@@ -223,6 +228,17 @@ const FLOAT_AWAY_MS = 20_000;
 
 const threatNear = (ctx: SkillContext) => ctx.body.nearbyEntities(12).find((e) => e.hostile);
 
+/** A hole takes a few seconds to dig. */
+const TOO_NEAR_TO_DIG = 6;
+
+/** With a mob at arm's length the hole is a trap: it stands over it, and nothing can be put there. So first some way off. */
+async function getClearOfMob(ctx: SkillContext): Promise<void> {
+  const mob = threatNear(ctx);
+  if (!mob || mob.distance > TOO_NEAR_TO_DIG || isStranded(ctx.bot)) return;
+  if (closedIn(ctx.bot) || inOpenHole(ctx.bot)) return;
+  await flee(ctx, mob.position, FLEE_BLOCKS);
+}
+
 /** Eating, or swimming away from a mob, can be done afloat. Everything else needs the ground. */
 function worksAfloat(ctx: SkillContext, plan: PlannedTask): boolean {
   if (!floatsSafely(ctx.bot)) return false;
@@ -314,14 +330,25 @@ export async function executePlan(
       lava.signal,
       ...(ctx.signal ? [ctx.signal] : []),
     ]);
-    const inHole = mustLeaveHole(ctx, plan)
-      ? await leaveHole({ ...ctx, signal }, plan, store)
-      : undefined;
+    const leavesHole = mustLeaveHole(ctx, plan);
+    const outside = leavesHole ? mobOutside(ctx) : undefined;
+    if (outside)
+      return fail(
+        "TARGET_UNREACHABLE",
+        `You stayed in your closed hole: a ${outside.name} is ${Math.max(1, Math.round(outside.distance))} blocks away outside, and opening the hole would let it in`,
+        0,
+        true,
+      );
+    const inHole = leavesHole ? await leaveHole({ ...ctx, signal }, plan, store) : undefined;
+    const inTree =
+      DONE_ELSEWHERE.has(plan.action) && plan.action !== "mineBlock" && isUpATree(ctx)
+        ? await leaveTree({ ...ctx, signal }, store)
+        : undefined;
     const done = await runPlan({ ...ctx, signal }, plan, store, events, runtime);
-    const result =
-      inHole && !done.success
-        ? { ...done, error: `${done.error} (you are in a hole and could not dig out: ${inHole})` }
-        : done;
+    const stuck = inHole
+      ? `you are in a hole and could not dig out: ${inHole}`
+      : inTree && `you are up a tree: ${inTree}`;
+    const result = stuck && !done.success ? { ...done, error: `${done.error} (${stuck})` } : done;
     const escape = lava.signal.aborted && (await waitUntilClearOfLava(ctx.bot, ctx.signal));
     const leaving = lava.signal.aborted && isLeavingLava(ctx.bot);
     if (!result.success && (escape || leaving) && !ctx.signal?.aborted)
@@ -348,12 +375,28 @@ export async function executePlan(
 /** Work that is done somewhere else than at the bottom of a hole. Mining goes on where the citizen stands. */
 const DONE_ELSEWHERE = new Set([
   ...["depositItems", "withdrawItems", "returnHome", "travelTowardHousing", "returnToSettlement"],
-  ...["wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot"],
+  ...["goHome", "wander", "gatherFood", "craftItem", "obtainItem", "workFarmPlot"],
   ...["buildStructure", "buildShelter", "buildCommunityShelter", "mineBlock"],
 ]);
 
 const mustLeaveHole = (ctx: SkillContext, plan: PlannedTask): boolean =>
   DONE_ELSEWHERE.has(plan.action) && plan.task !== "mine_stone" && holeAround(ctx) !== undefined;
+
+/** As near as this, a mob sends a citizen in the open running. */
+const MOB_AT_THE_HOLE = 8;
+
+/**
+ * A mob that would come in as soon as this closed hole is opened. One citizen opened and closed its hole 50 times in a
+ * run beside a waiting zombie, until that stood where the lid goes. A mob in a cave farther down does not count. By day
+ * it goes out all the same: one zombie in the shade kept a citizen in its hole from morning to evening.
+ */
+function mobOutside(ctx: SkillContext): { name: string; distance: number } | undefined {
+  if (isLightOut(ctx) || !closedIn(ctx.bot)) return undefined;
+  const { y } = ctx.bot.entity.position;
+  return ctx.body
+    .nearbyEntities(MOB_AT_THE_HOLE)
+    .find((e) => e.hostile && e.distance < MOB_AT_THE_HOLE && e.position.y >= y + 0.5);
+}
 
 /** Out of a hole no walk leads out of, on the way to the chosen work. Returns why it is still in one, if it is. */
 async function leaveHole(
@@ -367,6 +410,14 @@ async function leaveHole(
     ? await withScopedGather(ctx, store, (scopedCtx) => climbOutOfHole(scopedCtx))
     : await climbOutOfHole(ctx);
   return out.success || ctx.signal?.aborted ? undefined : out.error;
+}
+
+/** Down to the ground first, on the way to work elsewhere. Returns why it is still up there, if it is. */
+async function leaveTree(ctx: SkillContext, store: CivilizationStore): Promise<string | undefined> {
+  const down = store.hasScopedOwnership()
+    ? await withScopedGather(ctx, store, (scopedCtx) => climbDownTree(scopedCtx))
+    : await climbDownTree(ctx);
+  return down.success || ctx.signal?.aborted ? undefined : down.error;
 }
 
 async function runPlan(
@@ -416,7 +467,7 @@ async function runPlan(
       result = joinCommunity(ctx, store, plan.targetName, events);
       break;
     case "eatFood": {
-      result = await eatFood(ctx);
+      result = await (plan.source === "llm" ? eatUntilFed(ctx) : eatFood(ctx));
       const eaten = result.success ? (result.data as { consumed?: boolean }) : undefined;
       if (plan.source === "llm" && eaten?.consumed === false)
         result = fail("VERIFY_FAILED", "Nothing was observed to be eaten", 0, true);
@@ -525,6 +576,13 @@ async function runPlan(
             depositItems(keepingClaim(containerCtx, runtime, key), named, chest, count),
           ),
         );
+        if (result.success)
+          noteContents(
+            ctx,
+            store,
+            chest,
+            (result.data as { contents?: Record<string, number> }).contents,
+          );
       } finally {
         runtime.claims.release("container", key, ctx.citizenId);
       }
@@ -687,6 +745,7 @@ async function runPlan(
       result = await goHome(ctx, store);
       break;
     case "takeCover":
+      await getClearOfMob(ctx);
       result = store.hasScopedOwnership()
         ? await withScopedGather(ctx, store, takeCover)
         : await takeCover(ctx);
@@ -1200,6 +1259,27 @@ const isLightOut = (ctx: SkillContext): boolean => {
   return typeof tick === "number" && tick < DUSK_TICK;
 };
 
+/** In one run a citizen went after the same cow in a pit 25 times, 20 s each. */
+const LEAVE_ANIMAL_MS = 5 * 60_000;
+/** One that has walked this far since may be reached another way. */
+const MOVED_ON_BLOCKS = 6;
+const notCaught = new WeakMap<object, Map<number, { until: number; at: Vec3 }>>();
+
+function leaveAnimal(ctx: SkillContext, { id, position }: { id: number; position: Vec3 }): void {
+  const left = notCaught.get(ctx.bot) ?? new Map<number, { until: number; at: Vec3 }>();
+  notCaught.set(ctx.bot, left.set(id, { until: Date.now() + LEAVE_ANIMAL_MS, at: position }));
+}
+
+function isLeftAlone(ctx: SkillContext, { id, position }: { id: number; position: Vec3 }): boolean {
+  const left = notCaught.get(ctx.bot)?.get(id);
+  return (
+    left !== undefined &&
+    Date.now() < left.until &&
+    Math.hypot(position.x - left.at.x, position.y - left.at.y, position.z - left.at.z) <
+      MOVED_ON_BLOCKS
+  );
+}
+
 async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
   const foodBefore = countInventoryFood(ctx);
   // A young bush drops nothing and is destroyed by digging it, so only ripe ones are food.
@@ -1224,11 +1304,13 @@ async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
     .nearbyEntities(FOOD_SIGHT)
     .filter((e) => FOOD_MOBS.has(e.name.toLowerCase()));
   const animals = foodMobs
-    .filter((e) => isHuntable(ctx, e.id))
+    .filter((e) => isHuntable(ctx, e.id) && !isLeftAlone(ctx, e))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, MAX_HUNT_CANDIDATES);
   for (const [index, animal] of animals.entries()) {
     const hunted = await huntAnimal(ctx, animal.id);
+    if (!hunted.success && ["TARGET_UNREACHABLE", "ENTITY_ESCAPED"].includes(hunted.code))
+      leaveAnimal(ctx, animal);
     // One that cannot be reached must not hide the others.
     const tryNext =
       !hunted.success && ["TARGET_UNREACHABLE", "ENTITY_REMOVED"].includes(hunted.code);
@@ -1241,7 +1323,9 @@ async function gatherFoodInSight(ctx: SkillContext): Promise<ActionResult> {
 
   const spared = foodMobs.some((e) => hasNameTag(ctx, e.id))
     ? ". Food animals with a name tag are nearby, and those are never killed"
-    : "";
+    : foodMobs.some((e) => isLeftAlone(ctx, e))
+      ? ". An animal is near, but you could not get to it just now"
+      : "";
   if (foodBefore > 0) {
     return fail(
       "FOOD_NOT_ACQUIRED",

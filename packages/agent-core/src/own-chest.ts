@@ -2,7 +2,7 @@ import { fail, ok, type ActionResult, type Vec3 } from "@civ/shared";
 import { minecraftKnowledge } from "@civ/minecraft-knowledge";
 import { canReceive, moveTo, withdrawItems, type SkillContext } from "@civ/skills";
 import { communityPhysicalState, physicalBlockKey } from "./community-physical-state.js";
-import { noteGone, ownPlaces } from "./own-places.js";
+import { noteContents, noteGone, ownPlaces, type OwnPlace } from "./own-places.js";
 import type { CivilizationStore } from "./store.js";
 import { walkBackTo } from "./walk-back.js";
 import {
@@ -59,6 +59,15 @@ function joinedToAnother(ctx: SkillContext, chest: Vec3, usable: Vec3[]): boolea
   });
 }
 
+/** The food it last saw most of in its own chests. */
+function rememberedFood(chests: OwnPlace[]): string | undefined {
+  const knowledge = minecraftKnowledge();
+  return chests
+    .flatMap(({ contents }) => Object.entries(contents ?? {}))
+    .filter(([name, count]) => count > 0 && knowledge.isFood(name))
+    .sort(([, a], [, b]) => b - a)[0]?.[0];
+}
+
 /**
  * Take items out of the citizen's own recorded chest, or else one of its current group's, the nearest that has any. It reports what was seen to move. `open` authorizes and reserves one chest for as long as it is used.
  */
@@ -70,15 +79,21 @@ export async function takeFromOwnChest(
   open: OpenChest,
 ): Promise<ActionResult> {
   const knowledge = minecraftKnowledge();
-  const item = itemName ? knowledge.normalizeItemName(itemName) : "";
-  if (!item || !knowledge.getItem(item))
-    return fail("INVALID_ARGUMENT", "No item was named to take out", 0, false);
+  const places = ownPlaces(ctx, store).filter((place) => place.kind === "chest");
+  const named = itemName ? knowledge.normalizeItemName(itemName) : "";
+  // With no item named, or only "food", it is food it goes for.
+  const item = named && knowledge.getItem(named) ? named : rememberedFood(places);
+  if (!item)
+    return fail(
+      "INVALID_ARGUMENT",
+      "No item was named to take out, and you remember no food in your own chest",
+      0,
+      false,
+    );
   const wanted = count ?? knowledge.stackSize(item);
   if (!Number.isSafeInteger(wanted) || wanted <= 0)
     return fail("INVALID_ARGUMENT", "How many to take must be a positive number", 0, false);
-  const own = ownPlaces(ctx, store)
-    .filter((place) => place.kind === "chest")
-    .map((place) => place.nearest);
+  const own = places.map((place) => place.nearest);
   const shared = groupChests(ctx, store);
   const chests: Chest[] = [
     ...own.slice(0, MAX_CHESTS).map((at) => ({ at, whose: "own" as const })),
@@ -116,7 +131,14 @@ export async function takeFromOwnChest(
         ...scoped,
         authorizeContainer: (cell) => alone() && (scoped.authorizeContainer?.(cell) ?? false),
       };
-      return takeStacks(guarded, { at: chest, whose }, item, wanted, (n) => (taken += n));
+      return takeStacks(
+        guarded,
+        { at: chest, whose },
+        item,
+        wanted,
+        (n) => (taken += n),
+        (contents) => noteContents(ctx, store, chest, contents),
+      );
     });
     // What was seen to move has moved, even if something ended it early: told as done, a choice is not made twice.
     if (taken > 0) return ok({ item, count: taken, collected: taken, whose }, result.durationMs);
@@ -139,6 +161,7 @@ async function takeStacks(
   item: string,
   wanted: number,
   took: (count: number) => void,
+  saw: (contents: Record<string, number>) => void,
 ): Promise<ActionResult> {
   let left = wanted;
   for (;;) {
@@ -149,9 +172,11 @@ async function takeStacks(
     const moved = await withdrawItems(ctx, item, fits, chest.at);
     if (!moved.success) {
       const contents = moved.details?.contents as Record<string, number> | undefined;
+      if (contents) saw(contents);
       return contents ? { ...moved, error: holdsInstead(chest, item, contents) } : moved;
     }
     took(moved.data.count);
+    saw(moved.data.contents);
     left -= moved.data.count;
     if (left <= 0 || !moved.data.contents[item]) return moved;
   }

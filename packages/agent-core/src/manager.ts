@@ -45,7 +45,7 @@ import {
   HUNGER_REFLEX_TASKS,
 } from "./failure-backoff.js";
 import { bodyContext, completionMemoryForTask, executePlan, persistConfirmed } from "./executor.js";
-import { fellowMembers, impossibleGoals } from "./chosen-actions.js";
+import { emptyHandedGoals, fellowMembers, impossibleGoals } from "./chosen-actions.js";
 import { groupChests } from "./own-chest.js";
 import { describeOwnPlaces, ownPlaces, ownShelter } from "./own-places.js";
 import { isDeferredGoal } from "./goal-dispatch.js";
@@ -853,6 +853,7 @@ export class AgentManager {
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
               ...(hasChest ? [] : (["withdraw"] as const)),
+              ...emptyHandedGoals(observation, hasChest || !this.store.hasScopedOwnership()),
               ...(groupBuildings && !mayBuildForGroup
                 ? (["build_community_shelter"] as const)
                 : []),
@@ -862,6 +863,7 @@ export class AgentManager {
         // The label is set by the planner, not chosen: a model citizen is not told it is one.
         occupation: modelDriven ? undefined : citizen.record.occupation,
         inventory: observation.inventory.map((i) => `${i.name} x${i.count}`),
+        ...(modelDriven && bot?.inventory ? { usedSlots: bot.inventory.items().length } : {}),
         // Without communities these are targets for a five-person settlement, which would be an assigned objective.
         settlementNeeds: modelDriven && !scoped ? [] : settlement.needs,
         memories: [
@@ -876,7 +878,11 @@ export class AgentManager {
           : bot && this.store.hasScopedOwnership()
             ? []
             : undefined,
-        ...(shelter ? { ownShelter: shelter } : {}),
+        ...(shelter
+          ? { ownShelter: shelter }
+          : bot && this.store.hasScopedOwnership()
+            ? { ownShelter: null }
+            : {}),
         ...(modelDriven && citizen.resting
           ? {
               resting: {

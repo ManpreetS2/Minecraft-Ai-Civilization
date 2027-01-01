@@ -1,5 +1,7 @@
 /** One thing a citizen can see right now, placed relative to where it stands. */
 export type Sighting = { name: string; distance: number; direction: string };
+/** One of the citizen's own places, with what it last saw inside when it is a chest. */
+export type OwnSighting = Sighting & { contents?: Record<string, number> };
 
 export const BLOCK_GROUPS = [
   "trees",
