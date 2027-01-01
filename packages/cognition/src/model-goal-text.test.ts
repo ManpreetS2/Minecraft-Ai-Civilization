@@ -33,6 +33,19 @@ describe("model goal text", () => {
     );
   });
 
+  it("says what was made, so that a stick is not taken for a tool", () => {
+    const made = { task: "craft_tools", action: "craftItem", success: true, made: "stick" };
+    const text = formatPrompt({
+      citizenName: "A",
+      inventory: [],
+      settlementNeeds: [],
+      memories: [],
+      nearbyCitizens: [],
+      lastChosenActionOutcome: made,
+    });
+    expect(text).toContain("craft_tools / craftItem — completed; made: stick");
+  });
+
   it("says idle rest is allowed", () => {
     const source = buildDeliberationMessages.toString();
     expect(source).toContain("Idle rest is allowed when nothing urgent is happening.");

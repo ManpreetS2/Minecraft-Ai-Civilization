@@ -96,6 +96,7 @@ export type LastOutcome = {
   workComplete?: boolean;
   skillStatus?: string;
   collected?: number;
+  made?: string;
   unresolved?: UnresolvedBlock[];
   /** Prompt-only receipts. The planner still uses the latest overall result above. */
   promptReceipts?: ActionReceipts;

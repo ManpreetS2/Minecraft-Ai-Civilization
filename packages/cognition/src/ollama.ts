@@ -104,7 +104,9 @@ function formatActionOutcome(outcome: CognitionPrompt["lastChosenActionOutcome"]
     outcome.collected >= 0
       ? `; reported collected count: ${outcome.collected}`
       : "";
-  return `${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}`;
+  // Without it one stick read as "craft_tools completed", and the citizen thought it had its tools.
+  const made = outcome.success && outcome.made ? `; made: ${label(outcome.made)}` : "";
+  return `${label(outcome.task)} / ${label(outcome.action)} — ${status}${code}${collected}${made}`;
 }
 
 const MAX_PROMPT_ITEMS = 12;

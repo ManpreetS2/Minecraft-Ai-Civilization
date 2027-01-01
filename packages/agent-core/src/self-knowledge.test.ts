@@ -711,7 +711,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
 
   /** Something to put away and to eat. */
   const carrying = {
-    inventory: ["porkchop", "chest"].map((name) => ({ name, count: 1 })),
+    inventory: ["porkchop", "oak_log", "chest"].map((name) => ({ name, count: 1 })),
     food: 10,
   };
 
@@ -734,8 +734,8 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     // Kept in the bag by a deposit of everything.
     expect(await offered(["crafting_table", "stone_sword"], 5)).toEqual([]);
     expect(await offered(["oak_log"], 5)).toEqual(["deposit"]);
-    expect(await offered(["porkchop"], 5)).toEqual(["deposit", "eat"]);
-    expect(await offered(["porkchop"], 20)).toEqual(["deposit"]);
+    expect(await offered(["porkchop"], 5)).toEqual(["eat"]);
+    expect(await offered(["porkchop", "oak_log"], 20)).toEqual(["deposit"]);
   });
 
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {

@@ -1190,26 +1190,22 @@ export async function depositItems(
   count?: number,
 ): Promise<ActionResult<{ deposited: number; contents: Record<string, number>; position: Vec3 }>> {
   const started = Date.now();
-  const names = itemName
-    ? [itemName]
-    : ctx.bot.inventory
-        .items()
-        .map((item) => item.name)
-        .filter(keepForStorage);
-  const unique = [...new Set(names)];
-  if (unique.length === 0) {
-    return fail("ITEM_NOT_FOUND", "Nothing to deposit", Date.now() - started, true);
+  const amounts = itemName
+    ? new Map([[itemName, count]])
+    : new Map<string, number | undefined>(spareItems(ctx.bot.inventory.items()));
+  if (amounts.size === 0) {
+    return fail(
+      "ITEM_NOT_FOUND",
+      "Nothing to put away but what you keep on you: tools, armor, a bed and some food. Any of it can be named",
+      Date.now() - started,
+      true,
+    );
   }
   let deposited = 0;
   let position: Vec3 | undefined;
   let contents: Record<string, number> = {};
-  for (const name of unique) {
-    const result = await depositItem(
-      ctx,
-      name,
-      itemName ? count : undefined,
-      container ?? position,
-    );
+  for (const [name, amount] of amounts) {
+    const result = await depositItem(ctx, name, amount, container ?? position);
     if (!result.success) {
       if (deposited === 0) return result;
       break;
@@ -1242,10 +1238,21 @@ export async function withdrawItems(
   );
 }
 
-/** Whether a deposit of everything puts this item away. */
-export function keepForStorage(name: string): boolean {
-  if (name.endsWith("_sword") || name.endsWith("_helmet") || name.endsWith("_chestplate"))
-    return false;
-  if (name === "crafting_table") return false;
-  return true;
+const KEPT_ON_BODY =
+  /(^|_)(sword|pickaxe|axe|shovel|hoe|helmet|chestplate|leggings|boots|bed|shield|bow|crafting_table)$/;
+/** Two or three meals. One that put all its food away was starving 35 blocks from it a few minutes later. */
+const KEPT_FOOD = 8;
+
+/** What a deposit of everything puts away, and how much of it: not the tools, nor some food. */
+export function spareItems(items: readonly { name: string; count: number }[]): Map<string, number> {
+  const knowledge = minecraftKnowledge();
+  const spare = new Map<string, number>();
+  let food = KEPT_FOOD;
+  for (const { name, count } of items) {
+    if (KEPT_ON_BODY.test(name)) continue;
+    const kept = knowledge.isFood(name) ? Math.min(food, count) : 0;
+    food -= kept;
+    if (count > kept) spare.set(name, (spare.get(name) ?? 0) + count - kept);
+  }
+  return spare;
 }

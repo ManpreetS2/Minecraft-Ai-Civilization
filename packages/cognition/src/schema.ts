@@ -65,6 +65,8 @@ export type ActionOutcomeReceipt = {
   stopped?: string;
   code?: string;
   collected?: number;
+  /** The item a craft was for. */
+  made?: string;
 };
 
 export type CognitionPrompt = {

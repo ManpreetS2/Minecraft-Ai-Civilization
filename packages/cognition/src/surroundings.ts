@@ -110,11 +110,11 @@ function timeText(timeOfDay: number | undefined): string {
     .join(":");
   const phase =
     timeOfDay < 12_000
-      ? "day"
+      ? `day for about another ${minutesText((12_000 - timeOfDay) / TICKS_PER_MINUTE)}`
       : timeOfDay <= 13_000
-        ? "dusk"
+        ? "dusk, dark within a minute"
         : timeOfDay < 23_000
-          ? `night for about another ${minutesText((23_000 - timeOfDay) / TICKS_PER_MINUTE)}; until then mobs appear outside in the dark`
+          ? `night, mobs appear outside in the dark; morning in about ${minutesText((23_000 - timeOfDay) / TICKS_PER_MINUTE).replace(/^minute$/, "a minute")}`
           : "dawn";
   return `${clock}, ${phase}`;
 }

@@ -65,6 +65,13 @@ export function physicalWorkComplete(result: ActionResult): boolean {
   return true;
 }
 
+/** What a finished craft was for. */
+export function madeItem(result: ActionResult): string | undefined {
+  if (!result.success) return undefined;
+  const data = result.data as { item?: unknown; unfinished?: unknown } | undefined;
+  return typeof data?.item === "string" && data.unfinished !== true ? data.item : undefined;
+}
+
 export function collectedCount(result: ActionResult): number | undefined {
   if (result.success) {
     const data = result.data as { collected?: unknown } | undefined;
@@ -229,6 +236,7 @@ export function lastOutcomeFrom(
     workComplete: complete,
     skillStatus: classified,
     collected: collectedCount(result),
+    made: plan.action === "craftItem" ? madeItem(result) : undefined,
     unresolved: mergeUnresolved(previous?.unresolved, plan, result, complete),
   };
 }
@@ -253,6 +261,7 @@ export function recordActionReceipts(
     success: outcome.success,
     code: outcome.code,
     collected: outcome.collected,
+    ...(outcome.made ? { made: outcome.made } : {}),
     ...(unfinished && outcome.success ? { unfinished } : {}),
     ...(stopped ? { stopped } : {}),
   };
@@ -295,6 +304,7 @@ function validatedActionReceipts(value: unknown): ActionReceipts | undefined {
       success: row.success,
       code: typeof row.code === "string" ? row.code : undefined,
       collected: typeof row.collected === "number" ? row.collected : undefined,
+      ...(typeof row.made === "string" ? { made: row.made } : {}),
       ...(row.unfinished === true ? { unfinished: true } : {}),
       ...(typeof row.stopped === "string" ? { stopped: row.stopped } : {}),
     };

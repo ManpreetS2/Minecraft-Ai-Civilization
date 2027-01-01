@@ -10,6 +10,7 @@ const PICKAXES = [
   "golden_pickaxe",
   "wooden_pickaxe",
 ];
+const SWORDS = PICKAXES.map((name) => name.replace("pickaxe", "sword"));
 
 export function usableTool(ctx: SkillContext, names: string[]): string | undefined {
   const items = ctx.bot.inventory.items();
@@ -38,16 +39,22 @@ export function needsReplacement(ctx: SkillContext, kind: "axe" | "pickaxe"): bo
   return usableTool(ctx, kind === "axe" ? AXES : PICKAXES) === undefined;
 }
 
-export function bestCraftTarget(ctx: SkillContext): string {
+/** The next tool it lacks, of stone with 3 cobblestone in hand, which also replaces a wooden one. */
+export function bestCraftTarget(ctx: SkillContext): string | undefined {
   const cobble = ctx.bot.inventory
     .items()
     .filter((i) => i.name === "cobblestone")
     .reduce((s, i) => s + i.count, 0);
-  if (needsReplacement(ctx, "pickaxe")) {
-    return cobble >= 3 ? "stone_pickaxe" : "wooden_pickaxe";
-  }
-  if (needsReplacement(ctx, "axe")) {
-    return cobble >= 3 ? "stone_axe" : "wooden_axe";
-  }
-  return cobble >= 3 ? "stone_pickaxe" : "wooden_pickaxe";
+  const stone = cobble >= 3;
+  const kinds = [
+    ["pickaxe", PICKAXES],
+    ["axe", AXES],
+    ["sword", SWORDS],
+  ] as const;
+  const lacking = kinds.find(([, names]) => usableTool(ctx, names) === undefined);
+  if (lacking) return `${stone ? "stone" : "wooden"}_${lacking[0]}`;
+  const upTo = (names: string[], kind: string) =>
+    names.slice(0, names.indexOf(`stone_${kind}`) + 1);
+  const worse = stone && kinds.find(([kind, names]) => !usableTool(ctx, upTo(names, kind)));
+  return worse ? `stone_${worse[0]}` : undefined;
 }

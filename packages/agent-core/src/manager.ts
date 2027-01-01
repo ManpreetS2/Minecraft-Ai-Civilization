@@ -853,7 +853,11 @@ export class AgentManager {
           ? [
               ...impossibleGoals(this.store, citizen.record.id, this.citizens.size),
               ...(hasChest ? [] : (["withdraw"] as const)),
-              ...emptyHandedGoals(observation, hasChest || !this.store.hasScopedOwnership()),
+              ...emptyHandedGoals(
+                observation,
+                hasChest || !this.store.hasScopedOwnership(),
+                hasGroupChest,
+              ),
               ...(groupBuildings && !mayBuildForGroup
                 ? (["build_community_shelter"] as const)
                 : []),
@@ -967,7 +971,12 @@ export class AgentManager {
           this.emitIfLive(
             createEvent(
               "LLMDecisionMade",
-              { goal: decision.goal, reason: decision.reason, provider: providerName },
+              {
+                goal: decision.goal,
+                ...(decision.targetResource ? { targetResource: decision.targetResource } : {}),
+                reason: decision.reason,
+                provider: providerName,
+              },
               citizen.record.id,
             ),
           );

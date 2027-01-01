@@ -39,7 +39,7 @@ export {
   eatUntilFed,
   equipItem,
   depositItems,
-  keepForStorage,
+  spareItems,
   withdrawItems,
   inventoryCount,
   listInventory,
