@@ -93,7 +93,7 @@ export function mayContribute(
 
 /**
  * The goals that cannot succeed for this citizen, whatever it targets, until its membership, invitations, project or the
- * roster change. Anything it could still bring about, or could learn by trying (no bed, nobody in sight), stays
+ * roster change. Anything it could still bring about, or could learn by trying (nobody in sight), stays
  * offered. What it carries is judged apart, by emptyHandedGoals.
  */
 /** Its own shelter stands and was checked from inside. */
@@ -121,6 +121,26 @@ export function impossibleGoals(
   if (!mayContribute(project, citizenId)) goals.add("contribute_to_project");
   if (!hasFinishedShelter(project)) goals.add("go_home");
   return [...goals];
+}
+
+/**
+ * Whether a choice to sleep can find a bed: a home's, one it placed or was given, or one it carries. With none, a citizen
+ * chose to sleep eight times in a run.
+ */
+export function hasBed(
+  store: CivilizationStore,
+  citizenId: string,
+  inventory: readonly { name: string }[],
+): boolean {
+  return (
+    !store.hasScopedOwnership() ||
+    inventory.some((item) => item.name.endsWith("_bed")) ||
+    store.getCitizenHome(citizenId)?.status === "active" ||
+    communityPhysicalState(store)
+      .forCitizen(citizenId)
+      .accessibleAssets()
+      .some((asset) => asset.kind === "bed")
+  );
 }
 
 const goodsBesideChest = (items: readonly { name: string; count: number }[]) =>

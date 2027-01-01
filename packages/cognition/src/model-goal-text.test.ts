@@ -46,6 +46,37 @@ describe("model goal text", () => {
     expect(text).toContain("craft_tools / craftItem — completed; made: stick");
   });
 
+  it("says what a failed choice was for and how often it has failed", () => {
+    const text = formatPrompt({
+      citizenName: "A",
+      inventory: [],
+      settlementNeeds: [],
+      memories: [],
+      nearbyCitizens: [],
+      ownPlaces: [
+        {
+          name: "chest",
+          distance: 1,
+          direction: "west",
+          contents: { dirt: 48 },
+          hasFood: false,
+        },
+      ],
+      lastChosenActionOutcome: {
+        task: "withdraw",
+        action: "withdrawItems",
+        success: false,
+        code: "ITEM_NOT_FOUND",
+        named: "beef",
+        failures: 3,
+      },
+    });
+    expect(text).toContain(
+      "withdraw (beef) / withdrawItems — did not complete; code: ITEM_NOT_FOUND; failed 3 times in a row",
+    );
+    expect(text).toContain("it held dirt x48; no food)");
+  });
+
   it("says idle rest is allowed", () => {
     const source = buildDeliberationMessages.toString();
     expect(source).toContain("Idle rest is allowed when nothing urgent is happening.");

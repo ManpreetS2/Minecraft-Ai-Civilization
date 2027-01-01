@@ -75,7 +75,7 @@ const MAX_OWN_PER_KIND = 2;
 const MAX_CONTENTS = 16;
 
 /** A memory of the last look inside, said as one. */
-function contentsOf({ contents }: OwnSighting): string {
+function contentsOf({ contents, hasFood }: OwnSighting): string {
   if (!contents) return "";
   const held = Object.entries(contents).filter(([, count]) => count > 0);
   if (!held.length) return " (empty when you last used it)";
@@ -83,7 +83,7 @@ function contentsOf({ contents }: OwnSighting): string {
   const list = held
     .slice(0, MAX_CONTENTS)
     .map(([name, count]) => `${sanitizePromptText(name).slice(0, MAX_NAME)} x${count}`);
-  return ` (when you last used it, it held ${list.join(", ")}${left > 0 ? ` and ${left} more item types` : ""})`;
+  return ` (when you last used it, it held ${list.join(", ")}${left > 0 ? ` and ${left} more item types` : ""}${hasFood === false ? "; no food" : ""})`;
 }
 
 /** Where the citizen's own things are, in the words used for what it sees. At most two of each kind. */

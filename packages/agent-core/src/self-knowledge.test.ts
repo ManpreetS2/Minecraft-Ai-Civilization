@@ -738,6 +738,20 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
     expect(await offered(["porkchop", "oak_log"], 20)).toEqual(["deposit"]);
   });
 
+  it("offers sleep only with a bed it carries or placed", async () => {
+    const w = world(community);
+    Object.assign(w.bot, { game: { dimension: "overworld" }, blockAt: () => null });
+    w.see(carrying);
+    expect(await without(w)).toContain("sleep");
+    w.see({ inventory: [{ name: "white_bed", count: 1 }] });
+    expect(await without(w)).not.toContain("sleep");
+    w.see(carrying);
+    communityPhysicalState(w.store)
+      .forCitizen("citizen_atlas")
+      .registerAsset("bed", "overworld", { x: 0, y: 64, z: -3 });
+    expect(await without(w)).not.toContain("sleep");
+  });
+
   it("offers a citizen with no group nothing that needs one, until it is invited", async () => {
     const w = world(community);
     w.see(carrying);
@@ -746,6 +760,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "contribute_to_project",
       "go_home",
       "join_community",
+      "sleep",
       "withdraw",
     ]);
 
@@ -756,6 +771,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "invite_citizen",
       "join_community",
       "leave_community",
+      "sleep",
       "withdraw",
     ]);
 
@@ -769,6 +785,7 @@ describe("goals that cannot succeed for this citizen now are not offered", () =>
       "contribute_to_project",
       "go_home",
       "join_community",
+      "sleep",
       "withdraw",
     ]);
   });

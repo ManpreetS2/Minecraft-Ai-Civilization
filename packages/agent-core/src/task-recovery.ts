@@ -262,6 +262,8 @@ export function recordActionReceipts(
     code: outcome.code,
     collected: outcome.collected,
     ...(outcome.made ? { made: outcome.made } : {}),
+    ...(!outcome.success && plan.item ? { named: plan.item } : {}),
+    ...(!outcome.success && outcome.streak > 1 ? { failures: outcome.streak } : {}),
     ...(unfinished && outcome.success ? { unfinished } : {}),
     ...(stopped ? { stopped } : {}),
   };
@@ -305,6 +307,8 @@ function validatedActionReceipts(value: unknown): ActionReceipts | undefined {
       code: typeof row.code === "string" ? row.code : undefined,
       collected: typeof row.collected === "number" ? row.collected : undefined,
       ...(typeof row.made === "string" ? { made: row.made } : {}),
+      ...(typeof row.named === "string" ? { named: row.named } : {}),
+      ...(Number.isSafeInteger(row.failures) ? { failures: row.failures as number } : {}),
       ...(row.unfinished === true ? { unfinished: true } : {}),
       ...(typeof row.stopped === "string" ? { stopped: row.stopped } : {}),
     };

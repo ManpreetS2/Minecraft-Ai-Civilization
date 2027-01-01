@@ -67,6 +67,10 @@ export type ActionOutcomeReceipt = {
   collected?: number;
   /** The item a craft was for. */
   made?: string;
+  /** The item the choice named. */
+  named?: string;
+  /** How often in a row this task has failed, this time included. */
+  failures?: number;
 };
 
 export type CognitionPrompt = {
