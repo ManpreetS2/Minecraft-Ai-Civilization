@@ -12,6 +12,7 @@ The solo run of [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md) with a model that Ollama runs
 **Which model:** Hermes 4 14B at Q4_K_M, the owner's choice. Nous Research made it, from Qwen3-14B. In Ollama it is
 `hf.co/bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M`: a conversion by bartowski, because no conversion by Nous
 Research itself was found. The fallback is `qwen3.5:9b`. Nobody has measured the speed of either here, or how well they play.
+In a simpler text-only world this model often repeated choices that failed: see [LOCAL-MODEL-FINDINGS.md](LOCAL-MODEL-FINDINGS.md).
 
 - **Memory:** the file is about 9 GB, and the 16,512 tokens of room this run asks for add about 2.7 GB. With some working
   space that is roughly 13 GB, so it should fit the 16 GB card if no other program uses much of it.
